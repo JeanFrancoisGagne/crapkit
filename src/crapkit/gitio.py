@@ -144,11 +144,11 @@ def _spawn(root: Path, argv: tuple[str, ...], *, binary: bool = False,
                                        escaped(res.stdout), lenient(res.stderr))
 
 
-def _run(root: Path, argv: tuple[str, ...], named: tuple[str, ...], *, binary: bool = False):
+def _run(root: Path, argv: tuple[str, ...], named: tuple[str, ...], *, binary: bool = False, pinned=()):
     """`named` is what the error says ran — the injected flags are crapkit's
     business, not the caller's. A binary read answers stdout as bytes, and the
     caller decides what they are."""
-    res = _spawn(root, argv, binary=binary)
+    res = _spawn(root, argv, binary=binary, pinned=pinned)
     if res.returncode != 0:
         error = lenient(res.stderr) if binary else res.stderr
         raise _failure(root, named, res.returncode, error)
@@ -979,10 +979,15 @@ def _forced_patch(root: Path, basis: tuple[str, ...], paths: tuple[str, ...]) ->
 
 def _new_sides(root: Path, basis: tuple[str, ...], paths: tuple[str, ...]) -> dict[str, bytes]:
     """What each path holds on the new side of the diff `basis` names: the
-    index under --cached, else the working tree. A path that side does not
-    hold, a deletion, has no entry."""
+    index under --cached, the second revision when `basis` names two, else
+    the working tree. A path that side does not hold, a deletion, has no
+    entry."""
     if "--cached" in basis:
         return staged_blobs(root, _git_paths(root, "--literal-pathspecs", "ls-files", "-z", "--", *paths))
+    if len(basis) == 2:
+        ids = tree_blobs(root, basis[1], paths)
+        blobs = _object_blobs(root, sorted(set(ids.values())))
+        return {path: blobs[oid] for path, oid in ids.items()}
     return {path: (root / path).read_bytes() for path in paths if (root / path).is_file()}
 
 
@@ -1510,3 +1515,145 @@ class GitFacts:
             if self._shallow is None:
                 self._shallow = is_shallow(self.root)
             return self._shallow
+
+
+class StepSnapshot(NamedTuple):
+    """The working tree written as a commit: `commit`, its `tree`, its
+    `parent` (HEAD when it was taken) and `changed`, the root-relative paths
+    that differ from the parent, in git's spelling (gitpaths)."""
+    commit: str
+    tree: str
+    parent: str
+    changed: tuple[str, ...]
+
+
+# A fixed identity in the environment, so no user.name, user.email or
+# user.useConfigOnly setting can block the commit or change its id.
+_SNAPSHOT_IDENTITY = ("crapkit", "crapkit@localhost")
+_SNAPSHOT_MESSAGE = "crapkit step snapshot"
+# The config root's own state, never part of a snapshot. The private index
+# lives there too, so the add never stages it.
+_STATE_DIR = ".crapkit"
+# The add reads pathspec magic, whatever the caller's environment asks for.
+_MAGIC_PATHSPECS = (("GIT_LITERAL_PATHSPECS", "0"),)
+
+
+def snapshot_commit(root: Path) -> StepSnapshot:
+    """The working tree as it stands, written as a commit whose parent is HEAD.
+
+    Tracked edits, deletions, mode changes and untracked files git does not
+    ignore go in; the config root's `.crapkit/` never does. A skip-worktree
+    file keeps its index id. git stages through a private index file under
+    `.crapkit/`, a new name per call, removed on return and on error. The
+    commit carries a fixed crapkit identity and HEAD's committer date, with
+    signing off, so the same working tree gives the same tree id.
+
+    HEAD, the index, refs, the reflog, the stash and the working tree are left
+    as they were: no ref names the snapshot commit. An unborn HEAD raises
+    GitError naming "no commit yet".
+    """
+    parent, date = _head_and_date(root)
+    tree = _snapshot_tree(root)
+    commit = _snapshot_git(root, _identity(date), "commit-tree", "--no-gpg-sign", "-p", parent,
+                           "-m", _SNAPSHOT_MESSAGE, tree)
+    return StepSnapshot(commit, tree, parent, tuple(_diff_names(root, parent, commit)))
+
+
+def _head_and_date(root: Path) -> tuple[str, str]:
+    """HEAD's object name and its committer date as git's raw `<seconds> <zone>`."""
+    head, _, date = _git(root, "log", "-1", "--format=%H %cd", "--date=raw", "HEAD", "--").strip().partition(" ")
+    return head, date
+
+
+def _identity(date: str) -> tuple[tuple[str, str], ...]:
+    name, email = _SNAPSHOT_IDENTITY
+    return tuple((f"GIT_{role}_{field}", value) for role in ("AUTHOR", "COMMITTER")
+                 for field, value in (("NAME", name), ("EMAIL", email), ("DATE", date)))
+
+
+def _snapshot_tree(root: Path) -> str:
+    """The tree `git add -A` stages over a copy of the real index, written
+    through a private index file that is gone again when this returns."""
+    index = _private_index(root)
+    try:
+        _seed_index(root, index)
+        pinned = (("GIT_INDEX_FILE", str(index)), *_MAGIC_PATHSPECS)
+        _snapshot_git(root, pinned, "add", "-A", "--", ":(top)", f":(exclude){_STATE_DIR}")
+        return _snapshot_git(root, pinned, "write-tree")
+    finally:
+        index.unlink(missing_ok=True)
+
+
+def _private_index(root: Path) -> Path:
+    """A fresh index path under the config root's state directory, absolute
+    because git reads GIT_INDEX_FILE after moving to the checkout's top."""
+    folder = Path(os.path.abspath(root / _STATE_DIR))
+    folder.mkdir(exist_ok=True)
+    return folder / f"snapshot-{os.getpid()}-{os.urandom(8).hex()}.index"
+
+
+def _seed_index(root: Path, index: Path) -> None:
+    """The real index's entries and flags in the private file, and its mtime:
+    git reads an entry whose file changed in the second the index was written
+    as racily clean and compares its content, and a copy stamped now would
+    let a same-size edit from that second pass as clean. With no real index
+    the add starts from an empty one, which still stages every file."""
+    real = root / _git(root, "rev-parse", "--git-path", "index").strip()
+    if real.is_file():
+        shutil.copy2(real, index)
+
+
+def _snapshot_git(root: Path, pinned: tuple[tuple[str, str], ...], *args: str) -> str:
+    return _run(root, (*_RELATIVE, *args), args, pinned=pinned).strip()
+
+
+def snapshot_patch(root: Path, snapshot: StepSnapshot) -> str:
+    """The parent-to-snapshot patch in the _PATCH form diffparse reads. A
+    UTF-16 file's lines come from the snapshot's bytes, never the disk's."""
+    return _read_source_patch(root, snapshot.parent, snapshot.commit)
+
+
+def tree_blobs(root: Path, tree: str, paths) -> dict[str, str]:
+    """path -> the blob id `tree` holds for each root-relative path, from one
+    `cat-file --batch-check` over `<tree>:./<path>` names; a name holding a
+    line break is read on its own. A path the tree lacks, or that names a tree
+    or a submodule there, is left out. A `tree` that is no tree raises GitError.
+
+    It only reads objects: HEAD, the index, refs, the reflog, the stash and
+    the working tree are left as they were."""
+    paths = list(paths)
+    framed = [path for path in paths if not _line_paths([path])]
+    blobs = _framed_tree_blobs(root, tree, framed)
+    for path in set(paths) - set(framed):
+        blobs.update(_lone_blob(root, tree, path))
+    return blobs
+
+
+def _framed_tree_blobs(root: Path, tree: str, paths: list[str]) -> dict[str, str]:
+    """tree_blobs for names that ride a request line, the tree itself asked
+    first so a name that is no tree is a refusal, never an empty answer."""
+    answers = _checked_objects(root, [f"{tree}^{{tree}}", *(f"{tree}:./{path}" for path in paths)])
+    if answers[0][1] != "tree":
+        raise GitError(f"git holds no tree {tree} in {root}")
+    return {path: oid for path, (oid, kind) in zip(paths, answers[1:]) if kind == "blob"}
+
+
+def _checked_objects(root: Path, names: list[str]) -> list[tuple[str, str]]:
+    """(object id, type) per name, in order; ("", "missing") for a name git
+    cannot resolve, whose answer line starts with the name, never an id."""
+    read = _Started(root, ("cat-file", "--batch-check=%(objectname) %(objecttype)"), stdin=True)
+    out = read.result("".join(f"{name}\n" for name in names).encode("utf-8", "surrogateescape"))
+    return [_object_kind(line) for line in escaped(out).split("\n")[:len(names)]]
+
+
+def _object_kind(line: str) -> tuple[str, str]:
+    oid, _, kind = line.partition(" ")
+    return (oid, kind) if _OBJECT_NAME.fullmatch(oid) else ("", "missing")
+
+
+def _lone_blob(root: Path, tree: str, path: str) -> dict[str, str]:
+    """One line-bearing name's blob id, from its `ls-tree` record, which
+    carries the name as an argument instead of a request line."""
+    listed = _git_paths(root, "--literal-pathspecs", "ls-tree", "-z", tree, "--", path)
+    meta = listed[0].partition("\t")[0].split(" ") if listed else []
+    return {path: meta[2]} if meta[1:2] == ["blob"] else {}
