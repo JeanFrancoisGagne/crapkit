@@ -16,6 +16,11 @@ dependencies are not copied; the configured command supplies its own setup.
 An OS lock at `.crapkit/mutate-pool.lock` protects reuse and removal. A second
 run uses temporary worktrees while the pool is occupied. Cleanup refuses an
 occupied pool, and removing the pool never removes the lock file's identity.
+
+The pool also lends one tree at a commit the caller names, which no ref needs
+to point to: `w0` when the lock is free, a temporary tree when a run holds it.
+A lend never shrinks the pool. The tree goes back dirty, and the next run or
+lend resets it.
 """
 from __future__ import annotations
 
@@ -247,26 +252,42 @@ def pool_dir(root: Path) -> Path:
 
 
 @contextmanager
+def lend_tree(root: Path, commit: str):
+    """One detached worktree at `commit`, for a caller that runs something
+    outside the live checkout. `commit` is a sha, and no ref has to point to it.
+
+    The pool's `w0` when this process wins the pool's lock, a temporary tree
+    when a run holds it. The other kept trees stay as they are: a lend never
+    trims the pool. The tree goes back as the block left it, and the next run
+    or lend resets it.
+    """
+    with _owned_worktrees(root, 1, commit, lend=True) as (trees, _owner):
+        yield trees[0]
+
+
+@contextmanager
 def _worktrees(root: Path, count: int):
-    """N detached checkouts for the workers to run in.
+    """N detached checkouts of HEAD for the workers to run in.
 
     Kept between runs when this process wins the pool's lock, thrown away when
     a peer run holds it. Either way the caller gets `count` trees and hands
     them back at the end of the block.
     """
-    with _owned_worktrees(root, count) as (trees, owner):
+    with _owned_worktrees(root, count, head_commit(root)) as (trees, owner):
         yield trees
 
 
 @contextmanager
-def _owned_worktrees(root: Path, count: int):
+def _owned_worktrees(root: Path, count: int, commit: str, *, lend: bool = False):
+    """`count` trees at `commit`, with the owner every git call runs under. A
+    lend leaves the pool's surplus trees where they are."""
     recover_temporary(root)
     lock = _unlinked_path(root, pool_dir(root).parent / "mutate-pool.lock")
     prepared, owner = False, None
     try:
         with own_processes([lock], optional=True, label="mutation worktree pool") as owner:
             if owner.held:
-                trees = _pooled(root, count, owner=owner)
+                trees = _pooled(root, count, commit, owner=owner, trim=not lend)
                 prepared = True
                 yield trees, owner
                 return
@@ -274,7 +295,7 @@ def _owned_worktrees(root: Path, count: int):
         if owner is not None and owner.held and not prepared:
             _clean_failed_pool(root, count, lock, error)
         raise
-    with _throwaway(root, count) as owned:
+    with _throwaway(root, count, commit) as owned:
         yield owned
 
 
@@ -288,8 +309,12 @@ def _clean_failed_pool(root: Path, count: int, lock: Path, error: BaseException)
         raise error from cleanup
 
 
-def _pooled(root: Path, count: int, *, owner):
-    """The kept set, re-prepared on the way in and LEFT ON DISK on the way out.
+def _pooled(root: Path, count: int, commit: str, *, owner, trim: bool):
+    """The kept set at `commit`, re-prepared on the way in and LEFT ON DISK on
+    the way out.
+
+    The caller names the commit: mutate passes the sha its input snapshot read,
+    so a HEAD that moves after the snapshot never reaches the trees.
 
     A build that fails takes the whole pool with it, because half a pool reused
     is silent where a fresh add that dies is loud. A run that fails does not:
@@ -299,8 +324,9 @@ def _pooled(root: Path, count: int, *, owner):
     trees = [base / f"w{i}" for i in range(count)]
     for tree in trees:
         _unlinked_path(root, tree)
-    _trim_pool(root, base, trees, owner=owner)
-    _stock(root, base, trees, head_commit(root), owner=owner)
+    if trim:
+        _trim_pool(root, base, trees, owner=owner)
+    _stock(root, base, trees, commit, owner=owner)
     return trees
 
 
@@ -319,7 +345,14 @@ def _stock(root: Path, base: Path, trees: list, head: str, *, owner) -> None:
     if all(tree.is_dir() for tree in trees) and _reprepared(root, trees, head, owner=owner):
         return
     _drop(root, base, trees, owner=owner)
-    _on_every_tree(worktree_add, root, trees, owner=owner)
+    _on_every_tree(partial(_add_at, head), root, trees, owner=owner)
+
+
+def _add_at(head: str, root: Path, tree: Path, *, owner) -> None:
+    """A new worktree moved to `head`: `worktree add` checks out the repo's
+    HEAD of the moment, which is not the commit the caller read."""
+    worktree_add(root, tree, owner=owner)
+    worktree_reset(tree, head, owner=owner)
 
 
 def _reprepared(root: Path, trees: list, head: str, *, owner) -> bool:
@@ -366,7 +399,7 @@ def drop_pool(root: Path) -> list:
 
 
 @contextmanager
-def _throwaway(root: Path, count: int):
+def _throwaway(root: Path, count: int, commit: str):
     """A concurrent run holds its own stable lease through command cleanup.
 
     The receipt precedes tree creation, so recovery can remove partial builds
@@ -380,7 +413,7 @@ def _throwaway(root: Path, count: int):
             base.mkdir(parents=True)
             try:
                 _write_temporary_receipt(root, base, count)
-                _on_every_tree(worktree_add, root, trees, owner=owner)
+                _on_every_tree(partial(_add_at, commit), root, trees, owner=owner)
                 yield trees, owner
             finally:
                 if not owner.cancelled:
@@ -500,7 +533,7 @@ def _run_parallel(root: Path, cfg, mutants: list, workers: int, report) -> list[
     prefix = root.resolve().relative_to(checkout)
     targets = sorted({(prefix / m.path).as_posix() for m in mutants})
     head, files = _input_snapshot(checkout, targets, prefix / ".crapkit")
-    with _owned_worktrees(root, workers) as (trees, owner):
+    with _owned_worktrees(root, workers, head) as (trees, owner):
         if head_commit(root) != head:
             raise ToolError("HEAD changed while preparing mutation workers; rerun mutate")
         for tree in trees:
