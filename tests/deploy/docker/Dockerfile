@@ -7,7 +7,7 @@
 #
 # Targets, each a superset of the one before it where the name says so:
 #   cells  base toolchain, npm fixture cache, runner venv, wheelhouse
-#   core   cells + Claude Code, Codex (with floors) and the Cursor agent
+#   core   cells + Claude Code, Codex (with floors), the Cursor agent and oh-my-pi
 #   full   core + every other pinned harness CLI
 #   ci     cells + act, pre-fetched actions and a runner tool-cache Python
 #   gui    full + xvfb, VS Code and Zed
@@ -154,12 +154,20 @@ RUN arch=$([ "$TARGETARCH" = arm64 ] && echo aarch64 || echo x86_64); \
 # Each harness `npm ci` runs up to three times, the later runs reading what the
 # earlier ones cached: on a loaded network one registry download can stall past
 # the TCP timeout (ETIMEDOUT), and that failed two cold full builds in a row.
+# omp's launcher is `#!/usr/bin/env bun`, so Bun comes first and leads PATH
+# while npm ci runs the postinstalls.
 FROM base AS harness-core
 COPY tests/deploy/docker/harness-core/ /opt/harness-core/
-RUN cd /opt/harness-core; \
+ARG BUN_LINUX_X64_URL
+ARG BUN_LINUX_X64_SHA256
+RUN fetch "$BUN_LINUX_X64_URL" "$BUN_LINUX_X64_SHA256" /tmp/bun.zip; \
+    unzip -q /tmp/bun.zip -d /tmp/bun; install -D -m 755 /tmp/bun/*/bun /opt/bun/bin/bun; rm -rf /tmp/bun*; \
+    ln -s bun /opt/bun/bin/bunx
+RUN cd /opt/harness-core; export PATH=/opt/bun/bin:$PATH; \
     for try in 1 2 3; do npm ci --no-audit --no-fund --cache /tmp/npm-cache && break; [ "$try" != 3 ]; done; \
     rm -rf /tmp/npm-cache; \
-    mkdir bin; ln -s ../node_modules/.bin/claude ../node_modules/.bin/codex bin/; \
+    mkdir bin; ln -s ../node_modules/.bin/claude ../node_modules/.bin/codex ../node_modules/.bin/omp bin/; \
+    ln -s /opt/bun/bin/bun bin/bun; \
     for alias in node_modules/claude-code-* node_modules/codex-*; do \
       name=$(basename "$alias"); tool=${name%%-[0-9]*}; \
       case "$tool" in claude-code) target=bin/claude.exe;; codex) target=bin/codex.js;; esac; \
@@ -186,14 +194,9 @@ RUN version=$(node -p "require('/opt/harness-full/package-lock.json').packages['
     unzip -q /tmp/junie.zip -d "$home/versions/$version"; rm /tmp/junie.zip; \
     chmod -R a+rX,u+w /opt/junie-home; chmod -R a+x "$home/versions/$version"; \
     ln -s "$home/versions/$version" "$home/current"
-ARG BUN_LINUX_X64_URL
-ARG BUN_LINUX_X64_SHA256
-RUN fetch "$BUN_LINUX_X64_URL" "$BUN_LINUX_X64_SHA256" /tmp/bun.zip; \
-    unzip -q /tmp/bun.zip -d /tmp/bun; install -D -m 755 /tmp/bun/*/bun /opt/bun/bin/bun; rm -rf /tmp/bun*; \
-    ln -s bun /opt/bun/bin/bunx
-# Other postinstalls also write under that HOME (bun, node-gyp and opencode
+# Other postinstalls also write under that HOME (node-gyp and opencode
 # caches); only Junie's files stay.
-RUN cd /opt/harness-full; export PATH=/opt/bun/bin:$PATH; \
+RUN cd /opt/harness-full; \
     for try in 1 2 3; do HOME=/opt/junie-home npm ci --no-audit --no-fund --cache /tmp/npm-cache && break; \
       [ "$try" != 3 ]; done; \
     rm -rf /tmp/npm-cache; \
@@ -202,8 +205,8 @@ RUN cd /opt/harness-full; export PATH=/opt/bun/bin:$PATH; \
 # Junie's shim reads its versions from $JUNIE_DATA, else from $HOME, which a
 # sandbox replaces, so the wrapper names the pinned install.
 RUN cd /opt/harness-full; mkdir bin; \
-    for tool in gemini opencode copilot cn crush amp omp; do ln -s "../node_modules/.bin/$tool" bin/; done; \
-    ln -s ../node_modules/cline/bin/cline bin/cline; ln -s /opt/bun/bin/bun bin/bun; \
+    for tool in gemini opencode copilot cn crush amp; do ln -s "../node_modules/.bin/$tool" bin/; done; \
+    ln -s ../node_modules/cline/bin/cline bin/cline; \
     printf '#!/bin/sh\nexport JUNIE_DATA="${JUNIE_DATA:-/opt/junie-home/.local/share/junie}"\nexec /opt/junie-home/.local/bin/junie "$@"\n' \
       > bin/junie; chmod 755 bin/junie
 ARG GOOSE_LINUX_X64_URL
@@ -260,6 +263,7 @@ COPY --from=wheelhouse /opt/wheelhouse /opt/wheelhouse
 FROM cells-pre AS core-pre
 COPY --from=harness-core /opt/harness-core /opt/harness-core
 COPY --from=harness-core /opt/cursor-agent /opt/cursor-agent
+COPY --from=harness-core /opt/bun /opt/bun
 
 FROM core-pre AS core
 COPY --chmod=755 tests/deploy/docker/entry.sh /usr/local/bin/deploy-entry
@@ -268,7 +272,6 @@ COPY --from=wheelhouse /opt/wheelhouse /opt/wheelhouse
 FROM core-pre AS full-pre
 COPY --from=harness-full /opt/harness-full /opt/harness-full
 COPY --from=harness-full /opt/junie-home /opt/junie-home
-COPY --from=harness-full /opt/bun /opt/bun
 COPY --from=harness-full /opt/goose /opt/goose
 COPY --from=harness-full /opt/aider /opt/aider
 COPY --from=harness-full /opt/agent-sdk-py /opt/agent-sdk-py
