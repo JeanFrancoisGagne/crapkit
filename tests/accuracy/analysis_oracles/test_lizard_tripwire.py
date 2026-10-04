@@ -21,8 +21,11 @@ long_name):
   upstream has made redundant shows up here.
 - A language no patch names excuses nothing.
 
-Push reads the probe files. The nightly stock-language corpus check went with
-the last stock reader (Swift).
+Push reads the probe files, less the pending grammar probes (oracles/
+grammar_probes.py): stock lizard reads .cs, .kt, .kts, .rb, .php, .scala and
+.lua, which crapkit does not admit yet, so each of their functions would be a
+row only one side lists. The nightly stock-language corpus check went with the
+last stock reader (Swift).
 """
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ import sys
 import pytest
 
 from accuracy.analysis_oracles import analysis_tables
+from accuracy.analysis_oracles.oracles import grammar_probes
 
 pytestmark = pytest.mark.process
 
@@ -273,7 +277,7 @@ def test_a_row_only_crapkit_lists_reads_the_stock_span_that_holds_it():
 @pytest.fixture(scope="module")
 def probe_differences(oracle, probe_inventory):
     oracle("lizard")
-    return compare(analysis_tables.probe_files(), probe_inventory)
+    return compare(grammar_probes.admitted(analysis_tables.probe_files()), probe_inventory)
 
 
 def test_every_probe_difference_is_excused(probe_differences):

@@ -1,0 +1,140 @@
+id	file	function	metric	expected	lizard	source	gap
+equivalence-straight	equivalence.rb	straight	start	3		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+equivalence-straight	equivalence.rb	straight	end	6		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+equivalence-straight	equivalence.rb	straight	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-straight	equivalence.rb	straight	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-straight	equivalence.rb	straight	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-straight	equivalence.rb	straight	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+equivalence-four_deep	equivalence.rb	four_deep	start	8		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+equivalence-four_deep	equivalence.rb	four_deep	end	19		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+equivalence-four_deep	equivalence.rb	four_deep	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-four_deep	equivalence.rb	four_deep	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-four_deep	equivalence.rb	four_deep	cognitive	10		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-four_deep	equivalence.rb	four_deep	nesting	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+equivalence-nested_loops	equivalence.rb	nested_loops	start	21		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+equivalence-nested_loops	equivalence.rb	nested_loops	end	31		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+equivalence-nested_loops	equivalence.rb	nested_loops	ccn_std	4	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-nested_loops	equivalence.rb	nested_loops	ccn_mod	4		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-nested_loops	equivalence.rb	nested_loops	cognitive	6		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-nested_loops	equivalence.rb	nested_loops	nesting	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+equivalence-flat_seven	equivalence.rb	flat_seven	start	33		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+equivalence-flat_seven	equivalence.rb	flat_seven	end	43		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+equivalence-flat_seven	equivalence.rb	flat_seven	ccn_std	8	8	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-flat_seven	equivalence.rb	flat_seven	ccn_mod	8		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-flat_seven	equivalence.rb	flat_seven	cognitive	7		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-flat_seven	equivalence.rb	flat_seven	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_end_blocks-deep	gap_end_blocks.rb	deep	start	4		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_end_blocks-deep	gap_end_blocks.rb	deep	end	15		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_end_blocks-deep	gap_end_blocks.rb	deep	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_end_blocks-deep	gap_end_blocks.rb	deep	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_end_blocks-deep	gap_end_blocks.rb	deep	cognitive	10		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_end_blocks-deep	gap_end_blocks.rb	deep	nesting	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_end_blocks-mixed	gap_end_blocks.rb	mixed	start	17		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_end_blocks-mixed	gap_end_blocks.rb	mixed	end	30	28	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-END-EARLY
+gap_end_blocks-mixed	gap_end_blocks.rb	mixed	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_end_blocks-mixed	gap_end_blocks.rb	mixed	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_end_blocks-mixed	gap_end_blocks.rb	mixed	cognitive	6		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_end_blocks-mixed	gap_end_blocks.rb	mixed	nesting	2	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	LZ-RB-END-BLOCKS
+gap_endless_class-sign	gap_endless_class.rb	sign	start	5		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_endless_class-sign	gap_endless_class.rb	sign	end	5	10	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-ENDLESS-CLASS
+gap_endless_class-sign	gap_endless_class.rb	sign	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_endless_class-sign	gap_endless_class.rb	sign	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_endless_class-sign	gap_endless_class.rb	sign	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_endless_class-sign	gap_endless_class.rb	sign	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_endless_class-after	gap_endless_class.rb	after	start	7		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_endless_class-after	gap_endless_class.rb	after	end	9		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_endless_class-after	gap_endless_class.rb	after	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_endless_class-after	gap_endless_class.rb	after	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_endless_class-after	gap_endless_class.rb	after	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_endless_class-after	gap_endless_class.rb	after	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_endless_top-sign	gap_endless_top.rb	sign	start	3		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_endless_top-sign	gap_endless_top.rb	sign	end	3		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_endless_top-sign	gap_endless_top.rb	sign	ccn_std	2	missing	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-ENDLESS-TOP
+gap_endless_top-sign	gap_endless_top.rb	sign	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_endless_top-sign	gap_endless_top.rb	sign	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_endless_top-sign	gap_endless_top.rb	sign	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gaps_shapes-negated	gaps_shapes.rb	negated	start	5		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gaps_shapes-negated	gaps_shapes.rb	negated	end	14		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gaps_shapes-negated	gaps_shapes.rb	negated	ccn_std	3	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-UNLESS
+gaps_shapes-negated	gaps_shapes.rb	negated	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gaps_shapes-negated	gaps_shapes.rb	negated	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gaps_shapes-negated	gaps_shapes.rb	negated	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	start	16		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	end	21	19	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-END-EARLY
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gaps_shapes-matched	gaps_shapes.rb	matched	start	23		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gaps_shapes-matched	gaps_shapes.rb	matched	end	29		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gaps_shapes-matched	gaps_shapes.rb	matched	ccn_std	3	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-CASE-IN
+gaps_shapes-matched	gaps_shapes.rb	matched	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gaps_shapes-matched	gaps_shapes.rb	matched	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gaps_shapes-matched	gaps_shapes.rb	matched	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gaps_shapes-trailing	gaps_shapes.rb	trailing	start	31		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gaps_shapes-trailing	gaps_shapes.rb	trailing	end	36		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gaps_shapes-trailing	gaps_shapes.rb	trailing	ccn_std	5	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-UNLESS
+gaps_shapes-trailing	gaps_shapes.rb	trailing	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gaps_shapes-trailing	gaps_shapes.rb	trailing	cognitive	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gaps_shapes-trailing	gaps_shapes.rb	trailing	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-if_only	kinds.rb	if_only	start	5		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-if_only	kinds.rb	if_only	end	10		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-if_only	kinds.rb	if_only	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-if_only	kinds.rb	if_only	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-if_only	kinds.rb	if_only	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-if_only	kinds.rb	if_only	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-else_if	kinds.rb	else_if	start	12		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-else_if	kinds.rb	else_if	end	20		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-else_if	kinds.rb	else_if	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-else_if	kinds.rb	else_if	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-else_if	kinds.rb	else_if	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-else_if	kinds.rb	else_if	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-loops	kinds.rb	loops	start	22		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-loops	kinds.rb	loops	end	31		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-loops	kinds.rb	loops	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-loops	kinds.rb	loops	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-loops	kinds.rb	loops	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-loops	kinds.rb	loops	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-cases	kinds.rb	cases	start	33		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-cases	kinds.rb	cases	end	39	38	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-END-EARLY
+kinds-cases	kinds.rb	cases	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-cases	kinds.rb	cases	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-cases	kinds.rb	cases	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-cases	kinds.rb	cases	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-logic	kinds.rb	logic	start	41		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-logic	kinds.rb	logic	end	43		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-logic	kinds.rb	logic	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-logic	kinds.rb	logic	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-logic	kinds.rb	logic	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-logic	kinds.rb	logic	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-words	kinds.rb	words	start	45		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-words	kinds.rb	words	end	47		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-words	kinds.rb	words	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-words	kinds.rb	words	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-words	kinds.rb	words	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-words	kinds.rb	words	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-ternary	kinds.rb	ternary	start	49		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-ternary	kinds.rb	ternary	end	51		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-ternary	kinds.rb	ternary	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-ternary	kinds.rb	ternary	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-ternary	kinds.rb	ternary	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-ternary	kinds.rb	ternary	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-rescues	kinds.rb	rescues	start	53		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-rescues	kinds.rb	rescues	end	59		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-rescues	kinds.rb	rescues	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-rescues	kinds.rb	rescues	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-rescues	kinds.rb	rescues	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-rescues	kinds.rb	rescues	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-modifiers	kinds.rb	modifiers	start	61		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-modifiers	kinds.rb	modifiers	end	65		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-modifiers	kinds.rb	modifiers	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-modifiers	kinds.rb	modifiers	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-modifiers	kinds.rb	modifiers	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-modifiers	kinds.rb	modifiers	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-build	kinds.rb	build	start	67		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+kinds-build	kinds.rb	build	end	69		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-build	kinds.rb	build	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-build	kinds.rb	build	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-build	kinds.rb	build	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-build	kinds.rb	build	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_endless_top-sign	gap_endless_top.rb	sign	rows	1	0	Ruby reference, doc/syntax/methods.rdoc: the functions the file declares under this name	LZ-RB-ENDLESS-TOP
