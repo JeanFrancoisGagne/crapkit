@@ -291,3 +291,147 @@ def test_a_relative_path_entry_is_read_from_the_lanes_cwd(tmp_path, cmd_env):
                                                    ("NoDefaultCurrentDirectoryInExePath", "1"))))
 
     assert spec.resolve("runcov", windows=True) == str(repo / "web" / "bin" / "runcov.BAT")
+
+
+# --- the lane lint: what config load refuses in a lane's command ----------------
+#
+# One table from (parser, full_suite, command, dialect, the lane directory's
+# pytest testpaths) to findings. The dialect is named per row, so both readings
+# run on every CI leg. Each refusal is spelled out in full here: the sentences
+# are the ones config load raised before the lint moved, byte for byte.
+
+_QUOTE_HINT = " (cmd.exe does not treat ' as a quote: write the value in double quotes)"
+
+
+def _narrows(tok: str, hint: str = "") -> tuple[str, str]:
+    return ("fail",
+            f"lane 'py': positional argument '{tok}' narrows a full-suite coverage run; "
+            f"drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), "
+            f"or set full_suite = false deliberately{hint}; a suite whose "
+            f"testpaths cannot be collected in one process needs one lane per testpath, "
+            f"each with full_suite = false and its own artifact")
+
+
+def _filters(tok: str) -> tuple[str, str]:
+    return ("fail",
+            f"lane 'py': file filter '{tok}' combined with --coverage silently narrows "
+            f"the coverage include set; drop the filter or use a dedicated config")
+
+
+def _cannot_split(step: str) -> tuple[str, str]:
+    return ("warn",
+            f"lane 'py': sh cannot split the script in `{step}`, since a quote or an escape in it "
+            "never closes, so crapkit reads nothing inside it: the full-suite guard, the pytest-cov "
+            "probe and the coverage data-file check all pass it unjudged; fix its quoting")
+
+
+SH, CMD = False, True
+LINT_TABLE = [
+    # (parser, full_suite, command, dialect, testpaths, findings)
+    ("coveragepy", True, "python -m pytest tests/unit --cov=app", SH, None, [_narrows("tests/unit")]),
+    ("coveragepy", True, "python -m pytest --cov=app", SH, None, []),
+    ("coveragepy", True, "pytest --cov=app -n 8", SH, None, []),
+    ("coveragepy", True, "pytest --cov=app -n8", SH, None, []),
+    ("coveragepy", True, "pytest --cov=app --numprocesses=8", SH, None, []),
+    ("coveragepy", True, "pytest tests --cov=app", SH, ["tests"], []),
+    ("coveragepy", True, "pytest ./tests/ --cov=app", SH, ["tests"], []),
+    ("coveragepy", True, "pytest tests --cov=app", SH, ["tests", "integration"], [_narrows("tests")]),
+    ("coveragepy", True, "pytest tests extra --cov=app", SH, ["tests"], [_narrows("extra")]),
+    ("coveragepy", True, "pytest --cov=app && pytest tests/e2e --cov-append", SH, None,
+     [_narrows("tests/e2e")]),
+    ("coveragepy", True, "pytest --cov=app & pytest tests/e2e --cov-append", CMD, None,
+     [_narrows("tests/e2e")]),
+    ("coveragepy", True, "bash -c 'pytest tests/unit --cov=app'", SH, None, [_narrows("tests/unit")]),
+    ("coveragepy", True, "bash -c \"pytest 'tests --cov=app\"", SH, None,
+     [_cannot_split("bash -c \"pytest 'tests --cov=app\"")]),
+    ("coveragepy", True, "pytest --cov -m 'not live'", SH, None, []),
+    ("coveragepy", True, "pytest --cov -m 'not live'", CMD, None, [_narrows("live'", _QUOTE_HINT)]),
+    ("coveragepy", False, "python -m pytest tests/unit --cov=app", SH, None, []),
+    ("coveragepy", False, "python -m pytest tests/unit --cov=app", CMD, ["tests"], []),
+    ("istanbul", True, "npx vitest run --coverage src/a.test.ts", SH, None, [_filters("src/a.test.ts")]),
+    ("istanbul", True, "npx vitest run --coverage src/a.test.ts", CMD, None, [_filters("src/a.test.ts")]),
+    ("istanbul", True, "npx vitest run --coverage --config x.ts", SH, None, []),
+    ("istanbul", True, "npx vitest run src/a.test.ts", SH, None, []),
+    ("istanbul", False, "npm run build && npx vitest run --coverage src/a.ts", SH, None,
+     [_filters("src/a.ts")]),
+    ("istanbul", True, "node scripts/run-vitest.mjs run --coverage src/a.test.ts", SH, None,
+     [_filters("src/a.test.ts")]),
+    ("istanbul", True, "pytest tests/unit --cov=app", SH, None, []),
+]
+
+
+def _lint_lane(parser: str, full_suite: bool, command: str) -> Lane:
+    return Lane(name="py", command=command, artifact="cov.json", parser=parser,
+                scopes=("src",), full_suite=full_suite)
+
+
+@pytest.mark.parametrize("parser, full_suite, command, cmd, testpaths, findings", LINT_TABLE)
+def test_the_lane_lint_answers_findings(tmp_path, parser, full_suite, command, cmd, testpaths,
+                                        findings):
+    from crapkit.lane_command import LaneLint, lint
+    if testpaths is not None:
+        (tmp_path / "pytest.ini").write_text(f"[pytest]\ntestpaths = {' '.join(testpaths)}\n",
+                                             encoding="utf-8")
+
+    found = lint(_lint_lane(parser, full_suite, command), tmp_path, cmd=cmd)
+
+    assert found == tuple(LaneLint("py", severity, message) for severity, message in findings)
+
+
+def test_without_a_root_a_positional_is_judged_from_the_command_alone(tmp_path):
+    from crapkit.lane_command import lint
+    (tmp_path / "pytest.ini").write_text("[pytest]\ntestpaths = tests\n", encoding="utf-8")
+
+    found = lint(_lint_lane("coveragepy", True, "pytest tests --cov=app"), None, cmd=SH)
+
+    assert [(f.severity, f.message) for f in found] == [_narrows("tests")]
+
+
+def test_the_lint_reads_the_testpaths_where_the_lane_runs(tmp_path):
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend" / "pytest.ini").write_text("[pytest]\ntestpaths = tests\n",
+                                                     encoding="utf-8")
+    from crapkit.lane_command import lint
+
+    at_root = lint(_lint_lane("coveragepy", True, "pytest tests --cov=app"), tmp_path, cmd=SH)
+    in_backend = lint(_lint_lane("coveragepy", True, "pytest tests --cov=app")._replace(cwd="backend"),
+                      tmp_path, cmd=SH)
+
+    assert [f.severity for f in at_root] == ["fail"]
+    assert in_backend == ()
+
+
+def test_the_lint_warns_in_doctor_s_own_words(monkeypatch):
+    """lanes-visible-10 hands doctor the lint's findings; until then doctor
+    words the unsplittable payload itself, and the two have to agree."""
+    from crapkit import config
+    from crapkit.doctor import unreadable_payloads
+    from crapkit.lane_command import lint
+    monkeypatch.setattr(config, "SHELL_IS_CMD", False)
+    lane = _lint_lane("coveragepy", True, "bash -c \"pytest 'tests --cov=app\"")
+
+    assert [f.message for f in lint(lane, None, cmd=SH)] == \
+        [finding.text for finding in unreadable_payloads([lane])]
+
+
+def test_the_refusal_sentences_live_in_lane_command_alone():
+    src = Path(__file__).resolve().parents[2] / "src"
+    holders = {phrase: sorted(path.relative_to(src).as_posix() for path in src.rglob("*.py")
+                              if phrase in path.read_text(encoding="utf-8"))
+               for phrase in ("narrows a full-suite coverage run", "silently narrows")}
+
+    assert holders == {"narrows a full-suite coverage run": ["crapkit/lane_command.py"],
+                       "silently narrows": ["crapkit/lane_command.py"]}
+
+
+@pytest.mark.parametrize("module", ["crapkit.lane_command", "crapkit.config"])
+def test_each_module_imports_first_in_a_fresh_interpreter(module):
+    import subprocess
+    import sys
+
+    from hang_guard import HANG_SECONDS
+
+    done = subprocess.run([sys.executable, "-c", f"import {module}"], capture_output=True,
+                          text=True, timeout=HANG_SECONDS)
+
+    assert done.returncode == 0, done.stderr

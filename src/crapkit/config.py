@@ -1,6 +1,7 @@
 """crapkit.toml parsing. Text in, Config out; every rejection is a ConfigError (exit 3).
 
-Pure, with two exceptions, both only given a `root`. The full-suite guard reads
+Pure, with two exceptions, both only given a `root`. The lane lint
+(lane_command.lint, whose first fail finding a lane's load raises) reads
 pytest's own configuration in a lane's working directory, and only when the
 lane's pytest command carries a positional to judge against `testpaths`. And
 every path-valued key is read by repopath's declared entry (_PATH_KEYS), which
@@ -19,9 +20,9 @@ from .errors import ConfigError
 from .invocation import quoted_path
 from .config_contract import admit, enum_values
 from . import lane_command
-# shell_words and shell_segments are read through this module by callers that
-# predate lane_command's tokenizer.
-from .lane_command import Step, command_steps, shell_segments, shell_words  # noqa: F401
+# shell_words, shell_segments and the lint's source suffixes are read through
+# this module by callers that predate lane_command's tokenizer and lint.
+from .lane_command import _SOURCE_SUFFIXES, shell_segments, shell_words  # noqa: F401
 from .repopath import Refused, declared, disk_spelling, file_separators
 from .repotext import plain_utf8
 
@@ -32,11 +33,6 @@ from .repotext import plain_utf8
 SUPPORTED_LANGUAGES = frozenset(enum_values("scope", "languages"))
 SUPPORTED_PARSERS = frozenset(enum_values("lane", "parser"))
 DEFAULT_TARGET = 6
-
-# Only what a vitest command line can carry: this tuple guards istanbul lane
-# commands against a positional file filter, and no .swift or .go path appears
-# in one.
-_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".py")
 
 
 class Scope(NamedTuple):
@@ -74,73 +70,10 @@ class Lane(NamedTuple):
     inputs: tuple[str, ...] = ()
 
 
-# pytest options that read the NEXT token as their value. `-n 8` is eight
-# workers, not a test path, and refusing it sent two reporters (#19, #22) down a
-# dead end whose only exit was the attached form. Attached values (`-n8`,
-# `--numprocesses=8`) carry their own value and appear nowhere in this set.
-_PYTEST_VALUE_FLAGS = frozenset({
-    "-c", "-k", "-m", "-n", "-o", "-p", "-r", "-W",
-    "--basetemp", "--confcutdir", "--cov", "--cov-config", "--cov-context",
-    "--cov-report", "--deselect", "--dist", "--durations", "--ignore",
-    "--ignore-glob", "--import-mode", "--junitxml", "--log-file", "--maxfail",
-    "--numprocesses", "--rootdir", "--timeout",
-})
-
-
 # Lane commands run under shell=True: sh on POSIX, cmd.exe on Windows. The one
 # flag every reader of a lane command asks; lane_command reads the line in the
 # dialect it names, and admin and verifying say which shell runs the lane.
 SHELL_IS_CMD = os.name == "nt"
-
-
-def _quote_hint(step: Step) -> str:
-    """The usual reason a Windows lane trips the guard: a value in single
-    quotes, which cmd.exe hands the runner one word per space. Only a step
-    cmd.exe read keeps a ' in its words: a `bash -c` payload is read with sh's
-    quotes, and telling its author to switch to double quotes sent a lane past
-    the guard."""
-    if step.cmd and any("'" in word for word in step.words):
-        return " (cmd.exe does not treat ' as a quote: write the value in double quotes)"
-    return ""
-
-
-def _looks_like_a_test_path(tok: str) -> bool:
-    """The shapes a pytest positional actually takes: a path or a node id."""
-    return "/" in tok or "\\" in tok or "::" in tok or tok.endswith(".py")
-
-
-def _consumes_next(flag: str, following: str) -> bool:
-    """Does `flag` read `following` as its value rather than leave it positional?"""
-    if "=" in flag:
-        return False  # --cov-report=json:x.json already holds its value
-    if flag in _PYTEST_VALUE_FLAGS:
-        return True
-    # An unknown plugin flag takes its value the same way, so a bare word after
-    # one belongs to it. A path is the one token that outranks the guess.
-    return not _looks_like_a_test_path(following)
-
-
-def _flag_value_positions(tokens: list[str]) -> set[int]:
-    """Indexes of the tokens a flag in front of them swallows."""
-    return {i + 1 for i, tok in enumerate(tokens[:-1])
-            if tok.startswith("-") and _consumes_next(tok, tokens[i + 1])}
-
-
-def _tokens_after_pytest(tokens: list[str]) -> list[str]:
-    """What pytest itself parses: everything past the `pytest` token, or nothing
-    when the word only appears inside another token (`tox -e pytest-lane`)."""
-    for i, tok in enumerate(tokens):
-        if tok.endswith("pytest"):
-            return tokens[i + 1:]
-    return []
-
-
-def _narrowing_arguments(tokens: list[str]) -> list[str]:
-    """The positionals left once flags and their values are accounted for. A
-    `key=value` token is never one: it is an ini override or an attached value."""
-    values = _flag_value_positions(tokens)
-    return [tok for i, tok in enumerate(tokens)
-            if i not in values and not tok.startswith("-") and "=" not in tok]
 
 
 # Where pytest keeps `testpaths`, in the order pytest picks its inifile, as
@@ -242,117 +175,6 @@ def _as_testpath(token: str, base: Path | None = None) -> str:
         spelled = spelled[2:]
     spelled = spelled.rstrip("/")
     return disk_spelling(base, spelled) if base is not None and spelled else spelled
-
-
-def _declared_testpaths(positionals: list[str], lane_dir: Path | None) -> set[str]:
-    """The configured `testpaths` entries in the guard's spelling, or an empty
-    set when there is nothing to judge. pytest's files are opened only when
-    there is a positional to judge and a directory to read them in, so the
-    common lane costs a read-only command no file read."""
-    if not positionals or lane_dir is None:
-        return set()
-    return {_as_testpath(path, lane_dir) for path in pytest_testpaths_at(lane_dir)}
-
-
-def _outside_testpaths(positionals: list[str], lane_dir: Path | None) -> list[str]:
-    """The positionals that narrow the run: all of them, unless together they
-    name every configured `testpaths` entry, in which case the entries drop out
-    and only the extras are left. `pytest tests` under `testpaths = ["tests"]`
-    collects exactly what a bare `pytest` collects, and refusing it sent a
-    maintainer to `full_suite = false` on a lane that runs the whole suite;
-    `pytest tests` under `testpaths = ["tests", "integration"]` collects half
-    of what a bare `pytest` does, which is the narrowing this guard exists to
-    refuse, so one entry of several is not enough."""
-    declared = _declared_testpaths(positionals, lane_dir)
-    if not declared <= {_as_testpath(tok, lane_dir) for tok in positionals}:
-        return positionals
-    # An empty `declared` is a subset of anything and drops nothing below.
-    return [tok for tok in positionals if _as_testpath(tok, lane_dir) not in declared]
-
-
-def _validate_coveragepy_command(name: str, command: str, lane_dir: Path | None = None) -> None:
-    # Subset coverage under a suite with cross-file pollution is run-order-dependent;
-    # a full-suite lane refuses positional narrowing. Scoped suites opt out with
-    # full_suite = false, an explicit and reviewable decision. Every chained
-    # step is read, a `bash -c` payload's included: a second pytest run
-    # narrows just as much as the first.
-    for step in command_steps(command).steps:
-        _refuse_pytest_narrowing(name, step, lane_dir)
-
-
-def _refuse_pytest_narrowing(name: str, step: Step, lane_dir: Path | None = None) -> None:
-    """One command's argv. A segment that runs no pytest has nothing to narrow,
-    and a positional equal to a configured testpaths entry narrows nothing.
-
-    Two exits, not one. A scoped suite opts out with `full_suite = false`. A
-    suite that cannot collect all its testpaths in one process has no full-suite
-    command to write at all, and taking the opt-out on a single narrowed lane
-    leaves its other testpaths unmeasured with nothing saying so, which is why
-    the message names the multi-lane pattern rather than only the flag.
-    """
-    positionals = _narrowing_arguments(_tokens_after_pytest(list(step.words)))
-    for tok in _outside_testpaths(positionals, lane_dir):
-        raise ConfigError(
-            f"lane {name!r}: positional argument '{tok}' narrows a full-suite coverage run; "
-            f"drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), "
-            f"or set full_suite = false deliberately{_quote_hint(step)}; a suite whose "
-            f"testpaths cannot be collected in one process needs one lane per testpath, "
-            f"each with full_suite = false and its own artifact")
-
-
-def _asks_for_coverage(tokens: list[str]) -> bool:
-    return any(t == "--coverage" or t.startswith("--coverage") for t in tokens)
-
-
-def _first_filter_position(tokens: list[str]) -> int:
-    # Only tokens after the test runner's `run` subcommand can be positional file
-    # filters; the runner script path itself (node scripts/run-vitest.mjs ...) is not.
-    return tokens.index("run") + 1 if "run" in tokens else 0
-
-
-# vitest options that read the NEXT token as their value. A source path after one
-# of these is that value — the config file, an exclude glob, a reporter module —
-# not a positional filter. Unlike the pytest guard this list is the whole licence:
-# a filter here has to end in a source suffix already, so guessing that an unknown
-# flag swallows one would retire the check instead of sharpening it.
-_VITEST_VALUE_FLAGS = frozenset({
-    "-c", "-t", "--config", "--coverage.exclude", "--coverage.extension",
-    "--coverage.include", "--coverage.provider", "--coverage.reporter",
-    "--coverage.reportsDirectory", "--diff", "--dir", "--environment",
-    "--exclude", "--globalSetup", "--outputFile", "--pool", "--project",
-    "--reporter", "--root", "--setupFiles", "--shard", "--snapshotEnvironment",
-    "--testNamePattern", "--typecheck.tsconfig", "--workspace",
-})
-
-
-def _is_file_filter(tok: str, preceding: str) -> bool:
-    if tok.startswith("-"):
-        return False  # a flag (e.g. --coverage.exclude=**/*.test.ts) is never a positional filter
-    if preceding in _VITEST_VALUE_FLAGS:
-        return False
-    return tok.endswith(_SOURCE_SUFFIXES)
-
-
-def _validate_istanbul_command(name: str, command: str) -> None:
-    # The measured vitest trap: any file filter passed beside --coverage silently
-    # narrows the coverage include set. A lane command is fixed configuration, so
-    # the combination is a config error, not a runtime surprise. Each chained
-    # step is its own argv: a script path in a post-run step is that step's,
-    # and a vitest run after `npm run build`, or inside `sh -c`, is still a
-    # vitest run.
-    for step in command_steps(command).steps:
-        _refuse_istanbul_filter(name, list(step.words))
-
-
-def _refuse_istanbul_filter(name: str, tokens: list[str]) -> None:
-    """One command's argv. A segment that asks for no coverage narrows none."""
-    if not _asks_for_coverage(tokens):
-        return
-    for i in range(_first_filter_position(tokens), len(tokens)):
-        if _is_file_filter(tokens[i], tokens[i - 1]):
-            raise ConfigError(
-                f"lane {name!r}: file filter '{tokens[i]}' combined with --coverage silently narrows "
-                f"the coverage include set; drop the filter or use a dedicated config")
 
 
 class Config(NamedTuple):
@@ -515,22 +337,6 @@ def _expanded(command: str) -> str:
     return lane_command.expand_launchers(command)
 
 
-def _validate_lane_command(parser: str, full_suite: bool, name: str, command: str,
-                           lane_dir: Path | None = None) -> None:
-    if parser == "istanbul":
-        _validate_istanbul_command(name, command)
-    if parser == "coveragepy" and full_suite:
-        _validate_coveragepy_command(name, command, lane_dir)
-
-
-def _lane_dir(root: str | os.PathLike | None, cwd: str) -> Path | None:
-    """Where the lane's command runs, which is where pytest picks its inifile;
-    None without a root, and then no file is read."""
-    if root is None:
-        return None
-    return Path(root) / cwd if cwd else Path(root)
-
-
 # What Windows refuses in a file name: these characters, the control
 # characters, the device names below (with or without an extension), and a
 # name that ends in a dot or a space. A lane's name is part of the file names
@@ -588,15 +394,14 @@ def _parse_lane(row: dict, scope_names: set, root: str | os.PathLike | None = No
         raise ConfigError(f"lane {row.get('name')!r} references undeclared scope(s) {sorted(unknown_scopes)}")
     full_suite = row.get("full_suite", True)
     cwd = _path("lane.cwd", row.get("cwd", ""))
-    command = _expanded(row["command"])
-    _validate_lane_command(parser, full_suite, row.get("name", "?"), command,
-                           _lane_dir(root, cwd))
-    return Lane(name=row["name"], command=command,
+    lane = Lane(name=row["name"], command=_expanded(row["command"]), artifact="",
+                parser=parser, scopes=lane_scopes, cwd=cwd, full_suite=full_suite)
+    _refuse_lint(lane, root)
+    return lane._replace(
                 artifact=_lane_output(row.get("name"), "artifact", row["artifact"]),
-                parser=parser, scopes=lane_scopes,
-                cwd=cwd, path_prefix=_path("lane.path_prefix", row.get("path_prefix", ""), root),
+                path_prefix=_path("lane.path_prefix", row.get("path_prefix", ""), root),
                 env=tuple(sorted(row.get("env", {}).items())),
-                full_suite=full_suite, container_ok=row.get("container_ok", False),
+                container_ok=row.get("container_ok", False),
                 results_artifact=_lane_output(row.get("name"), "results_artifact",
                                               row.get("results_artifact", "")),
                 timeout_seconds=row.get("timeout_seconds", 0),
@@ -604,6 +409,13 @@ def _parse_lane(row: dict, scope_names: set, root: str | os.PathLike | None = No
                 retries=row.get("retries", 0),
                 retest_command=_expanded(row.get("retest_command", "")),
                 inputs=_lane_inputs(row, root))
+
+
+def _refuse_lint(lane: Lane, root: str | os.PathLike | None) -> None:
+    """Refuse the lane with the lint's first fail finding; a warn loads."""
+    for finding in lane_command.lint(lane, root):
+        if finding.severity == "fail":
+            raise ConfigError(finding.message)
 
 
 def _lane_output(name, key: str, raw: str) -> str:

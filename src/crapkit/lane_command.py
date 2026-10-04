@@ -709,3 +709,228 @@ def pytest_head(command: str) -> str:
     word only when no step names pytest at all."""
     step = pytest_step(command)
     return step[0] if step else first_word(command)
+
+
+# --- the lane lint: what a lane's command must not do to its coverage run --------
+#
+# Config load raises the first fail finding as the lane's ConfigError. The lint
+# reads each step `command_steps` gives, a `bash -c` payload's included: a
+# second pytest run narrows just as much as the first, and a vitest run after
+# `npm run build` is still a vitest run.
+
+
+class LaneLint(NamedTuple):
+    """One finding about a lane's command: the lane's name, its severity and
+    the sentence that says it. A "fail" is a lane config load refuses with that
+    sentence; a "warn" is one that loads, though crapkit could not judge all of
+    it."""
+    lane: str
+    severity: str
+    message: str
+
+
+def lint(lane, root: str | os.PathLike | None, cmd: bool | None = None) -> tuple[LaneLint, ...]:
+    """Every finding about `lane`'s command, read in the dialect `cmd` names,
+    else the shell lane commands run under. `root` is the directory crapkit.toml
+    sits in: given, a positional in a pytest step is judged against the
+    `testpaths` pytest reads where the lane runs; None, from the command alone."""
+    steps = command_steps(lane.command, cmd)
+    fails = [finding for step in steps.steps for finding in _step_lint(lane, step, root)]
+    warns = [LaneLint(lane.name, "warn", _UNREADABLE_PAYLOAD.format(name=lane.name, step=step))
+             for step in steps.unreadable]
+    return tuple(fails + warns)
+
+
+def _step_lint(lane, step: Step, root: str | os.PathLike | None) -> list[LaneLint]:
+    """The findings in one step: a vitest file filter beside --coverage, or a
+    pytest positional narrowing a full-suite lane. Subset coverage under a suite
+    with cross-file pollution is run-order-dependent, so a full-suite lane
+    refuses positional narrowing; a scoped suite opts out with full_suite =
+    false, an explicit and reviewable decision."""
+    if lane.parser == "istanbul":
+        return _istanbul_filters(lane.name, list(step.words))
+    if lane.parser == "coveragepy" and lane.full_suite:
+        return _pytest_narrowing(lane.name, step, _lane_dir(root, lane.cwd))
+    return []
+
+
+# A step whose `bash -c` or `sh -c` payload sh cannot split: the lane loads,
+# and nothing inside the payload was judged. doctor.py words its WARN the same.
+_UNREADABLE_PAYLOAD = (
+    "lane {name!r}: sh cannot split the script in `{step}`, since a quote or an escape in it "
+    "never closes, so crapkit reads nothing inside it: the full-suite guard, the pytest-cov "
+    "probe and the coverage data-file check all pass it unjudged; fix its quoting"
+)
+
+
+def _lane_dir(root: str | os.PathLike | None, cwd: str) -> Path | None:
+    """Where the lane's command runs, which is where pytest picks its inifile;
+    None without a root, and then no file is read."""
+    if root is None:
+        return None
+    return Path(root) / cwd if cwd else Path(root)
+
+
+# pytest options that read the NEXT token as their value. `-n 8` is eight
+# workers, not a test path, and refusing it sent two reporters (#19, #22) down a
+# dead end whose only exit was the attached form. Attached values (`-n8`,
+# `--numprocesses=8`) carry their own value and appear nowhere in this set.
+_PYTEST_VALUE_FLAGS = frozenset({
+    "-c", "-k", "-m", "-n", "-o", "-p", "-r", "-W",
+    "--basetemp", "--confcutdir", "--cov", "--cov-config", "--cov-context",
+    "--cov-report", "--deselect", "--dist", "--durations", "--ignore",
+    "--ignore-glob", "--import-mode", "--junitxml", "--log-file", "--maxfail",
+    "--numprocesses", "--rootdir", "--timeout",
+})
+
+
+def _pytest_narrowing(name: str, step: Step, lane_dir: Path | None = None) -> list[LaneLint]:
+    """One command's argv. A segment that runs no pytest has nothing to narrow,
+    and a positional equal to a configured testpaths entry narrows nothing.
+
+    Two exits, not one. A scoped suite opts out with `full_suite = false`. A
+    suite that cannot collect all its testpaths in one process has no full-suite
+    command to write at all, and taking the opt-out on a single narrowed lane
+    leaves its other testpaths unmeasured with nothing saying so, which is why
+    the message names the multi-lane pattern rather than only the flag.
+    """
+    positionals = _narrowing_arguments(_tokens_after_pytest(list(step.words)))
+    return [LaneLint(name, "fail",
+                     f"lane {name!r}: positional argument '{tok}' narrows a full-suite coverage run; "
+                     f"drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), "
+                     f"or set full_suite = false deliberately{_quote_hint(step)}; a suite whose "
+                     f"testpaths cannot be collected in one process needs one lane per testpath, "
+                     f"each with full_suite = false and its own artifact")
+            for tok in _outside_testpaths(positionals, lane_dir)]
+
+
+def _quote_hint(step: Step) -> str:
+    """The usual reason a Windows lane trips the guard: a value in single
+    quotes, which cmd.exe hands the runner one word per space. Only a step
+    cmd.exe read keeps a ' in its words: a `bash -c` payload is read with sh's
+    quotes, and telling its author to switch to double quotes sent a lane past
+    the guard."""
+    if step.cmd and any("'" in word for word in step.words):
+        return " (cmd.exe does not treat ' as a quote: write the value in double quotes)"
+    return ""
+
+
+def _looks_like_a_test_path(tok: str) -> bool:
+    """The shapes a pytest positional actually takes: a path or a node id."""
+    return "/" in tok or "\\" in tok or "::" in tok or tok.endswith(".py")
+
+
+def _consumes_next(flag: str, following: str) -> bool:
+    """Does `flag` read `following` as its value rather than leave it positional?"""
+    if "=" in flag:
+        return False  # --cov-report=json:x.json already holds its value
+    if flag in _PYTEST_VALUE_FLAGS:
+        return True
+    # An unknown plugin flag takes its value the same way, so a bare word after
+    # one belongs to it. A path is the one token that outranks the guess.
+    return not _looks_like_a_test_path(following)
+
+
+def _flag_value_positions(tokens: list[str]) -> set[int]:
+    """Indexes of the tokens a flag in front of them swallows."""
+    return {i + 1 for i, tok in enumerate(tokens[:-1])
+            if tok.startswith("-") and _consumes_next(tok, tokens[i + 1])}
+
+
+def _tokens_after_pytest(tokens: list[str]) -> list[str]:
+    """What pytest itself parses: everything past the `pytest` token, or nothing
+    when the word only appears inside another token (`tox -e pytest-lane`)."""
+    for i, tok in enumerate(tokens):
+        if tok.endswith("pytest"):
+            return tokens[i + 1:]
+    return []
+
+
+def _narrowing_arguments(tokens: list[str]) -> list[str]:
+    """The positionals left once flags and their values are accounted for. A
+    `key=value` token is never one: it is an ini override or an attached value."""
+    values = _flag_value_positions(tokens)
+    return [tok for i, tok in enumerate(tokens)
+            if i not in values and not tok.startswith("-") and "=" not in tok]
+
+
+def _declared_testpaths(positionals: list[str], lane_dir: Path | None) -> set[str]:
+    """The configured `testpaths` entries in the guard's spelling, or an empty
+    set when there is nothing to judge. pytest's files are opened only when
+    there is a positional to judge and a directory to read them in, so the
+    common lane costs a read-only command no file read. config keeps the
+    reader, since init reads it too, and it is looked up at call time."""
+    from .config import _as_testpath, pytest_testpaths_at
+
+    if not positionals or lane_dir is None:
+        return set()
+    return {_as_testpath(path, lane_dir) for path in pytest_testpaths_at(lane_dir)}
+
+
+def _outside_testpaths(positionals: list[str], lane_dir: Path | None) -> list[str]:
+    """The positionals that narrow the run: all of them, unless together they
+    name every configured `testpaths` entry, in which case the entries drop out
+    and only the extras are left. `pytest tests` under `testpaths = ["tests"]`
+    collects exactly what a bare `pytest` collects, and refusing it sent a
+    maintainer to `full_suite = false` on a lane that runs the whole suite;
+    `pytest tests` under `testpaths = ["tests", "integration"]` collects half
+    of what a bare `pytest` does, which is the narrowing this guard exists to
+    refuse, so one entry of several is not enough."""
+    from .config import _as_testpath
+
+    declared = _declared_testpaths(positionals, lane_dir)
+    if not declared <= {_as_testpath(tok, lane_dir) for tok in positionals}:
+        return positionals
+    # An empty `declared` is a subset of anything and drops nothing below.
+    return [tok for tok in positionals if _as_testpath(tok, lane_dir) not in declared]
+
+
+# Only what a vitest command line can carry: this tuple guards istanbul lane
+# commands against a positional file filter, and no .swift or .go path appears
+# in one.
+_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".py")
+
+# vitest options that read the NEXT token as their value. A source path after one
+# of these is that value — the config file, an exclude glob, a reporter module —
+# not a positional filter. Unlike the pytest guard this list is the whole licence:
+# a filter here has to end in a source suffix already, so guessing that an unknown
+# flag swallows one would retire the check instead of sharpening it.
+_VITEST_VALUE_FLAGS = frozenset({
+    "-c", "-t", "--config", "--coverage.exclude", "--coverage.extension",
+    "--coverage.include", "--coverage.provider", "--coverage.reporter",
+    "--coverage.reportsDirectory", "--diff", "--dir", "--environment",
+    "--exclude", "--globalSetup", "--outputFile", "--pool", "--project",
+    "--reporter", "--root", "--setupFiles", "--shard", "--snapshotEnvironment",
+    "--testNamePattern", "--typecheck.tsconfig", "--workspace",
+})
+
+
+def _istanbul_filters(name: str, tokens: list[str]) -> list[LaneLint]:
+    """One command's argv. The measured vitest trap: any file filter passed
+    beside --coverage silently narrows the coverage include set. A segment that
+    asks for no coverage narrows none."""
+    if not _asks_for_coverage(tokens):
+        return []
+    return [LaneLint(name, "fail",
+                     f"lane {name!r}: file filter '{tokens[i]}' combined with --coverage silently narrows "
+                     f"the coverage include set; drop the filter or use a dedicated config")
+            for i in range(_first_filter_position(tokens), len(tokens))
+            if _is_file_filter(tokens[i], tokens[i - 1])]
+
+
+def _asks_for_coverage(tokens: list[str]) -> bool:
+    return any(t == "--coverage" or t.startswith("--coverage") for t in tokens)
+
+
+def _first_filter_position(tokens: list[str]) -> int:
+    # Only tokens after the test runner's `run` subcommand can be positional file
+    # filters; the runner script path itself (node scripts/run-vitest.mjs ...) is not.
+    return tokens.index("run") + 1 if "run" in tokens else 0
+
+
+def _is_file_filter(tok: str, preceding: str) -> bool:
+    if tok.startswith("-"):
+        return False  # a flag (e.g. --coverage.exclude=**/*.test.ts) is never a positional filter
+    if preceding in _VITEST_VALUE_FLAGS:
+        return False
+    return tok.endswith(_SOURCE_SUFFIXES)

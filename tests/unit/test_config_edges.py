@@ -9,7 +9,7 @@ Command Language 2.3, rule 10).
 """
 import pytest
 
-from crapkit import config, repopath
+from crapkit import config, lane_command, repopath
 from crapkit.config import ConfigError, load_config_text, shell_segments, shell_words
 
 INPUT = "lane 'py': inputs entry "
@@ -75,7 +75,7 @@ def test_every_spelling_of_the_coverage_flag_asks_for_coverage(flag):
 def test_every_shape_a_pytest_positional_takes_is_a_path():
     shapes = ["tests/unit", "tests\\unit", "t::x", "test_a.py"]
 
-    assert [config._looks_like_a_test_path(tok) for tok in [*shapes, "x"]] == [
+    assert [lane_command._looks_like_a_test_path(tok) for tok in [*shapes, "x"]] == [
         True, True, True, True, False]
 
 
@@ -88,7 +88,7 @@ def test_every_shape_a_pytest_positional_takes_is_a_path():
 def test_the_single_quote_hint_is_for_cmd_exe_only(monkeypatch, shell_is_cmd, command, hint):
     monkeypatch.setattr(config, "SHELL_IS_CMD", shell_is_cmd)
 
-    assert config._quote_hint(config.command_steps(command).steps[0]) == hint
+    assert lane_command._quote_hint(lane_command.command_steps(command).steps[0]) == hint
 
 
 def test_a_narrowing_refusal_under_cmd_exe_carries_the_single_quote_hint(monkeypatch):

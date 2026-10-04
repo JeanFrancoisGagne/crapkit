@@ -127,7 +127,7 @@ def test_downgrading_goes_back_one_release_and_the_deploy_cell_installs_it():
 
 # (the row, what it quotes, and the source file that prints the quote, when it quotes one)
 LOAD_REFUSALS = [
-    ("`bash -c` or `sh -c` payload", "narrows a full-suite coverage run", "src/crapkit/config.py"),
+    ("`bash -c` or `sh -c` payload", "narrows a full-suite coverage run", "src/crapkit/lane_command.py"),
     ("differ only in case", "`unit?`", None),
     ('`results_artifact` is `"."`', "Name the report file", None),
     ("upper-case extension (`src/MAIN.CPP`, `src/Tool.PY`)", "commit hook", None),
