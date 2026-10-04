@@ -121,7 +121,7 @@ SURFACES = (
 # The deploy suite (.github/workflows/deploy.yml) installs the candidate the way
 # users do, through every channel and harness it models. A release waits for a
 # green run of its release cadence at the tag commit, keyed on that commit's
-# git tree id; the published cadence
+# git tree id and the digest of the wheel and sdist it installed; the published cadence
 # then repeats the install from the real surfaces once they hold it.
 DEPLOY_WORKFLOW = "deploy.yml"
 DEPLOY_RELEASE_CADENCE = "release"
@@ -1417,19 +1417,26 @@ def _run_accuracy(step: Step, root: Path, version: str, receipt: dict) -> None:
 #
 # The deploy stage runs deploy.yml's release cadence on the tag commit through a
 # scratch branch, as the accuracy stage runs accuracy.yml. Its record in the
-# release receipt is keyed on that commit's sha and on its git tree id
-# (`git rev-parse vVERSION^{tree}`): the stage dispatches the run with that tree
-# id, and the workflow's scope job refuses a checkout whose HEAD^{tree} differs,
-# so the run's name carries the tree it tested. A tree id names the committed
-# content, so a Windows checkout that holds CRLF on disk and the runner's LF
-# checkout read one key. The record once held candidate.py's hash of the
-# working-tree bytes: the 0.8.1 Windows checkout hashed to 2d2b705b, the runner
-# to fedbb54a, and the scope job refused every run. Stage 2b checks the record's
-# sha against the receipt's head and reads the run back from GitHub. This proves
-# the suite tested the release's source, not the bytes PyPI gets: the deploy kit
-# builds its own wheel from the tree.
+# release receipt is keyed on that commit's sha, its git tree id
+# (`git rev-parse vVERSION^{tree}`) and the digest of the receipt's artifacts,
+# the wheel and sdist the candidate stage built and parked on the draft release.
+# The stage dispatches the run with the tree id, the files digest and the
+# draft's id. The workflow's scope job refuses a checkout whose HEAD^{tree}
+# differs, its fetch job downloads the draft's files and refuses them unless
+# they hash to that digest, and every cell job checks the digest again and
+# installs those files (run.py --prebuilt). So a green run named for the tree
+# and the digest installed exactly the bytes PyPI gets. A tree id names the
+# committed content, so a Windows checkout that holds CRLF on disk and the
+# runner's LF checkout read one key; the record once held candidate.py's hash of
+# the working-tree bytes, the 0.8.1 Windows checkout hashed to 2d2b705b, the
+# runner to fedbb54a, and the scope job refused every run. Stage 2b checks the
+# record against the receipt's head and artifacts and reads the run back from
+# GitHub.
 
 DEPLOY_RUN_ARG = "$(the deploy run)"
+# Stand in for dispatch inputs only the release receipt holds.
+DEPLOY_FILES_ARG = "$(the receipt's artifacts digest)"
+RELEASE_ID_ARG = "$(the candidate's draft id)"
 TREE_ARG = re.compile(r"tree=\$\(git rev-parse (\S+\^\{tree\})\)")
 # The longest release-cadence entry in tests/deploy/MAP.toml has a 100-minute
 # timeout, and every entry starts once the 5-minute scope job ends. The rest is
@@ -1437,9 +1444,21 @@ TREE_ARG = re.compile(r"tree=\$\(git rev-parse (\S+\^\{tree\})\)")
 DEPLOY_WATCH = Watched(DEPLOY_WORKFLOW, "deploy", 150 * 60)
 
 
-def deploy_title(tree: str) -> str:
-    """deploy.yml's run-name for a release dispatch: `deploy release <tree id>`."""
-    return f"deploy {DEPLOY_RELEASE_CADENCE} {tree}"
+def deploy_title(tree: str, files: str) -> str:
+    """deploy.yml's run-name for a release dispatch: `deploy release <tree id> <files digest>`."""
+    return f"deploy {DEPLOY_RELEASE_CADENCE} {tree} {files}"
+
+
+def files_digest(artifacts: dict) -> str:
+    """sha256 over the sorted `<file name> <sha256>` lines of a file name to
+    sha256 map: the deploy record's key for the receipt's artifacts, and the
+    published cadence's for the files PyPI serves (pypi_digest)."""
+    lines = NL.join(f"{name} {digest}" for name, digest in sorted(artifacts.items()))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def _record_title(record: dict) -> str:
+    return deploy_title(record["tree"], record["files"])
 
 
 def deploy_branch(version: str) -> str:
@@ -1464,18 +1483,21 @@ def _deploy_step(version: str) -> Step:
     return Step("deploy", "deploy", (
         ("git", "push", "-q", "origin", f"v{version}^{{commit}}:refs/heads/{branch}"),
         ("gh", "workflow", "run", DEPLOY_WORKFLOW, "--repo", GITHUB_REPO, "--ref", branch,
-         "-f", f"cadence={DEPLOY_RELEASE_CADENCE}", "-f", f"tree=$(git rev-parse v{version}^{{tree}})"),
+         "-f", f"cadence={DEPLOY_RELEASE_CADENCE}", "-f", f"tree=$(git rev-parse v{version}^{{tree}})",
+         "-f", f"files={DEPLOY_FILES_ARG}", "-f", f"release_id={RELEASE_ID_ARG}"),
         ("gh", "run", "rerun", DEPLOY_RUN_ARG, "--failed", "--repo", GITHUB_REPO),
         ("gh", "run", "watch", DEPLOY_RUN_ARG, "--repo", GITHUB_REPO, "--exit-status")),
         background=True,
         note="runs deploy.yml's release cadence on the tag commit through the scratch branch the "
-             "candidate stage pushed (up to 150 min), named for the commit's git tree id; its scope "
-             "job refuses a checkout whose tree differs. The branch stays: the draft names its "
-             "commit until stage 2b pushes the tag, and stage 2b deletes it. The receipt keeps the "
-             "record, keyed on the commit and the tree id. A rerun reuses a run already passed or "
+             "candidate stage pushed (up to 150 min), on the draft release's own wheel and sdist, "
+             "named for the commit's git tree id and the receipt's artifacts digest; its scope job "
+             "refuses a checkout whose tree differs, and its fetch job refuses draft files that "
+             "hash to another digest. The branch stays: the draft names its commit until stage 2b "
+             "pushes the tag, and stage 2b deletes it. The receipt keeps the record, keyed on the "
+             "commit, the tree id and the files digest. A rerun reuses a run already passed or "
              "running, and after a red or cancelled run under that key that began within 3 days "
              "reruns only its failed and cancelled jobs; an older one, or one gh refuses to rerun, "
-             "gets a new dispatch")
+             "gets a new dispatch, and a rebuild that changed the artifacts names a new run")
 
 
 def _is_tree_id(value) -> bool:
@@ -1494,8 +1516,8 @@ def _deploy_runs(head: str) -> list:
 
 
 def _record_runs(runs: list, record: dict) -> list:
-    """The release-cadence runs at the record's commit named for its tree id."""
-    wanted = (deploy_title(record["tree"]), record["sha"])
+    """The release-cadence runs at the record's commit named for its tree id and files digest."""
+    wanted = (_record_title(record), record["sha"])
     return [run for run in runs if (run.get("display_title"), run.get("head_sha")) == wanted]
 
 
@@ -1507,7 +1529,7 @@ def _run_label(run: dict) -> str:
     return f"{run.get('conclusion') or 'not finished'} {run.get('html_url', '')}".rstrip()
 
 
-def _record_problems(record, head: str, version: str) -> list:
+def _record_problems(record, head: str, version: str, artifacts) -> list:
     redo = _rerun(version, "deploy")
     if not isinstance(record, dict):
         return [f"deploy gate: the release receipt holds no deploy record; {redo}"]
@@ -1517,6 +1539,18 @@ def _record_problems(record, head: str, version: str) -> list:
                 f"{head[:12]}; {redo}"]
     if not _is_tree_id(record.get("tree")):
         return [f"deploy gate: the deploy record names no git tree id; {redo}"]
+    return _files_problems(record.get("files"), artifacts, version)
+
+
+def _files_problems(files, artifacts, version: str) -> list:
+    """The record's files digest against the receipt's artifacts: a run keyed on
+    other files, or on none, tested other bytes."""
+    if not isinstance(artifacts, dict) or not artifacts:
+        return [f"deploy gate: the release receipt holds no artifacts; {_rerun(version, 'candidate')}"]
+    wanted = files_digest(artifacts)
+    if files != wanted:
+        return [f"deploy gate: the deploy record names files {files or 'none'}, and the receipt's "
+                f"artifacts digest to {wanted}; {_rerun(version, 'deploy')}"]
     return []
 
 
@@ -1526,13 +1560,13 @@ def _run_problems(record: dict, version: str) -> list:
         return []
     seen = f" (runs by that name: {', '.join(map(_run_label, found))})" if found else ""
     return [f"deploy gate: GitHub holds no successful {DEPLOY_WORKFLOW} run named "
-            f"`{deploy_title(record['tree'])}` at {record['sha'][:12]}{seen}; "
+            f"`{_record_title(record)}` at {record['sha'][:12]}{seen}; "
             f"{_rerun(version, 'deploy')}"]
 
 
 def deploy_problems(version: str, receipt: dict) -> list:
     """Every reason the receipt's deploy record cannot vouch for this release."""
-    problems = _record_problems(receipt.get("deploy"), receipt["head"], version)
+    problems = _record_problems(receipt.get("deploy"), receipt["head"], version, receipt.get("artifacts"))
     if problems:
         return problems
     try:
@@ -1543,8 +1577,9 @@ def deploy_problems(version: str, receipt: dict) -> list:
 
 def deploy_gate(root: Path, version: str, receipt: dict, advisory: frozenset = frozenset()) -> dict | None:
     """Stage 2b's refusal beside the accuracy gate: the receipt's deploy record
-    names the release commit, and GitHub holds a green release-cadence run of
-    deploy.yml at that commit, named for the record's tree id. A tree without
+    names the release commit and the digest of the receipt's artifacts, and
+    GitHub holds a green release-cadence run of deploy.yml at that commit, named
+    for the record's tree id and that digest. A tree without
     the deploy kit is not gated. When `advisory` names "deploy", the problems
     come back instead of refusing; None when nothing is wrong."""
     if not gates_deploy(root):
@@ -1636,7 +1671,7 @@ def _dispatch_deploy(step: Step, root: Path, version: str, record: dict, runs: l
     return _dispatched(lambda: _record_runs(_deploy_runs(record["sha"]), record),
                        {old.get("id") for old in runs},
                        f"{DEPLOY_WORKFLOW} was dispatched but no run named "
-                       f"`{deploy_title(record['tree'])}` appeared at {record['sha'][:12]}; "
+                       f"`{_record_title(record)}` appeared at {record['sha'][:12]}; "
                        f"{_rerun(version, 'deploy')}")
 
 
@@ -1649,10 +1684,36 @@ def _remote_deploy(step: Step, root: Path, version: str, record: dict) -> None:
         _watch(_deploy_to_watch(step, root, version, record, runs), root, version, DEPLOY_WATCH)
 
 
+def _receipt_files(receipt: dict, version: str) -> str:
+    """The digest of the wheel and sdist the candidate stage built."""
+    artifacts = receipt.get("artifacts")
+    if not isinstance(artifacts, dict) or not artifacts:
+        raise ReleaseError(f"the release receipt holds no artifacts to run the deploy suite on; "
+                           f"{_rerun(version, 'candidate')}")
+    return files_digest(artifacts)
+
+
+def _draft_id(receipt: dict, version: str) -> str:
+    """The candidate's draft release, whose files deploy.yml's fetch job downloads."""
+    release_id = receipt.get("github_release_id")
+    if release_id is None:
+        raise ReleaseError(f"the release receipt names no draft release for deploy.yml to fetch the "
+                           f"files from; {_rerun(version, 'candidate')}")
+    return str(release_id)
+
+
+def _with_inputs(step: Step, files: str, release_id: str) -> Step:
+    """The step with the dispatch's files digest and draft id in place of their stand-ins."""
+    values = {f"files={DEPLOY_FILES_ARG}": f"files={files}", f"release_id={RELEASE_ID_ARG}": f"release_id={release_id}"}
+    return step._replace(commands=tuple(tuple(values.get(arg, arg) for arg in command) for command in step.commands))
+
+
 def _run_deploy(step: Step, root: Path, version: str, receipt: dict) -> None:
-    """Run the release cadence on the tag commit and keep the record stage 2b
-    reads, keyed on the commit and its tree id."""
-    record = {"sha": receipt["head"], "tree": deploy_key(root, version)}
+    """Run the release cadence on the draft's files at the tag commit and keep
+    the record stage 2b reads, keyed on the commit, its tree id and the files digest."""
+    record = {"sha": receipt["head"], "tree": deploy_key(root, version),
+              "files": _receipt_files(receipt, version)}
+    step = _with_inputs(step, record["files"], _draft_id(receipt, version))
     _remote_deploy(step, root, version, record)
     receipt["deploy"] = record
     deploy_gate(root, version, receipt)
@@ -1679,10 +1740,10 @@ def published_title(version: str, files: str) -> str:
     return f"deploy {DEPLOY_PUBLISHED_CADENCE} v{version} {files}"
 
 
-def pypi_digest(files: dict) -> str:
-    """sha256 over the sorted `<filename> <sha256>` lines of a version's PyPI files."""
-    lines = NL.join(f"{name} {digest}" for name, digest in sorted(files.items()))
-    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+# sha256 over the sorted `<filename> <sha256>` lines of a version's PyPI files:
+# the rule the deploy record applies to the receipt's artifacts, so a release's
+# two keys agree on the same bytes.
+pypi_digest = files_digest
 
 
 def _remote_refs(listed: str) -> dict:

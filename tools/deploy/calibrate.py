@@ -2,6 +2,7 @@
 
     python tools/deploy/calibrate.py <harness> [<harness> ...]
     python tools/deploy/calibrate.py --all
+    python tools/deploy/calibrate.py --all --prebuilt DIR
 
 Runs the calibrate-all cell in crapkit-deploy:full: each harness named (every
 calibratable one with --all) starts crapkit through the shim the way its
@@ -15,10 +16,15 @@ release in a second, networked run that never fails the command.
 calibrate.py copies each observed file to tests/deploy/profiles/observed/,
 prints every field where the observation and the profile differ, and exits 1
 when any does. Commit the observed files with the profile edits they prompt.
+
+The cell installs a candidate built from the tree, or with --prebuilt DIR the
+wheel and sdist in DIR, checked against DIR/SHA256SUMS, as run.py --prebuilt
+does: deploy.yml's release run passes the draft's files there.
 """
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import shutil
 import subprocess
@@ -121,8 +127,9 @@ def selection(keys: list[str]) -> list[str]:
     return ["-o", "junit_family=xunit1", "-m", "weekly", f"--deploy-cell={CELL}", "-k", " or ".join(keys)]
 
 
-def run_in_image(keys: list[str], online: bool, out: Path) -> int:
-    """The calibrate-all cell for `keys` in the full image; observed files land in <out>/observed."""
+def run_in_image(keys: list[str], online: bool, out: Path, prebuilt: Path | None = None) -> int:
+    """The calibrate-all cell for `keys` in the full image, on `prebuilt`'s files
+    when given; observed files land in <out>/observed."""
     sys.path.insert(0, str(HERE))
     import pins as pinsfile
     import run
@@ -131,7 +138,7 @@ def run_in_image(keys: list[str], online: bool, out: Path) -> int:
     pins = pinsfile.load()
     if not run.build(pins, IMAGE, "local", False, out).get("skipped"):
         run.hold_to_pins(pins, IMAGE, out)
-    run.export_into(out)
+    run.export_into(out, prebuilt)
     command = run.container_command(f"crapkit-deploy:{IMAGE}", out, selection(keys), online, 0)
     return subprocess.run(command).returncode
 
@@ -192,11 +199,29 @@ def parse(argv: list[str] | None, known: list[str]) -> argparse.Namespace:
     parser.add_argument("harness", nargs="*", help="profile keys (tests/deploy/profiles/<key>.toml)")
     parser.add_argument("--all", action="store_true", help="every calibratable profile")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--prebuilt", type=Path, metavar="DIR",
+                        help="install DIR's wheel and sdist, each checked against DIR/SHA256SUMS, instead of "
+                             "building the tree (run.py --prebuilt)")
     args = parser.parse_args(argv)
     unknown = sorted(set(args.harness) - set(known))
     if unknown or not (args.all or args.harness):
         parser.error(f"name harnesses from {known} or pass --all" + (f"; unknown: {unknown}" if unknown else ""))
+    problem = unusable(args.prebuilt, args.out)
+    if problem:
+        parser.error(problem)
     return args
+
+
+def unusable(prebuilt: Path | None, out: Path) -> str | None:
+    """Why --prebuilt cannot be installed: no such directory, or one inside
+    --out, which each run empties before it copies the directory."""
+    if prebuilt is None:
+        return None
+    if not prebuilt.is_dir():
+        return f"--prebuilt {prebuilt} is not a directory"
+    if prebuilt.resolve().is_relative_to(out.resolve()):
+        return f"--prebuilt {prebuilt} is inside --out {out}, which a run empties before it copies DIR"
+    return None
 
 
 def main(argv: list[str] | None = None, runner=run_in_image, root: Path = PROFILES) -> int:
@@ -205,6 +230,8 @@ def main(argv: list[str] | None = None, runner=run_in_image, root: Path = PROFIL
     known = calibratable(root)
     args = parse(argv, known)
     keys = known if args.all else args.harness
+    if args.prebuilt:
+        runner = functools.partial(runner, prebuilt=args.prebuilt)
     copied = []
     for index, (batch, online) in enumerate(batches(keys)):
         written = observe(runner, batch, online, args.out / str(index))

@@ -106,6 +106,66 @@ Each refusal exits 1 before any cell runs, with one of these lines:
 `run.py` itself stops before any build when `--prebuilt` names no directory,
 and refuses a directory inside `--out`, which a run empties first.
 
+## Release runs
+
+`release.py run deploy VERSION` dispatches deploy.yml's release cadence with
+four inputs: `cadence=release`, `tree` (the tag commit's git tree id),
+`release_id` (the GitHub release id of the candidate's draft) and `files`
+(sha256 over the sorted `<file name> <sha256>` lines of the draft's wheel and
+sdist, the rule release.py's `files_digest` and `pypi_digest` share). The run
+is named `deploy release TREE FILES`.
+
+On such a dispatch the scope job sets its `prebuilt` output to
+`.crapkit/release-files` and fills the `{prebuilt}` placeholder in
+`tests/deploy/MAP.toml` `[jobs]` with `--prebuilt .crapkit/release-files`: it
+ends every release entry's `runs` line, and the `calibrate-all` entry's
+`command`, since `calibrate.py` takes the same flag. On a push, nightly,
+weekly or pull-request run, and on a release dispatch with neither
+`release_id` nor `files`, it fills `{prebuilt}` with nothing, and the cells
+build the candidate from the tree as before. A release dispatch that sends
+only one of the two fails the scope job, so no run is named for files it did
+not install:
+
+```
+deploy scope: a release dispatch sends files and release_id together; this one sent files='...' and release_id=''
+```
+
+The `fetch` job runs only when `prebuilt` is set. It is the one job whose token
+has `contents: write`, the permission GitHub asks before it lists a draft, and
+it checks out nothing. It downloads the draft's assets by the release id,
+computes the digest over them, fails unless it equals `files`, and uploads the
+two files as the workflow artifact `release-files` (kept 7 days). Every job
+after it needs `fetch`: the jobs that run `run.py` (linux, arm, windows, macos
+and host), the tool job and the action cell jobs. Each job that runs a cell
+script, `run.py` or the tool job's `calibrate.py`, downloads `release-files`,
+computes the digest again in its "check the release files" step, writes the
+`SHA256SUMS` that `candidate.py --prebuilt` reads, and only then runs the
+cells. A red `fetch` therefore starts no job after it.
+
+So no job builds a wheel on a draft's run, with one exception: the action
+cells `gha-action-container-job`, `gha-action-tag-upgrade` and
+`gha-action-windows`. `action.yml` installs the action's own checkout with
+`pip install -e "$GITHUB_ACTION_PATH"`, the code a user's `uses:` line pins,
+and `published-action-tag` covers the tag once it is pushed. The tool job's
+`lock-drift` entry installs no crapkit.
+
+`fetch`'s log ends with the line that names both digests:
+
+```
+deploy files: crapkit-0.9.0-py3-none-any.whl, crapkit-0.9.0.tar.gz in .crapkit/release-files hash to FOUND, and the release dispatched this run for WANTED
+```
+
+To rerun one red job of a release run, rerun only that job; a rerun downloads
+`release-files` from the same run while the artifact lasts:
+
+    gh run view RUN_ID --repo github.com/JeanFrancoisGagne/crapkit       # each job with its id
+    gh run rerun RUN_ID --job JOB_ID --repo github.com/JeanFrancoisGagne/crapkit
+
+`release.py run deploy VERSION` reruns every failed job of a red run that began
+within 3 days. To run one entry by hand on a draft's files, download them the
+way `fetch` does, write `SHA256SUMS` and pass `--prebuilt` (Run a release
+candidate's files).
+
 ## Native runs
 
 `--native` runs the cells on this machine instead of in a container. Windows

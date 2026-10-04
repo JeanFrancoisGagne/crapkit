@@ -143,14 +143,27 @@ harness the deploy suite models, fresh and as an upgrade. `run deploy VERSION` c
 after verify. Keep it in its own background process: the run can take two and a half
 hours.
 
-1. Here: it reads the key, the tag commit's git tree id (`git rev-parse vVERSION^{tree}`).
+1. Here: it reads the key: the tag commit's git tree id (`git rev-parse vVERSION^{tree}`)
+   and FILES, sha256 over the sorted `<file name> <sha256>` lines of the receipt's
+   `artifacts` (the rule the published cadence applies to PyPI's files). A receipt with
+   no `artifacts` or no `github_release_id` stops here: rerun the candidate stage.
 2. On GitHub: it pushes the tag commit to the scratch branch `deploy-release/VERSION`,
    which the candidate stage already holds there, dispatches deploy.yml with
-   `cadence=release` and `tree=` that id, and watches the run for up to 150 minutes. The
-   run is named `deploy release TREE`. Its scope job compares `git rev-parse HEAD^{tree}`
-   with the input, and when the checkout's tree differs the run fails before any cell
-   starts. The branch stays: the candidate's draft names its commit until stage 2b
-   pushes the tag, and stage 2b deletes it once the draft is published.
+   `cadence=release`, `tree=` that id, `files=FILES` and `release_id=` the draft's id,
+   and watches the run for up to 150 minutes. The run is named `deploy release TREE
+   FILES`. Its scope job compares `git rev-parse HEAD^{tree}` with the input, and when
+   the checkout's tree differs the run fails before any cell starts. Its fetch job
+   downloads the draft's wheel and sdist and fails unless they hash to FILES. Every job
+   that runs a cell checks FILES again and installs those two files: the `run.py` jobs
+   with `run.py --prebuilt`, and the tool job's `calibrate-all` with
+   `calibrate.py --prebuilt`. No such job builds a wheel. The one exception is the three
+   action cells, `gha-action-container-job`, `gha-action-tag-upgrade` and
+   `gha-action-windows`: an Action installs its own checkout (`action.yml` runs
+   `pip install -e "$GITHUB_ACTION_PATH"`), the path a user's `uses:` line takes, and the
+   published cadence's `published-action-tag` covers the tag. They still need `fetch`, so
+   a red `fetch` starts none of them (tools/deploy/README.md, "Release runs"). The branch
+   stays: the candidate's draft names its commit until stage 2b pushes the tag, and
+   stage 2b deletes it once the draft is published.
 
 A tree id names the committed content, not the bytes a checkout writes. The key used to
 be candidate.py's hash of the working-tree bytes, and a Windows checkout with
@@ -159,26 +172,44 @@ clean: 0.8.1 hashed to 2d2b705b here and to fedbb54a on the runner, so the scope
 refused every run.
 
 The stage then writes a deploy record into `.crapkit/release-receipt.json`: the tag
-commit's sha and its tree id. A rerun of the stage reuses a run under that key that
+commit's sha, its tree id and FILES. A rerun of the stage reuses a run under that key that
 passed or is still running. After a red or cancelled run under the key it runs
-`gh run rerun ID --failed` and watches that run again: every deploy entry needs only the
-scope job and downloads nothing another job wrote, so the green entries of the earlier
-attempt still hold for the same tree. It reruns only a run that began less than 3 days
+`gh run rerun ID --failed` and watches that run again. The rerun keeps the scope and
+fetch jobs of the earlier attempt, and each cell job it starts downloads `release-files`
+from that same run and checks its digest again, so the green entries of the earlier
+attempt still hold for the same tree and files. It reruns only a run that began less than 3 days
 ago: the weekly entries install the harnesses at their newest release and read PyPI and
 npm, which the tree id does not cover. An older red run, or one gh refuses to rerun (past
 GitHub's 30-day window, no failed job, a startup_failure), gets a new dispatch under the
-same key instead. A different tree id dispatches a new run.
+same key instead. A different tree id dispatches a new run, and so does a rebuild: new
+`artifacts` hash to a new FILES, which names a new run.
 
-Stage 2b and the registry stage require the record's sha to be the receipt's head. They
-then read deploy.yml's runs at that commit from GitHub and require one named
-`deploy release TREE` that completed with success. The record proves the suite tested
-the release's source, not the bytes PyPI gets: the deploy kit builds its own wheel from
-that tree. Each refusal ends with the rerun:
+To read a red run, take its id from the run's page (the stage prints it) and list its
+jobs and the failed steps' logs:
+
+```
+gh run view RUN_ID --repo github.com/JeanFrancoisGagne/crapkit
+gh run view RUN_ID --repo github.com/JeanFrancoisGagne/crapkit --log-failed
+```
+
+A red `fetch` job means the draft's files are not the receipt's: no cell ran, and its
+log names both digests.
+
+Stage 2b and the registry stage require the record's sha to be the receipt's head and
+its FILES to be the digest of the receipt's `artifacts`. They then read deploy.yml's runs
+at that commit from GitHub and require one named `deploy release TREE FILES` that
+completed with success. The record proves every cell but the action cells installed the
+bytes PyPI gets: the same wheel and sdist stage 2b uploads. A green run named `deploy release TREE` alone,
+from before the run carried the digest, vouches for nothing. Each refusal ends with the
+rerun:
 
 ```
 deploy gate: the release receipt holds no deploy record; rerun `python tools/release/release.py run deploy VERSION`
 deploy gate: the deploy record was made at 0123456789ab and the release is at 8fb7b45c7248; rerun `python tools/release/release.py run deploy VERSION`
-deploy gate: GitHub holds no successful deploy.yml run named `deploy release TREE` at 8fb7b45c7248; rerun `python tools/release/release.py run deploy VERSION`
+deploy gate: the deploy record names no git tree id; rerun `python tools/release/release.py run deploy VERSION`
+deploy gate: the release receipt holds no artifacts; rerun `python tools/release/release.py run candidate VERSION`
+deploy gate: the deploy record names files RECORDED, and the receipt's artifacts digest to FILES; rerun `python tools/release/release.py run deploy VERSION`
+deploy gate: GitHub holds no successful deploy.yml run named `deploy release TREE FILES` at 8fb7b45c7248; rerun `python tools/release/release.py run deploy VERSION`
 ```
 
 The release cadence runs no cell that the published cadence runs: those cells copy the
