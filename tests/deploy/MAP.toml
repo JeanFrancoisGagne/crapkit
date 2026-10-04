@@ -522,8 +522,13 @@ windows-linux-containers = "the windows-2025 runner's Docker runs Windows contai
 # that runs the entry: linux (containers), arm (containers on the arm64
 # runner), windows, macos and host (native runs), tool (one command) or action
 # (a job of the entry's own name). `runs` are run.py argument strings, one
-# invocation each, {cadence} filled in; one that names cells or a packet must
-# select a cell the tree holds, or pytest collects nothing and exits 5.
+# invocation each, {cadence} filled in, and {prebuilt} with run.py's
+# `--prebuilt .crapkit/release-files` on a release dispatch that names the
+# candidate's draft, else with nothing (tools/deploy/README.md, "Release
+# runs"); every release entry's run carries it, and so does a tool entry's
+# `command` that runs a cell (calibrate.py takes the same flag). One that names cells or a
+# packet must select a cell the tree holds, or pytest collects nothing and
+# exits 5.
 # `free_disk` deletes the runner's preinstalled SDKs first: an entry that
 # builds full or an image on it needs it, since full takes 13.62 GB of the
 # runner's disk. `timeout` is in minutes. No deploy.yml run has been measured
@@ -536,7 +541,7 @@ windows-linux-containers = "the windows-2025 runner's Docker runs Windows contai
 [jobs.nightly-linux-core]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image core --cache gha -n 4"]
+runs = ["--cadence {cadence} --os linux --image core --cache gha -n 4 {prebuilt}"]
 timeout = 45
 measured = 0
 
@@ -549,7 +554,7 @@ measured = 0
 [jobs.nightly-linux-full]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image full --cache local -n 4"]
+runs = ["--cadence {cadence} --os linux --image full --cache local -n 4 {prebuilt}"]
 free_disk = true
 timeout = 90
 measured = 0
@@ -557,14 +562,14 @@ measured = 0
 [jobs.nightly-act]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image ci --cache gha -n 4"]
+runs = ["--cadence {cadence} --os linux --image ci --cache gha -n 4 {prebuilt}"]
 timeout = 40
 measured = 0
 
 [jobs.nightly-gui]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image gui --cache local -n 2"]
+runs = ["--cadence {cadence} --os linux --image gui --cache local -n 2 {prebuilt}"]
 free_disk = true
 nonblocking = true
 timeout = 100
@@ -575,7 +580,7 @@ measured = 0
 [jobs.lin-repeat]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence push --os linux --image core --no-cache --cache local --repeat 2 -n 4"]
+runs = ["--cadence push --os linux --image core --no-cache --cache local --repeat 2 -n 4 {prebuilt}"]
 then = "python tools/deploy/lock.py manifest --check --image crapkit-deploy:core"
 timeout = 60
 measured = 0
@@ -602,7 +607,7 @@ measured = 0
 [jobs.lin-clock]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence push --os linux --image core --cache gha --faketime +400d -n 4"]
+runs = ["--cadence push --os linux --image core --cache gha --faketime +400d -n 4 {prebuilt}"]
 timeout = 30
 measured = 0
 
@@ -616,7 +621,7 @@ measured = 0
 [jobs.latest-harnesses]
 runner = "linux"
 when = ["weekly", "release"]
-runs = ["--online --cadence {cadence} --os linux --image full-latest --packet deploy-harnesses -n 4"]
+runs = ["--online --cadence {cadence} --os linux --image full-latest --packet deploy-harnesses -n 4 {prebuilt}"]
 free_disk = true
 timeout = 60
 measured = 0
@@ -624,7 +629,7 @@ measured = 0
 [jobs.weekly-py315]
 runner = "linux"
 when = ["weekly", "release"]
-runs = ["--cadence {cadence} --os linux --image core --cache gha --cell lin-py315-start"]
+runs = ["--cadence {cadence} --os linux --image core --cache gha --cell lin-py315-start {prebuilt}"]
 nonblocking = true
 timeout = 20
 measured = 0
@@ -634,7 +639,7 @@ measured = 0
 [jobs.weekly-arm64]
 runner = "arm"
 when = ["weekly", "release"]
-runs = ["--cadence {cadence} --os linux --image cells-arm64 --cell lin-arm64"]
+runs = ["--cadence {cadence} --os linux --image cells-arm64 --cell lin-arm64 {prebuilt}"]
 nonblocking = true
 timeout = 40
 measured = 0
@@ -646,10 +651,10 @@ measured = 0
 runner = "windows"
 when = ["nightly", "release"]
 harness = "core"
-runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-git -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-upgrade -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4"]
+runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-git -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-upgrade -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
@@ -657,9 +662,9 @@ measured = 0
 runner = "windows"
 when = ["nightly", "release"]
 harness = "full"
-runs = ["--native --os windows --cadence {cadence} --packet deploy-plugins -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-harnesses -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-kit -n 4"]
+runs = ["--native --os windows --cadence {cadence} --packet deploy-plugins -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-harnesses -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-kit -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
@@ -667,7 +672,7 @@ measured = 0
 runner = "windows"
 when = ["nightly", "release"]
 harness = "core"
-runs = ["--native --os windows --cadence push --repeat 2 -n 4"]
+runs = ["--native --os windows --cadence push --repeat 2 -n 4 {prebuilt}"]
 timeout = 45
 measured = 0
 
@@ -675,7 +680,7 @@ measured = 0
 runner = "macos"
 when = ["weekly", "release"]
 harness = "core"
-runs = ["--native --os macos --cadence {cadence} -n 3"]
+runs = ["--native --os macos --cadence {cadence} -n 3 {prebuilt}"]
 timeout = 45
 measured = 0
 
@@ -684,14 +689,14 @@ measured = 0
 [jobs.nightly-host]
 runner = "host"
 when = ["nightly", "release"]
-runs = ["--native --os linux --online --cadence {cadence} --cell lin-host-docker-product --cell docs-docker-user"]
+runs = ["--native --os linux --online --cadence {cadence} --cell lin-host-docker-product --cell docs-docker-user {prebuilt}"]
 timeout = 30
 measured = 0
 
 [jobs.weekly-host]
 runner = "host"
 when = ["weekly", "release"]
-runs = ["--native --os linux --cadence {cadence} --cell lin-codex-cloud-sim --cell lin-podman"]
+runs = ["--native --os linux --cadence {cadence} --cell lin-codex-cloud-sim --cell lin-podman {prebuilt}"]
 blocked = "host-cells-unwritten"
 timeout = 30
 measured = 0
@@ -703,11 +708,12 @@ command = "python tools/deploy/lock.py --check"
 timeout = 10
 measured = 0
 
-# calibrate.py builds crapkit-deploy:full and runs the calibrate-all cell in it.
+# calibrate.py builds crapkit-deploy:full and runs the calibrate-all cell in it,
+# on the draft's files on a release run.
 [jobs.calibrate-all]
 runner = "tool"
 when = ["weekly", "release"]
-command = "python tools/deploy/calibrate.py --all"
+command = "python tools/deploy/calibrate.py --all {prebuilt}"
 free_disk = true
 timeout = 30
 measured = 0

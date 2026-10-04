@@ -9,6 +9,7 @@ timeout that ignores the measured run, and the scripts the steps carry
 inline. The scope, run and summary scripts are cut out of the YAML and run
 here, the way the runner runs them.
 """
+import hashlib
 import json
 import math
 import os
@@ -30,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tools" / "deploy"))
 
 import calibrate  # noqa: E402
+import candidate  # noqa: E402
 import pins as pinsfile  # noqa: E402
 import run  # noqa: E402
 
@@ -135,9 +137,14 @@ def test_deploy_yml_has_one_pull_request_trigger_with_no_path_filter_and_the_oth
     assert set(on) == {"pull_request", "schedule", "workflow_dispatch"}
 
 
+def _needs(job):
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
 def test_the_scope_job_comes_first_and_every_other_job_gates_on_its_output():
     names = list(DEPLOY["jobs"])
-    ungated = [name for name in names[1:] if DEPLOY["jobs"][name].get("needs") != "scope"
+    ungated = [name for name in names[1:] if _needs(DEPLOY["jobs"][name])[:1] != ["scope"]
                or "needs.scope.outputs." not in str(DEPLOY["jobs"][name].get("if", ""))]
 
     assert names[0] == "scope"
@@ -147,7 +154,7 @@ def test_the_scope_job_comes_first_and_every_other_job_gates_on_its_output():
 def test_the_scope_job_exports_one_matrix_per_runner_kind():
     outputs = DEPLOY["jobs"]["scope"]["outputs"]
 
-    assert set(outputs) == {"cadence", "jobs", *MATRIX_RUNNERS}
+    assert set(outputs) == {"cadence", "prebuilt", "jobs", *MATRIX_RUNNERS}
 
 
 # --- scripts cut out of the YAML -----------------------------------------------------
@@ -155,6 +162,7 @@ def test_the_scope_job_exports_one_matrix_per_runner_kind():
 SCOPE_SCRIPT = step_named(DEPLOY, "scope", "choose the cadence and the jobs it runs")["run"]
 RUN_SCRIPT = step_named(DEPLOY, "linux", "run the cells")["run"]
 SUMMARY_SCRIPT = step_named(CI, "deploy-linux", "per-cell durations")["run"]
+CHECK_SCRIPT = step_named(DEPLOY, "fetch", "check the release files")["run"]
 
 
 def steps_named(name, workflows):
@@ -163,12 +171,15 @@ def steps_named(name, workflows):
 
 def test_every_copy_of_the_run_and_summary_scripts_is_the_same_python():
     runs, summaries = steps_named("run the cells", (DEPLOY,)), steps_named("per-cell durations", (CI, DEPLOY))
+    checks = steps_named("check the release files", (DEPLOY,))
 
     assert {step["run"] for step in runs} == {RUN_SCRIPT} and {step["run"] for step in summaries} == {SUMMARY_SCRIPT}
-    assert {step.get("shell") for step in runs + summaries} == {"python"}
+    assert {step["run"] for step in checks} == {CHECK_SCRIPT} and len(checks) == 1 + len(CELL_STEPS)
+    assert {step.get("shell") for step in runs + summaries + checks} == {"python"}
 
 
-@pytest.mark.parametrize("script", [SCOPE_SCRIPT, RUN_SCRIPT, SUMMARY_SCRIPT], ids=["scope", "run", "summary"])
+@pytest.mark.parametrize("script", [SCOPE_SCRIPT, RUN_SCRIPT, SUMMARY_SCRIPT, CHECK_SCRIPT],
+                         ids=["scope", "run", "summary", "check"])
 def test_every_function_the_workflow_scripts_define_stays_at_ccn_5(script):
     functions = lizard.analyze_file.analyze_source_code("inline.py", script).function_list
 
@@ -177,7 +188,8 @@ def test_every_function_the_workflow_scripts_define_stays_at_ccn_5(script):
 
 def _clean_env(extra):
     keep = {key: value for key, value in os.environ.items() if key.upper() not in {
-        "EVENT_NAME", "ACTION", "LABEL", "LABELS", "BASE_SHA", "SCHEDULE", "CADENCE_INPUT"}}
+        "EVENT_NAME", "ACTION", "LABEL", "LABELS", "BASE_SHA", "SCHEDULE", "CADENCE_INPUT", "RELEASE_ID",
+        "FILES", "RELEASE_FILES"}}
     return {**keep, **extra}
 
 
@@ -196,7 +208,7 @@ def scope(tmp_path, cwd=ROOT, **env):
     done, written = run_script(SCOPE_SCRIPT, cwd, tmp_path, env)
     assert done.returncode == 0, done.stderr
     outputs = dict(line.split("=", 1) for line in written["GITHUB_OUTPUT"].splitlines())
-    return {key: value if key == "cadence" else json.loads(value) for key, value in outputs.items()}
+    return {key: value if key in ("cadence", "prebuilt") else json.loads(value) for key, value in outputs.items()}
 
 
 def scheduled(cadence):
@@ -237,6 +249,352 @@ def test_a_release_dispatch_runs_nightly_and_weekly_entries_with_the_release_cad
     pushed = ("lin-repeat", "lin-clock")  # the push set by design: twice cold, and on a moved clock
     assert all("--cadence release" in args for entry in plan["linux"] if entry["name"] not in pushed
                for args in entry["runs"])
+
+
+# --- a release dispatch that names the draft runs every cell on the draft's files -----
+
+RELEASE_FILES = ".crapkit/release-files"
+# deploy.yml's jobs that run tools/deploy/run.py, one per MAP [jobs] runner that has `runs`.
+RUN_PY_JOBS = ("linux", "arm", "windows", "macos", "host")
+# Every job that runs a cell script, by the step that runs it: the run.py jobs and
+# the tool job, whose calibrate-all command runs calibrate.py.
+CELL_STEPS = {**{name: "run the cells" for name in RUN_PY_JOBS}, "tool": "run the command"}
+# The scripts that run cells. Each takes --prebuilt, so a draft's run installs its files.
+CELL_SCRIPTS = ("tools/deploy/run.py", "tools/deploy/calibrate.py")
+
+
+def _run_lines(plan):
+    return [args for runner in RUN_PY_JOBS for entry in plan[runner] for args in entry["runs"]]
+
+
+# What release.py run deploy sends: the draft's id and the digest of its two files.
+DRAFT_DISPATCH = {"EVENT_NAME": "workflow_dispatch", "CADENCE_INPUT": "release", "RELEASE_ID": "271828182",
+                  "FILES": "ab" * 32}
+
+
+def test_a_release_dispatch_that_names_the_draft_runs_every_run_py_line_on_its_files(tmp_path):
+    plan = scope(tmp_path, **DRAFT_DISPATCH)
+    lines = _run_lines(plan)
+
+    assert plan["prebuilt"] == RELEASE_FILES and len(lines) > 15
+    assert [args for args in lines if not args.endswith(f" --prebuilt {RELEASE_FILES}")] == []
+    assert {run.parse(shlex.split(args)).prebuilt for args in lines} == {Path(RELEASE_FILES)}
+
+
+@pytest.mark.parametrize("env", [
+    {"EVENT_NAME": "schedule", "SCHEDULE": "17 6 * * *"},
+    {"EVENT_NAME": "schedule", "SCHEDULE": "17 7 * * 1"},
+    {"EVENT_NAME": "workflow_dispatch", "CADENCE_INPUT": "nightly", "RELEASE_ID": "271828182"},
+    {"EVENT_NAME": "workflow_dispatch", "CADENCE_INPUT": "release"},
+    {"EVENT_NAME": "pull_request", "ACTION": "labeled", "LABEL": "deploy-full"},
+], ids=["nightly", "weekly", "nightly-dispatch-with-a-draft", "release-without-a-draft", "deploy-full-label"])
+def test_every_other_run_fills_prebuilt_with_nothing_and_builds_from_the_tree(tmp_path, env):
+    plan = scope(tmp_path, **env)
+    lines = _run_lines(plan) + [entry["command"] for entry in plan["tool"]]
+
+    assert plan["prebuilt"] == "" and lines
+    assert [args for args in lines if "prebuilt" in args or args != args.strip()] == []
+
+
+@pytest.mark.parametrize("dropped", ["FILES", "RELEASE_ID"])
+def test_a_release_dispatch_that_sends_only_one_of_files_and_release_id_fails_the_scope_job(tmp_path, dropped):
+    """files alone names the run `deploy release <tree> <files>`, the title stage 2b
+    trusts, while no fetch runs and every cell builds the tree: the scope job refuses
+    it, and every other job needs scope, so nothing runs under that name."""
+    env = {key: value for key, value in DRAFT_DISPATCH.items() if key != dropped}
+
+    done, written = run_script(SCOPE_SCRIPT, ROOT, tmp_path, env)
+
+    assert done.returncode == 1 and written["GITHUB_OUTPUT"] == ""
+    assert "a release dispatch sends files and release_id together" in done.stderr
+    assert f"files={env.get('FILES', '')!r} and release_id={env.get('RELEASE_ID', '')!r}" in done.stderr
+
+
+def test_every_release_entry_s_run_carries_the_prebuilt_placeholder():
+    """A release entry without it would build its own wheel on the draft's run:
+    each runs line, and each command that runs a cell script."""
+    commands = [job["command"] for job in MAP["jobs"].values()
+                if any(script in job.get("command", "") for script in CELL_SCRIPTS)]
+    bare = [args for job in MAP["jobs"].values() if "release" in job["when"] for args in job.get("runs", [])
+            if "{prebuilt}" not in args] + [command for command in commands if "{prebuilt}" not in command]
+
+    assert bare == []
+
+
+def _job_texts(job):
+    return [step.get("run", "") + json.dumps(step.get("env", {})) for step in job.get("steps", [])]
+
+
+def run_py_jobs():
+    return [name for name, job in DEPLOY["jobs"].items() if any("tools/deploy/run.py" in text for text in _job_texts(job))]
+
+
+def test_every_job_that_runs_a_cell_script_needs_fetch_and_checks_the_files_first():
+    """The digest check runs before run.py or calibrate.py in the same job, after
+    the artifact download, on every release dispatch with a draft, and a red check
+    fails the job."""
+    assert run_py_jobs() == list(RUN_PY_JOBS)
+    for name, step_name in CELL_STEPS.items():
+        job = DEPLOY["jobs"][name]
+        steps_ = job["steps"]
+        download = _step_index(job, lambda step: _uses(step, "actions/download-artifact"))
+        check = _step_index(job, lambda step: step.get("name") == "check the release files")
+        cells = _step_index(job, lambda step: step.get("name") == step_name)
+
+        assert _needs(job) == ["scope", "fetch"]
+        assert download < check < cells
+        assert steps_[download]["with"] == {"name": "release-files", "path": "${{ needs.scope.outputs.prebuilt }}"}
+        assert steps_[download]["if"] == steps_[check]["if"] == "needs.scope.outputs.prebuilt != ''"
+        assert steps_[check]["env"] == {"FILES": "${{ inputs.files }}",
+                                        "RELEASE_FILES": "${{ needs.scope.outputs.prebuilt }}"}
+        assert "continue-on-error" not in steps_[check] and "continue-on-error" not in steps_[cells]
+
+
+# The one exception: an Action installs its own checkout (action.yml), the path a
+# user's `uses:` line takes; tools/release/README.md names these cells.
+ACTION_CELLS = ("gha-action-container-job", "gha-action-tag-upgrade", "gha-action-windows")
+
+
+def _cell_commands(plan):
+    """Each tool entry's command that runs a cell script, by entry name."""
+    return {entry["name"]: entry["command"] for entry in plan["tool"]
+            if any(script in entry["command"] for script in CELL_SCRIPTS)}
+
+
+def test_every_release_job_that_runs_a_cell_gets_the_draft_s_files_and_the_actions_are_the_exception(tmp_path):
+    """No deploy job builds a wheel on a draft's run: each release entry runs its
+    cells through run.py's runs lines or a command that runs a cell script, both
+    with --prebuilt. lock-drift installs no crapkit, and the action cells install
+    the action's own checkout, the exception both READMEs name."""
+    plan = scope(tmp_path, **DRAFT_DISPATCH)
+    release = {name for name, job in MAP["jobs"].items() if "release" in job["when"] and not job.get("blocked")}
+    by_runs = {entry["name"] for runner in RUN_PY_JOBS for entry in plan[runner]}
+    commands = _cell_commands(plan)
+
+    assert commands == {"calibrate-all": f"python tools/deploy/calibrate.py --all --prebuilt {RELEASE_FILES}"}
+    assert release - by_runs - set(commands) == {"lock-drift", *ACTION_CELLS}
+    assert MAP["jobs"]["lock-drift"]["command"] == "python tools/deploy/lock.py --check"
+    assert {name for name in release if MAP["jobs"][name]["runner"] == "action"} == set(ACTION_CELLS)
+    assert 'pip install -e "$GITHUB_ACTION_PATH"' in (ROOT / "action.yml").read_text(encoding="utf-8")
+    for readme in (ROOT / "tools" / "release" / "README.md", ROOT / "tools" / "deploy" / "README.md"):
+        text = readme.read_text(encoding="utf-8")
+        assert [name for name in ACTION_CELLS if f"`{name}`" not in text] == [], readme.name
+
+
+def _profiles(tmp_path):
+    """A profiles directory calibrate.py reads: kiro, which is calibratable with no pin."""
+    root = tmp_path / "profiles"
+    root.mkdir()
+    (root / "kiro.toml").write_text("", encoding="utf-8")
+    return root
+
+
+def test_calibrate_hands_its_prebuilt_directory_to_the_cell_and_none_without_it(tmp_path):
+    files, seen = tmp_path / "release-files", []
+    files.mkdir()
+
+    def runner(keys, online, out, prebuilt=None):
+        seen.append(prebuilt)
+        return 0
+
+    out = ["--out", str(tmp_path / "out")]
+    assert calibrate.main(["kiro", *out], runner, _profiles(tmp_path)) == 0
+    assert calibrate.main(["kiro", "--prebuilt", str(files), *out], runner, tmp_path / "profiles") == 0
+    assert seen == [None, files]
+
+
+@pytest.mark.parametrize("where, said", [
+    ("missing", "is not a directory"),
+    ("out/release-files", "is inside --out"),
+], ids=["no-directory", "inside-out"])
+def test_calibrate_refuses_a_prebuilt_directory_it_cannot_install(tmp_path, capsys, where, said):
+    (tmp_path / "out" / "release-files").mkdir(parents=True)
+    argv = ["kiro", "--prebuilt", str(tmp_path / where), "--out", str(tmp_path / "out")]
+
+    with pytest.raises(SystemExit):
+        calibrate.main(argv, lambda *args, **kwargs: 0, _profiles(tmp_path))
+    assert f"--prebuilt {tmp_path / where} {said}" in capsys.readouterr().err
+
+
+def test_calibrate_s_image_run_copies_the_prebuilt_files_into_the_cell_s_input(tmp_path, monkeypatch):
+    """run_in_image hands --prebuilt to run.export_into, which copies it to
+    <out>/in/prebuilt, where entry.sh's candidate() installs it."""
+    exported, ran = [], []
+    monkeypatch.setattr(run, "reset_out", lambda out: out)
+    monkeypatch.setattr(run, "build", lambda *args: {"skipped": True})
+    monkeypatch.setattr(run, "export_into", lambda out, prebuilt=None: exported.append((out, prebuilt)) or out)
+    monkeypatch.setattr(run, "container_command", lambda image, out, selected, online, index: [image, *selected])
+    monkeypatch.setattr(calibrate.subprocess, "run",
+                        lambda command: ran.append(command) or subprocess.CompletedProcess(command, 0))
+
+    assert calibrate.run_in_image(["kiro"], True, tmp_path, tmp_path / "files") == 0
+    assert calibrate.run_in_image(["kiro"], False, tmp_path) == 0
+    assert exported == [(tmp_path, tmp_path / "files"), (tmp_path, None)]
+    assert ran[0][0] == "crapkit-deploy:full" and ran[0][-2:] == ["-k", "kiro"]
+
+
+def test_the_fetch_job_downloads_the_draft_by_its_id_checks_it_and_uploads_it_for_the_cell_jobs():
+    job = DEPLOY["jobs"]["fetch"]
+    download = step_named(DEPLOY, "fetch", "download the draft's files")
+    (upload,) = [step["with"] for step in job["steps"] if _uses(step, "actions/upload-artifact")]
+    names = [step.get("name") or step["uses"].split("@")[0] for step in job["steps"]]
+
+    assert _needs(job) == ["scope"] and job["if"] == "needs.scope.outputs.prebuilt != ''"
+    assert names == ["download the draft's files", "actions/setup-python", "check the release files",
+                     "actions/upload-artifact"]
+    assert download["env"]["RELEASE_ID"] == "${{ inputs.release_id }}"
+    assert "releases/$RELEASE_ID/assets" in download["run"] and "application/octet-stream" in download["run"]
+    assert "continue-on-error" not in step_named(DEPLOY, "fetch", "check the release files")
+    assert not any(_uses(step, "actions/checkout") for step in job["steps"])
+    # A rerun of a red cell job within release.py's 3-day rerun window downloads the artifact again.
+    assert (upload["name"], upload["path"], upload["if-no-files-found"]) == (
+        "release-files", "${{ needs.scope.outputs.prebuilt }}", "error")
+    assert upload["retention-days"] > 3 and upload["include-hidden-files"] is True
+
+
+def _contents(job):
+    return job.get("permissions", DEPLOY["permissions"]).get("contents")
+
+
+def test_only_the_fetch_job_can_read_a_draft_release():
+    assert DEPLOY["permissions"] == {"contents": "read"}
+    assert {name: _contents(job) for name, job in DEPLOY["jobs"].items() if _contents(job) != "read"} == {
+        "fetch": "write"}
+
+
+def test_no_step_builds_a_wheel():
+    texts = [step.get("run", "") for _, step in steps(DEPLOY)]
+    texts += [job.get("command", "") + job.get("then", "") for job in MAP["jobs"].values()]
+
+    assert [text for text in texts if re.search(r"-m\s+build\b", text)] == []
+
+
+def _release_files(tmp_path, files):
+    folder = tmp_path / RELEASE_FILES
+    folder.mkdir(parents=True)
+    for name, raw in files.items():
+        (folder / name).write_bytes(raw)
+    return folder
+
+
+DRAFT = {"crapkit-0.9.0-py3-none-any.whl": b"PK wheel bytes", "crapkit-0.9.0.tar.gz": b"sdist bytes"}
+
+
+def _digest(files):
+    """release.py's files_digest, by hand: sha256 over the sorted `<file name> <sha256>` lines."""
+    lines = "\n".join(f"{name} {hashlib.sha256(raw).hexdigest()}" for name, raw in sorted(files.items()))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def check_files(tmp_path, wanted):
+    return run_script(CHECK_SCRIPT, tmp_path, tmp_path, {"FILES": wanted, "RELEASE_FILES": RELEASE_FILES})[0]
+
+
+def test_the_files_check_passes_the_draft_s_files_and_writes_the_sums_candidate_py_reads(tmp_path):
+    folder = _release_files(tmp_path, DRAFT)
+
+    done = check_files(tmp_path, _digest(DRAFT))
+
+    assert done.returncode == 0, done.stderr
+    assert candidate.read_sums(folder) == {name: hashlib.sha256(raw).hexdigest() for name, raw in DRAFT.items()}
+
+
+@pytest.mark.parametrize("change", ["one-byte", "renamed", "extra-file", "no-file"])
+def test_tampered_files_fail_the_check_naming_both_digests(tmp_path, change):
+    files = {"one-byte": {**DRAFT, "crapkit-0.9.0.tar.gz": b"sdist bytes!"},
+             "renamed": {"crapkit-0.9.1.tar.gz" if name.endswith(".tar.gz") else name: raw
+                         for name, raw in DRAFT.items()},
+             "extra-file": {**DRAFT, "notes.txt": b"x"}, "no-file": {}}[change]
+    folder = _release_files(tmp_path, files)
+
+    done = check_files(tmp_path, _digest(DRAFT))
+
+    assert done.returncode == 1 and not (folder / "SHA256SUMS").exists()
+    assert f"hash to {_digest(files)}, and the release dispatched this run for {_digest(DRAFT)}" in done.stderr
+
+
+STATUS = re.compile(r"\b(?:success|failure|cancelled|always)\(\)")
+
+
+def job_runs(name, results, outputs):
+    """Whether GitHub starts the job, given its needs' results and the scope job's
+    outputs: an `if` without a status function implies success() of every need,
+    failure() is any need's failure, cancelled() any need's cancellation."""
+    job = DEPLOY["jobs"][name]
+    expr = str(job.get("if", "")).strip().removeprefix("${{").removesuffix("}}")
+    needs = _needs(job)
+    if not STATUS.search(expr) and any(results[need] != "success" for need in needs):
+        return False
+    code = expr.replace("failure()", repr(any(results[need] == "failure" for need in needs)))
+    code = code.replace("cancelled()", repr(any(results[need] == "cancelled" for need in needs)))
+    code = code.replace("&&", " and ").replace("||", " or ")
+    code = re.sub(r"!(?!=)", " not ", code)
+    code = re.sub(r"needs\.scope\.outputs\.(\w+)", lambda match: repr(outputs[match.group(1)]), code)
+    # eval of the workflow's own condition, with no builtins: names are already replaced by
+    # literals, and contains() and fromJSON() are GitHub's on a list and a JSON string.
+    functions = {"contains": lambda items, item: item in items, "fromJSON": json.loads}
+    return bool(eval(code, {"__builtins__": {}, **functions}))  # noqa: S307
+
+
+RELEASE_OUTPUTS = {runner: '[{"name": "x"}]' for runner in RUN_PY_JOBS} | {"prebuilt": RELEASE_FILES}
+
+
+@pytest.mark.parametrize("results, ran", [
+    ({"scope": "success", "fetch": "failure"}, []),
+    ({"scope": "success", "fetch": "cancelled"}, []),
+    ({"scope": "failure", "fetch": "skipped"}, []),
+    ({"scope": "success", "fetch": "success"}, list(RUN_PY_JOBS)),
+    ({"scope": "success", "fetch": "skipped"}, list(RUN_PY_JOBS)),
+], ids=["fetch-red", "fetch-cancelled", "scope-red", "fetch-green", "no-draft"])
+def test_a_red_fetch_runs_no_cell_job_and_a_skipped_one_runs_them_all(results, ran):
+    """Tampered bytes on the parsed workflow: the files check fails fetch, and
+    every cell job needs fetch, so none starts. A run with no draft skips fetch."""
+    assert [name for name in RUN_PY_JOBS if job_runs(name, results, RELEASE_OUTPUTS)] == ran
+    assert not job_runs("linux", {"scope": "success", "fetch": "skipped"}, {**RELEASE_OUTPUTS, "linux": "[]"})
+
+
+def _as_outputs(plan):
+    """The scope job's outputs as GitHub hands them to an `if`: strings, the lists as JSON."""
+    return {key: value if isinstance(value, str) else json.dumps(value) for key, value in plan.items()}
+
+
+def _cell_jobs():
+    """The deploy.yml job each [cell] entry's `job` names: the job of that name, or
+    the matrix job that runs the [jobs] entry of that name."""
+    names = {cell["job"].removeprefix("deploy.yml:") for cell in MAP["cell"].values()
+             if cell.get("job", "").startswith("deploy.yml:")}
+    return {name if name in DEPLOY["jobs"] else MAP["jobs"][name]["runner"] for name in names}
+
+
+def test_every_job_a_draft_dispatch_schedules_needs_fetch_so_a_red_fetch_runs_none(tmp_path):
+    """Tampered bytes on the parsed workflow, over every job and not only run.py's:
+    the action cell jobs and the tool job run on a release dispatch too."""
+    outputs = _as_outputs(scope(tmp_path, **DRAFT_DISPATCH))
+    others = [name for name in DEPLOY["jobs"] if name not in ("scope", "fetch")]
+    green = [name for name in others if job_runs(name, {"scope": "success", "fetch": "success"}, outputs)]
+    red = [name for name in others if job_runs(name, {"scope": "success", "fetch": "failure"}, outputs)]
+
+    assert {"gha-action-container-job", "gha-action-tag-upgrade", "gha-action-windows", "tool"} <= set(green)
+    assert set(green) == {name for name in _cell_jobs() if job_runs(name, {"scope": "success", "fetch": "success"},
+                                                                    outputs)} | set(RUN_PY_JOBS)
+    assert red == []
+    assert {name: _needs(DEPLOY["jobs"][name]) for name in others} == {name: ["scope", "fetch"] for name in others}
+
+
+def test_a_run_with_no_draft_skips_fetch_and_runs_its_action_and_tool_jobs(tmp_path):
+    outputs = _as_outputs(scope(tmp_path, EVENT_NAME="schedule", SCHEDULE="17 6 * * *"))
+    ran = [name for name in DEPLOY["jobs"] if name not in ("scope", "fetch")
+           and job_runs(name, {"scope": "success", "fetch": "skipped"}, outputs)]
+
+    assert outputs["prebuilt"] == "" and not job_runs("fetch", {"scope": "success"}, outputs)
+    assert {"gha-action-container-job", "gha-action-tag-upgrade", "gha-action-windows", "tool", "linux"} <= set(ran)
+    assert "published-action-tag" not in ran
+
+
+def test_the_fetch_job_runs_only_when_the_scope_job_names_the_draft_s_folder():
+    assert job_runs("fetch", {"scope": "success"}, {"prebuilt": RELEASE_FILES})
+    assert not job_runs("fetch", {"scope": "success"}, {"prebuilt": ""})
+    assert not job_runs("fetch", {"scope": "failure"}, {"prebuilt": RELEASE_FILES})
 
 
 def test_a_published_dispatch_runs_only_the_published_smoke(tmp_path):
@@ -384,8 +742,10 @@ def test_deploy_linux_splits_the_push_set_between_parts_that_run_side_by_side():
 
 
 def _job_invocations(job):
-    return [(cadence, shlex.split(args.replace("{cadence}", cadence))) for cadence in job["when"]
-            for args in job.get("runs", [])]
+    """(cadence, argv) for each of the entry's runs, filled as the scope job fills
+    them on a run that names no draft: {prebuilt} with nothing."""
+    return [(cadence, shlex.split(args.replace("{cadence}", cadence).replace("{prebuilt}", "")))
+            for cadence in job["when"] for args in job.get("runs", [])]
 
 
 def invocations(jobs=MAP["jobs"]):
@@ -705,7 +1065,7 @@ def test_a_job_cell_naming_a_job_no_workflow_has_is_caught():
 def test_every_action_entry_is_a_deploy_yml_job_of_its_name_and_every_job_is_an_entry_or_a_matrix():
     actions = {name for name, job in MAP["jobs"].items() if job["runner"] == "action"}
 
-    assert set(DEPLOY["jobs"]) == {"scope", *MATRIX_RUNNERS, *actions}
+    assert set(DEPLOY["jobs"]) == {"scope", "fetch", *MATRIX_RUNNERS, *actions}
     assert {job["runner"] for job in MAP["jobs"].values()} <= {*MATRIX_RUNNERS, "action"}
 
 
@@ -781,7 +1141,8 @@ def deploy_steps():
 
 
 def test_every_upload_keeps_the_hidden_out_dir_and_leaves_the_exported_tree_out():
-    uploads = [step["with"] for step in deploy_steps() if _uses(step, "actions/upload-artifact")]
+    uploads = [step["with"] for step in deploy_steps() if _uses(step, "actions/upload-artifact")
+               and step["with"]["name"] != "release-files"]
     kept = (".crapkit/deploy-out", "!.crapkit/deploy-out/**/in", "!.crapkit/deploy-out/**/native-*")
 
     assert len(uploads) == 3 + len(MATRIX_RUNNERS) - 1

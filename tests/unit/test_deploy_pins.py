@@ -264,6 +264,18 @@ def test_deploy_jobs_pin_actions_by_sha_and_runners_by_label():
     assert loose == []
 
 
+def test_the_fetch_job_and_every_artifact_download_are_pinned():
+    """deploy.yml's fetch job hands the draft's files to the cell jobs, which
+    download them with the pinned download-artifact; both fall under the rule above."""
+    jobs = {name: job for workflow, name, job in _deploy_jobs() if workflow == "deploy.yml"}
+    downloads = [use for job in jobs.values() for use in _uses(job) if use.startswith("actions/download-artifact@")]
+
+    assert jobs["fetch"]["runs-on"] == PINS["runners"]["linux"] and _unpinned(jobs["fetch"]) == []
+    assert PINS["actions"]["download_artifact"].startswith("actions/download-artifact@")
+    assert len(PINS["actions"]["download_artifact"].split("@")[1]) == 40
+    assert downloads == [PINS["actions"]["download_artifact"]] * 6  # the five run.py jobs and the tool job
+
+
 def test_the_wheelhouse_lock_covers_every_pinned_release_on_every_row():
     assert lock.coverage_problems(PINS, lock.read()) == []
 
