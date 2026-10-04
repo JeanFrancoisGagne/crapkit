@@ -16,7 +16,6 @@ import json
 from pathlib import Path
 
 import lizard
-from lizard_languages.clike import CLikeReader
 
 from crapkit.analyze import ANALYSIS_VERSION, analyze_source
 from crapkit.config import SUPPORTED_LANGUAGES, Config, Scope, load_config_text
@@ -110,12 +109,9 @@ def test_every_c_family_source_joins_its_scope():
     assert uni.by_scope == {"src": sorted(files)}
 
 
-def test_the_claimed_suffixes_are_exactly_the_ones_the_reader_declares():
-    """Pinned to the reader's own list rather than to a hand-typed copy, so a
-    lizard release that adds or drops a suffix fails here instead of drifting."""
-    reader_suffixes = {f".{ext}" for ext in CLikeReader.ext}
-
-    assert set(LANGUAGE_EXTENSIONS["cpp"]) == reader_suffixes
+# That each claimed suffix resolves to a reader declaring it, never to lizard's
+# CLikeReader fallback, is one test for every language:
+# test_reader_registration.test_every_admitted_suffix_resolves_to_a_reader_that_declares_it.
 
 
 def test_the_opt_in_header_spellings_stay_unclaimed():

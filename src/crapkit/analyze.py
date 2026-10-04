@@ -708,13 +708,28 @@ def _install_decoder() -> None:
     lizard.auto_read = read_source
 
 
-def _reader_for(path: str):
-    """Lizard's extension regex cannot cross LF; only its selector needs an alias.
+# The reader for each suffix crapkit maps itself, consulted before lizard's
+# lookup: a lowercased suffix (".hh") to a lizard reader class. lizard picks a
+# reader only for a suffix some reader's `ext` declares and answers any other
+# with CLikeReader, silently. `languages.LANGUAGE_EXTENSIONS` says which
+# suffixes a language claims; a claimed suffix no lizard reader declares gets
+# its entry here, and an entry is a claim crapkit makes and tests like a reader:
+# test_reader_registration holds every claimed suffix to a declared reader. The
+# reader also keys the analysis cache (`_analysis_key`), so an entry that moves
+# an admitted suffix to another reader misses the records the old one wrote.
+_SUFFIX_READERS: dict[str, type] = {}
 
+
+def _reader_for(path: str):
+    """crapkit's table first, then lizard's lookup, on one alias of the path.
+
+    Lizard's extension regex cannot cross LF; only its selector needs an alias.
     File reads, parser context and returned records retain the original path.
     The reader class also owns cache identity, so prior fallback rows miss.
     """
-    return _lizard_reader_for(path.replace("\n", "\ufffd"))
+    alias = path.replace("\n", "\ufffd")
+    _, dot, suffix = alias.rpartition(".")
+    return _SUFFIX_READERS.get(dot + suffix.lower()) or _lizard_reader_for(alias)
 
 
 _install_decoder()
