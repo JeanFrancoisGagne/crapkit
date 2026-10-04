@@ -263,7 +263,7 @@ def test_the_lanes_page_names_every_vitest_option_the_guard_licenses():
     """The guard works from a closed list, so the page has to print the list. It
     read as a rule about values while the frozenset grew from 11 names to 20
     behind it, and a reader whose flag was missing had nothing to grep for."""
-    from crapkit.config import _VITEST_VALUE_FLAGS
+    from crapkit.lane_command import _VITEST_VALUE_FLAGS
 
     page = (Path(__file__).resolve().parents[2] / "docs" / "lanes.md").read_text(encoding="utf-8")
     assert [flag for flag in sorted(_VITEST_VALUE_FLAGS) if f"`{flag}" not in page] == []
