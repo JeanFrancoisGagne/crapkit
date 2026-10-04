@@ -10,7 +10,6 @@ limit the reader was told about rather than a silent stale reuse.
 from __future__ import annotations
 
 import re
-import warnings
 from pathlib import Path
 
 import pytest
@@ -213,51 +212,44 @@ def test_the_warning_and_the_note_give_one_answer_for_a_legacy_stamp(tmp_path, c
     assert note in capsys.readouterr().err
 
 
-# --- the library shim ------------------------------------------------------------------
+# --- what replaced the 0.8.x library shims ---------------------------------------------
 
-def test_lane_sources_unchanged_still_answers_and_warns_that_it_goes_in_0_9(tmp_path):
-    from crapkit.lanes import lane_sources_unchanged
-
-    root = stale_tree.measure(stale_tree.build(tmp_path / "repo"))
-    cfg = stale_tree.config(root)
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        fresh = lane_sources_unchanged(root, cfg.lanes[0], cfg.scope_paths)
-        stale_tree.write(root / REL, stale_tree.APP_TS + "// edited\n")
-        moved = lane_sources_unchanged(root, cfg.lanes[0], cfg.scope_paths)
-
-    assert (fresh, moved) == (True, False)
-    assert [w.category for w in caught] == [DeprecationWarning, DeprecationWarning]
-    assert "goes in 0.9" in str(caught[0].message)
+@pytest.mark.parametrize("name", ["lane_sources_unchanged", "staleness_reads", "suite_drops"])
+def test_the_0_8_x_warning_shims_are_gone_from_lanes(name):
+    """0.8.1 kept three 0.8.0 names in lanes.py as warning shims for one release.
+    0.9.0 removes them, so the import fails and the upgrade notes name the call
+    that replaces each."""
+    with pytest.raises(ImportError, match=name):
+        exec(f"from crapkit.lanes import {name}", {})
 
 
-def _staleness_read(root: Path, cfg, own_facts: bool):
-    """0.8.0's calling pattern: the reads opened once for every lane, then
-    handed to lane_sources_unchanged, with or without the caller's own facts."""
-    from crapkit import lanes
-    from crapkit.gitio import GitFacts
+def test_lanes_holds_no_warning_left_to_raise():
+    import crapkit.lanes as lanes
 
-    git = GitFacts(root) if own_facts else None
-    with lanes.staleness_reads(root, cfg.lanes, cfg.scope_paths, git) as facts:
-        return lanes.lane_sources_unchanged(root, cfg.lanes[0], cfg.scope_paths, facts)
+    source = Path(lanes.__file__).read_text(encoding="utf-8")
+
+    assert "warnings.warn" not in source and "import warnings" not in source
 
 
 @pytest.mark.parametrize("own_facts", [False, True], ids=["reads-of-its-own", "callers-facts"])
-def test_staleness_reads_still_serves_the_0_8_0_pattern_and_warns_that_it_goes_in_0_9(tmp_path, own_facts):
+def test_the_line_verdict_is_fresh_exactly_where_the_lines_are_empty(tmp_path, own_facts):
+    """The shim answered `not Freshness(...).lines(lane)`. A caller moving to
+    `.line_verdict(lane).fresh` gets the same yes or no on the cases the shim's
+    tests used: the tree as measured, then one file edited."""
+    from crapkit.gitio import GitFacts
+    from crapkit.lane_freshness import Freshness
+
     root = stale_tree.measure(stale_tree.build(tmp_path / "repo"))
     cfg = stale_tree.config(root)
+    answers = []
+    for edit in ("", stale_tree.APP_TS + "// edited\n"):
+        if edit:
+            stale_tree.write(root / REL, edit)
+        git = GitFacts(root) if own_facts else None
+        with Freshness(root, cfg.lanes, cfg.scope_paths, git=git) as fresh:
+            answers.append((fresh.line_verdict(cfg.lanes[0]).fresh, fresh.lines(cfg.lanes[0])))
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        fresh = _staleness_read(root, cfg, own_facts)
-        stale_tree.write(root / REL, stale_tree.APP_TS + "// edited\n")
-        moved = _staleness_read(root, cfg, own_facts)
-
-    shim = [str(w.message) for w in caught if "staleness_reads" in str(w.message)]
-    assert (fresh, moved) == (True, False)
-    assert len(shim) == 2 and "goes in 0.9" in shim[0]
-    assert {w.category for w in caught} == {DeprecationWarning}
+    assert [(verdict, lines == "") for verdict, lines in answers] == [(True, True), (False, False)]
 
 
 def test_the_lanes_page_quotes_the_reuse_line_a_lane_prints(tmp_path, capsys):

@@ -18,7 +18,6 @@ import re
 import socket
 import sys
 import time
-import warnings
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import IO, NamedTuple
@@ -29,7 +28,6 @@ from .doctor import container_marker, refused_in_container
 from .errors import GitError, ToolError
 from .gitio import GitFacts, untracked_files
 from .gitpaths import readable, shown
-from . import lane_results
 from .invocation import shell_arg
 from .lane_command import install_python, launch_spec, pytest_python
 from .lane_freshness import (Freshness, Proof, ReuseVerdict, measurement_proof,  # noqa: F401
@@ -629,28 +627,6 @@ def lane_reuse_commit(root: Path, lane: Lane) -> str:
     return lane_reuse_verdict(root, lane).commit
 
 
-def lane_sources_unchanged(root: Path, lane: Lane, scope_paths: dict, git=None) -> bool:
-    """Deprecated since 0.8.1 and removed in 0.9: whether every file under the
-    lane's scopes holds the bytes its artifact measured. Read
-    `lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)` instead,
-    which says why when they do not."""
-    warnings.warn("crapkit.lanes.lane_sources_unchanged is deprecated and goes in 0.9; read "
-                  "crapkit.lane_freshness.Freshness(...).lines(lane) instead",
-                  DeprecationWarning, stacklevel=2)
-    return not Freshness(root, (lane,), scope_paths, git=git).lines(lane)
-
-
-def staleness_reads(root: Path, lanes, scope_paths: dict, git=None):
-    """Deprecated since 0.8.1 and removed in 0.9: a context whose value
-    `lane_sources_unchanged` takes as `git`, the caller's own GitFacts when it
-    passes one. `lane_freshness.Freshness(root, lanes, scope_paths)` reads the
-    stamp file once for every lane and starts the git reads it needs itself."""
-    warnings.warn("crapkit.lanes.staleness_reads is deprecated and goes in 0.9; use "
-                  "crapkit.lane_freshness.Freshness(root, lanes, scope_paths) as a context instead",
-                  DeprecationWarning, stacklevel=2)
-    return nullcontext(_facts(root, git))
-
-
 def _read_and_parse(lane: Lane, root: Path,
                     artifact_path: Path, dead_lines=None) -> tuple[dict[str, list[FnCoverage]], str]:
     """This lane's coverage, plus the sha256 of the artifact's own bytes.
@@ -1125,17 +1101,3 @@ def _stray_line(root: Path, stray) -> str:
     return (f"an attempt that did not finish (a kill or a timeout) wrote {stray.name}, and the "
             f"previous one is at {stray.copy.relative_to(root).as_posix()}: move it back to "
             f"{stray.name} to reuse it, or rerun the lane, which removes it")
-
-
-# --- 0.8.0's name, kept one release -------------------------------------------
-
-
-def suite_drops(previous: dict, current: dict, *,
-                fraction: float = lane_results.SUITE_DROP_FRACTION) -> list[str]:
-    """0.8.0's suite-drop check, where `previous` was the last trusted run's lane
-    provenance. It warns and answers what `lane_results.suite_drops` answers
-    for that one run; 0.9.0 removes it."""
-    warnings.warn("crapkit.lanes.suite_drops is deprecated and goes in 0.9.0; call "
-                  "crapkit.lane_results.suite_drops(behind, current), where behind returns "
-                  "the trusted runs newest first", DeprecationWarning, stacklevel=2)
-    return lane_results.suite_drops(lambda: [{"lanes": previous}], current, fraction=fraction)

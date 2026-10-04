@@ -281,8 +281,6 @@ def test_the_reads_fall_back_to_facts_about_the_root(tmp_path, monkeypatch):
     def refused(*args):
         raise GitError("no git")
 
-    with pytest.warns(DeprecationWarning), lanes.staleness_reads(tmp_path, [], {}) as facts:
-        assert facts.root == tmp_path
     monkeypatch.setattr(lane_changes, "ChangeReads", refused)
     with Freshness(tmp_path, (LANE,)) as fresh:
         assert fresh.facts().root == tmp_path
