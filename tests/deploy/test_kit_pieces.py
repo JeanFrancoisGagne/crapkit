@@ -3,7 +3,8 @@
 Each asserts through what a cell will use the piece for: the mirror answers a
 GitHub URL, the index answers pip with PyPI's headers, the shim records a
 start and still runs crapkit, the MCP clients reach all twelve tools, the
-model stubs answer a harness-shaped request, and every repo template builds.
+model stubs answer a harness-shaped request, every repo template builds, and
+each host an adapter cell drives comes up fresh or at N-1 inside the sandbox.
 """
 from __future__ import annotations
 
@@ -20,10 +21,11 @@ from types import SimpleNamespace
 import pytest
 
 import hang_guard
-from kit import (cells, docsnip, gitmirror, hooks_rules, httpstub, profiles, pyindex, repos, sandbox, shim,
+from kit import (cells, docsnip, gitmirror, hooks_rules, hosts, httpstub, profiles, pyindex, repos, sandbox, shim,
                  stub_anthropic, stub_gemini, stub_openai, wheels)
 from kit.mcp_client import McpClient
 from kit.transcript import Step, Transcript
+import test_kit_isolation as isolation
 
 pytestmark = pytest.mark.kit
 
@@ -544,6 +546,60 @@ def test_a_sandbox_can_be_made_twice_from_one_toolchain(tmp_path, toolchain):
     second = sandbox.make(tmp_path / "b", Transcript("b"), toolchain=toolchain)
 
     assert first.home != second.home and first.env["PATH"] == second.env["PATH"]
+
+
+# --- the hosts an adapter cell drives ----------------------------------------------------
+
+def _host_on_path(box, name: str) -> None:
+    """The cells and ci images hold no host CLI, and the kit's tests run in every image."""
+    box.put_harnesses_on_path()
+    if box.which(hosts.command(name)) is None:
+        pytest.skip(f"no {name} in this image or toolchain: crapkit-deploy:core and `toolchain.py --harness core` "
+                    "hold the four hosts")
+
+
+def crapkit_state(home: Path) -> dict[str, str]:
+    """test_kit_isolation's user_state, with a config that holds no crapkit
+    entry read as absent: that test's canaries come and go on another xdist
+    worker, and nothing prepare writes is crapkit-free."""
+    nothing = isolation._digest({})
+    return {path: "absent" if part == nothing else part for path, part in isolation.user_state(home).items()}
+
+
+@pytest.mark.parametrize("state_name", hosts.STATES)
+@pytest.mark.parametrize("name", hosts.HOSTS)
+def test_a_host_is_prepared_inside_the_sandbox_and_nowhere_else(box, name, state_name):
+    _host_on_path(box, name)
+    home = Path.home()
+    before = crapkit_state(home)
+    mirror = gitmirror.make(box) if state_name == "upgrade" else None
+    host = hosts.prepare(box, name, state_name, mirror)
+
+    assert crapkit_state(home) == before
+    assert isolation.sandbox_mentions(home, box.root) == []
+    assert host.config.is_relative_to(box.home)
+
+
+@pytest.mark.parametrize("name, state_name, wrong, allowed", [
+    ("pi", "fresh", "'pi'", hosts.HOSTS), ("codex", "stale", "'stale'", hosts.STATES)])
+def test_an_unknown_host_or_state_is_refused_naming_the_allowed_values(name, state_name, wrong, allowed):
+    with pytest.raises(ValueError) as refused:
+        hosts.prepare(None, name, state_name)
+
+    assert wrong in str(refused.value) and all(value in str(refused.value) for value in allowed)
+
+
+def test_the_upgrade_state_installs_the_release_n_minus_1_names(box, monkeypatch):
+    """No literal: with N-1 moved one release back, the CLI and the plugin follow it."""
+    _host_on_path(box, "claude-code")
+    older = wheels.releases()[-2]
+    monkeypatch.setattr(hosts.wheels, "n_minus_1", lambda: older)
+    host = hosts.prepare(box, "claude-code", "upgrade", gitmirror.make(box))
+    listed = json.loads(box.run(["claude", "plugin", "list", "--json"], expect=0).stdout)
+
+    assert box.run(["crapkit", "--version"], expect=0).stdout.split() == ["crapkit", older]
+    assert [entry["version"] for entry in listed if entry.get("id") == "crapkit@crapkit"] == [older]
+    assert "crapkit@crapkit" in host.config.read_text(encoding="utf-8")
 
 
 # --- the kit names its pieces -----------------------------------------------------------

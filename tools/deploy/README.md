@@ -233,8 +233,8 @@ linux/arm64:
 |---|---|
 | `cells` | Debian trixie (snapshot.debian.org), uv, CPython 3.10 (below the floor, for the refusal cell) to 3.14 and the 3.15.0rc2 prerelease, Node 22, git, pipx, prek, libfaketime, the npm fixture cache, the runner venv, the wheelhouse |
 | `cells-arm64` | cells, built for linux/arm64 with the aarch64 binaries and wheel rows (the weekly lin-arm64 cell) |
-| `core` | cells + Claude Code (and floors 2.1.139, 2.1.138), Codex (and floors 0.131.0, 0.121.0), the Cursor agent |
-| `full` | core + Gemini CLI, OpenCode, Copilot CLI, Cline, Continue, Crush, Amp, oh-my-pi, Junie, Goose, Aider, both Agent SDKs |
+| `core` | cells + Claude Code (and floors 2.1.139, 2.1.138), Codex (and floors 0.131.0, 0.121.0), the Cursor agent, oh-my-pi and the Bun its launcher runs |
+| `full` | core + Gemini CLI, OpenCode, Copilot CLI, Cline, Continue, Crush, Amp, Junie, Goose, Aider, both Agent SDKs |
 | `full-latest` | full + every harness again at its newest release, first on PATH (the weekly latest-harnesses cells, with `--online`) |
 | `ci` | cells + act, actions/checkout and actions/setup-python at their pinned SHAs, a runner tool-cache Python |
 | `gui` | full + xvfb, VS Code, Zed |
@@ -312,6 +312,70 @@ from fresh containers with the same verdicts: 48 pass and 1 skips (a
 Windows-only path test) in 16 to 63 s per run. Natively on Windows, 49 pass
 in 75 to 100 s. The offline upgrade test (crapkit 0.7.6 adopted, then pip
 upgraded to the candidate under `--network none`) takes 8 to 27 s.
+
+## Host cells
+
+An adapter cell drives one of four hosts: Claude Code, Codex, the Cursor agent
+or oh-my-pi. It gets that host ready with one call to `kit/hosts.py`, fresh or
+upgraded from the last release, and all four live in the `core` image, so a
+push run of an adapter cell never builds `full`:
+
+```python
+from kit import gitmirror, hosts
+
+host = hosts.prepare(box, "codex", "upgrade", gitmirror.make(box))
+box.run([host.command, "--version"], expect=0)
+```
+
+`hosts.HOSTS` holds the pins.toml keys `claude-code`, `codex`, `cursor-agent`
+and `omp`, and `hosts.STATES` holds `fresh` and `upgrade`. Any other value
+raises a `ValueError` that names the allowed ones. The two states are two
+sandboxes inside one pinned image, not two images, so a crapkit release
+rebuilds nothing.
+
+- `fresh`: the host's pinned CLI on PATH, its config as the sandbox wrote it,
+  and no crapkit on PATH or in that config.
+- `upgrade`: crapkit N-1 (`wheels.n_minus_1()`, never a literal) installed
+  offline into a venv from the wheelhouse and put first on PATH. The mirror
+  moves to N-1's tag, and the host is wired from N-1's own README and
+  `docs/harnesses.md`, read at that tag. The mirror is required here.
+
+| Host | What `upgrade` wires | `Host.config` |
+|---|---|---|
+| `claude-code` | README "The Claude Code plugin": `claude plugin marketplace add` and `claude plugin install crapkit@crapkit` from the mirror, so N-1's hook wiring comes with it | `$CLAUDE_CONFIG_DIR/settings.json` |
+| `codex` | README "Codex": `codex plugin marketplace add` at N-1's tag, then `codex plugin add crapkit@crapkit` | `$CODEX_HOME/config.toml` |
+| `cursor-agent` | `docs/harnesses.md` "Cursor": the `mcpServers` block in `~/.cursor/mcp.json`, then `cursor-agent mcp enable crapkit` in the repo | `~/.cursor/mcp.json` |
+| `omp` | crapkit on PATH, and `docs/harnesses.md` "oh-my-pi": the `mcpServers` block in `~/.omp/agent/mcp.json`, the user-level file omp reads | `$PI_CODING_AGENT_DIR/mcp.json` |
+
+`repo=` names the repository the Cursor and oh-my-pi blocks pass to `--repo`;
+the sandbox root stands in when a cell gives none. Every file `prepare` writes
+is under the sandbox's HOME or root, which the kit's own test holds it to.
+A host's line that N-1's pages do not carry fails the cell naming the page and
+heading. That is a docs bug in N-1 to report, not a cell to patch.
+
+`tests/deploy/test_host_images.py` holds 16 smoke cells, packet
+`release-bytes-07`: `lin-host-<host>-<state>` on the push cadence in `core`,
+and `win-host-<host>-<state>` natively on Windows on the nightly cadence
+(`nightly-windows-a` runs the packet). Each one checks that the host prints its
+pinned version offline. A fresh cell also checks that crapkit is absent. An
+upgrade cell checks that `crapkit --version` names N-1 and the host's config
+names crapkit, then that the candidate installs over N-1. There is no macOS
+host cell. To run the Linux half twice from fresh containers:
+
+    python tools/deploy/run.py --packet release-bytes-07 --repeat 2
+
+Moving oh-my-pi and Bun into `core` makes it larger. Measured on
+2026-10-04 on the 24-core Windows machine above, with other builds running
+on it. "Warm" changed entry.sh, as in the Measured table:
+
+| Image | On disk | Compressed | Cold (`--no-cache`) | Warm |
+|---|---|---|---|---|
+| `core` with oh-my-pi | 8.84 GB | 2.44 GB | 457 s | 14.1 s |
+
+The last `core` built on that machine before the move took 5.78 GB on disk and
+1.55 GB compressed (`docker image ls`). `full` stays at 14.2 GB on disk: it is
+built on `core`, which now holds the oh-my-pi tree that `full`'s own stage
+used to hold.
 
 ## The GitHub Actions cache
 

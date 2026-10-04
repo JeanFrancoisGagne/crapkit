@@ -164,7 +164,7 @@ def test_toolchain_installs_every_pin_for_its_os_and_no_other(monkeypatch, tmp_p
     assert installed == pinned
 
 
-@pytest.mark.parametrize("level, harness", [("none", set()), ("core", {"cursor-agent-linux-x64"})])
+@pytest.mark.parametrize("level, harness", [("none", set()), ("core", {"cursor-agent-linux-x64", "bun-linux-x64"})])
 def test_a_native_linux_run_installs_its_base_pins_and_its_levels_harness_binaries(monkeypatch, tmp_path, level,
                                                                                     harness):
     """lin-native-start runs on the bare ubuntu runner: toolchain.py had no Linux
@@ -207,9 +207,9 @@ def test_the_described_system_python_is_the_oss_own_else_the_pinned_one(tmp_path
 
 @pytest.mark.parametrize("os_name, level, keys", [
     ("windows", "none", set()),
-    ("windows", "core", {"cursor-agent-windows-x64"}),
+    ("windows", "core", {"cursor-agent-windows-x64", "bun-windows-x64"}),
     ("windows", "full", {"cursor-agent-windows-x64", "goose-windows-x64", "bun-windows-x64"}),
-    ("macos", "core", {"cursor-agent-macos-arm64"}),
+    ("macos", "core", {"cursor-agent-macos-arm64", "bun-macos-arm64"}),
     ("linux", "none", set()),
 ])
 def test_a_harness_level_installs_the_binaries_its_images_hold(os_name, level, keys):
@@ -431,6 +431,7 @@ def test_each_image_expects_the_tools_of_the_images_under_it():
     core, full = pinsfile.expected_versions(PINS, "core"), pinsfile.expected_versions(PINS, "full")
 
     assert core["claude"] == PINS["harness"]["claude-code"]["version"]
+    assert core["omp"] == full["omp"] == PINS["harness"]["omp"]["version"]
     assert "gemini" not in core and full["gemini"] == PINS["harness"]["gemini-cli"]["version"]
     assert full["python3.14"] == "3.14.7"
 
@@ -610,6 +611,30 @@ def test_the_cursor_agent_answers_to_the_name_cursors_docs_use():
 
     assert core["agent"] == core["cursor-agent"] == PINS["harness"]["cursor-agent"]["version"]
     assert "/opt/harness-core/bin/agent" in DOCKERFILE
+
+
+def _stage(text, name):
+    """The joined instructions of one Dockerfile stage."""
+    stages = "".join("\n" + line for line in _instructions(text)).split("\nFROM ")[1:]
+    return next(stage for stage in stages if stage.splitlines()[0].rsplit(" AS ", 1)[-1] == name)
+
+
+def test_the_four_adapter_hosts_share_the_core_image():
+    """kit/hosts.py prepares Claude Code, Codex, the Cursor agent and oh-my-pi
+    in one image, so push runs of their adapter cells never build full."""
+    hosts = {key: spec["image"] for key, spec in PINS["harness"].items()
+             if key in ("claude-code", "codex", "cursor-agent", "omp")}
+
+    assert hosts == dict.fromkeys(("claude-code", "codex", "cursor-agent", "omp"), "core")
+    assert {spec["image"] for key, spec in PINS["binary"].items() if key.startswith("bun-")} == {"core"}
+
+
+def test_omp_and_the_bun_its_launcher_runs_are_linked_in_the_core_stage_only():
+    core, full = _stage(DOCKERFILE, "harness-core"), _stage(DOCKERFILE, "harness-full")
+
+    assert "../node_modules/.bin/omp" in core and "ln -s /opt/bun/bin/bun bin/bun" in core
+    assert "omp" not in full and "bun" not in full.replace("rm -rf .bun", "")
+    assert "COPY --from=harness-core /opt/bun /opt/bun" in _stage(DOCKERFILE, "core-pre")
 
 
 def test_a_native_install_copies_each_launcher_under_the_alias(tmp_path):
@@ -922,12 +947,12 @@ def test_the_vitest_setup_install_skips_peer_resolution_on_both_paths():
 
 # --- native harness launchers ---------------------------------------------------------------
 
-def test_each_os_that_installs_the_full_npm_set_gets_bun_for_omp():
+def test_each_os_that_installs_the_core_npm_set_gets_bun_for_omp():
     """omp's npm launcher runs `bun`; on a native Windows toolchain it found none
-    and `omp --version` failed."""
+    and `omp --version` failed. omp is in the core set, so Bun comes with it."""
     for os_name in ("windows", "macos"):
-        full = toolchain.harness_downloads(PINS, os_name, toolchain.HARNESS_LEVELS["full"])
-        assert [key for key in full if key.startswith("bun-")], os_name
+        core = toolchain.harness_downloads(PINS, os_name, toolchain.HARNESS_LEVELS["core"])
+        assert [key for key in core if key.startswith("bun-")], os_name
     assert toolchain.harness_spec(PINS, "bun-windows-x64") == {}
     assert toolchain.harness_spec(PINS, "goose-windows-x64")["command"] == "goose"
 

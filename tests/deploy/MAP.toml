@@ -155,6 +155,9 @@ modules = ["tests/deploy/test_claimed_name_cells.py"]
 [packets.release-bytes-09]
 modules = ["tests/deploy/test_npm_shim_cells.py"]
 
+[packets.release-bytes-07]
+modules = ["tests/deploy/test_host_images.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -476,6 +479,24 @@ win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly",
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
 lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
 win-npx-start = { packet = "release-bytes-09", cadence = "push", os = "windows" }
+# release-bytes-07: the four hosts an adapter cell drives (kit/hosts.py), fresh and upgrade, Linux push in
+# core and Windows nightly
+lin-host-claude-code-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-claude-code-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-codex-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-codex-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-cursor-agent-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-cursor-agent-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-omp-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-omp-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+win-host-claude-code-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-claude-code-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-codex-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-codex-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-cursor-agent-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-cursor-agent-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-omp-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-omp-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
 # gate-group-06: the class U claimed-name cells, one per pinned harness, fresh and upgrade
 lin-claimed-name-aider = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-amp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
@@ -491,7 +512,7 @@ lin-claimed-name-cursor-agent = { packet = "gate-group-06", cadence = "nightly",
 lin-claimed-name-gemini-cli = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-goose = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-junie = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
-lin-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
+lin-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "core", row = "gate-group-06" }
 lin-claimed-name-opencode = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-vscode-test-electron = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-aider = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
@@ -508,7 +529,7 @@ lin-up-claimed-name-cursor-agent = { packet = "gate-group-06", cadence = "nightl
 lin-up-claimed-name-gemini-cli = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-goose = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-junie = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
-lin-up-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
+lin-up-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "core", row = "gate-group-06" }
 lin-up-claimed-name-opencode = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-vscode-test-electron = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 
@@ -660,7 +681,8 @@ harness = "core"
 runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet deploy-git -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet deploy-upgrade -n 4 {prebuilt}",
-        "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4 {prebuilt}"]
+        "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet release-bytes-07 -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
