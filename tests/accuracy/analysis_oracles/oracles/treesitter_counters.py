@@ -1,6 +1,6 @@
 """Functions, spans, parameter counts, nloc, ccn_std and ccn_mod of the brace
-languages and shell, read with tree-sitter 0.26.0 and the grammars pins.toml
-names.
+languages, shell, Ruby and Lua, read with tree-sitter 0.26.0 and the grammars
+pins.toml names.
 
 A function is what the language reference calls a function or method
 declaration; SPECS names each grammar's node types. Its start is the line that
@@ -13,10 +13,52 @@ and leaves the enclosing one.
 Decision points follow NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1, not
 a lizard reader:
 - ccn_std = 1 + each if, loop, catch clause, conditional operator, guard,
-  short-circuit operator (&&, ||, and, or, orelse, ??) and each case label,
-  the default excluded;
+  short-circuit operator (&&, ||, and, or, orelse, ??, Kotlin's elvis ?:) and
+  each case label, the default excluded;
 - ccn_mod = the same with each switch counted once whatever its cases (lizard
   README option -m).
+
+The six grammars 0.9.0 adds (mission-2-04) read the same rules through these
+node kinds:
+- c-sharp: method, constructor, destructor, operator, property and indexer
+  declarations (a property's or indexer's accessors are one row under the
+  member's name; an auto-property is none); if_statement; for, foreach, while
+  and do statements; switch_statement and switch_expression, one decision per
+  switch_section and switch_expression_arm (a `default` section and a `_` arm
+  excluded); catch_clause; conditional_expression; && || and ?? (the last
+  shorthand, no cognitive); a lambda, an anonymous method and a local
+  function stay in their method's row.
+- kotlin: function_declaration, secondary_constructor, and a getter or setter
+  with a body, named after its property with its own span; if_expression;
+  for_statement, while_statement, do_while_statement; when_expression, one
+  decision per when_entry, `else ->` excluded; catch_block; && || and the
+  elvis ?: (shorthand); a lambda_literal or anonymous_function stays in its
+  function's row.
+- ruby: method and singleton_method; if, unless and elsif; while, until and
+  for; case, one decision per when and in_clause; rescue; conditional (?:);
+  && || and or; a modifier (`x if c`, `unless`, `while`, `until`, `rescue`)
+  is a decision that opens no nesting level; a block, do_block or lambda stays
+  in its method's row.
+- php: function_definition and method_declaration; if_statement,
+  else_if_clause and an else holding an if; for, foreach, while and do
+  statements; switch_statement and match_expression, one decision per
+  case_statement and match_conditional_expression (default_statement and
+  match_default_expression excluded); catch_clause; conditional_expression;
+  && || and or and ?? (shorthand); an anonymous_function or arrow_function
+  stays in its method's row.
+- scala: function_definition, and a val or var whose value is a
+  lambda_expression (named after the val); if_expression; for_expression,
+  while_expression, do_while_expression; match_expression and a partial
+  function (a case_block no match or catch owns), one decision per
+  case_clause, `case _` excluded; each case_clause of a catch is a catch;
+  && and || (operator_identifier nodes); any other lambda_expression stays in
+  its function's row.
+- lua: function_declaration and function_definition (an anonymous function is
+  its own row, named after the variable it is assigned to); if_statement and
+  elseif_statement; while, for and repeat statements; and, or; goto.
+
+SUFFIXES reads .hh, .hxx and .ipp as C++ and .kts as Kotlin. A case guard (a
+Scala `case x if c`, a C# `when`) adds nothing here.
 
 No crapkit import.
 """
@@ -24,7 +66,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import importlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from tree_sitter import Parser
@@ -51,13 +93,28 @@ class Spec:
     comments: frozenset = frozenset({"comment"})
     jumps: frozenset = frozenset()        # goto, and break or continue with a label
     labels: frozenset = frozenset()       # the label node a jump names
+    else_ifs: frozenset = frozenset()     # an if that continues an else: elif, elsif, elseif
+    plain_else_nests: bool = False        # an if inside a plain else is a nested if (no else-if)
+    modifiers: frozenset = frozenset()    # Ruby `x if c`: a decision that opens no level
+    operator_nodes: frozenset = frozenset()  # named nodes whose text is the operator (Scala)
+    role: Callable | None = None          # role(node): the kind a grammar's shape gives a node
+    entry: str = "language"               # the grammar module's language function
+    bodied: frozenset = frozenset({"method_declaration"})  # rows only with a body
 
     @property
     def decisions(self) -> frozenset:
         return (self.ifs | self.loops | self.catches | self.ternaries | self.guards
-                | self.coalescing | self.early_returns) - self.unconditional
+                | self.coalescing | self.early_returns | self.modifiers) - self.unconditional
 
     unconditional: frozenset = frozenset()  # a loop with no condition: no decision
+
+
+def kind(node, spec: Spec) -> str:
+    """The node's type, or the role its grammar's shape gives it (Spec.role). A keyword
+    token has none: Ruby names its if node and its `if` keyword alike."""
+    if not node.is_named:
+        return ""
+    return node.type if spec.role is None else spec.role(node)
 
 
 def _f(*names: str) -> frozenset:
@@ -124,11 +181,113 @@ SPECS = {
     "shell": Spec("tree_sitter_bash", _f("function_definition"), _f("if_statement", "elif_clause"),
                   _f("for_statement", "c_style_for_statement", "while_statement"),
                   _f("case_statement"), _f("case_item"), _f(),
-                  ternaries=_f("ternary_expression")),
+                  ternaries=_f("ternary_expression"), else_ifs=_f("elif_clause"),
+                  plain_else_nests=True),
 }
+
+
+def _parent_type(node, levels: int = 1) -> str | None:
+    for _ in range(levels):
+        node = node.parent
+        if node is None:
+            return None
+    return node.type
+
+
+VALUE_DEFINITIONS = frozenset({"val_definition", "var_definition"})
+
+
+def _function_value(node) -> bool:
+    """A Scala `val f = (x: Int) => ...`: a function, named after the val."""
+    value = node.child_by_field_name("value")
+    return value is not None and value.type == "lambda_expression"
+
+
+def _scala_role(node) -> str:
+    """A catch's case is a catch; a case block no match or catch owns is a partial
+    function, a switch; a val holding a lambda is a function, its lambda its body."""
+    if node.type == "case_clause" and _parent_type(node, 2) == "catch_clause":
+        return "catch_case"
+    if node.type == "case_block" and _parent_type(node) not in ("match_expression", "catch_clause"):
+        return "partial_function"
+    if node.type in VALUE_DEFINITIONS and _function_value(node):
+        return "function_value"
+    if node.type == "lambda_expression" and _parent_type(node) in VALUE_DEFINITIONS:
+        return "function_value_body"
+    return node.type
+
+
+SPECS.update({
+    "csharp": Spec("tree_sitter_c_sharp",
+                   _f("method_declaration", "constructor_declaration", "destructor_declaration",
+                      "operator_declaration", "conversion_operator_declaration",
+                      "property_declaration", "indexer_declaration"),
+                   _f("if_statement"),
+                   _f("for_statement", "foreach_statement", "while_statement", "do_statement"),
+                   _f("switch_statement", "switch_expression"),
+                   _f("switch_section", "switch_expression_arm"), _f("parameter"),
+                   catches=_f("catch_clause"), ternaries=_f("conditional_expression"),
+                   logical=_f("&&", "||", "??"),
+                   lambdas=_f("lambda_expression", "anonymous_method_expression",
+                              "local_function_statement"),
+                   jumps=_f("goto_statement"),
+                   bodied=_f("method_declaration", "constructor_declaration",
+                             "destructor_declaration", "operator_declaration",
+                             "conversion_operator_declaration", "property_declaration",
+                             "indexer_declaration")),
+    "kotlin": Spec("tree_sitter_kotlin",
+                   _f("function_declaration", "secondary_constructor", "getter", "setter"),
+                   _f("if_expression"),
+                   _f("for_statement", "while_statement", "do_while_statement"),
+                   _f("when_expression"), _f("when_entry"), _f("parameter"),
+                   catches=_f("catch_block"), logical=_f("&&", "||", "?:"),
+                   lambdas=_f("lambda_literal", "anonymous_function"),
+                   comments=_f("line_comment", "block_comment"),
+                   bodied=_f("function_declaration", "secondary_constructor", "getter", "setter")),
+    "ruby": Spec("tree_sitter_ruby", _f("method", "singleton_method"),
+                 _f("if", "unless", "elsif"), _f("while", "until", "for"),
+                 _f("case", "case_match"), _f("when", "in_clause"),
+                 _f("identifier", "optional_parameter", "splat_parameter",
+                    "hash_splat_parameter", "block_parameter", "keyword_parameter"),
+                 catches=_f("rescue"), ternaries=_f("conditional"),
+                 logical=_f("&&", "||", "and", "or"),
+                 lambdas=_f("block", "do_block", "lambda"),
+                 else_ifs=_f("elsif"), plain_else_nests=True,
+                 modifiers=_f("if_modifier", "unless_modifier", "while_modifier",
+                              "until_modifier", "rescue_modifier")),
+    "php": Spec("tree_sitter_php", _f("function_definition", "method_declaration"),
+                _f("if_statement", "else_if_clause"),
+                _f("for_statement", "foreach_statement", "while_statement", "do_statement"),
+                _f("switch_statement", "match_expression"),
+                _f("case_statement", "match_conditional_expression"),
+                _f("simple_parameter", "variadic_parameter", "property_promotion_parameter"),
+                catches=_f("catch_clause"), ternaries=_f("conditional_expression"),
+                logical=_f("&&", "||", "and", "or", "??"),
+                lambdas=_f("anonymous_function", "arrow_function"),
+                else_ifs=_f("else_if_clause"), jumps=_f("goto_statement"),
+                entry="language_php"),
+    "scala": Spec("tree_sitter_scala", _f("function_definition", "function_value"),
+                  _f("if_expression"),
+                  _f("for_expression", "while_expression", "do_while_expression"),
+                  _f("match_expression", "partial_function"), _f("case_clause"), _f("parameter"),
+                  catches=_f("catch_case"), lambdas=_f("lambda_expression"),
+                  comments=_f("comment", "block_comment"),
+                  operator_nodes=_f("operator_identifier"), role=_scala_role),
+    "lua": Spec("tree_sitter_lua", _f("function_declaration", "function_definition"),
+                _f("if_statement", "elseif_statement"),
+                _f("while_statement", "for_statement", "repeat_statement"),
+                _f(), _f(), _f("identifier", "vararg_expression"),
+                logical=_f("and", "or"), else_ifs=_f("elseif_statement"),
+                plain_else_nests=True, jumps=_f("goto_statement")),
+})
 SUFFIXES = {".go": "go", ".rs": "rust", ".java": "java", ".c": "c", ".cc": "cpp", ".cpp": "cpp",
-            ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".m": "objc", ".mm": "objc",
-            ".swift": "swift", ".zig": "zig", ".sh": "shell", ".bash": "shell"}
+            ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp", ".ipp": "cpp",
+            ".m": "objc", ".mm": "objc", ".swift": "swift", ".zig": "zig", ".sh": "shell",
+            ".bash": "shell", ".cs": "csharp", ".kt": "kotlin", ".kts": "kotlin", ".rb": "ruby",
+            ".php": "php", ".scala": "scala", ".lua": "lua"}
+# The shorthand operators: a decision in ccn, nothing in cognitive (Sonar v1.7,
+# "Ignore shorthand").
+SHORTHAND = frozenset({"orelse", "??", "?:"})
 _PARSERS: dict = {}
 
 
@@ -142,8 +301,9 @@ def parser(language: str) -> Parser:
     from tree_sitter import Language, Parser
 
     if language not in _PARSERS:
-        module = importlib.import_module(SPECS[language].grammar)
-        _PARSERS[language] = Parser(Language(module.language()))
+        spec = SPECS[language]
+        module = importlib.import_module(spec.grammar)
+        _PARSERS[language] = Parser(Language(getattr(module, spec.entry)()))
     return _PARSERS[language]
 
 
@@ -159,18 +319,27 @@ def own_nodes(fn, spec: Spec):
     while stack:
         node = stack.pop()
         yield node
-        if node.type not in spec.functions:
+        if kind(node, spec) not in spec.functions:
             stack.extend(reversed(node.children))
 
 
 BODIES = frozenset({"block", "constructor_body", "compound_statement", "function_body",
-                    "block_expression"})
+                    "block_expression", "arrow_expression_clause"})
 
 
-def has_body(node) -> bool:
+def _is_body(child) -> bool:
+    """A body, or a C# accessor list where one accessor has a body (an auto-property's
+    `{ get; set; }` has none)."""
+    if child.type == "accessor_list":
+        return any(accessor.child_by_field_name("body") is not None
+                   for accessor in child.named_children)
+    return child.type in BODIES
+
+
+def has_body(node, spec: Spec | None = None) -> bool:
     """A declaration with a body; an interface or abstract method has none."""
-    return node.type != "method_declaration" or any(
-        child.type in BODIES for child in node.children)
+    bodied = Spec.bodied if spec is None else spec.bodied
+    return node.type not in bodied or any(_is_body(child) for child in node.children)
 
 
 def functions(tree, spec: Spec) -> list:
@@ -178,7 +347,7 @@ def functions(tree, spec: Spec) -> list:
     found, stack = [], [tree.root_node]
     while stack:
         node = stack.pop()
-        if node.type in spec.functions and has_body(node):
+        if kind(node, spec) in spec.functions and has_body(node, spec):
             found.append(node)
         stack.extend(reversed(node.children))
     return found
@@ -211,24 +380,73 @@ def name_node(fn):
         return _c_name(fn.child_by_field_name("declarator"))
     if fn.type == "method_definition":
         return _objc_method_name(fn)
-    named = fn.child_by_field_name("name")
-    return named if named is not None else _first_name(fn)
+    if fn.type in ACCESSORS:
+        return _property_name(fn)
+    named = _field(fn, ("name", "pattern"))
+    if named is not None:
+        return _last_name(named)
+    first = _first_name(fn)
+    return first if first is not None else _assigned_name(fn)
+
+
+def _field(node, names: tuple):
+    return next((found for found in map(node.child_by_field_name, names) if found is not None),
+                None)
 
 
 def _first_name(fn):
     return next((child for child in fn.children if child.type in NAME_TYPES), None)
 
 
+# A Lua `function M.bar()` or `function T:m()` names the field or method.
+INDEXED_NAMES = {"dot_index_expression": "field", "method_index_expression": "method"}
+
+
+def _last_name(node):
+    """`bar` in Lua's `M.bar` and `m` in `T:m`; any other name node itself."""
+    while node is not None and node.type in INDEXED_NAMES:
+        node = node.child_by_field_name(INDEXED_NAMES[node.type])
+    return node
+
+
+# A Kotlin getter or setter is named after its property, with its own span.
+ACCESSORS = frozenset({"getter", "setter"})
+
+
+def _property_name(fn):
+    holder = fn.parent
+    declared = None if holder is None else next(
+        (child for child in holder.children if child.type == "variable_declaration"), None)
+    return None if declared is None else _first_name(declared)
+
+
+def _assigned_name(fn):
+    """A Lua anonymous function's name: the variable it is assigned to, or None when
+    it is an argument or a table field."""
+    values = fn.parent
+    assignment = None if values is None else values.parent
+    if assignment is None or values.type != "expression_list":
+        return None
+    targets = next((child for child in assignment.children if child.type == "variable_list"), None)
+    return None if targets is None or not targets.named_children else _last_name(
+        targets.named_children[0])
+
+
+UNNAMED = {"init_declaration": "init", "deinit_declaration": "deinit",
+           "indexer_declaration": "this", "secondary_constructor": "constructor"}
+
+
 def name(fn, data: bytes) -> str:
     node = name_node(fn)
     if node is None:
-        return {"init_declaration": "init", "deinit_declaration": "deinit"}.get(fn.type, "")
+        return UNNAMED.get(fn.type, "")
     return data[node.start_byte:node.end_byte].decode("utf-8", "replace")
 
 
 def start_line(fn) -> int:
     node = name_node(fn)
-    return (node if node is not None else fn).start_point[0] + 1
+    named = node is not None and fn.type not in ACCESSORS
+    return (node if named else fn).start_point[0] + 1
 
 
 def end_line(fn) -> int:
@@ -246,7 +464,7 @@ def _c_parameter_list(fn):
 
 def _parameter_list(fn):
     """The node holding fn's declared parameters (fn itself for Swift), or None."""
-    if fn.type == "function_definition":
+    if fn.type == "function_definition" and fn.child_by_field_name("declarator") is not None:
         return _c_parameter_list(fn)
     listed = fn.child_by_field_name("parameters")
     if listed is not None:
@@ -254,7 +472,8 @@ def _parameter_list(fn):
     return next((child for child in fn.children if child.type in PARAMETER_LISTS), fn)
 
 
-PARAMETER_LISTS = frozenset({"parameters", "parameter_list", "formal_parameters"})
+PARAMETER_LISTS = frozenset({"parameters", "parameter_list", "formal_parameters",
+                             "function_value_parameters"})
 
 
 def _go_names(node) -> int:
@@ -307,7 +526,7 @@ def _code_leaves(fn, spec: Spec):
         node = stack.pop()
         if _opaque(node, spec):
             yield node
-        elif node.type not in spec.functions and node.type not in spec.comments:
+        elif kind(node, spec) not in spec.functions and node.type not in spec.comments:
             stack.extend(reversed(node.children))
 
 
@@ -324,7 +543,7 @@ def raw_nloc(fn, spec: Spec) -> set:
 
 
 def _nested(fn, spec: Spec) -> list:
-    return [node for node in own_nodes(fn, spec) if node.type in spec.functions]
+    return [node for node in own_nodes(fn, spec) if kind(node, spec) in spec.functions]
 
 
 def closing_lines(fn, spec: Spec) -> set:
@@ -356,20 +575,37 @@ def _text(node, data: bytes) -> bytes:
 DEFAULT_PATTERNS = (b"_", b"*")
 
 
+# The arms whose pattern can be the wildcard: Rust, shell, a C# switch expression, Scala.
+WILDCARD_ARMS = frozenset({"match_arm", "case_item", "switch_expression_arm", "case_clause"})
+
+
 def is_default(case, data: bytes) -> bool:
-    """A default arm: `default`, `else =>`, a `_` match arm or a `*)` shell arm."""
+    """A default arm: `default`, `else =>`, `else ->`, a `_` match arm or a `*)` shell
+    arm."""
     first = case.children[0] if case.children else None
     if first is None:
         return False
     if first.type in ("default", "default_keyword", "else"):
         return True
-    return _text(first, data).strip() in DEFAULT_PATTERNS and case.type in ("match_arm",
-                                                                             "case_item")
+    pattern = case.child_by_field_name("pattern") if case.type == "case_clause" else first
+    return (case.type in WILDCARD_ARMS and pattern is not None
+            and _text(pattern, data).strip() in DEFAULT_PATTERNS)
 
 
-def logical_operators(node, spec: Spec) -> int:
-    """The short-circuit operator tokens directly under node."""
-    return sum(1 for child in node.children if not child.is_named and child.type in spec.logical)
+def operator(child, spec: Spec, data: bytes = b"") -> str | None:
+    """The short-circuit operator child spells, or None: a token whose type is one, or a
+    named operator node (Scala's operator_identifier) whose text is one."""
+    if not child.is_named:
+        return child.type if child.type in spec.logical else None
+    if child.type not in spec.operator_nodes:
+        return None
+    text = _text(child, data).decode("utf-8", "replace")
+    return text if text in spec.logical else None
+
+
+def logical_operators(node, spec: Spec, data: bytes = b"") -> int:
+    """The short-circuit operators directly under node."""
+    return sum(1 for child in node.children if operator(child, spec, data) is not None)
 
 
 def match_guard(node) -> bool:
@@ -396,10 +632,10 @@ def _case(node, data: bytes, mod: bool) -> int:
     return 0 if mod or is_default(node, data) else 1
 
 
-def _switch_or_operators(node, spec: Spec, mod: bool) -> int:
-    if mod and node.type in spec.switches:
+def _switch_or_operators(node, spec: Spec, data: bytes, mod: bool) -> int:
+    if mod and kind(node, spec) in spec.switches:
         return 1
-    return logical_operators(node, spec)
+    return logical_operators(node, spec, data)
 
 
 # The members that name an optional type itself, not a member of its value: its metatype
@@ -427,15 +663,15 @@ def optional_chains(node, spec: Spec, data: bytes) -> int:
 def _one_decision(node, spec: Spec) -> bool:
     if _conditionless_for(node):
         return False
-    return node.type in spec.decisions or let_else(node) or match_guard(node)
+    return kind(node, spec) in spec.decisions or let_else(node) or match_guard(node)
 
 
 def _decisions(node, spec: Spec, data: bytes, mod: bool) -> int:
     if _one_decision(node, spec):
         return 1
-    if node.type in spec.cases:
+    if kind(node, spec) in spec.cases:
         return _case(node, data, mod)
-    return _switch_or_operators(node, spec, mod) + optional_chains(node, spec, data)
+    return _switch_or_operators(node, spec, data, mod) + optional_chains(node, spec, data)
 
 
 def ccn(fn, spec: Spec, data: bytes, mod: bool = False) -> int:

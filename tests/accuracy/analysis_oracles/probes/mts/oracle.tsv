@@ -1,0 +1,5 @@
+id	file	function	metric	expected	lizard	source	gap
+esm-clamp	esm.mts	clamp	start	3		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function starts on the line holding its name	
+esm-clamp	esm.mts	clamp	end	11		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function ends on the last line of its body	
+esm-first	esm.mts	first	start	13		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function starts on the line holding its name	
+esm-first	esm.mts	first	end	14		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function ends on the last line of its body	

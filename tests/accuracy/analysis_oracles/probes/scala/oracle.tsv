@@ -1,0 +1,92 @@
+id	file	function	metric	expected	lizard	source	gap
+Equivalence-straight	Equivalence.scala	straight	start	4		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Equivalence-straight	Equivalence.scala	straight	end	7		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Equivalence-straight	Equivalence.scala	straight	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-straight	Equivalence.scala	straight	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-straight	Equivalence.scala	straight	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-straight	Equivalence.scala	straight	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-fourDeep	Equivalence.scala	fourDeep	start	9		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Equivalence-fourDeep	Equivalence.scala	fourDeep	end	20		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Equivalence-fourDeep	Equivalence.scala	fourDeep	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-fourDeep	Equivalence.scala	fourDeep	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-fourDeep	Equivalence.scala	fourDeep	cognitive	10		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-fourDeep	Equivalence.scala	fourDeep	nesting	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-nestedLoops	Equivalence.scala	nestedLoops	start	22		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Equivalence-nestedLoops	Equivalence.scala	nestedLoops	end	32		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Equivalence-nestedLoops	Equivalence.scala	nestedLoops	ccn_std	4	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-nestedLoops	Equivalence.scala	nestedLoops	ccn_mod	4		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-nestedLoops	Equivalence.scala	nestedLoops	cognitive	6		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-nestedLoops	Equivalence.scala	nestedLoops	nesting	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-flatSeven	Equivalence.scala	flatSeven	start	34		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Equivalence-flatSeven	Equivalence.scala	flatSeven	end	44		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Equivalence-flatSeven	Equivalence.scala	flatSeven	ccn_std	8	8	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-flatSeven	Equivalence.scala	flatSeven	ccn_mod	8		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-flatSeven	Equivalence.scala	flatSeven	cognitive	7		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-flatSeven	Equivalence.scala	flatSeven	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-matched	GapCases.scala	matched	start	7		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-matched	GapCases.scala	matched	end	13		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapCases-matched	GapCases.scala	matched	ccn_std	3	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-SCALA-CASE-ARMS
+GapCases-matched	GapCases.scala	matched	ccn_mod	2	1	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	LZ-SCALA-CASE-ARMS
+GapCases-matched	GapCases.scala	matched	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapCases-matched	GapCases.scala	matched	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-partial	GapCases.scala	partial	start	15		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-partial	GapCases.scala	partial	end	20		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapCases-partial	GapCases.scala	partial	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapCases-partial	GapCases.scala	partial	ccn_mod	2	1	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	LZ-SCALA-CASE-ARMS
+GapCases-partial	GapCases.scala	partial	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapCases-partial	GapCases.scala	partial	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-caught	GapCases.scala	caught	start	22		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-caught	GapCases.scala	caught	end	30		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapCases-caught	GapCases.scala	caught	ccn_std	4	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-SCALA-CASE-ARMS
+GapCases-caught	GapCases.scala	caught	ccn_mod	4	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	LZ-SCALA-CASE-ARMS
+GapCases-caught	GapCases.scala	caught	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapCases-caught	GapCases.scala	caught	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-looped	GapCases.scala	looped	start	32		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-looped	GapCases.scala	looped	end	38		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapCases-looped	GapCases.scala	looped	ccn_std	2	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-SCALA-DO-WHILE
+GapCases-looped	GapCases.scala	looped	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapCases-looped	GapCases.scala	looped	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapCases-looped	GapCases.scala	looped	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapFunctionValue-sign	GapFunctionValue.scala	sign	start	4		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapFunctionValue-sign	GapFunctionValue.scala	sign	end	4		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapFunctionValue-sign	GapFunctionValue.scala	sign	ccn_std	3	missing	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-SCALA-FUNCTION-VALUE
+GapFunctionValue-sign	GapFunctionValue.scala	sign	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapFunctionValue-sign	GapFunctionValue.scala	sign	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapFunctionValue-sign	GapFunctionValue.scala	sign	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapOpeningLine-first	GapOpeningLine.scala	first	start	3		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapOpeningLine-first	GapOpeningLine.scala	first	end	3	4	Scala 3 reference, Definitions: a function ends on the last line of its body	LZ-SCALA-OPENING-LINE
+GapOpeningLine-first	GapOpeningLine.scala	first	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapOpeningLine-first	GapOpeningLine.scala	first	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapOpeningLine-first	GapOpeningLine.scala	first	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapOpeningLine-first	GapOpeningLine.scala	first	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapOpeningLine-second	GapOpeningLine.scala	second	start	4		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapOpeningLine-second	GapOpeningLine.scala	second	end	4		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapOpeningLine-second	GapOpeningLine.scala	second	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapOpeningLine-second	GapOpeningLine.scala	second	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapOpeningLine-second	GapOpeningLine.scala	second	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapOpeningLine-second	GapOpeningLine.scala	second	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-ifOnly	Kinds.scala	ifOnly	start	4		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-ifOnly	Kinds.scala	ifOnly	end	9	11	Scala 3 reference, Definitions: a function ends on the last line of its body	LZ-SCALA-SPAN-END
+Kinds-ifOnly	Kinds.scala	ifOnly	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-ifOnly	Kinds.scala	ifOnly	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-ifOnly	Kinds.scala	ifOnly	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-ifOnly	Kinds.scala	ifOnly	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-elseIf	Kinds.scala	elseIf	start	11		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-elseIf	Kinds.scala	elseIf	end	19		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Kinds-elseIf	Kinds.scala	elseIf	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-elseIf	Kinds.scala	elseIf	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-elseIf	Kinds.scala	elseIf	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-elseIf	Kinds.scala	elseIf	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-loops	Kinds.scala	loops	start	21		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-loops	Kinds.scala	loops	end	30		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Kinds-loops	Kinds.scala	loops	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-loops	Kinds.scala	loops	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-loops	Kinds.scala	loops	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-loops	Kinds.scala	loops	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-logic	Kinds.scala	logic	start	32		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-logic	Kinds.scala	logic	end	34		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Kinds-logic	Kinds.scala	logic	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-logic	Kinds.scala	logic	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-logic	Kinds.scala	logic	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-logic	Kinds.scala	logic	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapFunctionValue-sign	GapFunctionValue.scala	sign	rows	1	0	Scala 3 reference, Definitions: the functions the file declares under this name	LZ-SCALA-FUNCTION-VALUE

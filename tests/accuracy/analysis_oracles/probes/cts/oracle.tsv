@@ -1,0 +1,5 @@
+id	file	function	metric	expected	lizard	source	gap
+common-label	common.cts	label	start	4		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function starts on the line holding its name	
+common-label	common.cts	label	end	13		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function ends on the last line of its body	
+common-pick	common.cts	pick	start	15		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function starts on the line holding its name	
+common-pick	common.cts	pick	end	15		TypeScript handbook, Functions (the TypeScript compiler's function list, oracles/ts_functions.cjs): a function ends on the last line of its body	

@@ -30,6 +30,7 @@
 // marks gives every such construct's line. A .vue file is read
 // from its first <script> block, parsed as TypeScript when lang="ts", with
 // lines counted from the top of the file (Vue SFC spec, "Language Blocks").
+// A .mts or .cts file is TypeScript, as .ts is (TypeScript handbook, "Modules").
 // No crapkit: this file only reads the compiler.
 "use strict";
 const fs = require("fs");
@@ -46,7 +47,7 @@ const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/i;
 function scriptKind(file) {
   const ext = path.extname(file).toLowerCase();
   if (ext === ".tsx") return ts.ScriptKind.TSX;
-  if (ext === ".ts") return ts.ScriptKind.TS;
+  if (ext === ".ts" || ext === ".mts" || ext === ".cts") return ts.ScriptKind.TS;
   if (ext === ".jsx") return ts.ScriptKind.JSX;
   return ts.ScriptKind.JS;
 }

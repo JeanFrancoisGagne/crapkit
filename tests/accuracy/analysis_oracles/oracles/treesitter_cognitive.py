@@ -27,6 +27,14 @@ no lizard reader and no crapkit.
 
 A Swift guard is an if (+1 and the nesting level) whose else is its body. A
 try block adds nothing. A Rust let-else is an if let whose else is its body.
+
+The six grammars mission-2-04 adds read the same rules: an else-if spelled as
+one word (Ruby's elsif, Lua's elseif, PHP's elseif) continues its if's chain,
+while an if inside Ruby's or Lua's plain else is a nested if; a Ruby modifier
+(`x if c`) is +1 and the nesting level and opens no level; Kotlin's elvis and
+the ?? of C# and PHP are shorthand; a Scala catch's cases are catch clauses,
+and a partial function is a switch. Recursion is read only through the call
+nodes CALLS names, none of them in the six grammars.
 """
 from __future__ import annotations
 
@@ -36,10 +44,13 @@ from accuracy.analysis_oracles.oracles import treesitter_counters as counters
 
 BLOCKS = frozenset({"block", "compound_statement", "statements", "block_expression", "do_group",
                     "switch_block", "match_block", "function_body", "labeled_statement"})
-ELSE_HOLDERS = frozenset({"else_clause"})
+# A plain else: C's else_clause, Lua's else_statement, Ruby's else node (the `else`
+# keyword of the other grammars is a leaf, named in Swift).
+ELSE_HOLDERS = frozenset({"else_clause", "else_statement", "else"})
 # Nodes a logical sequence runs through: parentheses, and bash's redirect, which the
 # grammar hangs on the list before it (`a 2>/dev/null || b`).
-PARENS = frozenset({"parenthesized_expression", "condition_clause", "redirected_statement"})
+PARENS = frozenset({"parenthesized_expression", "condition_clause", "redirected_statement",
+                    "parenthesized_statements"})
 
 
 @dataclass
@@ -60,7 +71,7 @@ class Count:
 
 def _structure(node, spec) -> bool:
     kinds = spec.ifs | spec.loops | spec.switches | spec.catches | spec.ternaries | spec.guards
-    return node.type in kinds or counters.let_else(node)
+    return counters.kind(node, spec) in kinds or counters.let_else(node)
 
 
 def _body(node) -> bool:
@@ -69,32 +80,35 @@ def _body(node) -> bool:
 
 # --- logical sequences ---------------------------------------------------------------------------
 
-def _run_operator(child, spec) -> bool:
-    """A short-circuit operator token that joins a sequence (orelse is shorthand)."""
-    return not child.is_named and child.type in spec.logical and child.type != "orelse"
+def _run_operator(child, spec, data: bytes = b"") -> str | None:
+    """The short-circuit operator child spells when it joins a sequence: orelse, ?? and
+    the elvis ?: are shorthand."""
+    found = counters.operator(child, spec, data)
+    return None if found in counters.SHORTHAND else found
 
 
-def _operator(node, spec) -> str | None:
-    return next((child.type for child in node.children if _run_operator(child, spec)), None)
+def _operator(node, spec, data: bytes = b"") -> str | None:
+    return next(filter(None, (_run_operator(child, spec, data) for child in node.children)), None)
 
 
-def _continues(child, spec) -> bool:
-    return child.type in PARENS or _operator(child, spec) is not None
+def _continues(child, spec, data: bytes) -> bool:
+    return child.type in PARENS or _operator(child, spec, data) is not None
 
 
-def _chain(node, spec, out: list) -> None:
+def _chain(node, spec, out: list, data: bytes = b"") -> None:
     """The logical operators of one chain, left to right, through parentheses."""
     for child in node.children:
-        if _run_operator(child, spec):
-            out.append(child.type)
-        elif _continues(child, spec):
-            _chain(child, spec, out)
+        found = _run_operator(child, spec, data)
+        if found is not None:
+            out.append(found)
+        elif _continues(child, spec, data):
+            _chain(child, spec, out, data)
 
 
-def sequences(node, spec) -> int:
+def sequences(node, spec, data: bytes = b"") -> int:
     """+1 for a chain's first operator and +1 each time the operator changes."""
     operators: list = []
-    _chain(node, spec, operators)
+    _chain(node, spec, operators, data)
     return sum(1 for index, op in enumerate(operators) if index == 0 or op != operators[index - 1])
 
 
@@ -104,11 +118,11 @@ def _outside_parens(parent):
     return parent
 
 
-def _chain_top(node, spec) -> bool:
-    if _operator(node, spec) is None:
+def _chain_top(node, spec, data: bytes = b"") -> bool:
+    if _operator(node, spec, data) is None:
         return False
     parent = _outside_parens(node.parent)
-    return parent is None or _operator(parent, spec) is None
+    return parent is None or _operator(parent, spec, data) is None
 
 
 # --- jumps and recursion -------------------------------------------------------------------------
@@ -242,8 +256,9 @@ def _recursion(node, count: Count) -> int:
 # --- if, else if, else ---------------------------------------------------------------------------
 
 def _else_kids(node, spec) -> list:
-    """What follows an else, its payload left out; nothing where else-if is elif."""
-    if "elif_clause" in spec.ifs:
+    """What follows an else, its payload left out; nothing where an if inside an else
+    is a nested if."""
+    if spec.plain_else_nests:
         return []
     return [child for child in node.children if child.type not in ("else", "payload")]
 
@@ -251,8 +266,8 @@ def _else_kids(node, spec) -> list:
 def _else_target(node, spec):
     """What an else introduces: the else-if node, or None for a plain else. A Zig
     else's payload (`else |err| if ...`) sits between the else and its if. A language
-    that spells else-if as elif (shell) has none: its else holding an if is a plain
-    else."""
+    that spells else-if as one word (shell's elif, Ruby's elsif, Lua's elseif) has
+    none: its else holding an if is a plain else. PHP spells it both ways."""
     kids = _else_kids(node, spec)
     return kids[0] if len(kids) == 1 and kids[0].type in ("if_statement", "if_expression") else None
 
@@ -265,15 +280,17 @@ def _walk_if(node, level: int, count: Count, chained: bool) -> None:
         after_else = _if_child((node, index, child), level, count, after_else)
 
 
-def _starts_else(child, after_else: bool) -> bool:
-    return after_else or child.type in ELSE_HOLDERS or child.type == "elif_clause"
+def _starts_else(child, after_else: bool, spec) -> bool:
+    if after_else:
+        return True
+    return child.is_named and (child.type in ELSE_HOLDERS or child.type in spec.else_ifs)
 
 
 def _if_child(where: tuple, level: int, count: Count, after_else: bool) -> bool:
     node, index, child = where
-    if child.type == "else":
+    if child.type == "else" and child.child_count == 0:
         return True
-    if _starts_else(child, after_else):
+    if _starts_else(child, after_else, count.spec):
         _else_branch(child, level, count)
         return after_else
     _visit(child, level if _header(node, index, child) else level + 1, count)
@@ -291,7 +308,8 @@ def _else_parts(child) -> list:
 
 
 def _else_branch(child, level: int, count: Count) -> None:
-    target = child if child.type in count.spec.ifs else _else_target(child, count.spec)
+    target = child if counters.kind(child, count.spec) in count.spec.ifs else _else_target(
+        child, count.spec)
     if target is not None:
         _walk_if(target, level, count, chained=True)
         return
@@ -308,7 +326,7 @@ def _enter(level: int, count: Count) -> None:
 
 
 def _whole(node, spec) -> bool:
-    return node.type in (spec.switches | spec.catches | spec.ternaries)
+    return counters.kind(node, spec) in (spec.switches | spec.catches | spec.ternaries)
 
 
 def _walk_structure(node, level: int, count: Count) -> None:
@@ -321,12 +339,12 @@ def _walk_structure(node, level: int, count: Count) -> None:
 
 
 def _plain_if(node, spec) -> bool:
-    return node.type in spec.ifs and node.type != "elif_clause"
+    return counters.kind(node, spec) in spec.ifs and node.type not in spec.else_ifs
 
 
 def _visit(node, level: int, count: Count) -> None:
     spec = count.spec
-    if node.type in spec.functions:
+    if counters.kind(node, spec) in spec.functions:
         return
     if _plain_if(node, spec):
         _walk_if(node, level, count, chained=False)
@@ -337,10 +355,13 @@ def _visit(node, level: int, count: Count) -> None:
 
 
 def _visit_plain(node, level: int, count: Count) -> None:
+    """A node that opens no structure. A Ruby modifier (`x if c`) is +1 and the
+    nesting level, and what it holds stays at that level."""
     spec = count.spec
     count.total += _jump(node, count) + _recursion(node, count)
-    count.total += sequences(node, spec) if _chain_top(node, spec) else 0
-    inner = level + 1 if node.type in spec.lambdas else level
+    count.total += (1 + level) if node.type in spec.modifiers else 0
+    count.total += sequences(node, spec, count.data) if _chain_top(node, spec, count.data) else 0
+    inner = level + 1 if counters.kind(node, spec) in spec.lambdas else level
     _enter(inner, count)
     for child in node.children:
         _visit(child, inner, count)
