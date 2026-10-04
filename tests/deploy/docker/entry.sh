@@ -9,8 +9,10 @@
 #   versions   one "<tool> <its --version output>" line per installed tool
 #   manifest   versions, dpkg-query -W, npm ls per prefix, the runner's pip
 #              freeze and a sha256 per wheel and per fetched binary tree
-#   (default)  unpack /out/in, build the candidate, run pytest tests/deploy with
-#              the remaining arguments; JUnit and transcripts land in /out
+#   (default)  unpack /out/in, build the candidate (or install a release's own
+#              files from /out/in/prebuilt, which run.py --prebuilt copies there),
+#              run pytest tests/deploy with the remaining arguments; JUnit and
+#              transcripts land in /out
 set -eu
 
 RUNNER=/opt/runner/bin/python
@@ -110,6 +112,17 @@ binary_hashes() {
     for file in /opt/toolchain/bin/pipx /opt/toolchain/bin/prek; do sha256sum "$file"; done
 }
 
+# candidate.py on the unpacked tree: $1 the input dir, $2 the work dir. When
+# $1/prebuilt exists it installs those files, checked against their SHA256SUMS,
+# and builds and stamps nothing; else it stamps and builds the tree.
+candidate() {
+    in_dir=$1 work_dir=$2
+    shift 2
+    if [ -d "$in_dir/prebuilt" ]; then set -- --prebuilt "$in_dir/prebuilt"; fi
+    "$RUNNER" "$work_dir/src/tools/deploy/candidate.py" --tree "$in_dir/tree.tar" \
+        --lock "$work_dir/src/tools/deploy/wheelhouse.lock" --out "$work_dir/candidate" "$@"
+}
+
 run_cells() {
     work=${CRAPKIT_DEPLOY_WORK:-/work}
     in=${CRAPKIT_DEPLOY_IN:-/out/in}
@@ -121,8 +134,7 @@ run_cells() {
     # hint out of every run's log.
     cp "$in/src.bundle" "$work/src.bundle"
     git -c init.defaultBranch=main clone -q --mirror "$work/src.bundle" "$work/src.git"
-    "$RUNNER" "$work/src/tools/deploy/candidate.py" --tree "$in/tree.tar" \
-        --lock "$work/src/tools/deploy/wheelhouse.lock" --out "$work/candidate"
+    candidate "$in" "$work"
     export CRAPKIT_DEPLOY=1 PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1 \
         CRAPKIT_DEPLOY_CANDIDATE="$work/candidate" CRAPKIT_DEPLOY_MIRROR="$work/src.git" \
         CRAPKIT_DEPLOY_OUT=/out CRAPKIT_DEPLOY_SRC="$work/src"

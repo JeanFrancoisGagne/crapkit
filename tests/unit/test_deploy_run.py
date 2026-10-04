@@ -7,6 +7,8 @@ marker expression that always keeps the kit's own tests, and a repeat check
 that fails when a cell's verdict moves between two fresh runs.
 """
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -421,3 +423,157 @@ def test_what_an_image_prints_is_read_as_utf8_whatever_the_host_code_page(monkey
     run.check_versions(PINS, "gui", tmp_path)
 
     assert (tmp_path / "versions-gui.txt").read_text(encoding="utf-8") == "zed Zed 1.21.0 \u2013 /opt/zed\n"
+
+
+# --- --prebuilt DIR: a release's own files reach candidate.py beside the tree --------------------
+
+def _release_files(tmp_path) -> Path:
+    files = tmp_path / "release-files"
+    files.mkdir()
+    (files / "crapkit-0.9.0.tar.gz").write_bytes(b"sdist bytes")
+    (files / "SHA256SUMS").write_bytes(b"0" * 64 + b"  crapkit-0.9.0.tar.gz\n")
+    return files
+
+
+def _no_export(monkeypatch):
+    monkeypatch.setattr(run.export, "export", lambda repo, out: (out / "src.bundle", out / "tree.tar"))
+
+
+def test_prebuilt_files_are_copied_beside_the_exported_tree(tmp_path, monkeypatch):
+    _no_export(monkeypatch)
+    files = _release_files(tmp_path)
+
+    args = run.parse(["--prebuilt", str(files), "--out", str(tmp_path / "out")])
+    out = run.export_into(run.reset_out(args.out), args.prebuilt)
+
+    copied = out / "in" / "prebuilt"
+    assert {path.name: path.read_bytes() for path in copied.iterdir()} == {
+        path.name: path.read_bytes() for path in files.iterdir()}
+
+
+def test_without_prebuilt_no_prebuilt_directory_exists_and_a_stale_one_is_removed(tmp_path, monkeypatch):
+    _no_export(monkeypatch)
+    stale = tmp_path / "out" / "in" / "prebuilt"
+    stale.mkdir(parents=True)
+    (stale / "SHA256SUMS").write_bytes(b"from an earlier run\n")
+
+    args = run.parse(["--out", str(tmp_path / "out")])
+    out = run.export_into(run.reset_out(args.out), args.prebuilt)
+
+    assert args.prebuilt is None
+    assert (out / "in").is_dir() and not (out / "in" / "prebuilt").exists()
+
+
+def test_a_run_copies_the_prebuilt_files_before_any_cell_starts(tmp_path, monkeypatch):
+    _no_export(monkeypatch)
+    seen = []
+    monkeypatch.setattr(run, "run_native", lambda args, out, index: seen.append(sorted(
+        path.name for path in (out / "in" / "prebuilt").iterdir())) or 0)
+
+    assert run.main(["--native", "--prebuilt", str(_release_files(tmp_path)), "--out", str(tmp_path / "out")]) == 0
+    assert seen == [["SHA256SUMS", "crapkit-0.9.0.tar.gz"]]
+
+
+def test_a_prebuilt_directory_inside_out_is_refused(tmp_path, capsys):
+    """A run empties --out first, so DIR would be gone before run.py copied it."""
+    out = tmp_path / "out"
+    (out / "in" / "prebuilt").mkdir(parents=True)
+
+    with pytest.raises(SystemExit):
+        run.parse(["--prebuilt", str(out / "in" / "prebuilt"), "--out", str(out)])
+    assert "is inside --out" in capsys.readouterr().err
+
+
+def test_a_prebuilt_directory_that_does_not_exist_is_refused_before_any_build(tmp_path, monkeypatch):
+    def no_build(*args, **kwargs):
+        raise AssertionError("a missing --prebuilt directory still built the image")
+    monkeypatch.setattr(run, "build", no_build)
+    missing = tmp_path / "nowhere"
+
+    with pytest.raises(SystemExit, match=f"--prebuilt {re.escape(str(missing))} is not a directory"):
+        run.main(["--prebuilt", str(missing), "--out", str(tmp_path / "out")])
+    assert not (tmp_path / "out").exists()
+
+
+def _candidate_argv(monkeypatch, tmp_path, out) -> list[str]:
+    """The candidate.py argv run_native runs, with the toolchain and the unpack stubbed."""
+    import toolchain
+    calls = []
+    monkeypatch.setattr(toolchain, "read", lambda root: {"runner_python": "runner"})
+    monkeypatch.setattr(toolchain, "default_root", lambda: tmp_path / "chain")
+    monkeypatch.setattr(toolchain, "basetemp", lambda: tmp_path / "dt")
+    monkeypatch.setattr(run, "_unpack", lambda out, work: work / "src")
+    monkeypatch.setattr(run.subprocess, "run", lambda argv, **kw: calls.append(argv) or
+                        run.subprocess.CompletedProcess(argv, 0))
+    run.run_native(run.parse(["--native", "--out", str(out)]), out, 0)
+    return calls[0]
+
+
+@pytest.mark.parametrize("prebuilt", [True, False])
+def test_run_native_passes_prebuilt_to_candidate_py_when_the_directory_exists(prebuilt, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    (out / "in").mkdir(parents=True)
+    if prebuilt:
+        (out / "in" / "prebuilt").mkdir()
+
+    argv = _candidate_argv(monkeypatch, tmp_path, out)
+
+    assert argv[:2] == ["runner", str(out / "native-0" / "src" / "tools/deploy/candidate.py")]
+    assert ("--prebuilt" in argv) is prebuilt
+    if prebuilt:
+        assert argv[argv.index("--prebuilt") + 1] == str(out / "in" / "prebuilt")
+
+
+def _sh() -> str:
+    """The shell entry.sh runs under: Debian's sh in the images, Git's on Windows."""
+    if os.name != "nt":
+        return shutil.which("sh") or pytest.skip("no sh to run entry.sh with")
+    found = shutil.which("git")
+    tops = Path(found).resolve().parents[1:3] if found else []  # Git\cmd\git.exe, Git\mingw64\bin\git.exe
+    beside = [top / "bin" / "sh.exe" for top in tops]
+    return next((str(path) for path in beside if path.is_file()), None) or pytest.skip("no Git sh")
+
+
+def _run_cells(tmp_path, inside: Path) -> list[list[str]]:
+    """entry.sh's run_cells with tar, cp, git and mkdir stubbed and a runner
+    that logs its argv: one argv per call, candidate.py's first, pytest's last."""
+    entry = run.ENTRY.read_text(encoding="utf-8")
+    functions = entry[:entry.index('case "${1:-}" in')]
+    log, runner, work = tmp_path / "runner.log", tmp_path / "runner", tmp_path / "work"
+    runner.write_text("#!/bin/sh\nprintf '%s\n' \"$@\" -- >> \"$RUNNER_LOG\"\n", encoding="utf-8", newline="\n")
+    runner.chmod(0o755)
+    (work / "src").mkdir(parents=True)
+    script = (functions + "mkdir() { :; }\ntar() { :; }\ncp() { :; }\ngit() { :; }\n"
+              f"RUNNER='{runner.as_posix()}'\nrun_cells -m kit\n")
+    env = {**os.environ, "RUNNER_LOG": log.as_posix(), "CRAPKIT_DEPLOY_WORK": work.as_posix(),
+           "CRAPKIT_DEPLOY_IN": inside.as_posix()}
+    done = hang_guard.run([_sh(), "-c", script], env=env)
+    assert done.returncode == 0, done.stderr
+    calls = log.read_text(encoding="utf-8").split("--\n")
+    return [call.splitlines() for call in calls if call]
+
+
+@pytest.mark.parametrize("inside", ["out/in", "opt/deploy/in"])
+@pytest.mark.parametrize("prebuilt", [True, False])
+def test_run_cells_passes_prebuilt_to_candidate_py_when_the_directory_exists(inside, prebuilt, tmp_path):
+    """/out/in for a mounted run, /opt/deploy/in for a baked tag's own copy."""
+    given = tmp_path / inside
+    given.mkdir(parents=True)
+    if prebuilt:
+        (given / "prebuilt").mkdir()
+
+    candidate_argv, pytest_argv = _run_cells(tmp_path, given)
+
+    assert candidate_argv[0].endswith("/src/tools/deploy/candidate.py")
+    assert candidate_argv[candidate_argv.index("--tree") + 1] == f"{given.as_posix()}/tree.tar"
+    assert (candidate_argv[-2:] == ["--prebuilt", f"{given.as_posix()}/prebuilt"]) is prebuilt
+    assert ("--prebuilt" in candidate_argv) is prebuilt
+    assert pytest_argv[:3] == ["-m", "pytest", "tests/deploy"]
+
+
+def test_run_py_help_lists_prebuilt_and_the_docstring_says_it_builds_and_stamps_nothing():
+    shown = run.build_parser().format_help()
+
+    assert "--prebuilt DIR" in shown
+    assert "SHA256SUMS" in run.__doc__
+    assert "builds nothing and stamps nothing" in " ".join(run.__doc__.split())

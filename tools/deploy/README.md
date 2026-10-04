@@ -29,9 +29,12 @@ A Linux run builds `crapkit-deploy:<image>` (default `core`) or reuses it when
 its label says it was built from the same Dockerfile, context files and pins.
 It then exports the tree under test (`export.py`: a git bundle plus a tarball
 of the files git shows) into `<out>/in`, and runs `tests/deploy` in a fresh
-container as uid 1000 with `--network none`. Inside, `entry.sh` builds the
-candidate wheel and sdist (`candidate.py`) before pytest starts. The source
-tree is never in an image, so a crapkit change rebuilds nothing.
+container as uid 1000 with `--network none`. Inside, `entry.sh` runs
+`candidate.py` before pytest starts. Without `--prebuilt` it stamps the tree
+one patch past the newest release and builds the candidate wheel and sdist
+from `tree.tar`; with `--prebuilt DIR` it installs DIR's own files and builds
+nothing (see Run a release candidate's files). The source tree is never in an
+image, so a crapkit change rebuilds nothing.
 
 The other flags:
 
@@ -44,6 +47,7 @@ The other flags:
 | `--cache local` or `gha` | where BuildKit keeps its layer cache; `gha` reads and writes the GitHub Actions cache on a docker-container builder |
 | `--builder NAME` | the buildx builder; the default is the daemon's own when it runs the pinned BuildKit, else `crapkit-deploy` running the pinned BuildKit image |
 | `--shard PART/PARTS` | runs one part of the selection, kit tests included, so PARTS machines split it: in test-id order, every PARTS-th test from the PART-th. ci.yml's `deploy-linux` runs `--shard 1/2` and `--shard 2/2` on two runners at once, because one runner took 6 to 9 minutes for the push set's tests and the push budget is 10 minutes a job |
+| `--prebuilt DIR` | installs DIR's wheel and sdist, each checked against DIR's `SHA256SUMS`, instead of building the tree (Run a release candidate's files) |
 | `--out DIR` | where the output below lands |
 
 `--harness core` (the default) or `--harness full` adds the harnesses that
@@ -62,6 +66,45 @@ Output lands in `.crapkit/deploy-out/` (`--out` moves it):
 | `versions-<image>.txt` | what each tool in a new image prints, held to `pins.toml` |
 | `build-<image>.log` | the whole build log; a failed build prints its path and last 30 lines |
 | `latest-drift.txt` | `full-latest` only: each harness whose newest release prints other than its pin |
+
+## Run a release candidate's files
+
+The kit's own build is not the release's: `candidate.py` builds with
+`--no-isolation` against pinned setuptools, and `release.py` builds isolated.
+To run the cells on the exact bytes a release ships, put its wheel, its sdist
+and a `SHA256SUMS` file in one directory and pass it:
+
+    python -m build --outdir release-files                     # or the draft release's files
+    (cd release-files && sha256sum -- * > SHA256SUMS)
+    python tools/deploy/run.py --prebuilt release-files --packet deploy-kit
+
+On Windows and macOS add `--native`. `run.py` copies the directory to
+`<out>/in/prebuilt`, and `entry.sh` (or the native run) passes it to
+`candidate.py --prebuilt`, which builds nothing and stamps nothing. Before
+any cell starts it reads `SHA256SUMS`, one `<64 hex digits>  <file name>`
+line per file (a `*` before the name, a UTF-8 BOM and CRLF line ends read the
+same), copies each file into the candidate's `dist/`, and checks each copy's
+sha256. The tree under test must already carry the release's version, as
+`release.py bump` leaves it. `candidate.json` records `source` (`built` or
+`prebuilt`) and `artifacts` (each file name with its sha256) on both paths.
+
+Each refusal exits 1 before any cell runs, with one of these lines:
+
+| Refusal | Means |
+|---|---|
+| `candidate: refused: DIR holds no SHA256SUMS` | the directory has no `SHA256SUMS` file |
+| `candidate: refused: SHA256SUMS line N is not a 64-hex sha256 and a file name: 'LINE'` | a line is not in sha256sum's form |
+| `candidate: refused: SHA256SUMS names FILE, which DIR lacks` | a listed file is missing |
+| `candidate: refused: DIR holds FILE, which SHA256SUMS does not name` | an extra file sits in the directory |
+| `candidate: refused: DIR must hold one wheel and one sdist; SHA256SUMS names FILES` | two wheels, no sdist, or another kind of file |
+| `candidate: refused: FILE: SHA256SUMS says EXPECTED, the file hashes to OBSERVED` | a byte changed |
+| `candidate: refused: WHEEL holds no readable METADATA Version` | the wheel is not a zip or has no `*.dist-info/METADATA` |
+| `candidate: refused: WHEEL: its file name says A, its METADATA says Version B` | the wheel's name and its metadata disagree |
+| `candidate: refused: WHEEL is crapkit A, but the staged tree's pyproject.toml says B` | the files are not the tree under test's version |
+| `candidate: refused: the staged tree is crapkit A, not above wheelhouse.lock's newest release B: ...` | the tree is at or below the newest release; pre-built files are never stamped, so pip would not see them as an upgrade |
+
+`run.py` itself stops before any build when `--prebuilt` names no directory,
+and refuses a directory inside `--out`, which a run empties first.
 
 ## Native runs
 

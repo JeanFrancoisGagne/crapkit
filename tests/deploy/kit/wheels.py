@@ -38,19 +38,25 @@ def n_minus_1(data: dict | None = None) -> str:
 
 @dataclass(frozen=True)
 class Candidate:
+    """candidate.json read back. source is `built` (the kit built dist/ from the
+    staged tree) or `prebuilt` (run.py --prebuilt: a release's own files, each
+    checked against its SHA256SUMS); artifacts maps each file in dist/ to its sha256."""
     root: Path
     version: str
     wheel: Path
     sdist: Path
     staged: Path
     record: dict
+    source: str
+    artifacts: dict[str, str]
 
     @classmethod
     def load(cls, root: str | os.PathLike | None = None) -> "Candidate":
         root = Path(root or os.environ["CRAPKIT_DEPLOY_CANDIDATE"])
         record = json.loads((root / "candidate.json").read_text(encoding="utf-8"))
         return cls(root, record["version"], root / "dist" / record["wheel"],
-                   root / "dist" / record["sdist"], root / "staged", record)
+                   root / "dist" / record["sdist"], root / "staged", record,
+                   record["source"], record["artifacts"])
 
     @property
     def dist(self) -> Path:
