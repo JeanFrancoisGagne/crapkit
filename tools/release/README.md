@@ -310,6 +310,15 @@ records each filename and SHA256 digest under `artifacts` in
 rechecks those local bytes and never rebuilds a recorded pair. Missing, changed, extra or
 redirected artifacts refuse. Ordinary `dist/` output is separate.
 
+Its `npm pack` step then packs `npm/`, the `crapkit` package on npm, once into the same
+directory as `crapkit-VERSION.tgz`. `npm pack --json` reports the tarball's filename,
+shasum (SHA1) and integrity (SHA512); the step compares each with the file it wrote,
+stops and records nothing when one differs, and otherwise records the file's SHA256
+under `npm_artifact` in the receipt. The package holds no Python: its bin runs `uvx --from crapkit==VERSION crapkit`,
+so `npm/package.json` is one of the version surfaces stage 1 stamps. A retry checks the
+recorded tarball and packs nothing. The tarball is no asset of the draft release, and
+`twine` and `gh` never see it: the draft carries exactly the wheel and the sdist.
+
 The stage then pushes the tag commit to `refs/heads/deploy-release/VERSION` on `origin`,
 a forced update of that one ref, and makes a draft GitHub release `vVERSION` at that
 commit, with the changelog section as its notes and both files attached. The scratch
@@ -323,17 +332,30 @@ the draft, then rerun the stage. GitHub's tags endpoint never returns a draft, s
 stage finds the drafts the receipt does not name in the releases listing. Before it
 makes a draft it deletes every draft under the tag. A published release under the tag
 stops it, and no stage deletes one. `release.py plan VERSION` and
-`run candidate VERSION --dry-run` print the build, push and draft commands and run none.
+`run candidate VERSION --dry-run` print the build, pack, push and draft commands and run none.
 
 Stage 2b builds nothing. Before any push it reads the draft by `github_release_id` and
-refuses unless the draft holds exactly the receipt's files at their digests. It then
-pushes main and the tag, uploads the same two files to PyPI, publishes the draft with
+refuses unless the draft holds exactly the receipt's files at their digests, and
+unless the local npm tarball's SHA256 is the receipt's `npm_artifact`. It then
+pushes main and the tag, uploads the same two files to PyPI, publishes the npm
+tarball, publishes the draft with
 `gh release edit vVERSION --draft=false`, and deletes the scratch branch; a branch
 already gone counts as deleted. The release bytes are checked three independent ways:
 hashlib over `.crapkit/release-dist/` when the receipt is written, GitHub's asset digest
 on the draft, and PyPI's `digests.sha256` on the stage 2b readback.
 
-Publication targets are fixed to PyPI and `github.com/JeanFrancoisGagne/crapkit`, matching recovery readback. The commands pass Twine's upload URL and gh's repository or hostname explicitly, and the scratch branch push names `origin` and the full ref, so `TWINE_REPOSITORY_URL`, `.pypirc`, `GH_REPO`, `GH_HOST` and local branch config cannot redirect them. Before the candidate stage pushes the scratch branch, and before publishing, both resolved `origin` fetch and push URLs must name that repository using ordinary HTTPS, `git@github.com:` or `ssh://git@github.com/` syntax. Multiple URLs and SSH host aliases refuse; set an explicit canonical URL before retrying. Git keeps the admitted transport and credentials.
+The `npm` step runs right after PyPI's uploads read back, because the package's bin runs
+the PyPI release of its own version: `npm publish .crapkit/release-dist/crapkit-VERSION.tgz
+--registry https://registry.npmjs.org/`. Its readback reads `crapkit@VERSION` from the
+registry and compares `dist.integrity`, the tarball's SHA512, with the local tarball's. A
+registry that serves another tarball under the version stops the stage and names both
+values; npm never takes a second publish of one version, so nothing is overwritten. A
+rerun after a confirmed publish runs no `npm publish`. The tarball is checked three ways
+too: the shasum and integrity `npm pack` reports, against the file before the receipt
+records it; its SHA256 in the receipt, before any push; and the registry's
+`dist.integrity` after the publish.
+
+Publication targets are fixed to PyPI, `https://registry.npmjs.org/` and `github.com/JeanFrancoisGagne/crapkit`, matching recovery readback. The commands pass Twine's upload URL, npm's `--registry` and gh's repository or hostname explicitly, and the scratch branch push names `origin` and the full ref, so `TWINE_REPOSITORY_URL`, `.pypirc`, `npm_config_registry`, `GH_REPO`, `GH_HOST` and local branch config cannot redirect them. Before the candidate stage pushes the scratch branch, and before publishing, both resolved `origin` fetch and push URLs must name that repository using ordinary HTTPS, `git@github.com:` or `ssh://git@github.com/` syntax. Multiple URLs and SSH host aliases refuse; set an explicit canonical URL before retrying. Git keeps the admitted transport and credentials.
 
 The first push is confirmed only when remote `main` and the release tag both equal the receipt HEAD. After that proof is recorded, retries require the same remote tag and allow `main` to advance. It reads the version-specific PyPI JSON response before each upload, then sends only missing files. An existing filename with different bytes is an error; it never requests an overwrite. Once the draft is published, the stage reads the release back through the tags endpoint and compares its asset digests with the receipt. Older GitHub assets without a digest are downloaded and hashed in bounded chunks. After every publication command, including a failed command, the stage reads back the remote result. A failed command with confirmed publication stops safely; rerun the same stage to continue.
 
@@ -358,7 +380,7 @@ The receipt records a pending action before sending its command. If the command 
 If readback later finds the expected bytes, rerunning stage 2b clears that pending action and continues automatically. If the original request definitively failed before publishing, use this manual recovery procedure:
 
 1. Confirm with the provider's upload or request history that the original request has ended and the named file or release is absent. Wait for pending requests and caches to settle. Preserve that evidence.
-2. Back up `.crapkit/release-receipt.json`. Remove only the matching string from its `pending` array, such as `pypi:crapkit-VERSION-py3-none-any.whl` or `github:publish`. Leave the HEAD, version, artifact digests, draft id and verification fields unchanged.
+2. Back up `.crapkit/release-receipt.json`. Remove only the matching string from its `pending` array, such as `pypi:crapkit-VERSION-py3-none-any.whl`, `npm` or `github:publish`. Leave the HEAD, version, artifact digests, draft id and verification fields unchanged.
 3. Rerun stage 2b. It reads the remote state again before issuing any missing upload. A digest mismatch still refuses.
 
 Do not clear pending entries merely to suppress a refusal. Restore lost local artifacts from the original checked bytes; rebuilding an existing receipt's version is not a recovery path. Keep one release stage active per checkout. A new HEAD, changed tag or later failed verification requires fixing that condition and rerunning the relevant proof stage.
@@ -385,11 +407,21 @@ The refusal reads `NonInteractive: Credential not found for API token`, and it
 arrives after the push, with `main` and the tag already public. Check the
 credential in preflight instead.
 
+`npm publish` authenticates with an npm automation token in `NPM_TOKEN`, which an
+automation token lets through two-factor prompts. npm reads no such variable on its
+own: the release user's `~/.npmrc` carries the line
+`//registry.npmjs.org/:_authToken=${NPM_TOKEN}`, which npm expands at each call, so the
+token stays out of command arguments, logs and the repository. Check it with
+`npm whoami --registry https://registry.npmjs.org/` from the release shell before stage 2b:
+a missing token fails the `npm` step after PyPI already serves the version. The first
+publish of the `crapkit` name on npm waits for the maintainer's approval.
+
 After stage 2b and the MCP Registry stage, check every distribution route:
 
 | Route | Source and confirmation |
 | --- | --- |
 | PyPI | The release receipt's wheel and source archive hashes match the version JSON response. |
+| npm | `npm view crapkit@VERSION version` prints VERSION, and `npx crapkit@VERSION --version` prints `crapkit VERSION` on a clean machine with uv. Stage 2b's readback already compared the registry's `dist.integrity` with the receipt's tarball. |
 | GitHub release | The tag names the verified commit, notes match the changelog, and asset hashes match PyPI. |
 | Website | `verify` compares the newest Pages build against the tagged commit and requires status `built`. Open the landing page and handbook. |
 | GitHub Action and pre-commit | The release tag includes `action.yml` and `.pre-commit-hooks.yaml`; README examples use that tag. |

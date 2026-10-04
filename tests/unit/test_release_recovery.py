@@ -1,9 +1,11 @@
 """Release recovery preserves the checked distribution bytes across retries.
 
 The candidate stage builds the wheel and sdist once, before the gates, and puts
-them on a draft GitHub release. Stage 2b builds nothing: it reads that draft,
-pushes, uploads the same files to PyPI and publishes the draft.
+them on a draft GitHub release; it packs the npm package's tarball beside them.
+Stage 2b builds nothing: it reads that draft, pushes, uploads the same files to
+PyPI, publishes the same tarball to npm and publishes the draft.
 """
+import base64
 import hashlib
 import json
 import subprocess
@@ -17,6 +19,13 @@ from test_release_tool import release
 VERSION = "0.5.2"
 ARTIFACTS = {"crapkit-0.5.2-py3-none-any.whl": b"wheel fixture", "crapkit-0.5.2.tar.gz": b"source fixture"}
 EXPECTED = {name: hashlib.sha256(raw).hexdigest() for name, raw in ARTIFACTS.items()}
+TARBALL = f"crapkit-{VERSION}.tgz"
+PACKED = b"npm tarball fixture"
+# npm's dist.integrity: the tarball's sha512 in Subresource Integrity form.
+INTEGRITY = "sha512-" + base64.b64encode(hashlib.sha512(PACKED).digest()).decode("ascii")
+# What `npm pack --json` says of the tarball it wrote: npm 11 and later key the
+# report by package name, npm 10 and earlier print a list.
+PACK_REPORT = {"filename": TARBALL, "shasum": hashlib.sha1(PACKED).hexdigest(), "integrity": INTEGRITY}
 BRANCH = f"refs/heads/deploy-release/{VERSION}"
 
 
@@ -57,7 +66,8 @@ def test_no_stage2b_step_builds():
     stage2b = [step for step in release.plan(VERSION) if step.stage == "stage2b"]
 
     assert not [command for step in stage2b for command in step.commands if "build" in command]
-    assert [step.name for step in stage2b] == ["push", "pypi", "github release", "branch delete", "plugin", "pages"]
+    assert [step.name for step in stage2b] == ["push", "pypi", "npm", "github release", "branch delete", "plugin",
+                                               "pages"]
 
 
 def _expanded(arg, root):
@@ -88,6 +98,8 @@ PUBLICATIONS = (
     (lambda command: command[:3] == ("gh", "release", "edit"), "_github_publish"),
     (lambda command: command[:3] == ("gh", "release", "delete"), "_github_delete"),
     (lambda command: command[:3] == ("claude", "plugin", "update"), "_plugin"),
+    (lambda command: command[:2] == ("npm", "pack"), "_npm_pack"),
+    (lambda command: command[:2] == ("npm", "publish"), "_npm_publish"),
     (lambda command: command[:2] == ("gh", "api"), "_pages"),
     (lambda command: "check" in command, "_check"),
 )
@@ -141,13 +153,17 @@ class GitHubReleases:
 
 
 class PublicationAdapter:
-    """A disposable repository plus publication responses: PyPI and Pages in
-    memory, GitHub's releases in GitHubReleases."""
+    """A disposable repository plus publication responses: PyPI, npm and Pages
+    in memory, GitHub's releases in GitHubReleases. `npm pack` writes a local
+    file and reaches no service, so it is kept in `packed`, not in `events`."""
     def __init__(self, root, fail_after=None):
         self.root = root
         self.fail_after = fail_after
         self.events = []
+        self.packed = []
         self.pypi = {}
+        self.npm = {}  # version -> the dist.integrity the registry serves
+        self.pack_report = {"crapkit": PACK_REPORT}  # what `npm pack --json` prints
         self.github = GitHubReleases(root.parent / "github-releases.json")
         self.pages = {"commit": "old", "status": "built"}
         self.corrupt = False  # GitHub stores other bytes than the upload sent
@@ -159,11 +175,13 @@ class PublicationAdapter:
             self.fail_after = None
             raise subprocess.CalledProcessError(1, command)
 
-    def execute(self, command, root, dry_run):
+    def execute(self, command, root, dry_run, capture=False):
         command = _normalized(command, root)
         for matches, handler in PUBLICATIONS:
             if matches(command):
-                return getattr(self, handler)(command, root)
+                printed = getattr(self, handler)(command, root)
+                assert capture == (printed is not None), command
+                return printed
         raise AssertionError(command)
 
     def _build(self, command, root):
@@ -227,6 +245,18 @@ class PublicationAdapter:
     def _plugin(self, command, root):
         self.event("plugin", command)
 
+    def _npm_pack(self, command, root):
+        assert command[2:] == ("./npm", "--pack-destination", ".crapkit/release-dist", "--json"), command
+        (root / command[4] / TARBALL).write_bytes(PACKED)
+        self.packed.append(command)
+        return json.dumps(self.pack_report, indent=2).encode("utf-8")
+
+    def _npm_publish(self, command, root):
+        assert command[3:] == ("--registry", "https://registry.npmjs.org/"), command
+        raw = (root / command[2]).read_bytes()
+        self.npm[VERSION] = "sha512-" + base64.b64encode(hashlib.sha512(raw).digest()).decode("ascii")
+        self.event("npm:publish", command)
+
     def _pages(self, command, root):
         self.pages = {"commit": receipt(root)["head"], "status": "built"}
         self.event("pages", command)
@@ -240,6 +270,8 @@ class PublicationAdapter:
                 return None
             return {"info": {"version": VERSION}, "urls": [
                 {"filename": name, "digests": {"sha256": digest}} for name, digest in self.pypi.items()]}
+        if url == f"https://registry.npmjs.org/crapkit/{VERSION}":
+            return {"version": VERSION, "dist": {"integrity": self.npm[VERSION]}} if self.npm else None
         if url == release.RELEASES_URL:
             assert listing, url
             return self.github.listing()
@@ -300,12 +332,14 @@ def test_stage2b_publishes_the_files_the_candidate_stage_built(tmp_path, monkeyp
 
     release.run("stage2b", VERSION, root)
 
-    assert adapter.events == ["push", *("pypi:" + name for name in sorted(ARTIFACTS)), "github:publish",
-                              "branch:delete", "plugin", "pages"]
+    assert adapter.events == ["push", *("pypi:" + name for name in sorted(ARTIFACTS)), "npm:publish",
+                              "github:publish", "branch:delete", "plugin", "pages"]
     assert receipt(root)["artifacts"] == adapter.pypi == adapter.assets() == EXPECTED
+    assert receipt(root)["npm_artifact"] == {TARBALL: hashlib.sha256(PACKED).hexdigest()}
+    assert adapter.npm == {VERSION: INTEGRITY}
 
 
-@pytest.mark.parametrize("stop", ["push", *("pypi:" + name for name in sorted(ARTIFACTS)),
+@pytest.mark.parametrize("stop", ["push", *("pypi:" + name for name in sorted(ARTIFACTS)), "npm:publish",
                                    "github:publish", "branch:delete", "pages"])
 def test_failure_after_each_publication_resumes_without_republishing(tmp_path, monkeypatch, stop):
     root = repo(tmp_path, bumped=True)
@@ -588,7 +622,7 @@ def test_initial_preparation_replaces_only_its_unconfirmed_output(tmp_path, monk
     other.mkdir()
     (other / "keep.whl").write_bytes(b"ordinary build")
     release.run("candidate", VERSION, root)
-    assert set(p.name for p in output.iterdir()) == set(ARTIFACTS)
+    assert set(p.name for p in output.iterdir()) == set(ARTIFACTS) | {TARBALL}
     assert (other / "keep.whl").read_bytes() == b"ordinary build"
     assert adapter.events.count("build") == 1
 
@@ -653,3 +687,143 @@ def test_conflicting_remote_tag_refuses_before_any_push(tmp_path, monkeypatch):
     assert "push" not in adapter.events
     assert not adapter.pypi
     assert git(tmp_path / "remote.git", "rev-parse", "refs/tags/v" + VERSION) == other
+
+
+# --- the npm package ------------------------------------------------------------------------------
+
+def test_the_candidate_stage_packs_once_and_records_the_tarball_beside_the_wheel_and_sdist(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+
+    release.run("candidate", VERSION, root)
+    release.run("candidate", VERSION, root)
+
+    assert len(adapter.packed) == 1, "a rerun checks the recorded tarball and packs nothing"
+    saved = receipt(root)
+    assert saved["npm_artifact"] == {TARBALL: hashlib.sha256(PACKED).hexdigest()}
+    assert saved["artifacts"] == EXPECTED == adapter.assets(), "the tarball is no asset of the draft"
+
+
+def test_a_pack_that_wrote_no_tarball_records_nothing(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    monkeypatch.setattr(adapter, "_npm_pack", lambda command, root: b"[]")
+
+    with pytest.raises(release.ReleaseError, match=f"npm pack wrote no .crapkit/release-dist/{TARBALL}; "
+                                                   "npm/package.json must name crapkit at version 0.5.2"):
+        release.run("candidate", VERSION, root)
+
+    assert "npm_artifact" not in receipt(root) and "branch" not in adapter.events
+
+
+def test_the_candidate_stage_takes_npm_pack_s_report_in_either_npm_s_shape(tmp_path, monkeypatch):
+    """npm 10 and earlier print a list of one report; npm 11 and later an object
+    keyed by the package's name. Both describe the same tarball."""
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    adapter.pack_report = [PACK_REPORT]
+
+    release.run("candidate", VERSION, root)
+
+    assert receipt(root)["npm_artifact"] == {TARBALL: hashlib.sha256(PACKED).hexdigest()}
+
+
+@pytest.mark.parametrize("key, reported", [("shasum", "0" * 40), ("integrity", "sha512-" + "B" * 86 + "=="),
+                                           ("filename", "crapkit-0.5.1.tgz")])
+def test_the_candidate_stage_refuses_a_tarball_npm_pack_reports_otherwise_naming_both(tmp_path, monkeypatch,
+                                                                                      key, reported):
+    """npm pack's own shasum (SHA1), integrity (SHA512) and filename must each be
+    the file it wrote: a pack whose report and file disagree records nothing and
+    pushes nothing, so stage 2b never publishes bytes nobody checked."""
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    adapter.pack_report = {"crapkit": {**PACK_REPORT, key: reported}}
+
+    with pytest.raises(release.ReleaseError) as refused:
+        release.run("candidate", VERSION, root)
+
+    assert str(refused.value) == (
+        f"npm pack reports {key} {reported}, and .crapkit/release-dist/{TARBALL} holds {PACK_REPORT[key]}; "
+        f"nothing was recorded, so rerun `python tools/release/release.py run candidate {VERSION}`")
+    assert "npm_artifact" not in receipt(root) and "branch" not in adapter.events
+
+
+@pytest.mark.parametrize("printed", [b"npm notice packed", b"[]", b'{"a": {}, "b": {}}', b"[7]"])
+def test_a_pack_report_of_no_single_package_records_nothing(tmp_path, monkeypatch, printed):
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    monkeypatch.setattr(adapter, "_npm_pack", lambda command, root: (
+        (root / command[4] / TARBALL).write_bytes(PACKED), printed)[1])
+
+    with pytest.raises(release.ReleaseError) as refused:
+        release.run("candidate", VERSION, root)
+
+    assert str(refused.value) == ("npm pack --json printed no report of one package; nothing was recorded, so "
+                                  f"rerun `python tools/release/release.py run candidate {VERSION}`")
+    assert "npm_artifact" not in receipt(root) and "branch" not in adapter.events
+
+
+def test_a_failed_npm_pack_records_nothing(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+
+    def failed(command, root):
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(adapter, "_npm_pack", failed)
+
+    with pytest.raises(release.ReleaseError, match="npm pack failed: "):
+        release.run("candidate", VERSION, root)
+
+    assert "npm_artifact" not in receipt(root) and "branch" not in adapter.events
+
+
+def test_the_npm_readback_refuses_another_tarball_under_the_version_naming_both(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    adapter.npm[VERSION] = "sha512-" + "A" * 86 + "=="
+
+    with pytest.raises(release.ReleaseError) as refused:
+        release.run("stage2b", VERSION, root)
+
+    assert str(refused.value) == (
+        f"npm serves crapkit@{VERSION} with dist.integrity sha512-{'A' * 86}==, and the local tarball "
+        f".crapkit/release-dist/{TARBALL} is {INTEGRITY}; npm never replaces a published version, so stage 2b "
+        "publishes nothing over it")
+    assert "npm:publish" not in adapter.events and "github:publish" not in adapter.events
+
+
+def test_a_rerun_after_a_confirmed_npm_publish_runs_no_npm_publish(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch, "github:publish")
+    with pytest.raises(release.ReleaseError):
+        release.run("stage2b", VERSION, root)
+    assert adapter.events.count("npm:publish") == 1
+
+    release.run("stage2b", VERSION, root)
+
+    assert adapter.events.count("npm:publish") == 1
+    assert "npm" not in receipt(root)["pending"]
+
+
+def test_npm_metadata_without_an_integrity_admits_no_publish(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    served = adapter.remote_json
+    monkeypatch.setattr(release, "_remote_json", lambda url, **kwargs: {"version": VERSION, "dist": {}}
+                        if "registry.npmjs.org" in url else served(url, **kwargs))
+
+    with pytest.raises(release.ReleaseError, match=f"cannot confirm npm metadata: the registry's crapkit@{VERSION} "
+                                                   "lacks its version or dist.integrity"):
+        release.run("stage2b", VERSION, root)
+
+    assert "npm:publish" not in adapter.events

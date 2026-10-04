@@ -2,7 +2,8 @@
 
 `release.py run candidate VERSION` sits between stage 2a's tag and verify. It
 builds the wheel and sdist into .crapkit/release-dist, runs `twine check`, and
-records each file's sha256 in the receipt's `artifacts`. It pushes the tag
+records each file's sha256 in the receipt's `artifacts`; it packs npm/ beside
+them once and records the tarball's sha256 as `npm_artifact`. It pushes the tag
 commit to the deploy stage's scratch branch `deploy-release/VERSION` and makes a
 draft GitHub release vVERSION at that commit with both files, and it records
 the draft's id only when GitHub's asset digests equal the receipt. main and the
@@ -200,9 +201,9 @@ def test_an_upload_that_never_reads_back_stops_the_stage(tag, monkeypatch):
     root, remote, before, adapter = tag
     execute = adapter.execute
 
-    def lost(command, root, dry_run):
+    def lost(command, root, dry_run, capture=False):
         if command[:3] != ("gh", "release", "upload"):
-            execute(command, root, dry_run)
+            return execute(command, root, dry_run, capture)
 
     monkeypatch.setattr(release, "_execute", lost)
 
@@ -216,8 +217,8 @@ def test_an_upload_that_never_reads_back_stops_the_stage(tag, monkeypatch):
 def test_a_create_that_never_reads_back_stops_the_stage(tag, monkeypatch):
     root, remote, before, adapter = tag
     execute = adapter.execute
-    monkeypatch.setattr(release, "_execute", lambda command, root, dry_run: None
-                        if command[:3] == ("gh", "release", "create") else execute(command, root, dry_run))
+    monkeypatch.setattr(release, "_execute", lambda command, root, dry_run, capture=False: None
+                        if command[:3] == ("gh", "release", "create") else execute(command, root, dry_run, capture))
 
     with pytest.raises(release.ReleaseError, match=f"gh made no draft v{VERSION} that GitHub lists; "):
         release.run("candidate", VERSION, root)
@@ -227,10 +228,11 @@ def test_two_drafts_after_the_create_are_refused_by_id(tag, monkeypatch):
     root, remote, before, adapter = tag
     execute = adapter.execute
 
-    def twice(command, root, dry_run):
-        execute(command, root, dry_run)
+    def twice(command, root, dry_run, capture=False):
+        printed = execute(command, root, dry_run, capture)
         if command[:3] == ("gh", "release", "create"):
             adapter.github.add(tag_name="v" + VERSION, target_commitish="elsewhere")
+        return printed
 
     monkeypatch.setattr(release, "_execute", twice)
 
@@ -340,7 +342,7 @@ def test_the_chain_runs_the_candidate_stage_between_stage2a_and_verify():
     candidate = [step for step in release.plan(VERSION) if step.stage == "candidate"]
 
     assert stages[1:4] == ["stage2a", "candidate", "verify"]
-    assert [step.name for step in candidate] == ["artifacts", "branch", "draft"]
+    assert [step.name for step in candidate] == ["artifacts", "npm pack", "branch", "draft"]
 
 
 def test_the_candidate_stage_takes_the_receipt_guard(tmp_path, monkeypatch):
@@ -359,7 +361,7 @@ def test_the_plan_prints_the_candidate_stage_with_its_draft_note(capsys):
     assert "the deploy stage tests this draft" in " ".join(candidate.split())
 
 
-def test_a_dry_run_prints_the_build_push_and_draft_commands_and_runs_none(tmp_path, capsys, monkeypatch):
+def test_a_dry_run_prints_the_build_pack_push_and_draft_commands_and_runs_none(tmp_path, capsys, monkeypatch):
     root = _tree(tmp_path)
     monkeypatch.setattr(release.subprocess, "run", lambda *args, **kwargs: pytest.fail("ran a command"))
 
@@ -368,7 +370,8 @@ def test_a_dry_run_prints_the_build_push_and_draft_commands_and_runs_none(tmp_pa
     printed = capsys.readouterr().out.splitlines()
     assert printed[0].endswith(" -m build -q --outdir .crapkit/release-dist")
     assert printed[1].endswith(" -m twine check .crapkit/release-dist/*")
-    assert printed[2] == "$ git push -q origin +v0.9.0^{commit}:refs/heads/deploy-release/0.9.0"
+    assert printed[2] == "$ npm pack ./npm --pack-destination .crapkit/release-dist --json"
+    assert printed[3] == "$ git push -q origin +v0.9.0^{commit}:refs/heads/deploy-release/0.9.0"
     assert any(line.startswith("$ gh release create v0.9.0 ") and "--draft" in line for line in printed)
     assert any(line.startswith("$ gh release upload v0.9.0 ") for line in printed)
     assert not (root / ".crapkit").exists()

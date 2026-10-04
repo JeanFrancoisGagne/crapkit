@@ -57,6 +57,10 @@ def _tree(tmp_path: Path, version: str = "0.5.1", heading: str = "0.5.2") -> Pat
     for manifest in (".claude-plugin", ".codex-plugin"):
         (root / "plugin" / manifest / "plugin.json").write_text(
             json.dumps({"name": "crapkit", "version": version}, indent=2) + NL, encoding="utf-8")
+    (root / "npm").mkdir()
+    (root / "npm" / "package.json").write_text(
+        json.dumps({"name": "crapkit", "version": version, "bin": {"crapkit": "bin/crapkit.js"}}, indent=2) + NL,
+        encoding="utf-8")
     (root / "server.json").write_text(
         json.dumps({"name": "io.github.JeanFrancoisGagne/crapkit", "version": version,
                     "packages": [{"identifier": "crapkit", "version": version}]}, indent=2) + NL,
@@ -74,7 +78,7 @@ def test_the_table_names_every_surface_a_release_touches():
     assert files == {"pyproject.toml", "src/crapkit/__init__.py", "README.md",
                      "plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json",
                      "server.json", "docs/adoption.md", "docs/upgrading.md", "docs/handbook.html",
-                     "plugin/skills/crapkit-onboard/SKILL.md", "docs/agent-json.md"}
+                     "plugin/skills/crapkit-onboard/SKILL.md", "docs/agent-json.md", "npm/package.json"}
 
 
 def test_check_passes_on_a_tree_whose_surfaces_agree(tmp_path):
@@ -188,6 +192,31 @@ def test_bump_refuses_a_tree_check_would_refuse(tmp_path):
     assert (root / "pyproject.toml").read_text(encoding="utf-8").count("0.5.1") == 1, "nothing written"
 
 
+def test_bump_stamps_the_npm_package_with_every_other_surface(tmp_path):
+    """npm/package.json's version is the PyPI release its bin runs, so the bump
+    moves it with pyproject."""
+    root = _tree(tmp_path)
+
+    changed = release.bump(root, "0.5.2", date="2026-09-06")
+
+    assert "npm/package.json" in changed
+    assert json.loads((root / "npm" / "package.json").read_text(encoding="utf-8"))["version"] == "0.5.2"
+
+
+def test_a_dry_run_bump_lists_every_stamped_file_and_writes_nothing(tmp_path, capsys):
+    """`bump VERSION --dry-run` once bumped for real: the flag reached only `run`."""
+    root = _tree(tmp_path)
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    code = release.main(["bump", "0.5.2", "--repo", str(root), "--dry-run"])
+
+    listed = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert listed == [f"would bump {path}" for path in release.bump(_tree(tmp_path / "other"), "0.5.2")]
+    assert "would bump npm/package.json" in listed
+    assert {path: path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+
+
 # --- notes ---------------------------------------------------------------------
 
 def test_notes_is_the_changelog_section_between_two_headings(tmp_path):
@@ -291,6 +320,8 @@ def test_the_plan_orders_the_chain_the_way_the_contracts_require():
     assert names.index("contracts") < names.index("artifacts") < names.index("verify")
     assert names.index("verify") < names.index("push"), "main and the tag leave only after verify is OK"
     assert names.index("push") < names.index("pypi") < names.index("github release")
+    assert names.index("pypi") + 1 == names.index("npm"), "npm publishes right after PyPI and its readback"
+    assert names.index("artifacts") < names.index("npm pack") < names.index("branch")
     assert names.index("github release") < names.index("registry")
     stage2b = [command for s in steps if s.stage == "stage2b" for command in s.commands]
     assert not [command for command in stage2b if command[1:3] == ("-m", "build")], "stage 2b builds nothing"
@@ -380,6 +411,26 @@ def test_the_cli_dry_run_prints_every_command_and_runs_none(tmp_path, capsys):
     assert "git push" in out and "twine upload" in out and "gh release edit v0.5.2" in out
     assert "-m build" not in out and "gh release create" not in out, "stage 2b builds and creates nothing"
     assert (root / "CHANGELOG.md").read_text(encoding="utf-8").count("unreleased") == 1, "dry run wrote nothing"
+
+
+def test_the_candidate_dry_run_prints_the_pack_step_and_runs_none(tmp_path, capsys):
+    root = _tree(tmp_path)
+
+    code = release.main(["run", "candidate", "0.5.2", "--repo", str(root), "--dry-run"])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "$ npm pack ./npm --pack-destination .crapkit/release-dist --json" in out.splitlines()
+    assert not (root / ".crapkit").exists(), "a dry run packs nothing"
+
+
+def test_the_stage2b_dry_run_prints_the_npm_publish_of_the_candidate_s_tarball(tmp_path, capsys):
+    root = _tree(tmp_path)
+
+    release.main(["run", "stage2b", "0.5.2", "--repo", str(root), "--dry-run"])
+
+    assert ("$ npm publish .crapkit/release-dist/crapkit-0.5.2.tgz --registry https://registry.npmjs.org/"
+            in capsys.readouterr().out.splitlines())
 
 
 def test_an_unknown_stage_is_refused_with_every_stage_the_plan_prints(tmp_path, capsys):

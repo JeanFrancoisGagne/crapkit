@@ -1,4 +1,5 @@
 """Release commands require current repository proof before side effects."""
+import hashlib
 import json
 import shlex
 import subprocess
@@ -204,6 +205,39 @@ def test_publish_accepts_only_the_recorded_full_verify_run(tmp_path, monkeypatch
     adapter = publish_adapter(root, monkeypatch)
     release.run("stage2b", "0.5.2", root)
     assert "push" in adapter.events
+
+
+@pytest.mark.parametrize("change", ["replace", "delete", "unrecorded"])
+def test_stage2b_refuses_an_npm_tarball_that_is_not_the_candidate_s_before_any_push(tmp_path, monkeypatch, change):
+    """The tarball npm would publish is the one the candidate stage packed and
+    the gates ran beside: the push waits on its sha256, as on the draft's."""
+    from test_release_recovery import TARBALL, publish_adapter, receipt
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    path = root / ".crapkit" / "release-dist" / TARBALL
+    recorded = receipt(root)["npm_artifact"][TARBALL]
+    if change == "replace":
+        path.write_bytes(b"another tarball")
+    elif change == "delete":
+        path.unlink()
+    else:
+        saved = receipt(root)
+        del saved["npm_artifact"]
+        (root / ".crapkit" / "release-receipt.json").write_text(json.dumps(saved), encoding="utf-8")
+    remote = tmp_path / "remote.git"
+    main = git(remote, "rev-parse", "refs/heads/main")
+
+    with pytest.raises(release.ReleaseError) as refused:
+        release.run("stage2b", "0.5.2", root)
+
+    found = {"replace": "sha256 " + hashlib.sha256(b"another tarball").hexdigest(), "delete": "no file"}
+    redo = "rerun `python tools/release/release.py run candidate 0.5.2`"
+    assert str(refused.value) == ("the release receipt records no npm tarball; " + redo if change == "unrecorded" else
+                                  f".crapkit/release-dist/{TARBALL} holds {found[change]}, and the release receipt "
+                                  f"records sha256 {recorded}; restore the confirmed bytes, or {redo}")
+    assert adapter.events == []
+    assert git(remote, "rev-parse", "refs/heads/main") == main and git(remote, "tag", "--list") == ""
 
 
 @pytest.mark.parametrize("state", ["failed-later", "head-moved", "dirty", "tag-moved"])
