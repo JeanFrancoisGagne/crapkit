@@ -15,7 +15,8 @@ import pytest
 
 from crapkit import gitio
 from crapkit.errors import GitError
-from crapkit.lane_freshness import _not_behind
+from crapkit.config import Lane
+from crapkit.lane_freshness import Freshness, _not_behind
 
 MISSING = "deadbeef" * 5
 
@@ -76,7 +77,12 @@ def test_lane_freshness_names_gits_error_where_it_said_the_clone_lacks_the_commi
     commit(repo, "two")
     corrupt(repo, old)
 
-    why = _not_behind(repo, old)
+    verdict = _not_behind(repo, old)
+    lane = Lane(name="unit", command="make", artifact="out/cov.json", parser="istanbul", scopes=())
+    with Freshness(repo, (lane,)) as fresh:
+        why = fresh.sentence(lane, verdict)
 
+    assert (verdict.fresh, verdict.changed, verdict.state) == (None, None, "git_error")
+    assert "corrupt" in verdict.git_error and verdict.git_error in why
     assert why.startswith(f"git cannot say which files in its scopes changed since {old[:11]} ("), why
     assert "corrupt" in why and "does not hold" not in why, why
