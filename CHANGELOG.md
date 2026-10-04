@@ -31,6 +31,7 @@
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
+- Library API: `crapkit.lanes.lane_sources_unchanged`, `crapkit.lanes.staleness_reads` and `crapkit.lanes.suite_drops`, the 0.8.1 warning shims, are removed, and importing one raises `ImportError`. Read `lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)` (an empty string means fresh) or `.line_verdict(lane).fresh` for a yes or no, open `lane_freshness.Freshness(root, lanes, scope_paths)` as a context where `staleness_reads` was, and call `lane_results.suite_drops(behind, current)`, where `behind` returns the trusted runs newest first. [Upgrading to 0.9.0](docs/upgrading.md#upgrading-to-090)
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->

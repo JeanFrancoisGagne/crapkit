@@ -273,13 +273,21 @@ def _returned_records(tree: ast.Module) -> set[str]:
             if isinstance(node, ast.FunctionDef) and not node.name.startswith("_") and node.returns}
 
 
+# Names the upgrade notes send library callers to, public whether or not the
+# package reads them: 0.8.1's table moves `crapkit.lanes.SUITE_DROP_FRACTION`
+# to `crapkit.lane_results.SUITE_DROP_FRACTION`, and 0.9.0 removed the
+# `lanes.suite_drops` shim, its last reader outside lane_results.
+_DOCUMENTED = {"SUITE_DROP_FRACTION"}
+
+
 def test_every_public_lane_results_name_has_a_caller_outside_it():
     """lane_results makes public only the names its callers use. A name nobody
     outside the module reads is its own detail and stays private; a record a
-    public function returns is interface whoever names it."""
+    public function returns is interface whoever names it, and so is a name
+    the upgrade notes send callers to."""
     tree = ast.parse(_MODULE.read_text(encoding="utf-8"))
     outside = "\n".join(path.read_text(encoding="utf-8") for path in _python_files())
-    unused = sorted(name for name in _public_names(tree) - _returned_records(tree)
+    unused = sorted(name for name in _public_names(tree) - _returned_records(tree) - _DOCUMENTED
                     if not re.search(rf"\b{name}\b", outside))
 
     assert unused == []

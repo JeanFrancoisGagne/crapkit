@@ -79,6 +79,24 @@ whose version matches, so the install line alone leaves the old code in place;
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
+Library callers: 0.9.0 removes the three names 0.8.1 kept in `crapkit.lanes` as warning
+shims, and importing any of them raises `ImportError`.
+
+- `crapkit.lanes.lane_sources_unchanged`: read
+  `lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)`, as 0.8.1 said.
+  `lines(lane)` still returns the sentence: an empty string means fresh, any other string
+  is the reason. For a yes or no, read `.line_verdict(lane).fresh`, which is `True`,
+  `False`, or `None` when git could not answer.
+- `crapkit.lanes.staleness_reads`: open `lane_freshness.Freshness(root, lanes, scope_paths)`
+  as a context, `with lane_freshness.Freshness(root, lanes, scope_paths) as fresh:`, which
+  reads the stamp file once for every lane.
+- `crapkit.lanes.suite_drops`: call `lane_results.suite_drops(behind, current)`, where
+  `behind` returns the trusted runs newest first, each with its lane provenance under
+  `lanes`. 0.8.0's `suite_drops(previous, current)` is
+  `lane_results.suite_drops(lambda: [{"lanes": previous}], current)`.
+
+[Public names](public-api.md) lists `Freshness`, `Freshness.lines`,
+`Freshness.line_verdict` and `LineVerdict`.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->

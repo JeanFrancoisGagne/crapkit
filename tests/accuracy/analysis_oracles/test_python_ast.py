@@ -106,7 +106,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and rendered its sentences from it (lanes-visible-02).
 # A src change that adds or drops a def moves it on purpose: recount with
 # py_ast_oracle.functions and change it in the same commit.
-SRC_DEFS = 3753
+SRC_DEFS = 3750
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
