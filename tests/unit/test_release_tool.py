@@ -279,14 +279,21 @@ def test_verify_asks_the_version_specific_pypi_endpoint_not_the_cached_project_p
 # --- plan: the chain as a list a person can read before running it -------------
 
 def test_the_plan_orders_the_chain_the_way_the_contracts_require():
+    """The candidate stage builds once on the tag commit, before every gate judges
+    those bytes; main and the tag leave the machine only in stage 2b."""
     steps = release.plan("0.5.2")
     names = [s.name for s in steps]
 
+    assert list(dict.fromkeys(s.stage for s in steps)) == [
+        "stage1", "stage2a", "candidate", "verify", "accuracy", "deploy", "stage2b", "registry", "glama",
+        "surfaces"]
     assert names.index("tag") < names.index("contracts"), "the README rev contract reads the newest tag"
-    assert names.index("contracts") < names.index("verify")
-    assert names.index("verify") < names.index("push"), "nothing leaves the machine before verify is OK"
+    assert names.index("contracts") < names.index("artifacts") < names.index("verify")
+    assert names.index("verify") < names.index("push"), "main and the tag leave only after verify is OK"
     assert names.index("push") < names.index("pypi") < names.index("github release")
     assert names.index("github release") < names.index("registry")
+    stage2b = [command for s in steps if s.stage == "stage2b" for command in s.commands]
+    assert not [command for command in stage2b if command[1:3] == ("-m", "build")], "stage 2b builds nothing"
 
 
 def _accuracy_step():
@@ -300,7 +307,7 @@ def test_the_accuracy_stage_follows_verify():
     names = [s.name for s in release.plan("0.5.2")]
     accuracy = _accuracy_step()
 
-    assert names.index("ratchet") < names.index("accuracy") < names.index("artifacts")
+    assert names.index("ratchet") < names.index("accuracy") < names.index("push")
     assert accuracy.stage == "accuracy"
     assert accuracy.background
 
@@ -370,7 +377,8 @@ def test_the_cli_dry_run_prints_every_command_and_runs_none(tmp_path, capsys):
     out = capsys.readouterr().out
 
     assert code == 0
-    assert "git push" in out and "twine upload" in out and "gh release create v0.5.2" in out
+    assert "git push" in out and "twine upload" in out and "gh release edit v0.5.2" in out
+    assert "-m build" not in out and "gh release create" not in out, "stage 2b builds and creates nothing"
     assert (root / "CHANGELOG.md").read_text(encoding="utf-8").count("unreleased") == 1, "dry run wrote nothing"
 
 
@@ -496,7 +504,7 @@ def _owned(tmp_path, *names):
 
 
 def test_preflight_asks_only_that_build_and_twine_import(tmp_path):
-    """Stage 2b runs `python -m build` and `python -m twine` before the push.
+    """The candidate stage runs `python -m build` and `python -m twine` before the push.
     Where they live is not the release's business, and pytest and coverage
     belong to the py lane, which the verify stage runs before anything leaves
     the machine."""
@@ -511,7 +519,7 @@ def test_preflight_names_each_release_tool_this_interpreter_cannot_import(tmp_pa
     problems = release.preflight(locate=locate, credential=lambda: True)
 
     assert problems == [
-        "the release interpreter cannot import twine; stage 2b runs `python -m build` and "
+        "the release interpreter cannot import twine; the candidate stage runs `python -m build` and "
         "`python -m twine` before the push, so install twine into the environment that runs "
         "release.py"]
 

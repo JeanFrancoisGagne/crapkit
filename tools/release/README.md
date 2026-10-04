@@ -1,6 +1,6 @@
 # Releasing crapkit
 
-The version is always an explicit argument. Run one stage at a time from the release checkout. Stage 1 requires clean `main` that includes current `origin/main`; local preparation commits may remain unpublished. Stage 2a creates the local tag and runs the contract tests. Publishing requires that tag at the same clean HEAD, a new passing full `verify` row recorded by the verify stage, and the accuracy and deploy stages' records at that commit. A zero process exit without that ledger row is refused. Nothing is pushed before that proof passes.
+The version is always an explicit argument. Run one stage at a time from the release checkout. Stage 1 requires clean `main` that includes current `origin/main`; local preparation commits may remain unpublished. Stage 2a creates the local tag and runs the contract tests. The candidate stage builds the wheel and sdist once, on the tag commit, and pushes only the scratch branch `deploy-release/VERSION` and a draft GitHub release that holds both files. Publishing requires that tag at the same clean HEAD, a new passing full `verify` row recorded by the verify stage, and the accuracy and deploy stages' records at that commit. A zero process exit without that ledger row is refused. main and the tag stay local until that proof passes, and stage 2b publishes the files the gates judged.
 
 Stage 1 regenerates documentation after reinstalling the bumped version. It includes the generated `SECURITY.md` support table in the release commit. It measures nothing: the verify stage runs the one full py lane a release needs. Stage 2a checks generated guidance against the tagged version.
 
@@ -15,6 +15,7 @@ python tools/release/release.py check VERSION
 python tools/release/release.py plan VERSION
 python tools/release/release.py run stage1 VERSION
 python tools/release/release.py run stage2a VERSION
+python tools/release/release.py run candidate VERSION
 python tools/release/release.py run verify VERSION
 python tools/release/release.py run accuracy VERSION
 python tools/release/release.py run deploy VERSION
@@ -39,8 +40,8 @@ PyPI upload and repeated this one. The dispatch returns at once: find the run wi
 
 Preview the GitHub release body with `python tools/release/release.py notes VERSION > notes.md`.
 It prints the changelog section as UTF-8 whatever the console's code page, and it is the
-text stage 2b hands `gh release create`. GitHub refuses a body over 125,000 characters,
-so `check` refuses a longer section before stage 1 bumps anything.
+text the candidate stage hands `gh release create` for the draft. GitHub refuses a body
+over 125,000 characters, so `check` refuses a longer section before stage 1 bumps anything.
 
 Keep `run verify` in its own background process when the calling tool has a shorter deadline than the suite. `plan` and `run --dry-run` print commands without changing files or contacting publication services.
 
@@ -64,8 +65,12 @@ git add -- crapkit-ratchet.tsv
 git commit --amend --no-edit
 ```
 
-Then rerun stage 2a and verify. `git add` comes first because `git commit -- PATH`
-refuses a marks file the release commit does not track yet.
+`git add` comes first because `git commit -- PATH` refuses a marks file the release
+commit does not track yet. The amended commit is a new HEAD: stage 2a writes a fresh
+receipt with no `artifacts` and no `github_release_id`, and the next candidate stage
+moves the scratch branch to that commit, deletes the old draft while GitHub reports it
+as a draft, and builds again. A published release under the tag stops it and is never
+deleted. Then rerun stage2a, candidate and verify.
 
 ## The accuracy stage
 
@@ -140,10 +145,12 @@ hours.
 
 1. Here: it reads the key, the tag commit's git tree id (`git rev-parse vVERSION^{tree}`).
 2. On GitHub: it pushes the tag commit to the scratch branch `deploy-release/VERSION`,
-   dispatches deploy.yml with `cadence=release` and `tree=` that id, watches the run for
-   up to 150 minutes, and deletes the branch. The run is named `deploy release TREE`. Its
-   scope job compares `git rev-parse HEAD^{tree}` with the input, and when the checkout's
-   tree differs the run fails before any cell starts.
+   which the candidate stage already holds there, dispatches deploy.yml with
+   `cadence=release` and `tree=` that id, and watches the run for up to 150 minutes. The
+   run is named `deploy release TREE`. Its scope job compares `git rev-parse HEAD^{tree}`
+   with the input, and when the checkout's tree differs the run fails before any cell
+   starts. The branch stays: the candidate's draft names its commit until stage 2b
+   pushes the tag, and stage 2b deletes it once the draft is published.
 
 A tree id names the committed content, not the bytes a checkout writes. The key used to
 be candidate.py's hash of the working-tree bytes, and a Windows checkout with
@@ -224,7 +231,7 @@ a python outside the release venv or a missing build or twine stops the release 
 | Check | Checked by | Command | Why it bites |
 | --- | --- | --- | --- |
 | The release venv's python runs release.py | you | `.venv/bin/python tools/release/release.py ...` (`.venv\Scripts\python.exe` on Windows) | release.py starts every command with that interpreter's scripts directory first on PATH, so the py lane's bare `python` and a bare `crapkit` are the venv's. 0.8.1's stage 2a failed without it: the contract tests ran the `crapkit` that `<venv python> -m crapkit` hints stand for, and PATH did not reach the venv's. Another python without the dev extra fails the verify stage: nothing is pushed, and the release waits for a rerun. |
-| The release interpreter imports build and twine | `check` | `python -c "import build, twine"` | Stage 2b runs `python -m build` and `python -m twine` through the interpreter that launched this script, and it builds before the push. |
+| The release interpreter imports build and twine | `check` | `python -c "import build, twine"` | The candidate stage runs `python -m build` and `python -m twine` through the interpreter that launched this script, and it builds before it pushes the scratch branch. |
 | PyPI credentials reach Twine | `check` | `TWINE_USERNAME` and `TWINE_PASSWORD` are set, or the token is in keyring | Twine 7 skips the named `.pypirc` entry whenever `--repository-url` is passed, and that flag is a fixed anti-redirect control. A `.pypirc` alone authenticates nothing. |
 | `gh` is authenticated | you | `gh auth status` | Publishing uses `gh`, and every readback now sends the same credential. GitHub's Pages API answers 404, not 403, to an anonymous reader. |
 | The full accuracy corpus is cached | you | `%LOCALAPPDATA%/crapkit-accuracy/corpus` (`~/.cache/crapkit-accuracy/corpus` where LOCALAPPDATA is unset) holds the tree corpus.toml pins | The accuracy stage runs the release tier natively, so Docker is not needed here, but its wheel diff and consumer replay read the full corpus from that cache. Without it the tier reports an infra miss and the stage stops before anything is dispatched. |
@@ -233,7 +240,7 @@ A failed `check` row prints its line and `check` exits 1. The first line names o
 the tools that are missing:
 
 ```
-the release interpreter cannot import build, twine; stage 2b runs `python -m build` and `python -m twine` before the push, so install build, twine into the environment that runs release.py
+the release interpreter cannot import build, twine; the candidate stage runs `python -m build` and `python -m twine` before the push, so install build, twine into the environment that runs release.py
 no PyPI credential is reachable: twine ignores .pypirc when --repository-url is passed, so set TWINE_USERNAME and TWINE_PASSWORD, or store the token in keyring
 ```
 
@@ -264,11 +271,40 @@ artifact, six in all.
 
 ## Build once, then publish
 
-Stage 2b builds a wheel and a source archive into `.crapkit/release-dist/` and runs `twine check` before any push. It records each filename and SHA256 digest in `.crapkit/release-receipt.json`, alongside the HEAD, version, contract proof and verification run. A retry rechecks those local bytes and never rebuilds a recorded pair. Missing, changed, extra or redirected artifacts refuse publication. Ordinary `dist/` output is separate.
+The candidate stage, `run candidate VERSION`, comes right after stage 2a and before
+verify, so every gate judges the bytes PyPI and the GitHub release will serve. It builds
+a wheel and a source archive into `.crapkit/release-dist/` and runs `twine check`. It
+records each filename and SHA256 digest under `artifacts` in
+`.crapkit/release-receipt.json`, beside the HEAD, version and contract proof. A retry
+rechecks those local bytes and never rebuilds a recorded pair. Missing, changed, extra or
+redirected artifacts refuse. Ordinary `dist/` output is separate.
 
-Publication targets are fixed to PyPI and `github.com/JeanFrancoisGagne/crapkit`, matching recovery readback. The commands pass Twine's upload URL and gh's repository or hostname explicitly, so `TWINE_REPOSITORY_URL`, `.pypirc`, `GH_REPO` and `GH_HOST` cannot redirect them. Before publishing, both resolved `origin` fetch and push URLs must name that repository using ordinary HTTPS, `git@github.com:` or `ssh://git@github.com/` syntax. Multiple URLs and SSH host aliases refuse; set an explicit canonical URL before retrying. Git keeps the admitted transport and credentials.
+The stage then pushes the tag commit to `refs/heads/deploy-release/VERSION` on `origin`,
+a forced update of that one ref, and makes a draft GitHub release `vVERSION` at that
+commit, with the changelog section as its notes and both files attached. The scratch
+branch starts no CI run: ci.yml runs on pushes to main, on pull requests and nightly. The stage
+reads the draft back by its id, through each asset's GitHub `digest`, or a download when
+GitHub states none, and records `github_release_id` in the receipt only when every
+digest equals the receipt's. A draft missing a file gets that file uploaded and read
+back; gh never overwrites an asset. An asset whose digest differs, or one the receipt
+does not list, stops the stage with the file and both digests: delete that asset from
+the draft, then rerun the stage. GitHub's tags endpoint never returns a draft, so the
+stage finds the drafts the receipt does not name in the releases listing. Before it
+makes a draft it deletes every draft under the tag. A published release under the tag
+stops it, and no stage deletes one. `release.py plan VERSION` and
+`run candidate VERSION --dry-run` print the build, push and draft commands and run none.
 
-The first push is confirmed only when remote `main` and the release tag both equal the receipt HEAD. After that proof is recorded, retries require the same remote tag and allow `main` to advance. It reads the version-specific PyPI JSON response and GitHub release asset digests before each upload, then sends only missing files. An existing filename with different bytes is an error; it never requests an overwrite. Older GitHub assets without a digest are downloaded and hashed in bounded chunks. After every publication command, including a failed command, the stage reads back the remote result. A failed command with confirmed publication stops safely; rerun the same stage to continue.
+Stage 2b builds nothing. Before any push it reads the draft by `github_release_id` and
+refuses unless the draft holds exactly the receipt's files at their digests. It then
+pushes main and the tag, uploads the same two files to PyPI, publishes the draft with
+`gh release edit vVERSION --draft=false`, and deletes the scratch branch; a branch
+already gone counts as deleted. The release bytes are checked three independent ways:
+hashlib over `.crapkit/release-dist/` when the receipt is written, GitHub's asset digest
+on the draft, and PyPI's `digests.sha256` on the stage 2b readback.
+
+Publication targets are fixed to PyPI and `github.com/JeanFrancoisGagne/crapkit`, matching recovery readback. The commands pass Twine's upload URL and gh's repository or hostname explicitly, and the scratch branch push names `origin` and the full ref, so `TWINE_REPOSITORY_URL`, `.pypirc`, `GH_REPO`, `GH_HOST` and local branch config cannot redirect them. Before the candidate stage pushes the scratch branch, and before publishing, both resolved `origin` fetch and push URLs must name that repository using ordinary HTTPS, `git@github.com:` or `ssh://git@github.com/` syntax. Multiple URLs and SSH host aliases refuse; set an explicit canonical URL before retrying. Git keeps the admitted transport and credentials.
+
+The first push is confirmed only when remote `main` and the release tag both equal the receipt HEAD. After that proof is recorded, retries require the same remote tag and allow `main` to advance. It reads the version-specific PyPI JSON response before each upload, then sends only missing files. An existing filename with different bytes is an error; it never requests an overwrite. Once the draft is published, the stage reads the release back through the tags endpoint and compares its asset digests with the receipt. Older GitHub assets without a digest are downloaded and hashed in bounded chunks. After every publication command, including a failed command, the stage reads back the remote result. A failed command with confirmed publication stops safely; rerun the same stage to continue.
 
 PyPI filename digests come from its [version JSON response](https://docs.pypi.org/api/json/). GitHub publishes [asset digests and download URLs](https://docs.github.com/en/rest/releases/assets). Pages completion uses the [latest build's commit and status](https://docs.github.com/en/rest/pages/pages#get-latest-pages-build), not the POST response alone. These readbacks describe the receipt's wheel and source archive; they do not audit unrelated release assets.
 
@@ -291,7 +327,7 @@ The receipt records a pending action before sending its command. If the command 
 If readback later finds the expected bytes, rerunning stage 2b clears that pending action and continues automatically. If the original request definitively failed before publishing, use this manual recovery procedure:
 
 1. Confirm with the provider's upload or request history that the original request has ended and the named file or release is absent. Wait for pending requests and caches to settle. Preserve that evidence.
-2. Back up `.crapkit/release-receipt.json`. Remove only the matching string from its `pending` array, such as `pypi:crapkit-VERSION-py3-none-any.whl` or `github:create`. Leave the HEAD, version, artifact digests and verification fields unchanged.
+2. Back up `.crapkit/release-receipt.json`. Remove only the matching string from its `pending` array, such as `pypi:crapkit-VERSION-py3-none-any.whl` or `github:publish`. Leave the HEAD, version, artifact digests, draft id and verification fields unchanged.
 3. Rerun stage 2b. It reads the remote state again before issuing any missing upload. A digest mismatch still refuses.
 
 Do not clear pending entries merely to suppress a refusal. Restore lost local artifacts from the original checked bytes; rebuilding an existing receipt's version is not a recovery path. Keep one release stage active per checkout. A new HEAD, changed tag or later failed verification requires fixing that condition and rerunning the relevant proof stage.

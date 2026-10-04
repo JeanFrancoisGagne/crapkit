@@ -284,7 +284,7 @@ def test_the_deploy_stage_follows_verify_and_precedes_every_publication():
     names = [s.name for s in release.plan(VERSION)]
     step = _deploy_step()
 
-    assert names.index("ratchet") < names.index("accuracy") < names.index("deploy") < names.index("artifacts")
+    assert names.index("ratchet") < names.index("accuracy") < names.index("deploy") < names.index("push")
     assert (step.stage, step.background) == ("deploy", True)
 
 
@@ -293,16 +293,19 @@ def test_the_stage_runs_no_deploy_kit_command_to_key_the_record():
     one 0.8.1 commit into 2d2b705b on Windows and fedbb54a on the runner."""
     commands = _deploy_step().commands
 
-    assert [command[0] for command in commands] == ["git", "gh", "gh", "gh", "git"]
+    assert [command[0] for command in commands] == ["git", "gh", "gh", "gh"]
     assert not any("tools/deploy/" in arg for command in commands for arg in command)
 
 
 def test_the_stage_runs_the_release_cadence_on_the_tag_commit_and_publishes_no_release_ref():
+    """The commands end with the watch: the branch outlives the stage, because the
+    candidate's draft names its commit until stage 2b pushes the tag."""
     commands = _deploy_step().commands
     pushed = [command[-1] for command in commands if command[:2] == ("git", "push")]
     (dispatch,) = [command for command in commands if command[:3] == ("gh", "workflow", "run")]
 
-    assert pushed == [f"v{VERSION}^{{commit}}:refs/heads/deploy-release/{VERSION}", f"deploy-release/{VERSION}"]
+    assert pushed == [f"v{VERSION}^{{commit}}:refs/heads/deploy-release/{VERSION}"]
+    assert commands[-1][:3] == ("gh", "run", "watch")
     assert dispatch[3] == "deploy.yml"
     assert dispatch[dispatch.index("--ref") + 1] == f"deploy-release/{VERSION}"
     assert dispatch[-4:] == ("-f", "cadence=release", "-f", f"tree=$(git rev-parse v{VERSION}^{{tree}})")
@@ -319,7 +322,7 @@ def test_the_dispatch_hands_the_workflow_the_tag_commits_tree(tmp_path):
 def test_the_stage_list_names_the_deploy_stage(tmp_path, capsys):
     assert release.main(["run", "nosuch", VERSION, "--repo", str(tmp_path)]) == 1
 
-    assert "stages: stage1, stage2a, verify, accuracy, deploy, stage2b," in capsys.readouterr().err
+    assert "stages: stage1, stage2a, candidate, verify, accuracy, deploy, stage2b," in capsys.readouterr().err
 
 
 def test_the_deploy_stage_refuses_a_tree_verify_never_passed(tmp_path, monkeypatch):
@@ -414,7 +417,7 @@ def test_no_run_dispatches_watches_and_keeps_the_record(kit, stage):
 
     receipt = _deploy(kit)
 
-    assert _names(fake) == ["git push -q", "gh workflow run", "git push -q"]
+    assert _names(fake) == ["git push -q", "gh workflow run"]
     assert fake.watched == [("99", 150 * 60)]
     assert receipt["deploy"] == _saved(kit)["deploy"] == {"sha": HEAD, "tree": TREE}
 
@@ -424,8 +427,7 @@ def test_a_green_run_for_the_record_dispatches_nothing(kit, stage):
 
     _deploy(kit)
 
-    assert _names(fake) == ["git push -q"] and fake.watched == []
-    assert fake.commands[-1][-2:] == ("--delete", f"deploy-release/{VERSION}")
+    assert _names(fake) == [] and fake.watched == []
 
 
 def test_a_green_run_for_another_tree_is_not_the_record(kit, stage):
@@ -453,7 +455,7 @@ def test_a_red_run_under_the_same_key_reruns_only_its_failed_jobs(kit, stage, co
 
     receipt = _deploy(kit)
 
-    assert _names(fake) == ["git push -q", "gh run rerun", "git push -q"]
+    assert _names(fake) == ["git push -q", "gh run rerun"]
     assert fake.commands[1] == ("gh", "run", "rerun", "7", "--failed",
                                 "--repo", "github.com/JeanFrancoisGagne/crapkit")
     assert fake.watched == [("7", 150 * 60)]
@@ -492,7 +494,7 @@ def test_a_rerun_that_ends_between_polls_still_counts(kit, stage):
 
     _deploy(kit)
 
-    assert _names(fake) == ["git push -q", "gh run rerun", "git push -q"]
+    assert _names(fake) == ["git push -q", "gh run rerun"]
     assert fake.watched == [("7", 150 * 60)]
 
 
@@ -508,7 +510,7 @@ def test_a_red_run_four_days_old_dispatches_anew(kit, stage, capsys):
 
     receipt = _deploy(kit)
 
-    assert _names(fake) == ["git push -q", "gh workflow run", "git push -q"]
+    assert _names(fake) == ["git push -q", "gh workflow run"]
     assert fake.watched == [("99", 150 * 60)] and receipt["deploy"] == {"sha": HEAD, "tree": TREE}
     assert "began more than 3 days ago" in capsys.readouterr().out
 
@@ -519,7 +521,7 @@ def test_a_red_run_whose_age_cannot_be_read_dispatches_anew(kit, stage, created_
 
     _deploy(kit)
 
-    assert _names(fake) == ["git push -q", "gh workflow run", "git push -q"]
+    assert _names(fake) == ["git push -q", "gh workflow run"]
 
 
 @pytest.mark.parametrize("conclusion, said", [
@@ -532,7 +534,7 @@ def test_a_rerun_gh_refuses_dispatches_anew(kit, stage, conclusion, said, capsys
 
     receipt = _deploy(kit)
 
-    assert _names(fake) == ["git push -q", "gh run rerun", "gh workflow run", "git push -q"]
+    assert _names(fake) == ["git push -q", "gh run rerun", "gh workflow run"]
     assert fake.watched == [("99", 150 * 60)] and receipt["deploy"] == {"sha": HEAD, "tree": TREE}
     assert "could not be rerun" in capsys.readouterr().out
 
@@ -542,7 +544,7 @@ def test_a_red_run_under_three_days_old_reruns(kit, stage):
 
     _deploy(kit)
 
-    assert _names(fake) == ["git push -q", "gh run rerun", "git push -q"] and fake.watched == [("7", 150 * 60)]
+    assert _names(fake) == ["git push -q", "gh run rerun"] and fake.watched == [("7", 150 * 60)]
 
 
 @pytest.mark.parametrize("watch, says", [("timeout", "still runs after 150 minutes"),
@@ -631,6 +633,26 @@ def test_stage2b_publishes_past_a_deploy_record_at_the_tag_commit(tmp_path, monk
     release.run("stage2b", VERSION, root)
 
     assert "push" in adapter.events
+
+
+def test_stage2b_deletes_the_scratch_branch_after_the_draft_is_published(tmp_path, monkeypatch):
+    """The deploy stage's last command, the branch delete, moved here: the draft
+    names the branch's commit until the tag reaches origin."""
+    root = _gated_repo(tmp_path, monkeypatch)
+    head = git(root, "rev-parse", "HEAD")
+    remote = tmp_path / "remote.git"
+    adapter = publish_adapter(root, monkeypatch)
+    _record(root, sha=head, tree=TREE)
+    monkeypatch.setattr(release, "_remote_json", _answer_runs(adapter, [_run(head=head)]))
+    branch = f"refs/heads/deploy-release/{VERSION}"
+    assert git(remote, "rev-parse", branch) == head
+    (step,) = [s for s in release.plan(VERSION) if s.name == "branch delete"]
+
+    release.run("stage2b", VERSION, root)
+
+    assert step.stage == "stage2b" and step.commands == (("git", "push", "-q", "origin", "--delete", branch),)
+    assert adapter.events.index("github:publish") < adapter.events.index("branch:delete")
+    assert git(remote, "for-each-ref", branch) == ""
 
 
 # --- the published cadence, after the surfaces read back --------------------------------------------

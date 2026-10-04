@@ -124,9 +124,22 @@ def tag_command(command, root):
         git(root, *words[1:])
 
 
-def contracts(root, monkeypatch):
+def tagged(root, monkeypatch):
+    """Stage 2a: the local tag and its contract run."""
     capture(monkeypatch, effect=tag_command)
     release.run("stage2a", "0.5.2", root)
+
+
+def contracts(root, monkeypatch):
+    """Stage 2a, then the candidate stage: the tagged release with its wheel and
+    sdist built once and parked on a draft GitHub release, ready for verify."""
+    from test_release_recovery import publish_adapter
+    tagged(root, monkeypatch)
+    with monkeypatch.context() as candidate:
+        # GitHub's releases outlive this adapter in a file beside the bare remote;
+        # its fakes do not outlive the stage.
+        publish_adapter(root, candidate)
+        release.run("candidate", "0.5.2", root)
 
 
 def passing_lanes():

@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from test_release_guards import git, repo, verified
-from test_release_recovery import VERSION, publish_adapter, receipt
+from test_release_guards import git, repo, tagged, verified
+from test_release_recovery import BRANCH, VERSION, publish_adapter, receipt
 from test_release_tool import _tree, release
 
 
@@ -48,7 +48,7 @@ def test_stage2b_ignores_external_cli_destination_overrides(tmp_path, monkeypatc
     monkeypatch.setattr(release, "_execute", execute)
     release.run("stage2b", VERSION, root)
     assert writes == [{"pypi": UPLOAD, "github": REPOSITORY, "pages": "github.com"}[surface]] * {
-        "pypi": 2, "github": 3, "pages": 1}[surface]
+        "pypi": 2, "github": 1, "pages": 1}[surface]
     assert receipt(root)["pending"] == []
 
 
@@ -106,6 +106,64 @@ def test_printed_plan_pins_the_same_service_destinations():
     for command in steps["github release"].commands:
         assert option(command, "--repo", None) == REPOSITORY
     assert option(steps["pages"].commands[0], "--hostname", None) == "github.com"
+
+
+def test_every_gh_release_command_of_the_candidate_stage_and_stage2b_names_the_repository():
+    commands = [command for step in release.plan(VERSION) if step.stage in ("candidate", "stage2b")
+                for command in step.commands if command[:2] == ("gh", "release")]
+
+    assert [command[2] for command in commands] == ["delete", "create", "upload", "edit"]
+    assert all(option(command, "--repo", None) == REPOSITORY for command in commands)
+
+
+def test_the_scratch_branch_push_and_delete_name_origin_and_the_full_ref():
+    """Naming the remote and the whole ref leaves no room for a local branch's
+    push config or an abbreviated ref to send the commit elsewhere."""
+    steps = {step.name: step for step in release.plan(VERSION)}
+
+    assert steps["branch"].commands == (("git", "push", "-q", "origin", f"+v{VERSION}^{{commit}}:{BRANCH}"),)
+    assert steps["branch delete"].commands == (("git", "push", "-q", "origin", "--delete", BRANCH),)
+
+
+def test_the_candidate_stage_ignores_external_cli_destination_overrides(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    monkeypatch.setenv("GH_REPO", "example.invalid/other/project")
+    monkeypatch.setenv("GH_HOST", "example.invalid")
+    git(root, "config", "branch.main.pushRemote", "elsewhere")
+    git(root, "config", "remote.pushDefault", "elsewhere")
+    sent = []
+
+    def execute(command, root, dry_run):
+        sent.append(command)
+        adapter.execute(command, root, dry_run)
+
+    monkeypatch.setattr(release, "_execute", execute)
+    release.run("candidate", VERSION, root)
+
+    gh = [command for command in sent if command[0] == "gh"]
+    assert [command[:3] for command in gh] == [("gh", "release", "create"), ("gh", "release", "upload"),
+                                               ("gh", "release", "upload")]
+    assert all(option(command, "--repo", None) == REPOSITORY for command in gh)
+    assert [command for command in sent if command[:2] == ("git", "push")] == [
+        ("git", "push", "-q", "origin", f"+v{VERSION}^{{commit}}:{BRANCH}")]
+    assert git(tmp_path / "remote.git", "rev-parse", BRANCH) == git(root, "rev-parse", "HEAD")
+    assert receipt(root)["github_release_id"] == adapter.draft()["id"]
+
+
+def test_the_candidate_stage_refuses_an_origin_outside_the_readback_repository(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    tagged(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    current_git = release._git
+    monkeypatch.setattr(release, "_git", lambda root, *args: "https://github.com/other/project.git"
+                        if args[:2] == ("remote", "get-url") else current_git(root, *args))
+
+    with pytest.raises(release.ReleaseError, match="origin.*github.com/JeanFrancoisGagne/crapkit"):
+        release.run("candidate", VERSION, root)
+
+    assert adapter.events == ["build", "check"]
 
 
 def test_verify_queries_the_canonical_github_repository(tmp_path, monkeypatch):
