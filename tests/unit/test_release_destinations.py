@@ -10,6 +10,7 @@ from test_release_tool import _tree, release
 
 
 UPLOAD = "https://upload.pypi.org/legacy/"
+NPM_REGISTRY = "https://registry.npmjs.org/"
 REPOSITORY = "github.com/JeanFrancoisGagne/crapkit"
 
 
@@ -17,12 +18,13 @@ def option(command, flag, default):
     return command[command.index(flag) + 1] if flag in command else default
 
 
-@pytest.mark.parametrize("surface", ["pypi", "github", "pages"])
+@pytest.mark.parametrize("surface", ["pypi", "github", "pages", "npm"])
 def test_stage2b_ignores_external_cli_destination_overrides(tmp_path, monkeypatch, surface):
     root = repo(tmp_path, bumped=True)
     verified(root, monkeypatch)
     adapter = publish_adapter(root, monkeypatch)
     monkeypatch.setenv("TWINE_REPOSITORY_URL", "https://packages.example.invalid/legacy/")
+    monkeypatch.setenv("npm_config_registry", "https://packages.example.invalid/npm/")
     monkeypatch.setenv("GH_REPO", "example.invalid/other/project")
     monkeypatch.setenv("GH_HOST", "example.invalid")
     writes = []
@@ -39,6 +41,9 @@ def test_stage2b_ignores_external_cli_destination_overrides(tmp_path, monkeypatc
         if surface == "pages" and command[:2] == ("gh", "api"):
             target = option(command, "--hostname", "example.invalid")
             expected = "github.com"
+        if surface == "npm" and command[:2] == ("npm", "publish"):
+            target = option(command, "--registry", "https://packages.example.invalid/npm/")
+            expected = NPM_REGISTRY
         if target is not None:
             writes.append(target)
             if target != expected:
@@ -47,8 +52,8 @@ def test_stage2b_ignores_external_cli_destination_overrides(tmp_path, monkeypatc
 
     monkeypatch.setattr(release, "_execute", execute)
     release.run("stage2b", VERSION, root)
-    assert writes == [{"pypi": UPLOAD, "github": REPOSITORY, "pages": "github.com"}[surface]] * {
-        "pypi": 2, "github": 1, "pages": 1}[surface]
+    assert writes == [{"pypi": UPLOAD, "github": REPOSITORY, "pages": "github.com", "npm": NPM_REGISTRY}[surface]] * {
+        "pypi": 2, "github": 1, "pages": 1, "npm": 1}[surface]
     assert receipt(root)["pending"] == []
 
 
@@ -106,6 +111,21 @@ def test_printed_plan_pins_the_same_service_destinations():
     for command in steps["github release"].commands:
         assert option(command, "--repo", None) == REPOSITORY
     assert option(steps["pages"].commands[0], "--hostname", None) == "github.com"
+    assert steps["npm"].commands == (("npm", "publish", f".crapkit/release-dist/crapkit-{VERSION}.tgz",
+                                      "--registry", NPM_REGISTRY),)
+
+
+def test_the_npm_readback_reads_the_registry_the_publish_names(monkeypatch):
+    asked = []
+
+    def remote_json(url, *, absent=False):
+        asked.append((url, absent))
+        return None
+
+    monkeypatch.setattr(release, "_remote_json", remote_json)
+
+    assert release._npm_published(VERSION, "sha512-x") is False
+    assert asked == [(f"{NPM_REGISTRY}crapkit/{VERSION}", True)]
 
 
 def test_every_gh_release_command_of_the_candidate_stage_and_stage2b_names_the_repository():
@@ -135,9 +155,9 @@ def test_the_candidate_stage_ignores_external_cli_destination_overrides(tmp_path
     git(root, "config", "remote.pushDefault", "elsewhere")
     sent = []
 
-    def execute(command, root, dry_run):
+    def execute(command, root, dry_run, capture=False):
         sent.append(command)
-        adapter.execute(command, root, dry_run)
+        return adapter.execute(command, root, dry_run, capture)
 
     monkeypatch.setattr(release, "_execute", execute)
     release.run("candidate", VERSION, root)

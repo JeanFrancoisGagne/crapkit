@@ -150,11 +150,19 @@ a lane the same way, and FAILs one whose runner will not start.
 
 ## Install
 
+Three routes run the same release from [PyPI](https://pypi.org/project/crapkit/):
+
+- pip: `pip install crapkit`, below.
+- uv: `uv tool install crapkit` puts a `crapkit` command on PATH, and `uvx crapkit` runs
+  it with no install ([A repo that is not Python](#a-repo-that-is-not-python)).
+- npm: `npm i -D crapkit`, then `npx crapkit coverage`, for a repo that adds its tools
+  through package.json ([The npm package](#the-npm-package)). It needs uv on PATH.
+
 ```
 pip install crapkit
 ```
 
-That is the release on [PyPI](https://pypi.org/project/crapkit/). For the unreleased tip
+That is the release on PyPI. For the unreleased tip
 of `main`, or from a local clone (run at the clone root):
 
 ```
@@ -294,6 +302,30 @@ at or above the current directory, so a monorepo workspace finds the root's), an
 you never have to `cd` into the repo you are scoring; [Subcommands](#subcommands) shows
 where the flag goes. A leading `~` in PATH is your home directory, also in cmd.exe and in
 an MCP client's `args`, where no shell expands it.
+
+### The npm package
+
+A TypeScript or JavaScript repo can add crapkit the way it adds its other tools:
+
+```
+npm i -D crapkit
+npx crapkit init
+npx crapkit coverage
+npx crapkit worklist --top 5
+```
+
+The package holds no Python and no copy of crapkit. Its `crapkit` bin runs
+`uvx --from crapkit==<the package's version> crapkit`, so the version package.json and
+the lockfile pin is the PyPI release that runs. It needs [uv](https://docs.astral.sh/uv/)
+on PATH: without it the bin exits 127 with one line that names uv's install page and the
+`pip install` line for the same version. The exit code, stdout, stderr and stdin are
+crapkit's own.
+
+Each call starts node, then uvx, then crapkit. A warm `npx crapkit --version` took 1.5 s
+(the median of 15 runs on a loaded Windows desktop), where an installed
+`crapkit --version` took 0.2 s. The [commit gate](#the-gate) and the Claude Code plugin's
+hooks start crapkit on every commit and every edit, so give them a `uv tool install crapkit`
+or `pip install crapkit` of the same version instead.
 
 ## Upgrading
 

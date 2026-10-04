@@ -1,12 +1,12 @@
 """Bump, publish and verify crapkit's version surfaces from one table.
 
-Twenty-one strings in eleven files say which version this is (pyproject, the
+Twenty-two strings in twelve files say which version this is (pyproject, the
 package, five README strings, the handbook's Action pin, the Claude Code and
-Codex plugin manifests, the registry manifest twice, and the release tag nine
-Codex marketplace lines pin across README, adoption, upgrading, the handbook,
-the onboarding skill and agent-json.md, two of them inside doctor's quoted
-no-install line), and
-a release then has to reach six places (git tag, PyPI, GitHub release, plugin,
+Codex plugin manifests, the registry manifest twice, the npm package, and the
+release tag nine Codex marketplace lines pin across README, adoption,
+upgrading, the handbook, the onboarding skill and agent-json.md, two of them
+inside doctor's quoted no-install line), and
+a release then has to reach seven places (git tag, PyPI, npm, GitHub release, plugin,
 Pages, the MCP registry, plus Glama's sync). Eight releases re-scripted that
 chain by hand and the surfaces drifted once. The table below is the one place
 the surfaces are named; `check` refuses a tree whose surfaces disagree, `bump`
@@ -24,6 +24,7 @@ stage commands publish; `plan` and dry runs make no requests or writes.
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import hashlib
 import importlib.util
@@ -51,6 +52,7 @@ PACKAGE = "crapkit"
 REPO_SLUG = "JeanFrancoisGagne/crapkit"
 GITHUB_REPO = f"github.com/{REPO_SLUG}"
 PYPI_UPLOAD_URL = "https://upload.pypi.org/legacy/"
+NPM_REGISTRY = "https://registry.npmjs.org/"
 RELEASE_DIST = ".crapkit/release-dist"
 REGISTRY_SEARCH = "https://registry.modelcontextprotocol.io/v0/servers?search=crapkit"
 REGISTRY_META = "io.modelcontextprotocol.registry/official"
@@ -116,6 +118,8 @@ SURFACES = (
     # line, which names the Codex line at this release's tag.
     Surface("plugin/skills/crapkit-onboard/SKILL.md", "--ref v{v}", 2),
     Surface("docs/agent-json.md", "--ref v{v}", 1),
+    # The npm package's bin runs the PyPI release of this version through uvx.
+    Surface("npm/package.json", '"version": "{v}"', 1),
 )
 
 # The deploy suite (.github/workflows/deploy.yml) installs the candidate the way
@@ -333,21 +337,24 @@ def _rewrite_surfaces(root: Path, path: str, old: str, new: str) -> None:
     _write(root, path, text)
 
 
-def bump(root: Path, new: str, *, date: str | None = None) -> list:
+def bump(root: Path, new: str, *, date: str | None = None, dry_run: bool = False) -> list:
     """Rewrite every surface to `new` and date the changelog heading, or write
-    nothing: `check` runs first and a refused tree stays untouched."""
+    nothing: `check` runs first and a refused tree stays untouched. A dry run
+    returns the files it would rewrite and writes none."""
     report = check(root, new)
     if report.problems:
         raise ReleaseError(NL.join(report.problems))
-    date = date or datetime.date.today().isoformat()
-    changed = []
+    changed = [*dict.fromkeys(surface.path for surface in SURFACES), "CHANGELOG.md"]
+    if not dry_run:
+        _stamp(root, report.current, new, date or datetime.date.today().isoformat())
+    return changed
+
+
+def _stamp(root: Path, old: str, new: str, date: str) -> None:
     for path in dict.fromkeys(surface.path for surface in SURFACES):
-        _rewrite_surfaces(root, path, report.current, new)
-        changed.append(path)
+        _rewrite_surfaces(root, path, old, new)
     changelog = _read(root, "CHANGELOG.md").replace(_heading(new, "unreleased"), _heading(new, date))
     _write(root, "CHANGELOG.md", changelog)
-    changed.append("CHANGELOG.md")
-    return changed
 
 
 # --- notes -----------------------------------------------------------------------
@@ -628,6 +635,12 @@ RATCHET_FILE = "crapkit-ratchet.tsv"
 RELEASE_FILES = tuple(sorted({surface.path for surface in SURFACES} | {"CHANGELOG.md", "SECURITY.md"}))
 
 
+def npm_tarball(version: str) -> str:
+    """Where the candidate stage's `npm pack` of npm/ lands: release-dist, beside
+    the wheel and sdist, under the name npm gives it."""
+    return f"{RELEASE_DIST}/{PACKAGE}-{version}.tgz"
+
+
 def _upload_prefix(surface: str, version: str) -> tuple:
     return {"pypi": (PY, "-m", "twine", "upload", "--repository-url", PYPI_UPLOAD_URL, "--non-interactive"),
             "github": ("gh", "release", "upload", f"v{version}", "--repo", GITHUB_REPO)}[surface]
@@ -664,6 +677,10 @@ def _candidate_steps(version: str) -> list:
                                         (PY, "-m", "twine", "check", f"{RELEASE_DIST}/*")),
              note="build once from the tag commit and record the wheel and sdist digests in the "
                   "receipt; a rerun checks and reuses these bytes"),
+        Step("npm pack", "candidate", (("npm", "pack", "./npm", "--pack-destination", RELEASE_DIST, "--json"),),
+             note="pack npm/ once into release-dist, check the shasum and integrity npm pack reports against "
+                  "the file, and record the tarball's sha256 in the receipt as npm_artifact; stage 2b "
+                  "publishes these bytes. The tarball is no asset of the draft"),
         Step("branch", "candidate", (
             ("git", "push", "-q", "origin", f"+v{version}^{{commit}}:refs/heads/{deploy_branch(version)}"),),
              note="the tag commit on the scratch branch, forced onto that one ref; main and the "
@@ -716,6 +733,10 @@ def plan(version: str) -> list:
              note="reads the candidate's draft by its id first: an asset that changed since the "
                   "candidate stage stops the push. Stage 2b builds nothing"),
         Step("pypi", "stage2b", ((*_upload_prefix("pypi", version), f"{RELEASE_DIST}/*"),)),
+        Step("npm", "stage2b", (("npm", "publish", npm_tarball(version), "--registry", NPM_REGISTRY),),
+             note="the candidate's tarball, once PyPI serves the version its bin runs; the readback "
+                  "compares the registry's dist.integrity with the local tarball, and a confirmed "
+                  "publish is never repeated. Needs NPM_TOKEN"),
         Step("github release", "stage2b", (
             ("gh", "release", "edit", f"v{version}", "--repo", GITHUB_REPO, "--draft=false"),),
             note="publishes the candidate's draft, whose notes are the changelog section and whose "
@@ -1880,7 +1901,8 @@ def _release_dist(root: Path) -> Path:
 
 
 def _release_files(root: Path) -> list[str]:
-    paths = sorted(_release_dist(root).glob("*"))
+    """The wheel and sdist: the npm tarball beside them has its own record."""
+    paths = sorted(path for path in _release_dist(root).glob("*") if path.suffix != ".tgz")
     _check_artifacts(paths)
     return [str(path.relative_to(root)) for path in paths]
 
@@ -1921,6 +1943,129 @@ def _prepare_artifacts(root: Path, receipt: dict, step: Step) -> None:
         raise ReleaseError("release artifacts changed during twine check; nothing was pushed")
     receipt["artifacts"] = manifest
     _write_receipt(root, receipt)
+
+
+# --- the npm package's tarball ------------------------------------------------------------------
+#
+# The candidate stage packs npm/ once into release-dist and records the tarball's
+# sha256 in the receipt as `npm_artifact`. Stage 2b publishes those bytes to npm
+# once PyPI serves the version the package's bin runs, and reads the registry's
+# dist.integrity back against them. The tarball is not on the draft release.
+
+def _npm_bytes(root: Path, version: str) -> bytes | None:
+    path = _inside(root, npm_tarball(version))
+    return path.read_bytes() if path.is_file() and not path.is_symlink() else None
+
+
+def _npm_digest(receipt: dict) -> str:
+    """The sha256 the receipt records for the candidate's tarball."""
+    version = receipt["version"]
+    record = receipt.get("npm_artifact")
+    digest = record.get(Path(npm_tarball(version)).name) if isinstance(record, dict) else None
+    if not isinstance(digest, str):
+        raise ReleaseError(f"the release receipt records no npm tarball; {_rerun(version, 'candidate')}")
+    return digest
+
+
+def _npm_tarball(root: Path, receipt: dict) -> bytes:
+    """The local tarball, refused unless its sha256 is the receipt's."""
+    digest = _npm_digest(receipt)
+    data = _npm_bytes(root, receipt["version"])
+    found = None if data is None else hashlib.sha256(data).hexdigest()
+    if found != digest:
+        held = "no file" if found is None else f"sha256 {found}"
+        raise ReleaseError(f"{npm_tarball(receipt['version'])} holds {held}, and the release receipt records "
+                           f"sha256 {digest}; restore the confirmed bytes, or {_rerun(receipt['version'], 'candidate')}")
+    return data
+
+
+def _pack_reports(printed: bytes | None) -> list:
+    """The reports `npm pack --json` printed: npm 10 and earlier print a list,
+    npm 11 and later an object keyed by package name. Anything else is none."""
+    try:
+        data = json.loads(printed or b"")
+    except ValueError:
+        return []
+    reports = list(data.values()) if isinstance(data, dict) else data
+    return reports if isinstance(reports, list) else []
+
+
+def _pack_report(printed: bytes | None, version: str) -> dict:
+    """The one package `npm pack --json` describes."""
+    reports = _pack_reports(printed)
+    if len(reports) != 1 or not isinstance(reports[0], dict):
+        raise ReleaseError("npm pack --json printed no report of one package; nothing was recorded, so "
+                           + _rerun(version, "candidate"))
+    return reports[0]
+
+
+def _check_pack_report(printed: bytes | None, data: bytes, version: str) -> None:
+    """npm pack's own filename, shasum (SHA1) and integrity (SHA512) of the
+    tarball, each against the file it wrote: the second of the tarball's three
+    identity checks, after the receipt's sha256 and before the registry's."""
+    report = _pack_report(printed, version)
+    held = {"filename": Path(npm_tarball(version)).name,
+            "shasum": hashlib.sha1(data, usedforsecurity=False).hexdigest(), "integrity": _integrity(data)}
+    for key, value in held.items():
+        if report.get(key) != value:
+            raise ReleaseError(f"npm pack reports {key} {report.get(key)}, and {npm_tarball(version)} holds "
+                               f"{value}; nothing was recorded, so {_rerun(version, 'candidate')}")
+
+
+def _pack_npm(root: Path, receipt: dict, step: Step) -> None:
+    """`npm pack` once; a receipt that records the tarball makes a rerun check
+    the local bytes and pack nothing."""
+    version = receipt["version"]
+    if "npm_artifact" in receipt:
+        _npm_tarball(root, receipt)
+        return
+    _inside(root, npm_tarball(version)).unlink(missing_ok=True)
+    try:
+        printed = _execute(step.commands[0], root, False, capture=True)
+    except subprocess.CalledProcessError as exc:
+        raise ReleaseError(f"{step.name} failed: {exc}") from exc
+    data = _npm_bytes(root, version)
+    if data is None:
+        raise ReleaseError(f"npm pack wrote no {npm_tarball(version)}; npm/package.json must name crapkit "
+                           f"at version {version}")
+    _check_pack_report(printed, data, version)
+    receipt["npm_artifact"] = {Path(npm_tarball(version)).name: hashlib.sha256(data).hexdigest()}
+    _write_receipt(root, receipt)
+
+
+def _integrity(data: bytes) -> str:
+    """npm's dist.integrity of a tarball: its sha512, in Subresource Integrity form."""
+    return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
+
+
+def _npm_served(version: str) -> str | None:
+    """The dist.integrity the npm registry serves for crapkit@VERSION, or None
+    while it serves no such version."""
+    data = _remote_json(f"{NPM_REGISTRY}{PACKAGE}/{version}", absent=True)
+    if data is None:
+        return None
+    dist = data.get("dist")
+    integrity = dist.get("integrity") if isinstance(dist, dict) else None
+    if data.get("version") != version or not isinstance(integrity, str):
+        raise ReleaseError(f"cannot confirm npm metadata: the registry's {PACKAGE}@{version} lacks its version "
+                           "or dist.integrity")
+    return integrity
+
+
+def _npm_published(version: str, local: str) -> bool:
+    """Whether npm serves this tarball. Another tarball under the version refuses:
+    npm never takes a second publish of one version."""
+    served = _npm_served(version)
+    if served is not None and served != local:
+        raise ReleaseError(f"npm serves {PACKAGE}@{version} with dist.integrity {served}, and the local tarball "
+                           f"{npm_tarball(version)} is {local}; npm never replaces a published version, so "
+                           "stage 2b publishes nothing over it")
+    return served is not None
+
+
+def _publish_npm(root: Path, receipt: dict, step: Step) -> None:
+    local = _integrity(_npm_tarball(root, receipt))
+    _publish_action(root, receipt, "npm", step.commands[0], lambda: _npm_published(receipt["version"], local))
 
 
 # What _fetched_json returns for a 404 the caller expects.
@@ -2054,7 +2199,8 @@ RELEASES_URL = f"{GITHUB_API}repos/{REPO_SLUG}/releases?per_page=100"
 
 def _candidate_step(step: Step, root: Path, receipt: dict) -> None:
     """The candidate stage's handler: build once, push the scratch branch, make the draft."""
-    handlers = {"artifacts": _prepare_artifacts, "branch": _push_branch, "draft": _make_draft}
+    handlers = {"artifacts": _prepare_artifacts, "npm pack": _pack_npm, "branch": _push_branch,
+                "draft": _make_draft}
     handlers[step.name](root, receipt, step)
 
 
@@ -2295,8 +2441,10 @@ def _publish_files(root: Path, receipt: dict, surface: str) -> None:
 
 
 def _push_release(root: Path, receipt: dict) -> None:
-    """main and the tag, once the candidate's draft still holds the judged bytes."""
+    """main and the tag, once the candidate's draft and npm tarball still hold
+    the judged bytes."""
     _candidate_draft(receipt)
+    _npm_tarball(root, receipt)
     _publish_push(root, receipt)
 
 
@@ -2362,6 +2510,7 @@ def _publish_pages(root: Path, receipt: dict, step: Step) -> None:
 def _publish_step(step: Step, root: Path, receipt: dict) -> None:
     handlers = {"push": lambda: _push_release(root, receipt),
                 "pypi": lambda: _publish_files(root, receipt, "pypi"),
+                "npm": lambda: _publish_npm(root, receipt, step),
                 "github release": lambda: _publish_github(root, receipt, step),
                 "branch delete": lambda: _drop_branch(root, receipt, step),
                 "plugin": lambda: _publish_plugin(root, receipt, step),
@@ -2369,11 +2518,16 @@ def _publish_step(step: Step, root: Path, receipt: dict) -> None:
     handlers[step.name]()
 
 
-def _execute(command: tuple, root: Path, dry_run: bool, env: dict | None = None) -> None:
+def _execute(command: tuple, root: Path, dry_run: bool, env: dict | None = None,
+             capture: bool = False) -> bytes | None:
+    """Run one release command with the console's stdio; `capture` keeps its
+    stdout and returns it instead."""
     print(f"$ {subprocess.list2cmdline(command)}")
     if dry_run:
-        return
-    subprocess.run(_arguments(command, root), cwd=root, check=True, env={**_child_env(), **(env or {})})
+        return None
+    done = subprocess.run(_arguments(command, root), cwd=root, check=True, env={**_child_env(), **(env or {})},
+                          stdout=subprocess.PIPE if capture else None)
+    return done.stdout if capture else None
 
 
 def _stage1_files(root: Path) -> None:
@@ -2561,7 +2715,8 @@ def _cmd_check(root: Path, version: str, args: argparse.Namespace) -> int:
 
 
 def _cmd_bump(root: Path, version: str, args: argparse.Namespace) -> int:
-    print(NL.join(f"bumped {path}" for path in bump(root, version, date=args.date)))
+    said = "would bump" if args.dry_run else "bumped"
+    print(NL.join(f"{said} {path}" for path in bump(root, version, date=args.date, dry_run=args.dry_run)))
     return 0
 
 
