@@ -42,6 +42,7 @@
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
+- Releases build the wheel and sdist once, before the release gates, and publish those same files to PyPI and the GitHub release.
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->

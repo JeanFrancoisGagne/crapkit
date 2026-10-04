@@ -34,6 +34,29 @@ def test_the_command_list_runs_every_stage_of_the_plan_in_its_order():
     assert runs == stages
 
 
+def test_the_command_list_runs_the_candidate_stage_between_stage2a_and_verify():
+    runs = [line.split()[-2] for line in _first_block() if " run " in line]
+
+    assert runs[1:4] == ["stage2a", "candidate", "verify"]
+
+
+def test_the_page_says_main_and_the_tag_stay_local_and_where_the_build_runs():
+    """The candidate stage pushes only the scratch branch and a draft release;
+    the build moved out of stage 2b, and the marks recipe reruns the candidate."""
+    text = _flat(_text())
+    intro = text[:text.index("```")]
+    build = text[text.index("## Build once, then publish"):text.index("## Resume a partial stage")]
+    preflight = text[text.index("## Preflight"):text.index("## Expect a rerun")]
+
+    assert "main and the tag stay local until that proof passes" in intro
+    assert ("pushes only the scratch branch `deploy-release/VERSION` and a draft GitHub release that "
+            "holds both files") in intro
+    assert build.index("The candidate stage, `run candidate VERSION`") < build.index("Stage 2b builds nothing.")
+    assert "The candidate stage runs `python -m build` and `python -m twine`" in preflight
+    marks = text[text.index("git commit --amend --no-edit"):text.index("## The accuracy stage")]
+    assert marks.rstrip().endswith("Then rerun stage2a, candidate and verify.")
+
+
 def test_the_command_list_is_all_release_py_commands():
     assert all(line.startswith("python tools/release/release.py ") for line in _first_block())
 
