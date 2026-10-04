@@ -295,8 +295,12 @@ def test_the_hints_and_notes_hold_their_exact_words(tmp_path, monkeypatch, capsy
     noted = lane_freshness._scope_drift(None, LANE, {}, "c")
     lanes._warn_unreadable_results(LANE._replace(results_artifact="r.xml"), ToolError("bad"))
 
-    assert quiet == ""
-    assert noted.startswith("1 file(s) in its scopes changed since")
+    assert quiet == lane_freshness.LineVerdict(True, (), None, "fresh", "c")
+    assert (noted.fresh, noted.changed, noted.state) == (False, ("src/app.ts",), "legacy_changed")
+    with Freshness(tmp_path, (LANE,)) as fresh:
+        assert fresh.sentence(LANE, quiet) == ""
+        assert fresh.sentence(LANE, noted) == (
+            "1 file(s) in its scopes changed since c (src/app.ts), uncommitted edits included")
     assert lanes._missing_plugin_hint("error: unrecognized arguments: -x", tmp_path, LANE) == ""
     assert lanes._pytest_cov_home(tmp_path, LANE._replace(command="npm test")) == (
         "the environment the lane's suite runs in")
