@@ -5,7 +5,7 @@ laptop and in CI.
         [--cell ID ...] [--packet KEY] [--os linux|windows|macos]
         [--image cells|cells-arm64|core|full|full-latest|ci|gui] [--native] [--build-only]
         [--bake] [--online] [--repeat N] [--no-cache] [--cache local|gha] [--builder NAME]
-        [--faketime HH:MM:SS|+400d] [-n N] [--shard PART/PARTS] [--out DIR]
+        [--faketime HH:MM:SS|+400d] [-n N] [--shard PART/PARTS] [--prebuilt DIR] [--out DIR]
 
 Linux runs build the image, export the tree under test with export.py into
 <out>/in, and run tests/deploy inside the image as uid 1000 with no network.
@@ -24,6 +24,17 @@ a crapkit source change rebuilds nothing:
 
     docker run --rm --network none --user 1000:1000 -v <out>:/out -e CRAPKIT_DEPLOY=1 \\
         crapkit-deploy:<image> sh /out/in/entry.sh -m '<expr>' -n <N>
+
+Before the cells start, entry.sh (or run_native) stamps the tree one patch
+past the newest release and builds the candidate wheel and sdist from
+tree.tar. `--prebuilt DIR` runs the cells on a release's own files instead,
+and builds nothing and stamps nothing: run.py copies DIR into <out>/in/prebuilt
+and candidate.py installs it. DIR holds one wheel, one sdist and SHA256SUMS,
+one `<64 hex digits>  <file name>` line per file (a `*` before the name, a
+UTF-8 BOM and CRLF line ends read the same). A copy whose sha256 differs from
+its line, a file missing from DIR or from SHA256SUMS, a wheel whose file name
+or METADATA gives another version than the tree's, or a tree not above the
+newest release stops the run before any cell, naming the file and both values.
 
 `--native` runs the same cells on this machine against the toolchain
 toolchain.py installed (Windows and macOS always run native, and so does
@@ -431,12 +442,15 @@ def reset_out(out: Path) -> Path:
     return out
 
 
-def export_into(out: Path) -> Path:
-    """<out>/in: the tree under test (export.py) and entry.sh."""
+def export_into(out: Path, prebuilt: Path | None = None) -> Path:
+    """<out>/in: the tree under test (export.py), entry.sh and, with --prebuilt,
+    a copy of that directory at <out>/in/prebuilt for candidate.py to install."""
     (out / "in").mkdir()
     os.chmod(out / "in", 0o777)
     export.export(ROOT, out / "in")
     shutil.copyfile(ENTRY, out / "in" / "entry.sh")
+    if prebuilt is not None:
+        shutil.copytree(prebuilt, out / "in" / "prebuilt")
     return out
 
 
@@ -534,13 +548,20 @@ def native_command(runner: str, src: Path, basetemp: Path, selected: list[str], 
             "--basetemp", str(basetemp), f"--junitxml={out / f'junit-{run_index}.xml'}", *selected]
 
 
+def candidate_command(runner: str, src: Path, out: Path, work: Path) -> list[str]:
+    """candidate.py's argv, with --prebuilt when run.py copied a release's files into <out>/in/prebuilt."""
+    argv = [runner, str(src / "tools/deploy/candidate.py"), "--tree", str(out / "in" / "tree.tar"),
+            "--out", str(work / "candidate")]
+    prebuilt = out / "in" / "prebuilt"
+    return argv + (["--prebuilt", str(prebuilt)] if prebuilt.is_dir() else [])
+
+
 def run_native(args, out: Path, run_index: int) -> int:
     import toolchain as toolchainfile
     chain = toolchainfile.read(toolchainfile.default_root())
     work = out / f"native-{run_index}"
     src = _unpack(out, work)
-    subprocess.run([chain["runner_python"], str(src / "tools/deploy/candidate.py"), "--tree",
-                    str(out / "in" / "tree.tar"), "--out", str(work / "candidate")], check=True)
+    subprocess.run(candidate_command(chain["runner_python"], src, out, work), check=True)
     env = native_env(toolchainfile.default_root() / "toolchain.json", out)
     env.update(CRAPKIT_DEPLOY_CANDIDATE=str(work / "candidate"), CRAPKIT_DEPLOY_MIRROR=str(work / "src.git"),
                CRAPKIT_DEPLOY_SRC=str(src))
@@ -615,17 +636,31 @@ def build_parser() -> argparse.ArgumentParser:
                         help="run one part of the selection, so PARTS machines split it: in test-id order, "
                              "every PARTS-th test starting at the PART-th (ci.yml's deploy-linux runs 1/2 and 2/2 "
                              "side by side)")
+    parser.add_argument("--prebuilt", type=Path, metavar="DIR",
+                        help="install DIR's wheel and sdist, each checked against DIR/SHA256SUMS, instead of "
+                             "building the tree; builds and stamps nothing (tools/deploy/README.md, Run a release "
+                             "candidate's files)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, metavar="DIR",
                         help="where the JUnit files, transcripts and build records land (default "
                              ".crapkit/deploy-out)")
     return parser
 
 
+def _conflict(args) -> str | None:
+    """Two flags no run can honour together, said in a line."""
+    if args.faketime and args.native:
+        return "--faketime runs cells in an image; a native run has no libfaketime to load"
+    if args.prebuilt and args.prebuilt.resolve().is_relative_to(args.out.resolve()):
+        return f"--prebuilt {args.prebuilt} is inside --out {args.out}, which a run empties before it copies DIR"
+    return None
+
+
 def parse(argv: list[str] | None) -> argparse.Namespace:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.faketime and args.native:
-        parser.error("--faketime runs cells in an image; a native run has no libfaketime to load")
+    conflict = _conflict(args)
+    if conflict:
+        parser.error(conflict)
     args.os = args.os or host_os(args.native)
     return args
 
@@ -708,12 +743,19 @@ def _verdict(out: Path, repeat: int, codes: list[int]) -> int:
     return codes[0]
 
 
+def check_prebuilt(prebuilt: Path | None) -> None:
+    """Stop before any build when --prebuilt names no directory."""
+    if prebuilt is not None and not prebuilt.is_dir():
+        raise SystemExit(f"run: --prebuilt {prebuilt} is not a directory")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
+    check_prebuilt(args.prebuilt)
     out = reset_out(args.out.resolve())
     if not args.native and _build(args, out):
         return 0
-    export_into(out)
+    export_into(out, args.prebuilt)
     args.tag = None if args.native else _image_tag(args, out)
     codes = [_run_once(args, out, index) for index in range(args.repeat)]
     return _verdict(out, args.repeat, codes)
