@@ -37,7 +37,7 @@ def _no_trusted_run() -> str:
             "(failed verifies and hook runs never serve as baselines)")
 
 
-def _no_full_run(pick, runs: list[dict]) -> str:
+def _no_full_run(pick, runs: list[dict], behind=anywhere) -> str:
     """Why there is nothing to seed or prune against: no trusted run at all, or
     a failure standing in front of every one there is, or of the next one.
 
@@ -48,18 +48,23 @@ def _no_full_run(pick, runs: list[dict]) -> str:
 
     blocker = pick.blocker or outstanding_failure(runs)
     if blocker is None:
-        return _nothing_behind_head(runs)
+        return _nothing_behind_head(runs, behind)
     return (f"no run to work from: verify run {blocker['id']} FAILED with "
             f"{blocker['findings']} finding(s), nothing older is left to work from, "
             f"and a fresh `{_self()} coverage` would only be refused the same way - "
             "fix the findings and let a verify pass")
 
 
-def _nothing_behind_head(runs: list[dict]) -> str:
-    """No trusted run at all, or none at or behind HEAD: every one there is was
-    measured on another branch, or on commits a rebase or an amend replaced."""
-    from ..store import is_trusted
+def _nothing_behind_head(runs: list[dict], behind=anywhere) -> str:
+    """No clean trusted run at or behind HEAD: every one that is measured
+    uncommitted edits, there is no trusted run at all, or every one there is
+    was measured on another branch, or on commits a rebase or an amend
+    replaced."""
+    from ..store import dirty_note, is_trusted, passed_dirty
 
+    dirty = passed_dirty(runs, None, behind)
+    if dirty:
+        return dirty_note(dirty, None)
     trusted = [r for r in runs if is_trusted(r)]
     if not trusted:
         return _no_trusted_run()
@@ -103,6 +108,7 @@ def _latest_full_run(store: SnapshotStore, requested: int | None = None, *,
     to an old run with no way off it but a passing verify (#75).
     """
     from ..store import admit_baseline
+    from .verifying import _warn_dirty_passed
 
     runs = store.list_runs()
     if requested is not None:
@@ -110,9 +116,11 @@ def _latest_full_run(store: SnapshotStore, requested: int | None = None, *,
         return _WorkRun(run, [], _newer_trusted(runs, run["id"], behind), True, None)
     pick = _usable_pick(runs, behind)
     run = pick.run
+    # verify's warning, in verify's words: seed and prune read the run it reads
+    _warn_dirty_passed(runs, run, behind)
     skipped = _skipped_failed_verifies(runs, run["id"])
     return _WorkRun(run, skipped, _newer_trusted(runs, run["id"], behind), False,
-                    _pinning_verify(pick, skipped))
+                    _pinning_verify(pick, runs))
 
 
 def _newer_trusted(runs: list[dict], run_id: int, behind) -> dict | None:
@@ -129,22 +137,25 @@ def _usable_pick(runs: list[dict], behind):
 
     pick = pick_baseline(runs, behind)
     if pick.run is None:
-        raise CrapkitError(_no_full_run(pick, runs))
+        raise CrapkitError(_no_full_run(pick, runs, behind))
     return pick
 
 
-def _pinning_verify(pick, skipped: list[dict]) -> dict | None:
+def _pinning_verify(pick, runs: list[dict]) -> dict | None:
     """The failed verify that keeps seed on `pick.run`.
 
     The pick's own blocker when it passed a trusted run over, so seed names the
     failure verify's taint warning names: naming the first skipped failure sent
     the reader to findings a later failure had replaced. With no trusted run
-    after the failures, the pick records none, and the newest failure is the
-    one no verify has answered (a passing verify is trusted, so none came after).
+    after the failures, the pick records none, and the failure that pins it is
+    the newest one after it no verify has answered. A dirty passing verify the
+    pick passed over answers the failures before it, so none of them pins it.
     """
+    from ..store import outstanding_failure
+
     if pick.blocker is not None:
         return pick.blocker
-    return skipped[-1] if skipped else None
+    return outstanding_failure([r for r in runs if r["id"] > pick.run["id"]])
 
 
 def _skip_note(skipped: list[dict], newer: dict | None = None) -> str:

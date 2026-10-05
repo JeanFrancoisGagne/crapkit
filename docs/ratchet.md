@@ -235,7 +235,7 @@ EXIT=1
 ### Seed and prune pick the run verify picks
 
 Since 0.4.5 both actions run `verify`'s own baseline rule, not a weaker one that agrees with
-it most of the time. Two clauses, in order.
+it most of the time. Two clauses, in order, and since 0.9.0 a third about dirty runs.
 
 **Trusted** means what it means for `verify`: a `coverage` run, or a `verify` run whose
 verdict passed. A failed verify can carry the scores of a red tree, and a `partial` run
@@ -285,6 +285,33 @@ same rule. Fix the findings, or accept a newer run by name with `crapkit verify 
 ID` and let that verify pass. A store whose only run is the failed verify, such as a fresh
 clone whose first `verify --baseline-tsv` failed, gets the same line before any `coverage`
 has run, since that run would stand behind the same failure.
+
+**A run that measured uncommitted edits is passed over too.** A `coverage` or `verify` run
+records `dirty` when a file it scored held other bytes than HEAD: an uncommitted edit, or a
+new file staged but not committed. Its commit is HEAD's sha, so without the flag its numbers
+read as HEAD's, and seed would sign marks for bytes no commit holds. verify, seed and prune
+pass a dirty run over, read the newest clean one, and print one warning that names it. Here
+run 1 measured HEAD and run 2 measured an uncommitted edit on top of it:
+
+```
+$ crapkit ratchet seed
+warning: run 2 measured uncommitted edits, so it is not the baseline - using run 1 @ 549e0ccdcdf instead. Commit and run `crapkit coverage` for a run of the commit, or pass `--baseline 2` to use run 2 deliberately.
+crapkit-ratchet.tsv: added 2, tightened 0 - 2 mark(s) vs run 1 (549e0ccdcdf)
+-> next: commit crapkit-ratchet.tsv, then run `crapkit verify`
+```
+
+To use the dirty run on purpose, name it: `crapkit ratchet seed --baseline 2`, `crapkit ratchet
+prune --baseline 2` or `crapkit verify --baseline 2` read it with no warning
+([naming the run](#naming-the-run-to-seed-from)). When every trusted run behind HEAD is dirty,
+all three refuse with the same line, which ends `no clean run is left to use` and names the
+same two ways out. The flag compares git blob ids, so a touched file and a CRLF checkout
+under `core.autocrlf` hold HEAD's blob and leave a run clean, and so do uncommitted files no
+scope scores, such as the crapkit.toml and .gitignore that `init` writes. A file git does not
+track is not scored, so it leaves a run clean too.
+
+The taint rule comes first: a dirty run behind a failed verify gets both warnings, this one
+and the one above that names the failure. A dirty `verify` that passed still answers the
+failures before it, as any passing verify does.
 
 ### Naming the run to seed from
 

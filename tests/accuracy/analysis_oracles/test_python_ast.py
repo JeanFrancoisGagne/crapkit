@@ -121,7 +121,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # once crapkit.payload read every command's outcome (m5-comment-fixture-01).
 # A src change that adds or drops a def moves it on purpose: recount with
 # py_ast_oracle.functions and change it in the same commit.
-SRC_DEFS = 3851
+SRC_DEFS = 3865
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

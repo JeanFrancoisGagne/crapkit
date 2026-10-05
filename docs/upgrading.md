@@ -118,6 +118,16 @@ The MCP server's `check_gate` tool entry (`mcp_server.TOOLS`) no longer has a
 `crapkit.payload.read_outcome(argv, stdout, exit_code)` instead, and reads `failed`
 ([public API](public-api.md#crapkitpayloadread_outcome)). The tool's listing, description
 and output schema are unchanged, and so is every answer an MCP client receives.
+
+A `coverage` run over uncommitted edits to the files it scores no longer becomes the
+baseline. It records `dirty` (its run line ends `(dirty: measured uncommitted edits)`, and
+`coverage --json` and `runs --json` carry the key), and `verify`, `ratchet seed` and `ratchet
+prune` pass it over with one warning that names it. A workflow that ran `coverage` before
+committing and then verified or seeded against that run now reads the newest clean run
+instead: commit first and run `coverage` again, or name the run on purpose with `--baseline
+ID`. Uncommitted files no scope scores, such as a fresh crapkit.toml, leave a run clean, and
+every run in a store an older crapkit wrote reads clean
+([docs/ratchet.md](ratchet.md#seed-and-prune-pick-the-run-verify-picks)).
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->

@@ -47,6 +47,7 @@
  "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
  "crap_load": 1682.21,
  "db": "<root>/repo/.crapkit/crap.sqlite",
+ "dirty": false,
  "empty_scopes": {},
  "excluded": 1,
  "files": 65,
