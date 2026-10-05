@@ -26,11 +26,15 @@ from __future__ import annotations
 import argparse
 import difflib
 import hashlib
+import http.client
 import json
 import shutil
+import ssl
 import subprocess
 import sys
+import time
 import tomllib
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -221,6 +225,35 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+# A deploy image job failed its build when one TLS connection to PyPI dropped
+# mid-download; a second request clears that. Waits between the 3 attempts.
+FETCH_WAITS = (2, 5)
+TRANSIENT_ERRORS = (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLEOFError, http.client.IncompleteRead)
+wait = time.sleep
+
+
+def transient(error: BaseException) -> bool:
+    """A download error a second request can clear: a dropped or timed-out
+    connection (a TLS EOF raises SSLEOFError bare when it comes mid-body), or an
+    HTTP 429 or 5xx. A 404 or 403 answers the same again."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == 429 or error.code >= 500
+    return isinstance(error, TRANSIENT_ERRORS)
+
+
+def download(url: str, partial: Path, opener=urlopen) -> None:
+    """url's bytes into partial, written from the start on each attempt."""
+    for pause in (*FETCH_WAITS, None):
+        try:
+            with opener(url) as response, partial.open("wb") as out:
+                shutil.copyfileobj(response, out, 1 << 20)
+            return
+        except (OSError, http.client.HTTPException) as error:
+            if pause is None or not transient(error):
+                raise
+        wait(pause)
+
+
 def fetch_one(entry: dict, dest: Path, opener=urlopen) -> Path:
     """Download one lock entry into dest, or keep a file already holding its bytes."""
     target = dest / entry["name"]
@@ -228,8 +261,7 @@ def fetch_one(entry: dict, dest: Path, opener=urlopen) -> Path:
         return target
     dest.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(target.suffix + ".part")
-    with opener(entry["url"]) as response, partial.open("wb") as out:
-        shutil.copyfileobj(response, out, 1 << 20)
+    download(entry["url"], partial, opener)
     if sha256(partial) != entry["sha256"]:
         partial.unlink()
         raise SystemExit(f"lock: {entry['name']} does not match its pinned sha256")
