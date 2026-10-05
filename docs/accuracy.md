@@ -89,6 +89,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | Watch change detection | `analysis_oracles` | `test_watch.py::test_a_touch_names_nothing_and_rescores_nothing` | 0 | 0 | 0 |
 | Inventory rows and TSV exports | `analysis_oracles` | `test_inventory_rows.py::test_every_row_is_marked_exactly_when_the_document_says` | 0 | 0 | 0 |
 | Change-control verdict | `change_control` | `test_change_control_rules.py::test_each_rule_fails_its_seeded_repo` | 0 | 1 | 0 |
+| Vitest provider peer key | `change_control` | `tests/accuracy/analysis_oracles/test_init_scaffold.py::test_init_pins_the_provider_to_the_vitest_peer_key` | 0 | 0 | 0 |
 | HTML report | `corpus_goldens` | `test_html_report.py::test_each_scope_s_grade_is_its_rows_added_up` | 0 | 0 | 0 |
 | SARIF and GitHub annotations | `corpus_goldens` | `test_sarif_annotations.py::test_every_result_says_crap_7_over_ceiling_6` | 0 | 0 | 1 |
 | PR comment | `corpus_goldens` | `test_action_scenarios.py::test_the_summary_line_adds_up_the_rows` | 0 | 0 | 0 |

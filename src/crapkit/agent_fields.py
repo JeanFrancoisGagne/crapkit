@@ -1100,8 +1100,9 @@ _DOCTOR = {
         "description": "payload schema version, 1"},
     "problems": {
         "type": "array",
-        "description": ("FAIL findings as sentences naming the fix; non-empty is exit 1 and "
-        "the result carries isError true"),
+        "description": ("FAIL findings as sentences naming the fix, among them a vitest lane "
+        "whose node_modules holds no coverage provider or no vitest, with the install line; "
+        "non-empty is exit 1 and the result carries isError true"),
         "items": {
             "type": "string"}},
     "warnings": {

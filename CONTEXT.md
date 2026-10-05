@@ -52,6 +52,10 @@ One configured test command that writes one coverage artifact for the scopes it 
 The runner a lane's command runs, read from the command, else from the package.json script it runs, else from devDependencies. No config key names it. Only the first two are spelled in what runs, so only they turn on runner-specific hints and refusals; doctor prints all three, and "runner unknown" when none names one.
 _Avoid_: parser (that is how crapkit reads the lane's artifact)
 
+**Coverage provider**:
+The package vitest loads to measure coverage, @vitest/coverage-v8 or @vitest/coverage-istanbul, built for one vitest major. doctor FAILs a vitest lane whose node_modules holds neither, and quotes the install line at the repo's vitest major.
+_Avoid_: plugin, reporter
+
 **Lane log**:
 The file a lane's output streams to, `.crapkit/lane-<name>.log`, kept as the command wrote it, colour included. A refusal quotes its tail as plain text.
 

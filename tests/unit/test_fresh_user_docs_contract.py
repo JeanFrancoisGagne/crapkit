@@ -221,6 +221,27 @@ def test_the_provider_step_reads_the_major_and_shows_the_one_npm_installs():
     assert '"@vitest/coverage-v8@5"' in step, "no worked example for vitest 5"
 
 
+def test_the_provider_step_shows_the_fail_doctor_prints():
+    """Step 2 starts from doctor's FAIL, not from a failed coverage run: the
+    line on the page is the one provider_findings writes for the page's repo,
+    vitest 5.0.1 under a package-lock.json at the root (mission-9-03)."""
+    from types import MappingProxyType
+
+    from crapkit.config import Lane
+    from crapkit.doctor import NodeInstall, provider_findings
+    from crapkit.scaffold import npm_package
+
+    lane = Lane(name="js", command="npm run test -- --coverage", artifact="a.json", parser="istanbul",
+                scopes=("src",))
+    install = NodeInstall(False, ("node_modules",), MappingProxyType({"vitest": npm_package({"version": "5.0.1"})}),
+                          "package-lock.json", ".")
+    (fail,) = provider_findings(lane, "vitest", install, False)
+    step = _provider_step()
+
+    assert f"FAIL {fail.text}" in step.splitlines()
+    assert "$ crapkit doctor" in step and "doctor: 1 problem(s), 1 warning above" in step
+
+
 def test_the_failed_lane_step_says_it_stores_nothing():
     """Measured: with every lane failing, `coverage` exits 5 before it opens a
     store, so `.crapkit/crap.sqlite` is never created and the run ids below

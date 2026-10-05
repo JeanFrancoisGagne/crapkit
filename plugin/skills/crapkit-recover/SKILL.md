@@ -161,7 +161,7 @@ single attempt and its whole output is in scope.
 
 | Cause | Signature in the log | Owner |
 |---|---|---|
-| No coverage provider installed, vitest | `MISSING DEPENDENCY '@vitest/coverage-v8'` | [docs: getting an artifact out of vitest](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#getting-an-artifact-out-of-vitest) |
+| No coverage provider installed, vitest | `MISSING DEPENDENCY '@vitest/coverage-v8'`. `crapkit doctor` names it earlier: `FAIL lane 'js' runs vitest ... no coverage provider is installed`, with the install line to run at the repo's vitest major | [docs: getting an artifact out of vitest](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#getting-an-artifact-out-of-vitest) |
 | No coverage provider installed, pytest | `unrecognized arguments: --cov`, so pytest-cov is missing from the environment the suite runs in, which a pipx or uv-tool install of crapkit never shares | [docs: pytest](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#pytest) |
 | Tests failed, so the runner wrote no report | a red suite and no file, vitest with `reportOnFailure` unset | [docs: reportOnFailure](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#reportonfailure) |
 | The report landed somewhere the lane does not name | the suite passed and `artifact` still points at nothing | [docs: where artifacts live](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#where-artifacts-live) |

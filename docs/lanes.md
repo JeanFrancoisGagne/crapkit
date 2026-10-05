@@ -510,8 +510,25 @@ Different formats, different files, both warm. This version never reads the file
 
 ## Getting an artifact out of vitest
 
-vitest ships **no coverage provider**. Without one, `crapkit init` writes a lane, `doctor`
-reports no problems, and `coverage` exits 5:
+vitest ships **no coverage provider**. `crapkit doctor` reads the lane's `node_modules` and
+FAILs a vitest lane that holds none, with the install line pinned to your vitest major:
+
+```
+FAIL lane 'js' runs vitest 5.0.1 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" in ., then `crapkit doctor`
+```
+
+`crapkit init` prints the same sentence as a `note:` line and exits 0. The line names the
+package manager the nearest lockfile shows (`pnpm add -D` for `pnpm-lock.yaml`, `yarn add
+-D` for `yarn.lock`, `bun add --dev` for `bun.lock`) and the directory of the lane's
+`package.json`. A lane whose `node_modules` is missing, or holds no vitest, FAILs naming
+the install step instead (`npm ci`, `pnpm install`, ...). doctor reads `node_modules` the
+way Node resolves a package, from the lane's cwd up to the filesystem root, through pnpm's
+symlinks and Windows junctions, and starts no process to do it. Two cases get a note and
+no FAIL: a `.pnp.cjs` at or above the lane (Yarn Plug'n'Play keeps no `node_modules`), and
+a command that runs `cd` ahead of vitest, since doctor read `node_modules` from the lane's
+cwd and not the directory the command enters.
+
+Skip doctor and `coverage` exits 5 on the same gap:
 
 ```
 crapkit: lane 'js' FAILED: lane 'js' produced no artifact at .crapkit/cov/js/coverage-final.json (command exit 1); lane log: /repo/.crapkit/lane-js.log; last output: $ npm run test -- --coverage --coverage.reportsDirectory=.crapkit/cov/js

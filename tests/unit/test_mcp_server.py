@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from cli_inproc_repo import repo, template_repo  # noqa: F401
+
 from crapkit import mcp_server
 from crapkit.mcp_server import TOOLS, build_argv, serve, tool_listing
 from hang_guard import HANG_SECONDS
@@ -682,3 +684,82 @@ def test_a_repo_in_a_git_bash_or_wsl_spelling_serves_the_checkout_it_names(monke
 
     assert replies[1]["result"]["isError"] is False, replies[1]
     assert f"--repo={tmp_path.resolve()}" in calls[0], calls
+
+
+# --- check_config answers the vitest provider FAIL as it answers any FAIL ------------
+#
+# Through `_call_tool` with the CLI run in this process, the way `_run_cli`
+# reads a spawned one: stdout, then isError from the exit code, then
+# `_structured`. Until schema-2-07 a doctor FAIL answers isError true with no
+# structuredContent, the line in the text payload's `problems`; schema-2-07
+# flips test_check_config_answers_the_provider_fail with its own rows.
+
+def _in_process_cli(tool, arguments, repo):
+    import contextlib
+
+    from crapkit.cli import main
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = main(build_argv(tool, arguments, repo))
+    return mcp_server._structured(mcp_server._result(out.getvalue(), is_error=code != 0))
+
+
+def _one_lane(root: Path, command: str) -> Path:
+    from cli_inproc_repo import commit_all
+
+    text = (root / "crapkit.toml").read_text(encoding="utf-8")
+    text = text[:text.index("[[lane]]")] + (f'[[lane]]\nname = "unit"\ncommand = "{command}"\n'
+                                           'artifact = "coverage/unit.json"\nparser = "istanbul"\n'
+                                           'scopes = ["src", "web"]\n')
+    (root / "crapkit.toml").write_text(text, encoding="utf-8")
+    commit_all(root, "one lane")
+    return root
+
+
+@pytest.fixture
+def probes_answer_offline(monkeypatch):
+    """The lane checks pass and nothing starts an interpreter: the pytest lane's
+    python answers that it cannot import pytest_cov."""
+    from crapkit.cli import admin
+
+    monkeypatch.setattr(admin, "_lane_problems_of", lambda root, lane: [])
+    monkeypatch.setattr(admin, "_runner_report", lambda word, spec: None)
+    monkeypatch.setattr(admin, "_dead_first_word", lambda spec, command: None)
+    monkeypatch.setattr(admin, "_pytest_cov_probe", lambda spec, command: False)
+
+
+def _vitest_without_provider(root: Path) -> Path:
+    path = root / "node_modules" / "vitest" / "package.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"name": "vitest", "version": "5.0.1"}', encoding="utf-8")
+    return _one_lane(root, "npx vitest run --coverage")
+
+
+def _check_config(root: Path) -> dict:
+    return mcp_server._call_tool(root, "check_config", {}, run_cli=_in_process_cli)
+
+
+def _problems(result: dict) -> list[str]:
+    return json.loads(result["content"][0]["text"])["problems"]
+
+
+def test_check_config_answers_the_provider_fail(repo, probes_answer_offline):
+    result = _check_config(_vitest_without_provider(repo))
+
+    assert result["isError"] is True, result
+    assert "structuredContent" not in result
+    assert [line for line in _problems(result)
+            if line.startswith("lane 'unit' runs vitest 5.0.1 and no coverage provider is installed")]
+
+
+def test_the_provider_fail_and_the_pytest_cov_fail_get_the_same_answer(repo, template_repo, tmp_path,
+                                                                       probes_answer_offline):
+    import shutil
+
+    pytest_repo = _one_lane(shutil.copytree(template_repo, tmp_path / "pytest-repo"), "python -m pytest --cov")
+    provider, plugin = _check_config(_vitest_without_provider(repo)), _check_config(pytest_repo)
+
+    assert [line for line in _problems(plugin) if "cannot import pytest_cov" in line], _problems(plugin)
+    assert (provider["isError"], provider.get("structuredContent")) == \
+        (plugin["isError"], plugin.get("structuredContent"))

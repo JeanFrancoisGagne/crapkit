@@ -4,8 +4,8 @@ the 60-second start and the two quickstarts on a repo of that shape.
 Every command comes from the fence that prints it. Each step asserts its exit
 code and the line the user acts on next: the pytest-cov hint init prints, the
 container guard's refusal and the docs/lanes.md#containers rule that answers
-it, the MISSING DEPENDENCY a vitest repo meets before the README's `npm i -D`
-line, the verdict verify prints. A quickstart's printed lines are held to the
+it, the provider FAIL doctor gives a vitest repo and the install line it
+prints, the verdict verify prints. A quickstart's printed lines are held to the
 page's transcript by shape: numbers and commit ids vary, the words may not.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ import platform
 import re
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -272,34 +273,61 @@ describe("grade", () => {
 });
 '''
 TS_LANE_SPAN = "npm run test -- --coverage"
-MISSING = "MISSING DEPENDENCY"
+# The page prints the vitest version its own repo ran; the fixture's may differ.
+VITEST_VERSION = re.compile(r"runs vitest \d+\.\d+\.\d+")
+PROVIDER_STEP = "2. Install a coverage provider"
+
+
+def _version_free(lines) -> list[str]:
+    return [VITEST_VERSION.sub("runs vitest <version>", line) for line in lines]
+
+
+def _stream(text: str) -> list[str]:
+    """One stream's lines as `said` reads them, blank lines dropped."""
+    return [line for line in said(SimpleNamespace(stdout=text, stderr="")).splitlines() if line.strip()]
 
 
 def _ts_scaffold(box, repo) -> str:
-    """Step 1: init's three lines as printed, the lane the prose names, and the
-    WARN doctor gives a scope with no scoped_tests template. Returns what init
+    """Step 1: init's lines as printed, its `note:` naming the missing provider
+    on stderr and the rest on stdout, the lane the prose names, and the WARN
+    doctor gives a scope with no scoped_tests template. Returns what init
     printed."""
     command, printed = docsnip.outputs(installers.section_fences(README, "1. Scaffold the config", 1)[0])[0]
-    init = said(box.script(command, cwd=repo, expect=0))
-    assert init.splitlines() == printed.splitlines()
+    step = box.script(command, cwd=repo, expect=0)
+    page = _version_free(printed.splitlines())
+    assert _version_free(_stream(step.stdout)) == [line for line in page if not line.startswith("note: ")]
+    assert _version_free(_stream(step.stderr)) == [line for line in page if line.startswith("note: ")]
     lane = installers.inline(README, "Quickstart: TypeScript", TS_LANE_SPAN)
     assert f'command = "{lane}"' in (repo / "crapkit.toml").read_text(encoding="utf-8")
     warn = installers.inline(README, "Quickstart: TypeScript", "scope 'src' has a lane but no")
-    assert warn in said(box.run(["crapkit", "doctor"], cwd=repo, expect=0))
-    return init
+    assert warn in said(box.run(["crapkit", "doctor"], cwd=repo, expect=1))
+    return said(step)
+
+
+def _fail_line(text: str) -> str:
+    (line,) = [line for line in text.splitlines() if line.startswith("FAIL ")]
+    return line
 
 
 def _ts_provider(box, repo) -> None:
-    """Step 2: coverage exits 5 on the missing provider and writes no store; the
-    page's `npm i -D` line with the vitest major filled in installs it offline."""
-    command, printed = docsnip.outputs(installers.section_fences(README, "2. Install a coverage provider")[0])[0]
-    failed = box.script(command, cwd=repo, expect=5)
-    assert MISSING in said(failed) and MISSING in printed
-    assert said(failed).splitlines()[-1] == printed.splitlines()[-1]
-    assert not (repo / ".crapkit" / "crap.sqlite").exists()
+    """Step 2, past the exit-5 transcript the page shows first: doctor exits 1
+    with the page's FAIL line at the fixture's vitest major; the install it
+    prints runs offline as printed, under the shell this cell runs (sh, or
+    cmd.exe on Windows); doctor then exits 0 and closes on the page's line, and
+    nothing has written a store yet."""
+    fences = installers.section_fences(README, PROVIDER_STEP)
+    command, printed = docsnip.outputs(fences[1])[0]
+    fail = _fail_line(said(box.script(command, cwd=repo, expect=1)))
     major = json.loads((repo / "package.json").read_text(encoding="utf-8"))["devDependencies"]["vitest"].split(".")[0]
-    install = installers.section_fences(README, "2. Install a coverage provider")[1].text
-    box.script(install.replace("<your vitest major>", major), cwd=repo, expect=0, env={"npm_config_offline": "true"})
+    assert major == "5" and _version_free([fail]) == _version_free([_fail_line(printed)])
+    install = fail.split(" - run ", 1)[1].split(" in ", 1)[0]
+    assert install == f'npm i -D "@vitest/coverage-v8@{major}"'
+    box.script(install, cwd=repo, expect=0, env={"npm_config_offline": "true"})
+    assert fences[2].text.strip() == 'npm i -D "@vitest/coverage-v8@<your vitest major>"'
+    command, printed = docsnip.outputs(fences[3])[0]
+    clean = said(box.script(command, cwd=repo, expect=0))
+    assert clean.splitlines()[-1] == printed.splitlines()[-1]
+    assert not (repo / ".crapkit" / "crap.sqlite").exists()
 
 
 def _ts_fix(box, repo) -> None:
@@ -326,8 +354,8 @@ def ts_quickstart(box, templates) -> tuple[Path, list[str]]:
 
 
 @cell("lin-uvtool-ts-quickstart", channel="uv tool", harness="none (sh + node)",
-      scenario="fresh: vitest-only repo; step 2 exits 5 'MISSING DEPENDENCY'; README npm i -D line with major filled, "
-               "offline; coverage, rescore --gate, verify", use_cases="TypeScript quickstart, istanbul coverage",
+      scenario="fresh: vitest-only repo; init notes and doctor FAILs the missing provider at major 5; the printed "
+               "npm i -D line, offline; doctor exits 0; coverage, rescore --gate, verify", use_cases="TypeScript quickstart, istanbul coverage",
       os="linux", image="core", cadence="push")
 def test_the_typescript_quickstart_from_a_uv_tool_install(box, templates, candidate):
     install = installers.uv_tool(box)

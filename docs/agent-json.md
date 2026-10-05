@@ -1250,7 +1250,7 @@ $ crapkit doctor --json
 
 | Key | Meaning |
 |---|---|
-| `problems` | The FAIL findings, as text. **Non-empty is exit 1.** |
+| `problems` | The FAIL findings, as text. **Non-empty is exit 1.** Among them, a vitest lane whose `node_modules` holds no coverage provider, with the install line at the repo's vitest major, or holds no vitest, naming the install step. |
 | `warnings` | The WARN findings as text; exit stays 0. They include unmeasured directories, scopes a lane measures with no `scoped_tests` template, lanes writing their artifacts at the repo root instead of under `.crapkit/`, lanes with no `results_artifact`, a lane whose artifact on disk is the leftover its last attempt failed to replace (the lane's `refusal`, prefixed `lane '<name>': `), a `.crapkit/artifacts.json` crapkit cannot read, a lane whose python is not the one running this doctor, two or more `crapkit` launchers on PATH at different versions, an `[exclude]` glob that matches no tracked file ([configuration](configuration.md#exclude)), a deprecated config key, a marks file with no merge driver set ([ratchet](ratchet.md#the-git-merge-driver)), a container a `coveragepy` lane refuses ([lanes](lanes.md#containers)), marks stamped by another metric version and a tracked package.json doctor cannot read (it then reads the runner of each lane under that file from the lane's command alone). |
 | `versions` | crapkit, lizard, python. `lizard` is `null` when it is not importable, which is also a FAIL. |
 | `resources` | The worker, memory and log policy doctor resolved for this host, 18 keys, the same policy plain `doctor` prints first. [docs/resources.md](resources.md) says what each budget bounds. |
@@ -1261,7 +1261,8 @@ $ crapkit doctor --json
 
 `note`-level findings (a file over `max_file_bytes`, no lanes declared, a coverage.py lane
 an environment manager heads and doctor therefore did not probe, a lane whose runner is
-unknown) appear in the plain output only. They are neither problems nor warnings. The plain
+unknown, a vitest lane under Yarn Plug'n'Play or with a `cd` ahead of vitest, whose
+coverage provider doctor therefore did not check) appear in the plain output only. They are neither problems nor warnings. The plain
 output's runner line per lane (`ok   lane 'py': runs pytest (named in its command)`) is the
 same answer as `lanes[].toolchain`.
 

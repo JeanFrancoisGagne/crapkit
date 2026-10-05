@@ -218,7 +218,8 @@ TOOLS: tuple[dict, ...] = (
         "positional": (),
         "flags": {},
         "description": ("Checks that crapkit.toml agrees with the repo: typo keys, empty scopes, "
-        "missing lane cwds, runners that fail to start. Run it first when any tool "
+        "missing lane cwds, runners that fail to start, a vitest lane missing its "
+        "coverage provider. Run it first when any tool "
         "answers strangely or the ranking misses a file, and list_runs when only the "
         "history is in question. It needs no run, probes each runner once per lane "
         "directory and environment, runs no "
