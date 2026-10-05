@@ -9,8 +9,10 @@ escaping is json.dumps' problem and never a shell quoting question.
 It reads the payloads and nothing else: no git, no network, no clock. Run it on
 three saved files and you get the byte-identical comment the job would post,
 which is how the rendering in README's action section was produced. It imports
-crapkit.plaintext, so run it where crapkit is installed; the action installs
-crapkit from its own checkout before this step.
+crapkit.payload and crapkit.plaintext, so run it where crapkit is installed; the
+action installs crapkit from its own checkout before this step. Each saved file
+reads through crapkit.payload.read_outcome with its step's exit code, so the
+comment tells a failure from a verdict by the rule every other wrapper uses.
 
 It runs under the Python the action installs crapkit into, so a list it names
 goes through crapkit.named, the one rule for the first three names and a count.
@@ -26,6 +28,7 @@ import sys
 from pathlib import Path
 
 from crapkit.named import first_few
+from crapkit.payload import Outcome, read_outcome
 from crapkit.plaintext import strip_escapes, strip_junit_escapes
 from crapkit.repotext import lenient, plain_utf8, utf8_head
 
@@ -84,17 +87,11 @@ def _read_text(path: str | None) -> str:
         return ""
 
 
-def _read_json(path: str | None) -> dict | None:
-    """A payload, or None when the command that writes it did not.
-
-    A crapkit read command with no run behind it exits 1 and prints its reason
-    on stderr, leaving an empty redirect target. The comment says so; it does
-    not crash on it.
-    """
-    try:
-        return json.loads(_read_text(path))
-    except ValueError:
-        return None
+def _outcome(command: str, path: str | None, exit_code: int) -> Outcome:
+    """What `crapkit <command> --json` left in its file, read with the exit
+    code its step recorded. A step that failed or was skipped leaves an empty
+    file or none, which reads as nothing; a truncated file reads as prose."""
+    return read_outcome([command, "--json"], _read_text(path), exit_code)
 
 
 def _read_lines(path: str | None) -> list[str]:
@@ -165,46 +162,44 @@ def _error_line(error: dict) -> str:
     return line
 
 
-def coverage_failure(coverage: dict | None) -> str:
+def coverage_failure(coverage: Outcome) -> str:
     """Why `crapkit coverage` failed, in one line.
 
     The first line of the first lane failure the summary carries; the error
     object's message when the command died before a summary (0.5.0 prints one
     under --json, including when every lane failed); or a pointer at the job log
-    when nothing was printed at all. Since that error object, an empty payload
+    when it printed no summary at all. Since that error object, printing nothing
     means crapkit itself stopped before printing: blaming every lane sent a
     reader hunting lane logs for a crash or a kill.
     """
-    if not coverage:
+    if coverage.kind == "error":
+        return _error_line(coverage.error)
+    if coverage.kind != "payload":
         return ("it printed no run summary, so it crashed or was killed before scoring; "
                 "its error is in the job log")
-    error = coverage.get("error")
-    if error:
-        return _error_line(error)
-    for name, text in (coverage.get("lane_failures") or {}).items():
+    for name, text in (coverage.payload.get("lane_failures") or {}).items():
         return f"lane {name!r} failed: {_first_line(text)}"
     return "the summary names no failed lane; read the job log"
 
 
-def no_verdict_line(coverage: dict | None, coverage_exit: int) -> str:
+def no_verdict_line(coverage: Outcome) -> str:
     """The verdict line when `crapkit coverage` failed.
 
     The action does not run verify then: a `verify --reuse-artifacts` over a
     failed measurement read the artifact the dead lane left from an earlier
     run, passed over it, and became the trusted baseline.
     """
-    return _listed(f"**no verdict: `crapkit coverage` exited {coverage_exit} "
+    return _listed(f"**no verdict: `crapkit coverage` exited {coverage.exit_code} "
                    f"({coverage_failure(coverage)}); verify did not run.**",
-                   _refused_bullets(coverage))
+                   _refused_bullets(coverage.error))
 
 
-def _refused_bullets(payload: dict | None) -> list[str]:
+def _refused_bullets(error: dict | None) -> list[str]:
     """One bullet per file an error object's `unread_files` lists. Its message
     names the first file and counts the rest, as the stderr line in the job log
     does, so the comment is where a reviewer reads every name."""
-    error = (payload or {}).get("error") or {}
     return [f"- refused: `{_cell_text(u.get('path'))}`: {_cell_text(u.get('reason'))}"
-            for u in error.get("unread_files") or []]
+            for u in (error or {}).get("unread_files") or []]
 
 
 def _listed(line: str, bullets: list[str]) -> str:
@@ -231,16 +226,21 @@ def _lane_failures(coverage: dict) -> str:
                    for name, text in (coverage.get("lane_failures") or {}).items())
 
 
-def scored_line(coverage: dict | None) -> str:
-    """What the run measured, in the words `crapkit coverage` uses for it,
-    and the ceiling the over-count is judged against. When the command died
-    before a summary, --json prints one error object and this line quotes
-    the sentence that names the fix."""
-    if not coverage:
-        return "`crapkit coverage` wrote no run summary."
-    error = coverage.get("error")
-    if error:
+def coverage_line(coverage: Outcome) -> str:
+    """The comment's first line. When the command died before a summary,
+    --json prints one error object and this line quotes the sentence that
+    names the fix; when it printed no object at all, the line says so."""
+    if coverage.kind == "error":
+        error = coverage.error
         return f"`crapkit coverage` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+    if coverage.kind != "payload":
+        return "`crapkit coverage` wrote no run summary."
+    return scored_line(coverage.payload)
+
+
+def scored_line(coverage: dict) -> str:
+    """What the run measured, in the words `crapkit coverage` uses for it,
+    and the ceiling the over-count is judged against."""
     return (f"{_plural(coverage.get('functions', 0), 'function')} in "
             f"{_plural(coverage.get('files', 0), 'file')}, "
             f"{coverage.get('over_target', 0)} {_over(coverage)}, "
@@ -472,7 +472,20 @@ def _failed(verify: dict, exit_code: int) -> str:
     return "\n".join([head, "", *bullets, "", counts])
 
 
-def verdict_line(verify: dict | None, exit_code: int, base_reason: str | None = None) -> str:
+def verify_line(verify: Outcome, base_reason: str | None = None) -> str:
+    """The verdict when the payload reader reads verify's file as one, else the
+    line that says verify wrote none: its error object's first line, or a
+    pointer at the job log when it printed no verdict for its exit code."""
+    if verify.kind == "error":
+        return _listed(f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict: "
+                       f"{_first_line(verify.error.get('message'))}.**", _refused_bullets(verify.error))
+    if verify.kind != "payload" or verify.failed:
+        return (f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict.** "
+                f"Read the job log: this is tooling, not a score.")
+    return verdict_line(verify.payload, verify.exit_code, base_reason)
+
+
+def verdict_line(verify: dict, exit_code: int, base_reason: str | None = None) -> str:
     """One line for the whole verdict, the exit code included.
 
     verify reports the first of 6, 7, 8, 9 that fires, so the code says which
@@ -481,12 +494,6 @@ def verdict_line(verify: dict | None, exit_code: int, base_reason: str | None = 
     judged no changed function, and the line says so instead of "passed". A
     failure is a failure either way, since the ratchet runs without a base.
     """
-    if verify is None:
-        return (f"**`crapkit verify` exited {exit_code} and wrote no verdict.** "
-                f"Read the job log: this is tooling, not a score.")
-    if verify.get("error"):
-        return _listed(f"**`crapkit verify` exited {exit_code} and wrote no verdict: "
-                       f"{_first_line(verify['error'].get('message'))}.**", _refused_bullets(verify))
     if not verify.get("ok"):
         return _failed(verify, exit_code)
     if base_reason is not None:
@@ -570,22 +577,26 @@ def worklist_gap(worklist: dict | None) -> str | None:
     Its step keeps going when the command fails: with no run to read it prints
     an error object and exits 1, and a crash leaves an empty file. Read as a
     worklist with no rows, either one told the reviewer that no function in
-    their changed files ranked.
+    their changed files ranked. A ranking from a worklist that then exited
+    nonzero is not shown either: the payload reader reads it as a failure.
     """
-    if worklist is None:
-        return "`crapkit worklist` printed no ranking; its error is in the job log."
-    error = worklist.get("error")
-    if error:
+    if worklist.kind == "error":
+        error = worklist.error
         return f"`crapkit worklist` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+    if worklist.kind != "payload":
+        return "`crapkit worklist` printed no ranking; its error is in the job log."
+    if worklist.failed:
+        return (f"`crapkit worklist` exited {worklist.exit_code}, so its ranking is not shown; "
+                "its error is in the job log.")
     return None
 
 
-def _worklist_section(worklist, changed: list[str], entries: list[dict],
+def _worklist_section(worklist: Outcome, changed: list[str], entries: list[dict],
                       changed_error: str | None = None) -> list[str]:
     gap = worklist_gap(worklist)
     if gap is not None:
         return [*_scope_lines(changed, None, changed_error), "", gap]
-    shallow = [SHALLOW_LINE, ""] if worklist.get("shallow") else []
+    shallow = [SHALLOW_LINE, ""] if worklist.payload.get("shallow") else []
     return [*_scope_lines(changed, entries, changed_error), "", *shallow, table(entries)]
 
 
@@ -605,16 +616,17 @@ def _scope_lines(changed: list[str], entries: list[dict] | None,
             "commit: `fetch-depth: 0` on `actions/checkout` brings it."]
 
 
-def body(coverage, verify, exit_code: int, worklist, changed: list[str], top: int,
-         base_reason: str | None = None, coverage_exit: int = 0,
-         changed_error: str | None = None) -> str:
+def body(coverage: Outcome, verify: Outcome, worklist: Outcome, changed: list[str], top: int,
+         base_reason: str | None = None, changed_error: str | None = None) -> str:
     """The whole comment. The marker leads, so a truncated body still carries
-    it and the next run still edits this comment instead of adding one."""
-    entries = rows(worklist, changed, top, named_by_findings(verify))
-    verdict = (no_verdict_line(coverage, coverage_exit) if coverage_exit
-               else verdict_line(verify, exit_code, base_reason))
+    it and the next run still edits this comment instead of adding one. A
+    nonzero coverage exit gets no verdict: the action's verdict step skips
+    verify on that same code."""
+    entries = rows(worklist.payload, changed, top, named_by_findings(verify.payload))
+    verdict = (no_verdict_line(coverage) if coverage.exit_code
+               else verify_line(verify, base_reason))
     return "\n".join([MARKER, "", "## crapkit", "",
-                      scored_line(coverage), "",
+                      coverage_line(coverage), "",
                       verdict, "",
                       *_worklist_section(worklist, changed, entries, changed_error), ""])
 
@@ -665,6 +677,9 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
                         "empty or missing when it was not")
     parser.add_argument("--base-reason", help="file holding why the base run was not made")
     parser.add_argument("--worklist", help="crapkit worklist --json output")
+    parser.add_argument("--worklist-exit", type=int, default=0,
+                        help="worklist's exit code (default 0); non-zero means its ranking is "
+                             "not shown")
     parser.add_argument("--changed", help="file holding one changed path per line")
     parser.add_argument("--changed-z", help="file holding NUL-separated Git paths")
     parser.add_argument("--changed-error", help="file holding git's error when the base diff "
@@ -687,9 +702,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.changed_line:
         print(changed_line(_changed_paths(args)))
         return 0
-    text = body(_read_json(args.coverage), _read_json(args.verify), args.verify_exit,
-                _read_json(args.worklist), _changed_paths(args), top_rows(args.top),
-                _base_reason(args.base_sha, args.base_reason), args.coverage_exit,
+    text = body(_outcome("coverage", args.coverage, args.coverage_exit),
+                _outcome("verify", args.verify, args.verify_exit),
+                _outcome("worklist", args.worklist, args.worklist_exit),
+                _changed_paths(args), top_rows(args.top),
+                _base_reason(args.base_sha, args.base_reason),
                 _read_text(args.changed_error).strip() or None)
     Path(args.out).write_text(text, encoding="utf-8", newline="\n")
     if args.json_out:

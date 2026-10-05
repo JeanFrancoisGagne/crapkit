@@ -30,6 +30,7 @@
 
 <!-- 0.9.0:m5-comment-fixture -->
 - `crapkit.payload.read_outcome` tells a failed command from a verdict: hand it a command's argv, stdout and exit code, and it answers the kind of output (payload, error, prose or nothing) and whether the command failed, reading `verify`'s and `rescore --gate`'s verdict exits from the tables that decide them. The MCP server reads every tool result through it, and `check_gate`'s tool entry loses its `verdict_exits` key; every tool result an MCP client receives is unchanged. [Public Python API](docs/public-api.md)
+- For Action users: the comment step reads each payload through `crapkit.payload` with its step's exit code, so a worklist step that fails now reads as a gap in the comment (`` `crapkit worklist` exited 1, so its ranking is not shown; its error is in the job log. ``) even when it printed a ranking. No other rendered text changes, and your workflow file needs no edit.
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->

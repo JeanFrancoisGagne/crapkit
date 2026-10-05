@@ -1047,8 +1047,8 @@ log instead.
 
 Rendered from three saved payloads: a pull request that adds an untested `route()` (ccn 8)
 beside a ratchet-marked `legacy_router()`, in a repository whose `diff_uncovered_max` is 3.
-The payloads are under `tests/fixtures/action_comment/`, and the unit suite pins this block
-to their render:
+The payloads are under `tests/fixtures/action_comment/`, and the unit suite pins this block to
+their render, which needs crapkit installed and each file's exit code (`--worklist-exit` defaults to 0):
 
 ```markdown
 <!-- crapkit-action -->
@@ -1116,7 +1116,7 @@ the heading and `No ranked function in these files.` When `crapkit worklist` wro
 ranking, the table's place says why rather than reading as an empty one: the error it
 printed (`` `crapkit worklist` exited 1: no snapshot in ...: run `crapkit coverage` first. ``),
 or, when it printed nothing, `` `crapkit worklist` printed no ranking; its error is in the
-job log. ``
+job log. `` A ranking printed by a worklist that then exited nonzero is not shown: `` `crapkit worklist` exited 1, so its ranking is not shown; its error is in the job log. ``
 
 The two file counts describe the same diff, counted twice. `39 changed files` is
 `git diff --name-only --relative base.sha...HEAD` run in `working-directory`, the

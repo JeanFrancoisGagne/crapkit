@@ -22,6 +22,7 @@ import pytest
 
 from crapkit import lanes
 from crapkit.cli import verifying
+from crapkit.payload import read_outcome
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -603,8 +604,9 @@ _ACTION_NAMES_ITS_DIFF = hasattr(_comment_builder(), "_scope_lines")
 
 def test_the_readme_says_what_the_comment_prints_when_the_base_diff_fails():
     builder = _comment_builder()
-    worklist = {"active": [], "dormant_top": []}
-    text = builder.body(None, None, 0, worklist, [], 5,
+    coverage, verify, worklist = (read_outcome([command, "--json"], stdout, 0) for command, stdout in (
+        ("coverage", ""), ("verify", ""), ("worklist", '{"active": [], "dormant_top": []}')))
+    text = builder.body(coverage, verify, worklist, [], 5,
                         changed_error="fatal: Invalid symmetric difference expression\n")
     readme = _prose(_page("README.md"))
 
