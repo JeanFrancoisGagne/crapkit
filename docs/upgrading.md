@@ -125,6 +125,13 @@ install at your vitest major (`npm i -D "@vitest/coverage-v8@5"`, or the pnpm, y
 lockfile shows), or the install step itself (`npm ci`). A CI job that runs `crapkit doctor` before
 its install step now fails there: move the install first. A Yarn Plug'n'Play repo, and a lane
 whose command runs `cd` ahead of vitest, get a note and keep exit 0.
+
+### doctor FAILs a jest lane with no installed jest
+
+0.9.0's doctor also reads each jest lane's `node_modules` and exits 1 where 0.8.x exited 0 when no
+`node_modules` at or above the lane holds jest. The line names the install step your lockfile shows
+(`npm ci`, `pnpm install`, `yarn install` or `bun install`). jest bundles its coverage, so no
+provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->

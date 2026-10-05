@@ -1174,7 +1174,7 @@ def _coverage_floor(name: str, executable: str, version: str) -> tuple[Finding, 
     return coverage_floor_gap(name, executable, version, upgrade)
 
 
-# --- the vitest row: what node_modules holds ------------------------------------------
+# --- the vitest and jest rows: what node_modules holds ---------------------------------
 #
 # Read the way Node resolves a package: the lane's directory, then each one
 # above it to the filesystem root, the nearest node_modules holding a name
@@ -1260,19 +1260,15 @@ def _changes_dir(command: str) -> bool:
     return any(head in _CHANGE_DIR_WORDS for head in heads[:-1])
 
 
-def _vitest_findings(root: Path, lane) -> list[Finding]:
-    """The vitest row's doctor side: the provider FAIL, the install-step FAIL,
-    or one note, read from what node_modules hold."""
-    from ..doctor import VITEST_PACKAGES, provider_findings
+def _node_findings(root: Path, lane, toolchain: str) -> list[Finding]:
+    """A node row's doctor side, read from what node_modules hold for the
+    names doctor.NODE_RUNNERS gives the runner: vitest's provider FAIL, the
+    install-step FAIL, or one note."""
+    from ..doctor import NODE_RUNNERS, provider_findings
 
-    install = _node_install(launch_spec(root, lane).cwd, VITEST_PACKAGES, root)
-    return list(provider_findings(lane, "vitest", install, _changes_dir(lane.command),
+    install = _node_install(launch_spec(root, lane).cwd, NODE_RUNNERS[toolchain].packages, root)
+    return list(provider_findings(lane, toolchain, install, _changes_dir(lane.command),
                                   crapkit=_self()))
-
-
-def _vitest_first_run_notes(root: Path, lane) -> list[str]:
-    """The vitest row's init side: doctor's lines, each as a note."""
-    return [f"note: {finding.text}" for finding in _vitest_findings(root, lane)]
 
 
 def _every_lane(lane, found, packages: PackageMap) -> bool:
@@ -1290,6 +1286,18 @@ class _FirstRunProbe(NamedTuple):
     init: Callable
 
 
+def _node_probe(toolchain: str) -> _FirstRunProbe:
+    """A node runner's row: every lane spelling it, doctor's findings read from
+    node_modules, and init's the same lines, each as a note."""
+    def doctor(root: Path, lane) -> list[Finding]:
+        return _node_findings(root, lane, toolchain)
+
+    def init(root: Path, lane) -> list[str]:
+        return [f"note: {finding.text}" for finding in _node_findings(root, lane, toolchain)]
+
+    return _FirstRunProbe(_every_lane, doctor, init)
+
+
 # The first-run probe of each runner, keyed by the toolchain name doctor's
 # per-lane runner line prints. A runner with no row here gets no probe: a new
 # runner's check is one row, never a second lane filter. The functions named
@@ -1297,7 +1305,8 @@ class _FirstRunProbe(NamedTuple):
 # `_lane_first_run_note` replaces it for both commands.
 _FIRST_RUN_PROBES = MappingProxyType({
     "pytest": _FirstRunProbe(_writes_cov, _lane_probe_findings, _pytest_first_run_notes),
-    "vitest": _FirstRunProbe(_every_lane, _vitest_findings, _vitest_first_run_notes),
+    "vitest": _node_probe("vitest"),
+    "jest": _node_probe("jest"),
 })
 
 

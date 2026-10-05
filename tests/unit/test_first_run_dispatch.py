@@ -9,7 +9,8 @@ or in the package.json script `npm run X`, `pnpm X` or `yarn X` runs), and only
 where the row wants it. The pytest row keeps the --cov condition, so the
 pytest lanes it probes are exactly the lanes the old filter kept; `_oracle`
 below is that filter's body as the merge base held it, plus the vitest row,
-which probes every lane that spells vitest (mission-9-03).
+which probes every lane that spells vitest (mission-9-03), and the jest row,
+which probes every lane that spells jest (mission-9-05).
 """
 from __future__ import annotations
 
@@ -32,17 +33,17 @@ from crapkit.toolchain import TOOLCHAINS
 
 def _oracle(lanes, packages: admin.PackageMap) -> list:
     """`_probed_lanes` as the merge base held it, `_spells_pytest_cov` inlined,
-    and every lane that spells vitest, which the vitest row probes."""
+    and every lane that spells vitest or jest, which their rows probe."""
     def spells_pytest_cov(lane) -> bool:
         found = admin._lane_toolchain(lane, packages)
         return (found.name == "pytest" and found.spelled
                 and "--cov" in admin._spelling_text(lane, found, packages))
 
-    def spells_vitest(lane) -> bool:
+    def spells_node_runner(lane) -> bool:
         found = admin._lane_toolchain(lane, packages)
-        return found.name == "vitest" and found.spelled
+        return found.name in ("vitest", "jest") and found.spelled
 
-    return [lane for lane in lanes if spells_pytest_cov(lane) or spells_vitest(lane)]
+    return [lane for lane in lanes if spells_pytest_cov(lane) or spells_node_runner(lane)]
 
 
 # Every lane command in test_doctor_lane_probe.py, test_init_probe.py and
@@ -131,7 +132,7 @@ def _named(texts) -> list[str]:
 
 @pytest.fixture
 def quiet_probes(monkeypatch):
-    """The real pytest and vitest rows, with the two answers that would start an
+    """The real pytest, vitest and jest rows, with the two answers that would start an
     interpreter pinned and node_modules read as missing: every probed lane
     leaves a line naming it, and nothing spawns."""
     monkeypatch.setattr(admin, "_runner_report", lambda word, spec: (sys.executable, "8.3.3", "7.1.0", "7.16.0"))
@@ -215,11 +216,11 @@ def test_the_row_that_runs_is_the_toolchain_doctor_prints(monkeypatch, capsys, d
     ("make cov", False),
     ("npx vitest run --coverage && python -m pytest --cov", False),
     ("npx vitest run --coverage", True),
-    ("npx jest --coverage", False),
+    ("npx jest --coverage", True),
 ], ids=["pytest-cov", "pytest-no-cov", "make-cov", "two-runners", "vitest", "jest"])
-def test_a_pytest_lane_with_cov_and_a_vitest_lane_are_probed(capsys, quiet_probes, command, probed):
-    """The vitest row probes every lane that spells vitest; jest gets a row of
-    its own later, and until then its lanes are not probed at all."""
+def test_a_pytest_lane_with_cov_and_a_node_runner_lane_are_probed(capsys, quiet_probes, command, probed):
+    """The vitest and jest rows probe every lane that spells their runner
+    (mission-9-03, mission-9-05)."""
     lanes = (Lane(name="l", command=command, artifact="l.json", parser="istanbul", scopes=("pkg",)),)
 
     assert _doctor_probed(lanes, admin.NO_PACKAGES) == (["l"] if probed else [])

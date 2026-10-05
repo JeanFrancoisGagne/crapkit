@@ -9,6 +9,8 @@ another vitest major is a WARN: doctor exits 0, init notes it, and check_config
 returns it in `warnings`. node_modules is written
 as an install leaves it, untracked, and nothing here runs npm: the deploy cells
 lin-uvtool-ts-quickstart and win-ts-quickstart run the real install offline.
+A jest repo nobody installed gets the install-step FAIL alone, and
+lin-jest-start runs doctor on either side of the real `npm ci`.
 
 The lane init writes runs `npm run test -- ...`, and doctor FAILs a lane whose
 runner does not resolve on PATH before it probes it, so the child's PATH starts
@@ -160,6 +162,60 @@ def test_a_provider_from_another_major_is_a_warn_a_note_and_a_check_config_warni
     assert line in report["warnings"] and not [p for p in report["problems"] if "coverage" in p]
     assert reply["isError"] is False, reply
     assert line in json.loads(reply["content"][0]["text"])["warnings"]
+
+
+# --- a jest repo nobody installed (mission-9-05) -----------------------------------------
+#
+# jest bundles its istanbul, so the jest row reads node_modules for jest alone:
+# before the install step init notes it, doctor FAILs naming `npm ci`, and once
+# jest is there doctor is clean.
+
+JEST_PACKAGE = {"name": "calc", "private": True, "scripts": {"test": "jest"},
+                "devDependencies": {"jest": "30.5.2"}}
+JEST_INSTALL = re.compile(r"lane 'js' runs jest and no node_modules at or above \. holds it, so `.+ coverage` "
+                          r"will exit 5 - run npm ci in \., then `.+ doctor`")
+
+
+@pytest.fixture()
+def jest_repo(ts_repo: Path) -> Path:
+    """The same repo with jest in vitest's place, as the deploy kit's jest template holds it."""
+    (ts_repo / "package.json").write_text(json.dumps(JEST_PACKAGE, indent=2) + "\n", encoding="utf-8",
+                                          newline="\n")
+    (ts_repo / "src" / "grade.ts").rename(ts_repo / "src" / "grade.js")
+    git_commit_all(ts_repo, "jest")
+    return ts_repo
+
+
+def test_a_jest_repo_fails_doctor_naming_npm_ci_until_jest_is_installed(jest_repo, npm_on_path):
+    run = cli_runner(env_extra=npm_on_path)
+
+    init = run(jest_repo, "init")
+    first = run(jest_repo, "doctor")
+    report = json.loads(run(jest_repo, "doctor", "--json").stdout)
+    _install(jest_repo, "jest", "30.5.2")
+    clean = run(jest_repo, "doctor")
+
+    assert init.returncode == 0, init.stdout + init.stderr
+    assert "npm run test -- --coverage" in (jest_repo / "crapkit.toml").read_text(encoding="utf-8")
+    (note,) = _matching(JEST_INSTALL, init.stderr.splitlines(), "note: ")
+    line = note.removeprefix("note: ")
+    assert first.returncode == 1, first.stdout
+    assert f"FAIL {line}" in first.stdout.splitlines(), first.stdout
+    assert line in report["problems"]
+    assert clean.returncode == 0, clean.stdout
+    assert "node_modules" not in clean.stdout and "provider" not in clean.stdout
+
+
+def test_check_config_returns_the_jest_install_step_in_problems(jest_repo, npm_on_path):
+    """The text payload carries `problems` on both sides of schema-2-07's
+    isError flip, so no isError value is asserted here."""
+    run = cli_runner(env_extra=npm_on_path)
+    assert run(jest_repo, "init").returncode == 0
+
+    reply = _check_config(jest_repo, npm_on_path)
+
+    problems = json.loads(reply["content"][0]["text"])["problems"]
+    assert [line for line in problems if JEST_INSTALL.fullmatch(line)], problems
 
 
 def _check_config(repo: Path, env: dict) -> dict:
