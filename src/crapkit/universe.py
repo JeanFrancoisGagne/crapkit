@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from .config import Config, Scope
-from .errors import UnreadableNameError
+from .errors import ConfigError, UnreadableNameError
 from .gitpaths import readable, shown
 from .languages import LANGUAGE_EXTENSIONS
 
@@ -180,6 +180,56 @@ def owning_scope(path: str, matchers: tuple[ScopeMatch, ...]) -> str | None:
         if (path == m.path or path.startswith(m.prefix)) and _has_extension(path, m.extensions):
             return m.name
     return None
+
+
+_SEVERAL_TEMPLATES = (
+    "{path} is a test file outside every scope and {n} scopes declare templates "
+    "({names}). Two routes work: name a SOURCE file from the scope you mean and "
+    "give that scope a {table} template with no {{files}} placeholder, which "
+    "runs the scope's whole suite; or move the test file under one scope's paths, "
+    "where a {{files}} template can name it."
+)
+
+
+def route_to_templates(paths, scope_paths: dict[str, tuple[str, ...]], templates: dict,
+                       table: str) -> dict[str, list[str]]:
+    """Each path under the scope whose `[crapkit.<table>]` template runs it.
+
+    `test-scoped` and `step-coverage` both route here, each naming its own table,
+    so a refusal names the table the user has to edit. `paths` are root-relative
+    in git's spelling: `owning_scope` matches on a prefix, and `./src/a.py`
+    shares none with `src`, so the CLI places each argument before it calls.
+    """
+    matchers = path_matchers(scope_paths)
+    by_scope: dict[str, list[str]] = {}
+    for path in paths:
+        owner = owning_scope(path, matchers) or _template_outside_scopes(path, templates, table)
+        if owner not in templates:
+            raise ConfigError(f"no [crapkit.{table}] template for scope {owner!r}")
+        by_scope.setdefault(owner, []).append(path)
+    return by_scope
+
+
+def _template_outside_scopes(path: str, templates: dict, table: str) -> str:
+    """Test directories sit outside every scope by design, so a file in one routes
+    to the templated scope, unambiguously when there is exactly one. A test name
+    elsewhere is source to the scored corpus and routes nowhere: calling
+    tools/test_helper.py a test once ran the only template on a file no scope owns."""
+    if not in_test_dir(path):
+        raise ConfigError(f"{path} belongs to no declared scope, and only a file under a "
+                          "test, tests or __tests__ directory runs without one")
+    if len(templates) != 1:
+        raise ConfigError(_no_one_template(path, templates, table))
+    return next(iter(templates))
+
+
+def _no_one_template(path: str, templates: dict, table: str) -> str:
+    """Why a file in a test directory outside every scope has no template to run it."""
+    if not templates:
+        return (f"{path} is a test file outside every scope, and no scope declares a "
+                f"[crapkit.{table}] template")
+    return _SEVERAL_TEMPLATES.format(path=path, n=len(templates), table=table,
+                                     names=", ".join(sorted(templates)))
 
 
 def _has_extension(path: str, extensions: tuple[str, ...]) -> bool:

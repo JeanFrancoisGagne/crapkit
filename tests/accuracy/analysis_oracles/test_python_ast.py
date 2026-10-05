@@ -130,8 +130,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # mutate_pool lent one kept worktree at a named commit and gitio snapshotted the
 # working tree as a commit (m6-step-coverage-01, -02), and 3,865 with doctor's
 # template noun for [crapkit.step_coverage] (m6-step-coverage-04); its second
-# sync with 090/integration met at 3,879.
-SRC_DEFS = 3879
+# sync with 090/integration met at 3,879, and 3,878 once universe.route_to_templates
+# took test-scoped's four routing defs in three (m6-step-coverage-03).
+SRC_DEFS = 3878
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
