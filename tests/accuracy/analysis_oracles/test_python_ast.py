@@ -122,7 +122,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # py_ast_oracle.functions and change it in the same commit. 090/m1-foundations
 # reached 3,813 once the producer facts read the coverage format adapter
 # (m1-foundations-10), and the third sync met at 3,849.
-SRC_DEFS = 3849
+SRC_DEFS = 3851
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

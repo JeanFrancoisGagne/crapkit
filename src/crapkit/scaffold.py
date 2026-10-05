@@ -193,19 +193,22 @@ def _js_runner_command(dev_dependencies: frozenset[str]) -> str | None:
 
 
 class NpmPackage(NamedTuple):
-    """The two package.json fields init reads, in the shapes npm reads them.
+    """The package.json fields crapkit reads, in the shapes npm reads them.
 
-    Built once, where init reads the file (`cli.admin._package_json`), so no
+    Built once, where the file is read (`cli.admin._read_package`), so no
     reader meets a raw value: `.get("scripts", {})` covered an absent key only,
     and a key present as null, a number, a list or a string reached `in` and
-    ended init in a TypeError, or named a script npm does not have.
+    ended init in a TypeError, or named a script npm does not have. `name` and
+    `version` are None unless the file holds a string there.
     """
     scripts: dict[str, str]
     dev_dependencies: frozenset[str]
+    name: str | None
+    version: str | None
 
 
 # What a directory with no package.json reads as: no scripts, no runner.
-NO_PACKAGE = NpmPackage({}, frozenset())
+NO_PACKAGE = NpmPackage({}, frozenset(), None, None)
 # package.json per directory holding one, "" for the root; a bare package is the
 # root's alone, and None a repo with none.
 Packages = Mapping[str, NpmPackage]
@@ -213,9 +216,15 @@ PackageJson = NpmPackage | Packages | None
 
 
 def npm_package(data: dict) -> NpmPackage:
-    """The fields init reads out of one package.json object."""
+    """The fields crapkit reads out of one package.json object."""
     return NpmPackage(_npm_scripts(data.get("scripts")),
-                      _dependency_names(data.get("devDependencies")))
+                      _dependency_names(data.get("devDependencies")),
+                      _npm_string(data.get("name")), _npm_string(data.get("version")))
+
+
+def _npm_string(value) -> str | None:
+    """A field npm reads as a string, or None for any other value."""
+    return value if isinstance(value, str) else None
 
 
 def _npm_scripts(value) -> dict[str, str]:
