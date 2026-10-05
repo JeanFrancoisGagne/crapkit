@@ -12,7 +12,7 @@ import re
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .. import __version__, config
 from .._package import upgraded_to
@@ -33,6 +33,9 @@ from ..universe import overlapping_scope, path_matchers
 from ..watch import Snapshot, poll, snapshot
 from ._shared import (_command_root, _init_root, _load_repo_config, _print_json, _say_left_out,
                       _scan, repo_text)
+
+if TYPE_CHECKING:
+    from ..scaffold import NpmPackage
 
 
 def _present_lockfiles(root: Path) -> frozenset[str]:
@@ -195,9 +198,9 @@ NO_PACKAGES = PackageMap({}, {})
 
 
 def _package_json(root: Path, caller=None) -> dict:
-    """Every tracked package.json, parsed once here into the fields init reads
-    (scaffold.NpmPackage), keyed by the directory holding it and "" for the
-    root one. No other module parses the file.
+    """Every tracked package.json, read once into scaffold.NpmPackage by
+    `_read_package`, the one read, keyed by the directory holding it and "" for
+    the root one. No other module parses the file.
 
     A monorepo names its test runner in the workspace that owns the tests. Read
     from the root alone, init bound the js lane to a root script that only
@@ -208,14 +211,12 @@ def _package_json(root: Path, caller=None) -> dict:
     file it cannot read means there: init's by default, which stops on the root
     one and skips a nested one with a line; doctor's records it and goes on.
     """
-    from ..scaffold import npm_package
-
     read = caller or _package_object
     found = {}
     for path in _package_files(root):
-        data = read(root, path)
-        if data is not None:
-            found[path.rpartition("/")[0]] = npm_package(data)
+        package = read(root, path)
+        if package is not None:
+            found[path.rpartition("/")[0]] = package
     return found
 
 
@@ -229,24 +230,31 @@ def _tracked_manifest(path: str) -> bool:
     return path.rpartition("/")[2] == "package.json" and "node_modules/" not in path and readable(path)
 
 
-def _package_object(root: Path, rel: str) -> dict | None:
-    """A package.json read by repotext's JSON kind: UTF-8, a byte-order mark read
-    past as npm reads past it, one JSON object. A BOM used to cost the js lane
-    in silence, one é ended init with a traceback after crapkit.toml was
-    written, and a file that did not parse read as an empty one.
+def _read_package(path: Path, what: str) -> NpmPackage:
+    """The package.json at `path` as scaffold.NpmPackage, the only function that
+    turns a path into a package. repotext's JSON kind reads the bytes: UTF-8, a
+    byte-order mark read past as npm reads past it, one JSON object. A BOM used
+    to cost the js lane in silence, one é ended init with a traceback after
+    crapkit.toml was written, and a file that did not parse read as an empty
+    one. Every refusal is a ConfigError naming `what`."""
+    from .. import repotext
+    from ..scaffold import npm_package
 
-    A root package.json init cannot read stops init before it writes anything:
-    the lane comes from that file, and a lane read off a guess is worse than
-    none. A nested one, a test fixture say, is skipped with one line naming it."""
-    from ..repotext import repo_json
+    return npm_package(repotext.repo_json(path, what))
 
+
+def _package_object(root: Path, rel: str) -> NpmPackage | None:
+    """init's placement rule over `_read_package`. A root package.json init
+    cannot read stops init before it writes anything: the lane comes from that
+    file, and a lane read off a guess is worse than none. A nested one, a test
+    fixture say, is skipped with one line naming it, and reads as None."""
     if "/" not in rel:
         try:
-            return repo_json(root / rel, rel)
+            return _read_package(root / rel, rel)
         except ConfigError as exc:
             raise ConfigError(f"init wrote no file: {exc}") from None
     try:
-        return repo_json(root / rel, "it")
+        return _read_package(root / rel, "it")
     except ConfigError as exc:
         print(f"crapkit: init skipped {rel}: {exc}", file=sys.stderr)
         return None
@@ -961,11 +969,9 @@ def _doctor_packages(root: Path) -> PackageMap:
     a file doctor cannot read is recorded, never fatal."""
     unreadable: dict[str, str] = {}
 
-    def read(root: Path, rel: str) -> dict | None:
-        from ..repotext import repo_json
-
+    def read(root: Path, rel: str) -> NpmPackage | None:
         try:
-            return repo_json(root / rel, "it")
+            return _read_package(root / rel, "it")
         except ConfigError as exc:
             unreadable[rel] = str(exc)
             return None
