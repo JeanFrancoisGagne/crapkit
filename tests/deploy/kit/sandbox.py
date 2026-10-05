@@ -85,10 +85,18 @@ QUIET_FILES = {
 }
 CODEX_CONFIG = "check_for_update_on_startup = false\n"
 GIT_IDENTITY = ("Deploy Cell", "deploy-cell@example.com")
-# The bound for one whole package install. `npm ci` of the 420 fixture
-# packages took 2 to 3 minutes on a loaded Windows machine, past the 120 s
-# hang bound every other command stays far inside.
-SLOW = hang_guard.HOLD_SECONDS
+# The bound for one whole package install, far past the 120 s hang bound every
+# other command stays inside. `npm ci` of the 420 fixture packages took up to
+# 355 s in the Windows deploy jobs and 405 s once, and a 360 s bound killed it
+# three times. 540 s is over 1.3 times the slowest and under pyproject.toml's
+# faulthandler_timeout (600 s), past which pytest prints every thread's stack.
+# A hang bound costs a passing install nothing (tests/hang_guard.py).
+SLOW = 540
+# Names the OS sets in a process that starts without them, so no sandbox env
+# can leave them out: the shell's PWD, SHLVL and _ everywhere, and macOS
+# CoreFoundation's text encoding.
+OS_ADDED = frozenset({"PWD", "SHLVL", "_"})
+OS_ADDED_ON = {"darwin": frozenset({"__CF_USER_TEXT_ENCODING"})}
 SESSION_START = datetime.now(timezone.utc).replace(microsecond=0)
 
 
@@ -120,6 +128,11 @@ class Toolchain:
 
     def python(self, minor: str) -> str:
         return self.pythons()[minor]
+
+
+def os_added(platform: str = sys.platform) -> frozenset[str]:
+    """The names a child process holds that its env never gave it, on `platform` (a sys.platform value)."""
+    return OS_ADDED | OS_ADDED_ON.get(platform, frozenset())
 
 
 # --- paths ----------------------------------------------------------------------
