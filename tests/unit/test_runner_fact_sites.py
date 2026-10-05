@@ -259,7 +259,7 @@ def test_the_pytest_cov_probe_runs_on_a_lane_that_spells_pytest_with_cov(inferen
                                                                          root_package, fires):
     lane = _lane(command, "istanbul")
 
-    assert admin._probed_lanes((lane,), _packages(root_package)) == ([lane] if fires else [])
+    assert [probed for probed, _ in admin._first_run_probes((lane,), _packages(root_package))] == ([lane] if fires else [])
 
 
 def test_the_probe_reads_cov_where_pytest_is_spelled():
@@ -268,8 +268,8 @@ def test_the_probe_reads_cov_where_pytest_is_spelled():
     is still read from the script."""
     bare = _packages({"scripts": {"cov": "pytest"}})
 
-    assert admin._probed_lanes((_lane("npm run cov"),), bare) == []
-    assert admin._probed_lanes((_lane("npm run cov -- --cov"),), bare) == []
+    assert admin._first_run_probes((_lane("npm run cov"),), bare) == []
+    assert admin._first_run_probes((_lane("npm run cov -- --cov"),), bare) == []
 
 
 _HINTS = {

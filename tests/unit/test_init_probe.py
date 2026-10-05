@@ -56,7 +56,7 @@ def _pytest_cov_probe(command: str) -> bool:
 
 
 def _warn_missing_pytest_cov(lanes: tuple) -> None:
-    admin._warn_missing_pytest_cov(Path.cwd(), lanes)
+    admin._warn_first_run(Path.cwd(), lanes)
 
 
 def test_the_probe_says_yes_where_pytest_cov_imports():
