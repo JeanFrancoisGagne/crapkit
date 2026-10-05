@@ -124,8 +124,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (m1-foundations-10), and the third sync met at 3,849. 090/m6-step-coverage
 # reached 3,752 once mutate_pool lent one kept worktree at a named commit and
 # gitio snapshotted the working tree as a commit (m6-step-coverage-01, -02),
-# and its sync with 090/integration met at 3,864.
-SRC_DEFS = 3864
+# and its sync with 090/integration met at 3,864; doctor's template noun for
+# [crapkit.step_coverage] made 3,865 (m6-step-coverage-04).
+SRC_DEFS = 3865
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

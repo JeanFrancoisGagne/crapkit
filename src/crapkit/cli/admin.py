@@ -1701,11 +1701,15 @@ def _doctor_inputs(root: Path, lanes) -> list[Finding]:
 
 def _doctor_scoped_tests(cfg, files: list[str]) -> list[Finding]:
     """The scope a lane measures with no template (WARN), and the {files}
-    template on a scope that holds no test file (FAIL)."""
+    template on a scope that holds no test file (FAIL), in [crapkit.scoped_tests]
+    and [crapkit.step_coverage] alike. A scope with no step_coverage template
+    gets no WARN: that mode is off unless written."""
     from ..doctor import files_template_gaps, scoped_test_gaps
 
     return (list(scoped_test_gaps(cfg.lanes, cfg.scoped_tests))
-            + list(files_template_gaps(cfg.scoped_tests, cfg.scope_paths, files)))
+            + list(files_template_gaps(cfg.scoped_tests, cfg.scope_paths, files))
+            + list(files_template_gaps(cfg.step_coverage, cfg.scope_paths, files,
+                                       "step_coverage", "crapkit step-coverage")))
 
 
 def _at_level(findings: list[Finding], level: str) -> list[str]:

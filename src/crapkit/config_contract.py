@@ -57,6 +57,16 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                             'description': 'scope name -> isolated test '
                                                                            'command template ({files} '
                                                                            'placeholder)'},
+                                           'step_coverage': {'type': 'object',
+                                                             'additionalProperties': {'type': 'string'},
+                                                             'description': 'scope name -> coverage '
+                                                                            'command template for '
+                                                                            'crapkit step-coverage, '
+                                                                            'writing the artifact of '
+                                                                            'the first lane claiming '
+                                                                            'the scope ({files} '
+                                                                            'optional); off unless '
+                                                                            'written'},
                                            'mutation_command': {'type': 'string',
                                                                 'description': 'suite run once per '
                                                                                'mutant; nonzero exit = '

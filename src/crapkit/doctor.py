@@ -97,8 +97,8 @@ def scoped_test_gaps(lanes, scoped_tests) -> tuple[Finding, ...]:
 
 
 _FILES_WITHOUT_TESTS = (
-    "scope {name!r} template names {{files}} but no test file lives under {paths}: "
-    "`crapkit test-scoped` would hand the runner source paths to collect from and find "
+    "scope {name!r} {template} names {{files}} but no test file lives under {paths}: "
+    "`{command}` would hand the runner source paths to collect from and find "
     "no tests (runner exit 5, crapkit exit 1); drop {{files}} so the template runs the "
     "whole suite, or point it at the tests"
 )
@@ -109,10 +109,17 @@ def _files_without_tests(name: str, template: str, scope_paths: dict,
     return name in scope_paths and "{files}" in template and name not in tested
 
 
-def files_template_gaps(scoped_tests, scope_paths: dict[str, tuple[str, ...]],
-                        tracked) -> tuple[Finding, ...]:
-    """A `{files}` template on a scope whose declared paths hold no test file,
-    sorted by scope. FAIL.
+def _template_noun(table: str) -> str:
+    """How the FAIL names the template. 0.8.1's scoped_tests line predates a
+    second template table and stays byte-identical; any other table is named."""
+    return "template" if table == "scoped_tests" else f"[crapkit.{table}] template"
+
+
+def files_template_gaps(templates, scope_paths: dict[str, tuple[str, ...]], tracked,
+                        table: str = "scoped_tests",
+                        command: str = "crapkit test-scoped") -> tuple[Finding, ...]:
+    """A `{files}` template in [crapkit.<table>] on a scope whose declared paths
+    hold no test file, sorted by scope. FAIL. `command` is the one that fills it.
 
     That template is the one init wrote for every python scope before 0.5.0,
     and on the ordinary pkg/ + tests/ layout it hands pytest a source file to
@@ -121,10 +128,11 @@ def files_template_gaps(scoped_tests, scope_paths: dict[str, tuple[str, ...]],
     the loader's business, not this check's.
     """
     tested = scopes_with_tests(tracked, scope_paths)
-    gaps = sorted(name for name, template in scoped_tests
+    gaps = sorted(name for name, template in templates
                   if _files_without_tests(name, template, scope_paths, tested))
     return tuple(Finding("FAIL", _FILES_WITHOUT_TESTS.format(
-        name=name, paths=", ".join(scope_paths[name]))) for name in gaps)
+        name=name, template=_template_noun(table), command=command,
+        paths=", ".join(scope_paths[name]))) for name in gaps)
 
 
 _UNREADABLE_PAYLOAD = (
