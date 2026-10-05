@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -278,6 +279,47 @@ def test_the_fetch_job_and_every_artifact_download_are_pinned():
 
 def test_the_wheelhouse_lock_covers_every_pinned_release_on_every_row():
     assert lock.coverage_problems(PINS, lock.read()) == []
+
+
+def _readme_extras(text):
+    """Each extra a `pip install` line names for crapkit, as `crapkit[...]` or a clone's `.[...]`."""
+    groups = [group for line in text.splitlines() if "pip install" in line
+              for group in re.findall(r"(?:crapkit|\.)\[([\w,-]+)\]", line)]
+    return sorted({extra for group in groups for extra in group.split(",")})
+
+
+EXTRAS = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+README_EXTRAS = _readme_extras((ROOT / "README.md").read_text(encoding="utf-8"))
+
+
+def test_the_readme_extras_are_read_from_its_install_lines():
+    text = 'pip install "crapkit[py]"\n```\npip install -e ".[dev,accuracy-push]"\n```\nnot `crapkit[x]` here'
+
+    assert _readme_extras(text) == ["accuracy-push", "dev", "py"]
+    assert {"accuracy-push", "dev"} <= set(README_EXTRAS) <= set(EXTRAS)
+
+
+def test_every_extra_a_readme_install_line_names_has_its_own_wheelhouse_set():
+    """The Development line installs `.[dev,accuracy-push]` offline in the deploy
+    images. With no set for accuracy-push, pip there found no hypothesis==6.168.1
+    and lin-local-checkout and lin-up-local failed in every Linux nightly job."""
+    assert [extra for extra in README_EXTRAS if EXTRAS[extra] not in PINS["wheelhouse"]["sets"]] == []
+
+
+def _unmet(requirement, held):
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+    wanted = Requirement(requirement)
+    return not any(name == canonicalize_name(wanted.name) and wanted.specifier.contains(version, prereleases=True)
+                   for name, version in held)
+
+
+def test_the_wheelhouse_lock_holds_each_readme_extras_requirements_on_every_row():
+    wheelhouse = lock.read()
+    held = {row["name"]: lock._row_projects(wheelhouse, row["name"]) for row in PINS["wheelhouse"]["row"]}
+
+    assert sorted((row, requirement) for row, projects in held.items() for extra in README_EXTRAS
+                  for requirement in EXTRAS[extra] if _unmet(requirement, projects)) == []
 
 
 def _image_arches():
