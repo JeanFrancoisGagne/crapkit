@@ -26,6 +26,7 @@ from cli_inproc_repo import (KNOTTY, add_knotty, commit_all, repo, seed_artifact
 
 from crapkit import universe
 from crapkit.cli import main
+from crapkit.payload import read_outcome
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 BUILDER = ROOT / "tools" / "action" / "comment.py"
@@ -44,6 +45,11 @@ def _builder():
     return module
 
 
+def _read(command: str, payload: dict, exit_code: int):
+    """A step's file as the comment reads it, through the payload reader."""
+    return read_outcome([command, "--json"], json.dumps(payload), exit_code)
+
+
 def _staged(repo, names: tuple[bytes, ...]) -> None:
     """Each name in the index under its own bytes, the route that works on every OS."""
     for name in names:
@@ -59,9 +65,9 @@ def test_the_no_verdict_line_lists_every_file_coverage_refused(repo, capsys):
     seed_artifacts(repo)
     _staged(repo, (b"src/caf\xe9.ts", b"src/o\x92brien.ts"))
     assert main(["coverage", "--reuse-artifacts", "--json", "--repo", str(repo)]) == 3
-    coverage = json.loads(capsys.readouterr().out)
+    coverage = read_outcome(["coverage", "--json"], capsys.readouterr().out, 3)
 
-    lines = _builder().no_verdict_line(coverage, 3).splitlines()
+    lines = _builder().no_verdict_line(coverage).splitlines()
 
     assert lines[0].startswith("**no verdict: `crapkit coverage` exited 3 (src/caf\\xe9.ts (and 1 more)")
     assert lines[1:] == ["", f"- refused: `src/caf\\xe9.ts`: {REASON}",
@@ -84,10 +90,10 @@ def test_a_claimed_name_reaches_the_comment_as_a_verdict_with_its_own_bullet(mea
     runs, so the counts line says nothing was measured."""
     _staged(measured, (b"src/caf\xe9.ts",))
     assert main(["verify", "--reuse-artifacts", "--json", "--repo", str(measured)]) == 3
-    verify = json.loads(capsys.readouterr().out)
+    verify = read_outcome(["verify", "--json"], capsys.readouterr().out, 3)
     sentence = universe.claimed_text([("src/caf\udce9.ts", "src")])
 
-    lines = _builder().verdict_line(verify, 3).splitlines()
+    lines = _builder().verify_line(verify).splitlines()
 
     assert lines == ["**verify failed, exit 3: unreadable name.**", "",
                      f"- unreadable name: `src/caf\\xe9.ts`: {sentence}", "",
@@ -101,7 +107,7 @@ def test_a_verify_config_refusal_at_exit_3_still_wrote_no_verdict():
     verify = {"error": {"exit": 3, "kind": "config", "message": "crapkit.toml: unknown language 'cobol'\n"},
               "schema": 1}
 
-    assert _builder().verdict_line(verify, 3) == (
+    assert _builder().verify_line(_read("verify", verify, 3)) == (
         "**`crapkit verify` exited 3 and wrote no verdict: crapkit.toml: unknown language 'cobol'.**")
 
 
@@ -111,7 +117,7 @@ def test_a_verify_that_refused_lists_every_file_under_its_line():
                                          {"path": "src/b\\xe9.ts", "reason": REASON, "dirty": False}]},
               "schema": 1}
 
-    lines = _builder().verdict_line(verify, 3).splitlines()
+    lines = _builder().verify_line(_read("verify", verify, 3)).splitlines()
 
     assert lines[0] == "**`crapkit verify` exited 3 and wrote no verdict: src/a\\xe9.ts (and 1 more) ....**"
     assert lines[2:] == [f"- refused: `src/a\\xe9.ts`: {REASON}", f"- refused: `src/b\\xe9.ts`: {REASON}"]
@@ -120,14 +126,14 @@ def test_a_verify_that_refused_lists_every_file_under_its_line():
 def test_an_error_object_that_refused_no_file_stays_one_line():
     error = {"error": {"exit": 5, "kind": "tool", "message": "lizard is not importable\n"}, "schema": 1}
 
-    assert "\n" not in _builder().no_verdict_line(error, 5)
-    assert "\n" not in _builder().verdict_line(error, 5)
+    assert "\n" not in _builder().no_verdict_line(_read("coverage", error, 5))
+    assert "\n" not in _builder().verify_line(_read("verify", error, 5))
 
 
 def test_a_path_holding_a_backtick_or_a_bar_cannot_break_the_bullet():
     coverage = {"error": {"exit": 3, "kind": "config", "message": "m",
                           "unread_files": [{"path": "src/a`b|c.ts", "reason": REASON, "dirty": True}]}}
 
-    bullet = _builder().no_verdict_line(coverage, 3).splitlines()[-1]
+    bullet = _builder().no_verdict_line(_read("coverage", coverage, 3)).splitlines()[-1]
 
     assert bullet == f"- refused: `src/a\\u0060b\\|c.ts`: {REASON}"

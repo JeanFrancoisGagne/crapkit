@@ -22,9 +22,12 @@ finding key, so the payload leaves out the per-kind lists 0.8.1 printed
 `overridden`, `diff_uncovered`, `diff_uncovered_count` and `diff_uncovered_max`), and
 the suite's check of verify's keys skips those eight.
 
-Regenerate the fence with:
+The render needs crapkit installed (`pip install -e .` in this checkout):
+`comment.py` reads each payload through `crapkit.payload.read_outcome` with the exit
+code its step recorded, so each file goes in with its exit code. Regenerate the fence
+with:
 
     python tools/action/comment.py --coverage tests/fixtures/action_comment/coverage.json \
       --coverage-exit 0 --verify tests/fixtures/action_comment/verify.json --verify-exit 6 \
-      --worklist tests/fixtures/action_comment/worklist.json \
+      --worklist tests/fixtures/action_comment/worklist.json --worklist-exit 0 \
       --changed tests/fixtures/action_comment/changed.txt --top 5 --out /tmp/comment.md
