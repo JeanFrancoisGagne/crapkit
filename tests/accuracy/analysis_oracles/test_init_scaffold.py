@@ -417,22 +417,62 @@ def _one_crapkit() -> dict:
     return {"PATH": os.pathsep.join([str(python.parent), *others])}
 
 
-@pytest.mark.parametrize("files, warnings", [
-    ({**PYPROJECT, **SOURCE, "tests/test_grade.py": "def test_grade():\n    pass\n"},
+# node_modules as an install leaves it, written after init: doctor FAILs a
+# vitest lane whose node_modules holds no vitest or no coverage provider
+# (mission-9-03), and a fresh config over an installed repo is the case here.
+VITEST_INSTALLED = {f"node_modules/{name}/package.json": json.dumps({"name": name, "version": "3.2.4"})
+                    for name in ("vitest", "@vitest/coverage-v8")}
+
+
+@pytest.mark.parametrize("files, installed, warnings", [
+    ({**PYPROJECT, **SOURCE, "tests/test_grade.py": "def test_grade():\n    pass\n"}, {},
      [CONTAINER_WARN] if IN_CONTAINER else []),
-    ({"cmd/main.go": "package main\n"}, []),
+    ({"cmd/main.go": "package main\n"}, {}, []),
     ({"package.json": json.dumps({"scripts": {"test": "vitest run"},
                                   "devDependencies": {"vitest": "^3.0.0"}}),
-      "src/a.ts": "export const a = 1;\n"}, [VITEST_WARN]),
+      "src/a.ts": "export const a = 1;\n"}, VITEST_INSTALLED, [VITEST_WARN]),
 ])
-def test_doctor_finds_nothing_wrong_with_a_fresh_config(files, warnings, tmp_path):
+def test_doctor_finds_nothing_wrong_with_a_fresh_config(files, installed, warnings, tmp_path):
     env = _one_crapkit()
     root, _ = _init(files, tmp_path, env)
+    for name, text in installed.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(text.encode("utf-8"))
     report = drive.Driver(root, env=env).json("doctor")
     assert report["problems"] == []
     assert [line for line in report["warnings"]
             if not any(line.startswith(prefix) for prefix in warnings)] == []
     assert len(report["warnings"]) == len(warnings)
+
+
+# --- the provider pin init prints for a vitest repo with no coverage provider --------------------
+#
+# The expected pin comes from npm's caret rule, not from crapkit
+# (https://docs.npmjs.com/cli/v10/using-npm/semver#caret-ranges-123-025-004): a caret range
+# allows changes that keep the left-most non-zero element, so `@5` reads ^5 (>=5.0.0 <6.0.0)
+# and `@0.34` reads ^0.34 (>=0.34.0 <0.35.0); a prerelease or a build tag leaves the major
+# alone, and a version semver cannot read pins nothing. A provider is built for one vitest
+# major (README "Quickstart: TypeScript", step 2: "The provider's major has to match vitest's").
+PEER_PINS = [("5.0.1", "@5"), ("3.2.4", "@3"), ("1.6.0", "@1"), ("0.34.6", "@0.34"),
+             ("5.0.0-beta.3", "@5"), ("5.0.1+build", "@5"), ("latest", "")]
+
+
+@pytest.mark.parametrize("version, pin", PEER_PINS, ids=[version for version, _ in PEER_PINS])
+def test_init_pins_the_provider_to_the_vitest_peer_key(version, pin, tmp_path):
+    files = {"package.json": json.dumps({"scripts": {"test": "vitest run"},
+                                         "devDependencies": {"vitest": "^5.0.0"}}),
+             "src/a.ts": "export const a = 1;\n"}
+    root = analysis_inventory.build(files, tmp_path / "repo")
+    installed = root / "node_modules" / "vitest" / "package.json"
+    installed.parent.mkdir(parents=True)
+    installed.write_bytes(json.dumps({"name": "vitest", "version": version}).encode("utf-8"))
+
+    done = drive.Driver(root).run("init")
+
+    assert done.code == 0, done.stderr
+    assert [line for line in done.stderr.splitlines()
+            if line.startswith("note: lane 'js' runs vitest")
+            and f'run npm i -D "@vitest/coverage-v8{pin}" in ., then' in line], done.stderr
 
 
 # --- model: README init rules over drawn trees ---------------------------------------------------

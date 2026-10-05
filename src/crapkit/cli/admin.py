@@ -37,6 +37,7 @@ from ._shared import (_command_root, _init_root, _load_repo_config, _print_json,
                       _scan, repo_text)
 
 if TYPE_CHECKING:
+    from ..doctor import NodeInstall
     from ..scaffold import NpmPackage
 
 
@@ -1173,6 +1174,112 @@ def _coverage_floor(name: str, executable: str, version: str) -> tuple[Finding, 
     return coverage_floor_gap(name, executable, version, upgrade)
 
 
+# --- the vitest row: what node_modules holds ------------------------------------------
+#
+# Read the way Node resolves a package: the lane's directory, then each one
+# above it to the filesystem root, the nearest node_modules holding a name
+# winning. A .pnp.cjs ends the walk, since Plug'n'Play keeps no node_modules.
+# Each package.json goes through `_read_package`, the one reader, and nothing
+# here starts a process.
+
+
+def _node_install(lane_dir: Path, names, root: Path) -> NodeInstall:
+    """What node_modules hold for the lane at `lane_dir`, for each of `names`.
+    pnpm's symlinks and Windows junctions are followed as Node follows them. A
+    package.json that cannot be read is recorded with its reason and its
+    package counts as absent, as a nested package.json init cannot read is skipped."""
+    from ..doctor import NodeInstall
+
+    here, top = Path(os.path.abspath(lane_dir)), Path(os.path.abspath(root))
+    settled: dict = {}
+    unreadable, modules = [], []
+    pnp = False
+    for directory in (here, *here.parents):
+        if (directory / ".pnp.cjs").is_file():
+            pnp = True
+            break
+        unreadable += _settle(directory / "node_modules", names, top, settled, modules)
+    in_repo = _up_to(here, top)
+    return NodeInstall(pnp, tuple(modules), _found(settled), _nearest_lockfile(in_repo),
+                       _package_dir(in_repo, top), tuple(unreadable))
+
+
+def _settle(modules: Path, names, top: Path, settled: dict, read: list) -> list[tuple[str, str]]:
+    """Read each name not yet settled whose package.json this node_modules
+    holds into `settled`, None when it cannot be read; the unreadable ones
+    come back with their reasons. `read` gains each node_modules met."""
+    if not modules.is_dir():
+        return []
+    read.append(_shown(top, modules))
+    problems = []
+    for name in names:
+        path = modules / name / "package.json"
+        if name in settled or not path.is_file():
+            continue
+        try:
+            settled[name] = _read_package(path, "it")
+        except ConfigError as exc:
+            settled[name] = None
+            problems.append((_shown(top, path), str(exc)))
+    return problems
+
+
+def _found(settled: dict) -> MappingProxyType:
+    return MappingProxyType({name: package for name, package in settled.items() if package})
+
+
+def _up_to(here: Path, top: Path) -> list[Path]:
+    """The lane's directory and each one above it, up to the repo root."""
+    chain = [here, *here.parents]
+    return chain[:chain.index(top) + 1] if top in chain else [here]
+
+
+def _nearest_lockfile(directories: list[Path]) -> str | None:
+    """The lockfile nearest the lane, read in PACKAGE_MANAGERS order within a directory."""
+    from ..doctor import PACKAGE_MANAGERS
+
+    return next((name for directory in directories for name in PACKAGE_MANAGERS
+                 if (directory / name).is_file()), None)
+
+
+def _package_dir(directories: list[Path], top: Path) -> str:
+    """The repo-relative directory of the package.json nearest the lane, "." for the root."""
+    nearest = next((directory for directory in directories
+                    if (directory / "package.json").is_file()), top)
+    return _shown(top, nearest)
+
+
+# Words that move a shell to another directory before the next command runs.
+_CHANGE_DIR_WORDS = frozenset({"cd", "pushd", "chdir"})
+
+
+def _changes_dir(command: str) -> bool:
+    """Does a `cd` segment come ahead of the command's last one? doctor reads
+    node_modules from the lane's cwd, so such a lane gets a note, never a FAIL."""
+    heads = [argv[0].lower() if config.SHELL_IS_CMD else argv[0] for argv in shell_segments(command)]
+    return any(head in _CHANGE_DIR_WORDS for head in heads[:-1])
+
+
+def _vitest_findings(root: Path, lane) -> list[Finding]:
+    """The vitest row's doctor side: the provider FAIL, the install-step FAIL,
+    or one note, read from what node_modules hold."""
+    from ..doctor import VITEST_PACKAGES, provider_findings
+
+    install = _node_install(launch_spec(root, lane).cwd, VITEST_PACKAGES, root)
+    return list(provider_findings(lane, "vitest", install, _changes_dir(lane.command),
+                                  crapkit=_self()))
+
+
+def _vitest_first_run_notes(root: Path, lane) -> list[str]:
+    """The vitest row's init side: doctor's lines, each as a note."""
+    return [f"note: {finding.text}" for finding in _vitest_findings(root, lane)]
+
+
+def _every_lane(lane, found, packages: PackageMap) -> bool:
+    """A row that wants every lane spelling its runner."""
+    return True
+
+
 class _FirstRunProbe(NamedTuple):
     """One runner's first-run probe. `wanted(lane, found, packages)` says
     whether a lane that spells the runner has anything to probe;
@@ -1190,6 +1297,7 @@ class _FirstRunProbe(NamedTuple):
 # `_lane_first_run_note` replaces it for both commands.
 _FIRST_RUN_PROBES = MappingProxyType({
     "pytest": _FirstRunProbe(_writes_cov, _lane_probe_findings, _pytest_first_run_notes),
+    "vitest": _FirstRunProbe(_every_lane, _vitest_findings, _vitest_first_run_notes),
 })
 
 

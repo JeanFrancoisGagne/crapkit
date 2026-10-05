@@ -1,0 +1,149 @@
+"""End-to-end: the TypeScript start on a vitest repo whose node_modules holds no
+coverage provider.
+
+Before 0.9.0 init and doctor both passed this repo and the first `crapkit
+coverage` exited 5 with vitest's MISSING DEPENDENCY. Now init prints a note
+naming the install line, doctor FAILs with the same sentence and exits 1, and
+once the provider is in node_modules doctor is clean. node_modules is written
+as an install leaves it, untracked, and nothing here runs npm: the deploy cells
+lin-uvtool-ts-quickstart and win-ts-quickstart run the real install offline.
+
+The lane init writes runs `npm run test -- ...`, and doctor FAILs a lane whose
+runner does not resolve on PATH before it probes it, so the child's PATH starts
+with an `npm` that answers `--version` and does nothing else.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from conftest import cli_runner, git_commit_all, git_init_repo
+
+LOCK = {"name": "calc", "lockfileVersion": 3, "requires": True, "packages": {}}
+PACKAGE = {"name": "calc", "private": True, "type": "module", "scripts": {"test": "vitest run"},
+           "devDependencies": {"vitest": "5.0.1"}}
+# The sentence both commands print, with crapkit spelled whichever way this
+# environment resolves it.
+PROVIDER = re.compile(r"lane 'js' runs vitest 5\.0\.1 and no coverage provider is installed, so `(.+) coverage` "
+                      r'will exit 5 \(MISSING DEPENDENCY\) - run npm i -D "@vitest/coverage-v8@5" in \., then '
+                      r"`(.+) doctor`")
+INSTALL = re.compile(r"lane 'js' runs vitest and no node_modules at or above \. holds it, so `.+ coverage` "
+                     r"will exit 5 - run npm ci in \., then `.+ doctor`")
+
+
+@pytest.fixture()
+def npm_on_path(tmp_path: Path) -> dict:
+    """A PATH whose first entry holds an `npm` that exits 0 for anything."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    if os.name == "nt":
+        (bin_dir / "npm.cmd").write_text("@exit /b 0\r\n", encoding="utf-8")
+    else:
+        shim = bin_dir / "npm"
+        shim.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        shim.chmod(0o755)
+    return {"PATH": os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])}
+
+
+@pytest.fixture()
+def ts_repo(tmp_path: Path) -> Path:
+    """A vitest-only repo shaped like the deploy kit's ts-vitest-only template."""
+    (tmp_path / "calc").mkdir()
+    repo = git_init_repo(tmp_path / "calc")
+    files = {"package.json": json.dumps(PACKAGE, indent=2) + "\n",
+             "package-lock.json": json.dumps(LOCK, indent=2) + "\n",
+             "src/grade.ts": "export function grade(score: number): string {\n"
+                             "  return score > 90 ? \"A\" : \"B\";\n}\n",
+             ".gitignore": "node_modules/\n"}
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8", newline="\n")
+    git_commit_all(repo, "calc")
+    return repo
+
+
+def _install(repo: Path, name: str, version: str = "5.0.1") -> None:
+    path = repo / "node_modules" / name / "package.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"name": name, "version": version}), encoding="utf-8")
+
+
+def _matching(pattern: re.Pattern, lines: list[str], prefix: str) -> list[str]:
+    return [line for line in lines if line.startswith(prefix) and pattern.fullmatch(line[len(prefix):])]
+
+
+def test_init_notes_the_missing_provider_and_doctor_fails_on_it_until_it_is_installed(ts_repo, npm_on_path):
+    run = cli_runner(env_extra=npm_on_path)
+    _install(ts_repo, "vitest")
+
+    init = run(ts_repo, "init")
+    first = run(ts_repo, "doctor")
+    report = json.loads(run(ts_repo, "doctor", "--json").stdout)
+    _install(ts_repo, "@vitest/coverage-v8")
+    clean = run(ts_repo, "doctor")
+
+    assert init.returncode == 0, init.stdout + init.stderr
+    (note,) = _matching(PROVIDER, init.stderr.splitlines(), "note: ")
+    assert first.returncode == 1, first.stdout
+    assert f"FAIL {note.removeprefix('note: ')}" in first.stdout.splitlines(), first.stdout
+    assert note.removeprefix("note: ") in report["problems"]
+    assert clean.returncode == 0, clean.stdout
+    assert "coverage provider" not in clean.stdout
+
+
+def test_a_repo_nobody_installed_fails_naming_the_install_step(ts_repo, npm_on_path):
+    run = cli_runner(env_extra=npm_on_path)
+
+    init = run(ts_repo, "init")
+    doctor = run(ts_repo, "doctor")
+
+    assert init.returncode == 0
+    assert _matching(INSTALL, init.stderr.splitlines(), "note: "), init.stderr
+    assert doctor.returncode == 1
+    assert _matching(INSTALL, doctor.stdout.splitlines(), "FAIL "), doctor.stdout
+    assert "coverage provider" not in doctor.stdout
+
+
+def test_plug_n_play_gets_a_note_and_doctor_exits_0(ts_repo, npm_on_path):
+    run = cli_runner(env_extra=npm_on_path)
+    (ts_repo / ".pnp.cjs").write_text("", encoding="utf-8")
+    assert run(ts_repo, "init").returncode == 0
+
+    doctor = run(ts_repo, "doctor")
+    report = json.loads(run(ts_repo, "doctor", "--json").stdout)
+
+    assert doctor.returncode == 0, doctor.stdout
+    assert [line for line in doctor.stdout.splitlines() if line.startswith("note lane 'js' runs vitest under")]
+    assert [line for line in report["problems"] + report["warnings"] if "node_modules" in line] == []
+
+
+def test_check_config_answers_the_provider_fail_with_is_error(ts_repo, npm_on_path):
+    """The MCP side, over the stdio server a client spawns."""
+    run = cli_runner(env_extra=npm_on_path)
+    _install(ts_repo, "vitest")
+    assert run(ts_repo, "init").returncode == 0
+
+    reply = _check_config(ts_repo, npm_on_path)
+
+    assert reply["isError"] is True, reply
+    problems = json.loads(reply["content"][0]["text"])["problems"]
+    assert [line for line in problems if PROVIDER.fullmatch(line)], problems
+
+
+def _check_config(repo: Path, env: dict) -> dict:
+    from conftest import run_cli
+
+    requests = [{"jsonrpc": "2.0", "id": 0, "method": "initialize",
+                 "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                            "clientInfo": {"name": "t", "version": "0"}}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                 "params": {"name": "check_config", "arguments": {}}}]
+    done = run_cli(repo, "mcp", stdin="".join(json.dumps(r) + "\n" for r in requests),
+                   env_extra=env, encoding="utf-8")
+    replies = {m.get("id"): m for m in map(json.loads, done.stdout.splitlines()) if "id" in m}
+    return replies[1]["result"]

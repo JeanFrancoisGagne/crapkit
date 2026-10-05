@@ -19,6 +19,9 @@ taint.
 Install the CLI first ([README: install](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#install)).
 Then, in the repo being adopted: `crapkit init` writes the starter config, `crapkit doctor`
 says whether it still describes the repo, `crapkit coverage` produces the first scored run.
+On a vitest repo, doctor also names the coverage provider: it FAILs a lane whose
+node_modules holds no @vitest/coverage-v8 or @vitest/coverage-istanbul and prints the
+install line at the repo's vitest major; run it, then doctor again, before coverage.
 
     $ crapkit init
     wrote crapkit.toml with 1 scope(s): calc

@@ -68,12 +68,15 @@ def test_the_pytest_hint_is_the_two_lines_that_fix_it():
     assert 'results_artifact = ".crapkit/cov/junit-py.xml"' in warn[1], warn[1]
 
 
-def test_a_vitest_lane_gets_a_reporter_hint_instead():
-    (_, warn) = findings(lane("js", "istanbul", command="npx vitest run --coverage"))
+def test_a_vitest_lane_gets_a_reporter_hint_instead(tmp_path):
+    """Three findings: the summary, this WARN, and the vitest row's install-step
+    FAIL, since tmp_path holds no node_modules (mission-9-03)."""
+    (_, warn, fail) = findings(lane("js", "istanbul", command="npx vitest run --coverage"), root=tmp_path)
 
     assert warn[1].startswith("lane 'js' declares no results_artifact"), warn[1]
     assert "--reporter=junit --outputFile=.crapkit/cov/js/junit.xml" in warn[1], warn[1]
     assert "--junitxml" not in warn[1], warn[1]
+    assert fail[0] == "FAIL" and fail[1].startswith("lane 'js' runs vitest and no node_modules"), fail
 
 
 def test_the_hint_follows_the_runner_not_the_parser():

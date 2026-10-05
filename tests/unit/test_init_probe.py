@@ -261,17 +261,21 @@ def test_a_passing_probe_prints_nothing(monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.parametrize("lane", [
-    _lane("npx vitest run --coverage", parser="istanbul"),
-    _lane("python -m pytest"),  # no --cov: nothing for pytest-cov to reject
-])
-def test_only_a_cov_flagged_coveragepy_lane_is_probed(lane, monkeypatch, capsys):
+@pytest.mark.parametrize("lane, said", [
+    # The node probe, never the pytest-cov one: no node_modules here, so the
+    # install-step note.
+    (_lane("npx vitest run --coverage", parser="istanbul"),
+     ["note: lane 'py' runs vitest and no node_modules at or above . holds it"]),
+    (_lane("python -m pytest"), []),  # no --cov: nothing for pytest-cov to reject
+], ids=["vitest", "pytest-no-cov"])
+def test_only_a_cov_flagged_coveragepy_lane_is_probed(lane, said, monkeypatch, capsys, tmp_path):
     def boom(spec, command):
         raise AssertionError("this lane must not be probed")
 
     monkeypatch.setattr(admin, "_pytest_cov_probe", boom)
+    monkeypatch.chdir(tmp_path)
     _warn_missing_pytest_cov((lane,))
-    assert capsys.readouterr().err == ""
+    assert [line.split(", so ")[0] for line in capsys.readouterr().err.splitlines()] == said
 
 
 # --- an interpreter that never ran is a note of its own ----------------------

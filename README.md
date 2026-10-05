@@ -121,7 +121,10 @@ out to your own test runner, and the runner needs its coverage package installed
 `pytest-cov` for pytest, `@vitest/coverage-v8` (pinned to your vitest major) for vitest.
 Without it the lane produces no artifact and `coverage` exits 5 quoting the runner's own
 error. A pytest lane also needs coverage.py 7.13.1 or newer, which writes the function
-start lines crapkit reads; an older one fails the lane at exit 5. For pytest, `init` probes the python its lane will run and prints the install
+start lines crapkit reads; an older one fails the lane at exit 5. For vitest, `init` and
+`doctor` read `node_modules` and name a missing provider before the first run: `init`
+prints the install line pinned to your vitest major as a note, and `doctor` FAILs the lane
+with the same line. For pytest, `init` probes the python its lane will run and prints the install
 command when `pytest_cov` is missing; `pip install "crapkit[py]"` pulls the plugin
 alongside crapkit when the two share a venv. On a Windows PATH holding only the `py`
 launcher it writes `py`, not a `python3` the lane could never run, and when cmd.exe cannot
@@ -1271,7 +1274,7 @@ crapkit: error: argument command: invalid choice: '/path/to/repo' (choose from '
 |---|---|
 | `clean [--dry-run] [--json]` | Recovers abandoned temporary mutation worktrees. Preserves active runs and intentional mutation pools. `--dry-run` reports planned recoveries. It leaves test evidence alone: crapkit's own development runner, `tools/testing/run.py`, prunes `.crapkit/test-runs/` with `--retention-days` and `--retention-count`. `--json` keeps `test_runs` with every array empty. |
 | `init` | Sniffs tracked source into per-directory scopes, writes a self-validated starter `crapkit.toml` whose lanes report into `.crapkit/cov/`, and appends `.crapkit/` plus each runner's own droppings to `.gitignore`. Writes a live `[[lane]]` when it can detect the test runner, otherwise a commented template. Never rewrites an existing config: over one, it adds only the `.gitignore` entries an earlier run left out. |
-| `doctor [--show-files] [--json] [--tune] [--plugin-root [PATH]]` | Checks the config still describes the repo: unknown keys (with the accepted spellings), zero-file scopes, tracked source no scope claims, scopes no lane covers, lane cwds and commands that no longer resolve, lizard importable, oversized files. It FAILs a lane whose runner does not resolve or that the shell cannot start, a `pytest --cov` lane whose coverage.py is older than 7.13.1, and a marks file a newer crapkit or lizard stamped. It WARNs on lane, hook and marks-file settings a later command refuses or skips, such as a scope a lane measures with no `[crapkit.scoped_tests]` template behind it, and names each `crapkit` launcher on PATH with its version when there are two or more. `--show-files` lists every file each scope matched. `--json` gives each lane a `refusal`, the sentence `--reuse-artifacts` would refuse its artifact with, or `null`. `--tune` prints suggested parallelism knobs and writes nothing. `--plugin-root PATH` reads no repo at all: it checks an installed [plugin](https://github.com/JeanFrancoisGagne/crapkit/tree/main/plugin) against the `crapkit` on PATH on both version and hook `--protocol`, one line per disagreement, each naming the command that closes it. Every check and warning: [docs/commands.md: doctor](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#doctor). The JSON form: [docs/agent-json.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#doctor---json). |
+| `doctor [--show-files] [--json] [--tune] [--plugin-root [PATH]]` | Checks the config still describes the repo: unknown keys (with the accepted spellings), zero-file scopes, tracked source no scope claims, scopes no lane covers, lane cwds and commands that no longer resolve, lizard importable, oversized files. It FAILs a lane whose runner does not resolve or that the shell cannot start, a `pytest --cov` lane whose coverage.py is older than 7.13.1, a vitest lane with no coverage provider in `node_modules`, and a marks file a newer crapkit or lizard stamped. It WARNs on lane, hook and marks-file settings a later command refuses or skips, such as a scope a lane measures with no `[crapkit.scoped_tests]` template behind it, and names each `crapkit` launcher on PATH with its version when there are two or more. `--show-files` lists every file each scope matched. `--json` gives each lane a `refusal`, the sentence `--reuse-artifacts` would refuse its artifact with, or `null`. `--tune` prints suggested parallelism knobs and writes nothing. `--plugin-root PATH` reads no repo at all: it checks an installed [plugin](https://github.com/JeanFrancoisGagne/crapkit/tree/main/plugin) against the `crapkit` on PATH on both version and hook `--protocol`, one line per disagreement, each naming the command that closes it. Every check and warning: [docs/commands.md: doctor](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#doctor). The JSON form: [docs/agent-json.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#doctor---json). |
 | `inventory [--db PATH] [--export PATH] [--json]` | One lizard pass over every in-scope file into a SQLite snapshot run, cached by content hash. `--db` is the only way to point crapkit at a store outside `.crapkit/`, and only this command accepts it. |
 | `coverage [--lane NAME] [--reuse-artifacts] [--reuse-unchanged] [--export PATH] [--sarif PATH] [--github] [--json]` | Runs the lanes, joins branch coverage onto a fresh inventory, writes a scored run. A failed lane is recorded, not fatal: its scopes fall back to `no-lane` and the run is typed `partial`, so it can never serve as a baseline. `--reuse-unchanged` reuses a lane whose proof still holds and says what that proof leaves out; `--reuse-artifacts` reads the saved files and warns, naming up to three files whose bytes moved since the lane measured them. A failed attempt's leftover stays refused while it holds the same bytes: a `touch` does not lift the refusal, new bytes do. See [docs/lanes.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md). |
 | `verify [--baseline ID \| --base REF \| --baseline-tsv PATH] [--emit-baseline PATH] [--override REASON] [--reuse-artifacts] [--reuse-unchanged] [--no-tighten] [--sarif PATH] [--github] [--json]` | The full verdict against the trusted baseline: gate on touched functions, ratchet, no new test failures, optional diff-coverage ceiling. The three baseline selectors are mutually exclusive; `--baseline ID` also bypasses the taint rule ([The trusted baseline](#the-trusted-baseline)), and `--baseline-tsv` reads a commit-stamped file so a fresh clone verifies with no store. `--no-tighten` passes the verdict without rewriting the ratchet. Findings a dirty tree produced are tagged `dirty` and counted apart. A line under the verdict names the first three changed files, `--json` lists them all as `changed_paths`, and an untracked source file inside a scope is named on stderr as not judged. A changed file no reader could read fails the gate, exit 6, as an `UNREAD` finding (`unread_files` in `--json`), and `--override` grants nothing while one is present. It reads each istanbul artifact once for coverage, dead lines and its digest, and skips the artifact walk on an empty diff; skipping the whole run on an unchanged tree was measured and rejected, because a key made of HEAD plus the dirty names cannot see a second edit to a file that was already dirty. |
@@ -1747,10 +1750,11 @@ A vitest repo with `src/grade.ts` and `test/grade.test.ts`.
 $ crapkit init
 wrote crapkit.toml with 1 scope(s): src
 detected 1 lane(s) from this repo's own files: js - next: run `crapkit coverage`
+note: lane 'js' runs vitest 5.0.1 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" in ., then `crapkit doctor`
 added to .gitignore: .crapkit/
 ```
 
-The lane `init` wrote is
+The `note:` line is step 2, and `init` still exits 0. The lane `init` wrote is
 `npm run test -- --coverage --coverage.reportsDirectory=.crapkit/cov/js --coverage.reportOnFailure --reporter=default --reporter=junit --outputFile=.crapkit/cov/js/junit.xml`.
 It reads vitest's `json` reporter from `.crapkit/cov/js/coverage-final.json`; the
 `reportsDirectory` flag is what keeps that report out of your root. The junit half is the
@@ -1765,14 +1769,14 @@ an istanbul `coverage-final.json` works; see [docs/lanes.md](https://github.com/
 `init` writes the vitest line under `[crapkit.scoped_tests]` commented out, because it
 cannot see which vitest config a file-scoped run needs. Until you uncomment that line or
 write your own, `crapkit doctor` WARNs `scope 'src' has a lane but no
-[crapkit.scoped_tests] template`. The WARN leaves doctor's exit at 0; it means `crapkit
-test-scoped` exits 3 on files under `src/`.
+[crapkit.scoped_tests] template`. That WARN alone leaves doctor's exit at 0; it means
+`crapkit test-scoped` exits 3 on files under `src/`.
 
 ### 2. Install a coverage provider
 
 **This is the step that stops most TypeScript users.** vitest ships no coverage provider
-by default. Without one, `init` and `doctor` are both happy and `coverage` dies with
-exit 5:
+by default and loads one from `node_modules` only when `--coverage` asks for it. Without
+one, the first `coverage` dies with exit 5:
 
 ```
 $ crapkit coverage
@@ -1793,12 +1797,51 @@ when it has no name or version), then the command the `test` script runs.
 That failure **writes no run**. Every lane failed, so `coverage` exits before it opens a
 store: there is no `.crapkit/crap.sqlite` yet and the run ids below still start at 1.
 
-Install the provider, and pin the major yourself. Unpinned, npm resolves the newest
+You do not have to get that far. `init` printed the note above, and `crapkit doctor` FAILs
+the lane with the same sentence before any coverage run:
+
+```
+$ crapkit doctor
+resources: up to 8 analysis worker(s) per pool, 8 shared slot(s); lane log limit 16777216 bytes per file
+ok   config keys all recognized
+ok   scope 'src': 1 file
+ok   every tracked source file belongs to a scope
+ok   1 lane(s) declared
+FAIL lane 'js' runs vitest 5.0.1 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" in ., then `crapkit doctor`
+ok   lane 'js': runs vitest (named in package.json script "test")
+ok   lizard 1.24.0
+WARN scope 'src' has a lane but no [crapkit.scoped_tests] template - `crapkit test-scoped` exits 3 on its files, so whoever edits them is handed no command to run their tests; add src = "<test command>" under [crapkit.scoped_tests]
+doctor: 1 problem(s), 1 warning above
+```
+
+Run the line it prints. It names the package manager your lockfile shows (`pnpm add -D`,
+`yarn add -D`, `bun add --dev`) and the directory holding the lane's `package.json`, and
+it pins the provider to your vitest major, because unpinned npm resolves the newest
 provider against your older vitest and refuses the tree:
 
 ```
 npm i -D "@vitest/coverage-v8@<your vitest major>"
 ```
+
+Then doctor again. The FAIL is gone, and the scoped_tests WARN from step 1 stays:
+
+```
+$ crapkit doctor
+resources: up to 8 analysis worker(s) per pool, 8 shared slot(s); lane log limit 16777216 bytes per file
+ok   config keys all recognized
+ok   scope 'src': 1 file
+ok   every tracked source file belongs to a scope
+ok   1 lane(s) declared
+ok   lane 'js': runs vitest (named in package.json script "test")
+ok   lizard 1.24.0
+WARN scope 'src' has a lane but no [crapkit.scoped_tests] template - `crapkit test-scoped` exits 3 on its files, so whoever edits them is handed no command to run their tests; add src = "<test command>" under [crapkit.scoped_tests]
+doctor: no problems found, 1 warning above
+```
+
+A lane whose `node_modules` is missing, or holds no vitest, FAILs naming the install step
+instead (`run npm ci in .`): install the repo's dependencies first. Under Yarn
+Plug'n'Play (a `.pnp.cjs`) there is no `node_modules` to read, so doctor prints a note
+and checks nothing.
 
 | Question | Answer |
 |---|---|

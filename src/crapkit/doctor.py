@@ -1,11 +1,13 @@
 """`crapkit doctor` checks: does crapkit.toml still describe THIS repo? Pure."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 import os
 import re
 from pathlib import PurePath
-from typing import NamedTuple
+from types import MappingProxyType
+from typing import TYPE_CHECKING, NamedTuple
 
 from .coverage_format import lane_format
 from .lane_command import command_steps
@@ -14,6 +16,9 @@ from .toolchain import command_spells
 from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, scopes_with_tests
 
 from .config_contract import known_keys
+
+if TYPE_CHECKING:
+    from .scaffold import NpmPackage
 
 _KNOWN = known_keys()
 
@@ -1089,3 +1094,139 @@ def claude_code_floor_gap(where: str, answer: str) -> str | None:
             f"{CLAUDE_CODE_ARGS_FLOOR}, the first release that passes a hook's args, so each of "
             "the plugin's hooks starts a bare `crapkit`, which exits 2 with its usage on every "
             "edit. Update Claude Code (`claude update`), then restart its sessions.")
+
+
+# --- the vitest coverage provider ----------------------------------------------------
+#
+# vitest measures coverage through a separate package, its coverage provider,
+# and loads it from node_modules only when --coverage asks. A lane without one
+# runs init and doctor clean and dies on the first `crapkit coverage` with exit
+# 5 and vitest's MISSING DEPENDENCY. admin._node_install reads node_modules the
+# way Node resolves a package and starts no process; the decision is here, so
+# doctor's FAIL and init's note are the same sentence.
+
+VITEST_PROVIDERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")
+# What the vitest row reads out of node_modules: the runner, then each provider.
+VITEST_PACKAGES = ("vitest", *VITEST_PROVIDERS)
+
+
+class NodeInstall(NamedTuple):
+    """What a lane's node_modules hold, read at the lane's directory and each
+    one above it. `pnp` is a .pnp.cjs met on the way up, which ends the walk;
+    `node_modules` the directories read; `packages` each name wanted, found at
+    the nearest node_modules holding it; `lockfile` the lockfile nearest the
+    lane, None for none; `package_dir` the repo-relative directory of the
+    package.json nearest the lane, "." for the root; `unreadable` each
+    package.json that could not be read, with the reason, its package absent."""
+    pnp: bool
+    node_modules: tuple[str, ...]
+    packages: Mapping[str, NpmPackage]
+    lockfile: str | None
+    package_dir: str
+    unreadable: tuple[tuple[str, str], ...] = ()
+
+
+class PackageManager(NamedTuple):
+    """How the lines spell a dev-dependency install and the install step."""
+    add: str
+    install: str
+
+
+# The package manager a lockfile shows, by the lockfile's name, in the order a
+# directory holding two is read. A pnpm repo told to run `npm ci` gets an
+# error, not a fix, so the lines follow the lockfile.
+PACKAGE_MANAGERS = MappingProxyType({
+    "package-lock.json": PackageManager("npm i -D", "npm ci"),
+    "npm-shrinkwrap.json": PackageManager("npm i -D", "npm ci"),
+    "pnpm-lock.yaml": PackageManager("pnpm add -D", "pnpm install"),
+    "yarn.lock": PackageManager("yarn add -D", "yarn install"),
+    "bun.lock": PackageManager("bun add --dev", "bun install"),
+    "bun.lockb": PackageManager("bun add --dev", "bun install"),
+})
+# No lockfile: npm, and `npm ci` refuses to run without one.
+NO_LOCKFILE = PackageManager("npm i -D", "npm install")
+
+# A version as npm's semver reads it valid: an optional `v`, three numbers
+# without leading zeros, an optional prerelease and an optional build.
+_IDENTIFIER = r"(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)"
+_SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+                     rf"(?:-{_IDENTIFIER}(?:\.{_IDENTIFIER})*)?"
+                     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
+
+
+def peer_key(version) -> str | None:
+    """The part of a version a provider has to match: the major, or major.minor
+    below 1.0, the way npm's caret reads 0.x. None when it does not parse."""
+    match = _SEMVER.fullmatch(version.strip()) if isinstance(version, str) else None
+    if match is None:
+        return None
+    major, minor = match.group(1), match.group(2)
+    return f"0.{minor}" if major == "0" else major
+
+
+_NO_PROVIDER = (
+    "lane {name!r} runs {runs} and no coverage provider is installed, so `{crapkit} coverage` "
+    'will exit 5 (MISSING DEPENDENCY) - run {add} "{spec}" in {where}, then `{crapkit} doctor`'
+)
+_NO_VITEST = (
+    "lane {name!r} runs vitest and no node_modules at or above {lane_dir} holds it, so "
+    "`{crapkit} coverage` will exit 5 - run {install} in {where}, then `{crapkit} doctor`"
+)
+_PNP = (
+    "lane {name!r} runs vitest under Yarn Plug'n'Play (a .pnp.cjs at or above {lane_dir}), "
+    "which keeps no node_modules for doctor to read: coverage provider not checked"
+)
+_CHANGES_DIR = (
+    "lane {name!r} runs vitest after a cd, and doctor read node_modules from the lane's cwd "
+    "({lane_dir}), not the directory the command enters: coverage provider not checked there"
+)
+_UNREADABLE_PROVIDER = "{path}: {reason}; doctor counts that package as not installed for lane {name!r}"
+
+
+def provider_findings(lane, toolchain: str | None, install: NodeInstall, changes_dir: bool, *,
+                      crapkit: str = "crapkit") -> tuple[Finding, ...]:
+    """What doctor says about a lane's coverage provider. `toolchain` is the
+    runner the lane spells, None when it spells none: only a spelled vitest is
+    checked, never one devDependencies alone name. A FAIL when node_modules
+    holds no vitest or no provider; one note instead, and never a FAIL, under
+    Plug'n'Play and when the command changes directory first, since
+    node_modules was read from the lane's cwd. `crapkit` is how the lines
+    spell crapkit."""
+    if toolchain != "vitest":
+        return ()
+    words = {"name": lane.name, "lane_dir": lane.cwd or ".", "crapkit": crapkit}
+    if install.pnp:
+        return (Finding("note", _PNP.format(**words)),)
+    found = _unreadable_providers(install, lane.name) + _vitest_gaps(install, words)
+    if found and changes_dir:
+        return (Finding("note", _CHANGES_DIR.format(**words)),)
+    return found
+
+
+def _unreadable_providers(install: NodeInstall, name: str) -> tuple[Finding, ...]:
+    return tuple(Finding("WARN", _UNREADABLE_PROVIDER.format(path=path, reason=reason, name=name))
+                 for path, reason in install.unreadable)
+
+
+def _vitest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
+    """The install-step FAIL when no vitest resolves, the provider FAIL when
+    vitest does and no provider does, else nothing."""
+    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
+    vitest = install.packages.get("vitest")
+    if vitest is None:
+        return (Finding("FAIL", _NO_VITEST.format(install=manager.install, where=install.package_dir,
+                                                  **words)),)
+    if any(provider in install.packages for provider in VITEST_PROVIDERS):
+        return ()
+    runs, spec = _pinned(vitest.version)
+    return (Finding("FAIL", _NO_PROVIDER.format(runs=runs, add=manager.add, spec=spec,
+                                                where=install.package_dir, **words)),)
+
+
+def _pinned(version: str | None) -> tuple[str, str]:
+    """(the runner as the line names it, the provider spec to install): pinned
+    to vitest's peer key when its version parses, both bare when it does not."""
+    key = peer_key(version)
+    if key is None:
+        return "vitest", VITEST_PROVIDERS[0]
+    return f"vitest {version.strip()}", f"{VITEST_PROVIDERS[0]}@{key}"

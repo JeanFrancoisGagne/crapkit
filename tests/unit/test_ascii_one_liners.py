@@ -92,3 +92,67 @@ def test_each_shape_of_doctors_runner_line_is_ascii(command, found, line):
 
     assert _runner_line(lane, found).text == line
     assert line.isascii()
+
+
+# --- the vitest coverage provider's lines (mission-9-03), one test per line ------------
+
+def _vitest_lane() -> Lane:
+    return Lane(name="js", command="npx vitest run --coverage", artifact="x.json", parser="istanbul",
+                scopes=("s",), cwd="web")
+
+
+def _node(*names: str, pnp: bool = False, unreadable=()):
+    from types import MappingProxyType
+
+    from crapkit.doctor import NodeInstall
+    from crapkit.scaffold import npm_package
+
+    packages = MappingProxyType({name: npm_package({"version": "5.0.1"}) for name in names})
+    return NodeInstall(pnp, ("node_modules",), packages, "package-lock.json", "web", tuple(unreadable))
+
+
+def _only(install, changes_dir: bool = False) -> str:
+    from crapkit.doctor import provider_findings
+
+    (finding,) = [f for f in provider_findings(_vitest_lane(), "vitest", install, changes_dir)
+                  if f.level != "WARN"]
+    return finding.text
+
+
+def test_the_provider_fail_is_ascii():
+    line = _only(_node("vitest"))
+
+    assert 'run npm i -D "@vitest/coverage-v8@5" in web' in line
+    assert line.isascii()
+
+
+def test_the_install_step_fail_is_ascii():
+    line = _only(_node())
+
+    assert "no node_modules at or above web holds it" in line
+    assert line.isascii()
+
+
+def test_the_plug_n_play_note_is_ascii():
+    line = _only(_node(pnp=True))
+
+    assert "Plug'n'Play" in line
+    assert line.isascii()
+
+
+def test_the_cd_note_is_ascii():
+    line = _only(_node("vitest"), changes_dir=True)
+
+    assert "doctor read node_modules from the lane's cwd" in line
+    assert line.isascii()
+
+
+def test_the_unreadable_provider_warn_is_ascii():
+    from crapkit.doctor import provider_findings
+
+    unread = ("web/node_modules/@vitest/coverage-v8/package.json", "it is not UTF-8 (byte ff at offset 0)")
+    (warn,) = [f for f in provider_findings(_vitest_lane(), "vitest", _node("vitest", unreadable=(unread,)),
+                                            False) if f.level == "WARN"]
+
+    assert warn.text.startswith("web/node_modules/@vitest/coverage-v8/package.json: it is not UTF-8")
+    assert warn.text.isascii()

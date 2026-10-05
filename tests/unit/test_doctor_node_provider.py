@@ -1,0 +1,567 @@
+"""doctor FAILs a vitest lane whose node_modules holds no coverage provider.
+
+vitest loads its coverage provider (@vitest/coverage-v8 or
+@vitest/coverage-istanbul) from node_modules only when --coverage asks, so a
+lane without one passed init and doctor and died on the first `crapkit
+coverage` with exit 5 and vitest's MISSING DEPENDENCY. doctor now reads
+node_modules the way Node resolves a package, starts no process, and FAILs the
+lane with the install line pinned to the repo's vitest major. A lane whose
+node_modules is missing, or holds no vitest, FAILs naming the install step.
+init prints the same sentences as notes.
+
+The decision is `doctor.provider_findings`, pure; `admin._node_install` reads
+the files; `admin._FIRST_RUN_PROBES` holds the vitest row both commands run.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
+
+import pytest
+
+from cli_inproc_repo import repo, template_repo  # noqa: F401
+from path_spellings import link_directory
+
+from crapkit import procs
+from crapkit.cli import admin, main
+from crapkit.config import Lane
+from crapkit.doctor import (NO_LOCKFILE, PACKAGE_MANAGERS, VITEST_PACKAGES, VITEST_PROVIDERS, Finding,
+                            NodeInstall, provider_findings)
+from crapkit.invocation import _self
+from crapkit.scaffold import npm_package
+
+V8, ISTANBUL = VITEST_PROVIDERS
+
+
+def _lane(name: str = "js", command: str = "npx vitest run --coverage", cwd: str = "") -> Lane:
+    return Lane(name=name, command=command, artifact=f".crapkit/cov/{name}.json", parser="istanbul",
+                scopes=("src",), cwd=cwd)
+
+
+def _package(name: str, version: str | None) -> object:
+    return npm_package({"name": name, **({} if version is None else {"version": version})})
+
+
+def _install(*names: str, version: str | None = "5.0.1", modules=("node_modules",), pnp: bool = False,
+             lockfile: str | None = "package-lock.json", package_dir: str = ".",
+             unreadable=()) -> NodeInstall:
+    """A NodeInstall holding each of `names` at `version`."""
+    packages = MappingProxyType({name: _package(name, version) for name in names})
+    return NodeInstall(pnp, tuple(modules), packages, lockfile, package_dir, tuple(unreadable))
+
+
+PROVIDER_FAIL = ('lane \'js\' runs vitest 5.0.1 and no coverage provider is installed, so `crapkit '
+                 'coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" in '
+                 'web, then `crapkit doctor`')
+INSTALL_FAIL = ("lane 'js' runs vitest and no node_modules at or above web holds it, so `crapkit "
+                "coverage` will exit 5 - run npm ci in web, then `crapkit doctor`")
+
+
+# --- provider_findings: one row per variation -------------------------------------
+
+@pytest.mark.parametrize("install, levels", [
+    (_install("vitest", V8), []),
+    (_install("vitest", ISTANBUL), []),
+    (_install("vitest"), ["FAIL"]),
+    (_install(modules=()), ["FAIL"]),
+    (_install(), ["FAIL"]),
+    (_install(modules=(), pnp=True), ["note"]),
+    (_install("vitest", pnp=True), ["note"]),
+], ids=["v8", "istanbul", "no-provider", "no-node-modules", "no-vitest", "pnp", "pnp-with-vitest"])
+def test_each_install_gets_its_findings(install, levels):
+    assert [f.level for f in provider_findings(_lane(), "vitest", install, False)] == levels
+
+
+def test_no_provider_is_one_fail_quoting_the_install_line_at_the_vitest_major():
+    (finding,) = provider_findings(_lane(), "vitest", _install("vitest", package_dir="web"), False)
+
+    assert finding == Finding("FAIL", PROVIDER_FAIL)
+
+
+@pytest.mark.parametrize("install", [_install(modules=(), package_dir="web"), _install(package_dir="web")],
+                         ids=["no-node-modules", "no-vitest"])
+def test_a_missing_vitest_is_the_install_step_fail_and_no_provider_line(install):
+    lane = _lane(cwd="web")
+
+    (finding,) = provider_findings(lane, "vitest", install, False)
+
+    assert finding == Finding("FAIL", INSTALL_FAIL)
+    assert "provider" not in finding.text
+
+
+def test_the_install_step_fail_names_the_root_lane_dir_as_a_dot():
+    (finding,) = provider_findings(_lane(), "vitest", _install(modules=()), False)
+
+    assert "no node_modules at or above . holds it" in finding.text
+    assert "run npm ci in ., then" in finding.text
+
+
+def test_plug_n_play_is_one_note_and_no_alarm():
+    (finding,) = provider_findings(_lane(), "vitest", _install(modules=(), pnp=True), False)
+
+    assert finding.level == "note"
+    assert ".pnp.cjs" in finding.text and "\n" not in finding.text
+
+
+@pytest.mark.parametrize("toolchain", [None, "jest", "pytest"])
+def test_a_lane_that_spells_no_vitest_gets_no_finding(toolchain):
+    """devDependencies alone name no runner here: the table hands such a lane
+    no toolchain, and nothing is said about its provider."""
+    assert provider_findings(_lane(command="make cov"), toolchain, _install(modules=()), False) == ()
+
+
+@pytest.mark.parametrize("install", [_install("vitest"), _install(modules=()), _install(),
+                                     _install("vitest", unreadable=(("node_modules/x", "bad"),))],
+                         ids=["no-provider", "no-node-modules", "no-vitest", "unreadable"])
+def test_a_command_that_changes_directory_first_gets_one_note_and_no_fail(install):
+    lane = _lane(command="cd web && npx vitest run --coverage")
+
+    (finding,) = provider_findings(lane, "vitest", install, True)
+
+    assert finding.level == "note"
+    assert "doctor read node_modules from the lane's cwd" in finding.text
+    assert "\n" not in finding.text
+
+
+def test_a_changed_directory_over_a_healthy_install_says_nothing():
+    assert provider_findings(_lane(), "vitest", _install("vitest", V8), True) == ()
+
+
+@pytest.mark.parametrize("version", [None, "latest", "", "5", "workspace:*"])
+def test_a_vitest_version_that_does_not_parse_still_fails_and_drops_the_pin(version):
+    (finding,) = provider_findings(_lane(), "vitest", _install("vitest", version=version), False)
+
+    assert finding.level == "FAIL"
+    assert finding.text.startswith("lane 'js' runs vitest and no coverage provider is installed")
+    assert 'run npm i -D "@vitest/coverage-v8" in .' in finding.text
+
+
+def test_a_vitest_below_one_pins_major_and_minor():
+    (finding,) = provider_findings(_lane(), "vitest", _install("vitest", version="0.34.6"), False)
+
+    assert 'npm i -D "@vitest/coverage-v8@0.34"' in finding.text
+
+
+@pytest.mark.parametrize("lockfile, add, install", [
+    ("package-lock.json", "npm i -D", "npm ci"),
+    (None, "npm i -D", "npm install"),
+    ("pnpm-lock.yaml", "pnpm add -D", "pnpm install"),
+    ("yarn.lock", "yarn add -D", "yarn install"),
+    ("bun.lock", "bun add --dev", "bun install"),
+    ("bun.lockb", "bun add --dev", "bun install"),
+])
+def test_the_lines_name_the_package_manager_the_lockfile_shows(lockfile, add, install):
+    (provider,) = provider_findings(_lane(), "vitest", _install("vitest", lockfile=lockfile), False)
+    (step,) = provider_findings(_lane(), "vitest", _install(lockfile=lockfile), False)
+
+    assert f'run {add} "@vitest/coverage-v8@5" in .' in provider.text
+    assert f"run {install} in ., then" in step.text
+    assert PACKAGE_MANAGERS.get(lockfile, NO_LOCKFILE) == (add, install)
+
+
+def test_an_unreadable_provider_is_one_warn_naming_the_file_and_counts_as_absent():
+    unread = ("node_modules/@vitest/coverage-v8/package.json", "it is not UTF-8")
+
+    found = provider_findings(_lane(), "vitest", _install("vitest", unreadable=(unread,)), False)
+
+    assert [f.level for f in found] == ["WARN", "FAIL"]
+    assert found[0].text.startswith("node_modules/@vitest/coverage-v8/package.json: it is not UTF-8")
+    assert "no coverage provider is installed" in found[1].text
+
+
+def test_the_lines_spell_crapkit_the_way_they_are_handed():
+    (finding,) = provider_findings(_lane(), "vitest", _install("vitest"), False, crapkit="python -m crapkit")
+
+    assert "`python -m crapkit coverage`" in finding.text and "`python -m crapkit doctor`" in finding.text
+
+
+# --- _node_install: real trees -------------------------------------------------------
+
+def _write_package(directory: Path, name: str, version: str = "5.0.1") -> Path:
+    path = directory / "node_modules" / name / "package.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"name": name, "version": version}), encoding="utf-8")
+    return path
+
+
+def test_the_provider_in_the_lane_directory_is_found(tmp_path):
+    _write_package(tmp_path, "vitest")
+    _write_package(tmp_path, V8)
+
+    install = admin._node_install(tmp_path, VITEST_PACKAGES, tmp_path)
+
+    assert sorted(install.packages) == ["@vitest/coverage-v8", "vitest"]
+    assert install.packages["vitest"].version == "5.0.1"
+    assert install.node_modules == ("node_modules",) and not install.pnp
+
+
+def test_a_provider_hoisted_to_the_repo_root_is_found_from_a_nested_lane(tmp_path):
+    web = tmp_path / "packages" / "web"
+    web.mkdir(parents=True)
+    (web / "package.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "pnpm-lock.yaml").write_text("", encoding="utf-8")
+    _write_package(tmp_path, "vitest")
+    _write_package(tmp_path, V8)
+
+    install = admin._node_install(web, VITEST_PACKAGES, tmp_path)
+
+    assert sorted(install.packages) == ["@vitest/coverage-v8", "vitest"]
+    assert install.package_dir == "packages/web"
+    assert install.lockfile == "pnpm-lock.yaml"
+
+
+def test_the_nearest_node_modules_holding_a_name_wins(tmp_path):
+    web = tmp_path / "web"
+    _write_package(tmp_path, "vitest", "4.1.0")
+    _write_package(web, "vitest", "5.0.1")
+
+    install = admin._node_install(web, VITEST_PACKAGES, tmp_path)
+
+    assert install.packages["vitest"].version == "5.0.1"
+    assert install.node_modules == ("web/node_modules", "node_modules")
+
+
+def _pnpm_layout(root: Path, link) -> None:
+    """node_modules/@vitest/coverage-v8 as pnpm lays it: a link into the store
+    under node_modules/.pnpm."""
+    _write_package(root, "vitest")
+    store = root / "node_modules" / ".pnpm" / "@vitest+coverage-v8@5.0.1" / "node_modules" / V8
+    store.mkdir(parents=True)
+    (store / "package.json").write_text(json.dumps({"name": V8, "version": "5.0.1"}), encoding="utf-8")
+    (root / "node_modules" / "@vitest").mkdir(exist_ok=True)
+    link(root / "node_modules" / V8, store)
+
+
+def test_a_pnpm_symlink_into_the_store_resolves(tmp_path):
+    def symlink(link: Path, target: Path) -> None:
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as exc:  # Windows without the symlink privilege
+            pytest.skip(f"this account cannot make a symlink: {exc}")
+
+    _pnpm_layout(tmp_path, symlink)
+
+    assert V8 in admin._node_install(tmp_path, VITEST_PACKAGES, tmp_path).packages
+
+
+def test_the_pnpm_layout_built_with_a_junction_resolves(tmp_path):
+    """A junction on Windows, which needs no privilege; a symlink elsewhere."""
+    _pnpm_layout(tmp_path, link_directory)
+
+    assert V8 in admin._node_install(tmp_path, VITEST_PACKAGES, tmp_path).packages
+
+
+def test_a_utf16_provider_package_json_is_one_warn_naming_it_and_the_provider_is_absent(tmp_path):
+    _write_package(tmp_path, "vitest")
+    path = _write_package(tmp_path, V8)
+    path.write_bytes("\ufeff{}".encode("utf-16-le"))
+
+    install = admin._node_install(tmp_path, VITEST_PACKAGES, tmp_path)
+    found = provider_findings(_lane(), "vitest", install, False)
+
+    assert V8 not in install.packages
+    (warn,) = [f for f in found if f.level == "WARN"]
+    assert warn.text.startswith("node_modules/@vitest/coverage-v8/package.json: ")
+    assert [f.level for f in found] == ["WARN", "FAIL"]
+
+
+def test_an_unreadable_name_is_settled_where_it_was_met(tmp_path):
+    """The nearest copy decides, as Node's resolution would load it: a copy
+    further up is not read in its place."""
+    web = tmp_path / "web"
+    _write_package(web, V8).write_bytes(b"not json")
+    _write_package(tmp_path, V8)
+
+    install = admin._node_install(web, VITEST_PACKAGES, tmp_path)
+
+    assert V8 not in install.packages
+    assert [path for path, _ in install.unreadable] == ["web/node_modules/@vitest/coverage-v8/package.json"]
+
+
+def test_a_pnp_cjs_above_the_lane_stops_the_walk(tmp_path):
+    repo, web = tmp_path / "repo", tmp_path / "repo" / "web"
+    web.mkdir(parents=True)
+    (repo / ".pnp.cjs").write_text("", encoding="utf-8")
+    _write_package(tmp_path, "vitest")
+
+    install = admin._node_install(web, VITEST_PACKAGES, repo)
+
+    assert install.pnp is True
+    assert install.node_modules == () and dict(install.packages) == {}
+
+
+def test_no_package_json_and_no_lockfile_read_as_the_root_and_npm(tmp_path):
+    install = admin._node_install(tmp_path, VITEST_PACKAGES, tmp_path)
+
+    assert (install.package_dir, install.lockfile) == (".", None)
+
+
+def test_a_lane_directory_outside_the_root_reads_its_own_directory_only_for_the_lockfile(tmp_path):
+    outside, root = tmp_path / "elsewhere", tmp_path / "repo"
+    outside.mkdir()
+    root.mkdir()
+    (tmp_path / "yarn.lock").write_text("", encoding="utf-8")
+
+    assert admin._node_install(outside, VITEST_PACKAGES, root).lockfile is None
+
+
+# --- the cd note ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("command, changes", [
+    ("cd web && npx vitest run --coverage", True),
+    ("pushd web && npx vitest run --coverage", True),
+    ("npx vitest run --coverage", False),
+    ("npm run build && npx vitest run --coverage", False),
+    ("npx vitest run --coverage && cd ..", False),
+])
+def test_a_cd_ahead_of_the_last_segment_changes_directory(command, changes):
+    assert admin._changes_dir(command) is changes
+
+
+# --- which lanes reach the check: real package.json files ---------------------------------
+#
+# vitest counts as spelled in the command, in the stem of a script node runs, or in the
+# package.json script `npm run X`, `pnpm X` or `yarn X` runs, three scripts deep.
+
+SCRIPTS = {
+    "test": "vitest run",
+    "cov": "npm run unit",
+    "unit": "vitest run --coverage",
+    "a": "npm run b", "b": "npm run c", "c": "npm run d", "d": "vitest run --coverage",
+    "plain": "node build.js",
+}
+
+
+def _vitest_without_provider(root: Path, package: dict) -> admin.PackageMap:
+    """`root` with a package.json holding `package`, read through the one
+    reader, and a node_modules holding vitest and no provider."""
+    (root / "package.json").write_text(json.dumps(package), encoding="utf-8")
+    _write_package(root, "vitest")
+    return admin.PackageMap({"": admin._read_package(root / "package.json", "it")}, {})
+
+
+@pytest.mark.parametrize("command", [
+    "pnpm test -- --coverage",
+    "yarn test --coverage",
+    "npm run cov",
+    "node scripts/run-vitest.mjs",
+    "npm run test -- --coverage",
+], ids=["pnpm-test", "yarn-test", "two-hops", "script-stem", "init-quickstart"])
+def test_a_lane_that_spells_vitest_gets_the_provider_fail(tmp_path, command):
+    packages = _vitest_without_provider(tmp_path, {"scripts": SCRIPTS})
+
+    findings = admin._doctor_lane_probes(tmp_path, [_lane(command=command)], packages)
+
+    assert [f.level for f in findings] == ["FAIL"]
+    assert findings[0].text.startswith("lane 'js' runs vitest 5.0.1 and no coverage provider is installed")
+
+
+@pytest.mark.parametrize("command, package", [
+    ("npm run a", {"scripts": SCRIPTS}),
+    ("make cov", {"scripts": SCRIPTS}),
+    ("npm run plain", {"scripts": SCRIPTS, "devDependencies": {"vitest": "5.0.1"}}),
+], ids=["four-hops", "make", "devDependencies-only"])
+def test_a_lane_that_spells_no_vitest_gets_no_node_finding(tmp_path, command, package):
+    packages = _vitest_without_provider(tmp_path, package)
+
+    assert admin._doctor_lane_probes(tmp_path, [_lane(command=command)], packages) == []
+
+
+def test_three_script_hops_still_reach_vitest(tmp_path):
+    scripts = {"a": "npm run b", "b": "npm run c", "c": "vitest run --coverage"}
+    packages = _vitest_without_provider(tmp_path, {"scripts": scripts})
+
+    assert [f.level for f in admin._doctor_lane_probes(tmp_path, [_lane(command="npm run a")], packages)] \
+        == ["FAIL"]
+
+
+def test_two_vitest_lanes_over_one_node_modules_fail_once_each(tmp_path):
+    packages = _vitest_without_provider(tmp_path, {"scripts": SCRIPTS})
+    lanes = [_lane("unit", "npx vitest run --coverage"), _lane("ui", "npm run test -- --coverage")]
+
+    findings = admin._doctor_lane_probes(tmp_path, lanes, packages)
+
+    assert [(f.level, f.text.split(" runs ")[0]) for f in findings] == [
+        ("FAIL", "lane 'unit'"), ("FAIL", "lane 'ui'")]
+
+
+def test_a_vitest_lane_never_reaches_the_pytest_note(tmp_path, monkeypatch):
+    def boom(spec, lane):
+        raise AssertionError("a vitest lane has no python to probe")
+
+    monkeypatch.setattr(admin, "_lane_first_run_note", boom)
+
+    assert [f.level for f in admin._doctor_lane_probes(tmp_path, [_lane()])] == ["FAIL"]
+
+
+def test_the_lines_spell_crapkit_by_the_self_rule(tmp_path):
+    (finding,) = admin._doctor_lane_probes(tmp_path, [_lane()])
+
+    assert f"`{_self()} coverage` will exit 5" in finding.text
+    assert finding.text.endswith(f"then `{_self()} doctor`")
+
+
+# --- init prints the same sentences as notes -------------------------------------------
+
+def test_init_prints_each_finding_as_a_note(tmp_path, capsys):
+    packages = _vitest_without_provider(tmp_path, {"scripts": SCRIPTS})
+    lane = _lane(command="npm run test -- --coverage")
+
+    admin._warn_first_run(tmp_path, (lane,), packages)
+    (finding,) = admin._doctor_lane_probes(tmp_path, [lane], packages)
+
+    assert capsys.readouterr().err.splitlines() == [f"note: {finding.text}"]
+
+
+def test_init_stays_quiet_once_the_provider_is_installed(tmp_path, capsys):
+    packages = _vitest_without_provider(tmp_path, {"scripts": SCRIPTS})
+    _write_package(tmp_path, V8)
+
+    admin._warn_first_run(tmp_path, (_lane(),), packages)
+
+    assert capsys.readouterr().err == ""
+
+
+# --- no spawn ----------------------------------------------------------------------------
+
+FIXTURES = {
+    "no-provider": lambda root: _write_package(root, "vitest"),
+    "provider": lambda root: (_write_package(root, "vitest"), _write_package(root, V8)),
+    "no-node-modules": lambda root: None,
+    "no-vitest": lambda root: (root / "node_modules").mkdir(),
+    "pnp": lambda root: (root / ".pnp.cjs").write_text("", encoding="utf-8"),
+    "pnpm": lambda root: _pnpm_layout(root, link_directory),
+    "unreadable": lambda root: (_write_package(root, "vitest"), _write_package(root, V8).write_bytes(b"\xff")),
+}
+
+
+@pytest.mark.parametrize("fixture", FIXTURES)
+@pytest.mark.parametrize("command", ["npx vitest run --coverage", "cd web && npx vitest run --coverage"])
+def test_the_node_probe_starts_no_process(tmp_path, monkeypatch, capsys, fixture, command):
+    def refuse(*args, **kwargs):
+        raise AssertionError("the node probe must start no process")
+
+    monkeypatch.setattr(procs, "run_bounded", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    FIXTURES[fixture](tmp_path)
+
+    admin._doctor_lane_probes(tmp_path, [_lane(command=command)])
+    admin._warn_first_run(tmp_path, (_lane(command=command),))
+    capsys.readouterr()
+
+
+# --- doctor's exit, --json and the notes it keeps to its text -----------------------------
+
+def _vitest_repo(repo: Path, command: str) -> Path:
+    """The in-process repo with one lane running `command`."""
+    text = (repo / "crapkit.toml").read_text(encoding="utf-8")
+    (repo / "crapkit.toml").write_text(text.replace('command = "python -c pass"', f'command = "{command}"', 1),
+                                       encoding="utf-8")
+    return repo
+
+
+@pytest.fixture
+def healthy_lanes(monkeypatch):
+    """Every lane passes the checks that run before the probes: the runner
+    words these lanes name need not be on this machine's PATH."""
+    monkeypatch.setattr(admin, "_lane_problems_of", lambda root, lane: [])
+
+
+def _doctor(repo: Path, capsys, *flags: str) -> tuple[int, str]:
+    code = main(["doctor", *flags, "--repo", str(repo)])
+    return code, capsys.readouterr().out
+
+
+def test_doctor_exits_1_on_the_provider_fail_and_json_carries_it_in_problems(repo, capsys, healthy_lanes):
+    _vitest_repo(repo, "npx vitest run --coverage")
+    _write_package(repo, "vitest")
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert code == 1 and json_code == 1
+    provider = [line for line in payload["problems"] if "no coverage provider is installed" in line]
+    assert provider and f"FAIL {provider[0]}" in text.splitlines()
+
+
+def test_doctor_exits_1_on_the_install_step_fail(repo, capsys, healthy_lanes):
+    _vitest_repo(repo, "npx vitest run --coverage")
+
+    code, report = _doctor(repo, capsys, "--json")
+
+    assert code == 1
+    assert any("no node_modules at or above . holds it" in line for line in json.loads(report)["problems"])
+
+
+@pytest.mark.parametrize("command, setup", [
+    ("npx vitest run --coverage", lambda repo: (repo / ".pnp.cjs").write_text("", encoding="utf-8")),
+    ("cd src && npx vitest run --coverage", lambda repo: None),
+], ids=["pnp", "cd"])
+def test_the_pnp_and_cd_notes_print_in_the_text_and_reach_no_json_list(repo, capsys, healthy_lanes,
+                                                                         command, setup):
+    _vitest_repo(repo, command)
+    setup(repo)
+
+    code, text = _doctor(repo, capsys)
+    _, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert code == 0, text
+    assert [line for line in text.splitlines() if line.startswith("note lane 'unit' runs vitest")], text
+    assert [line for line in payload["problems"] + payload["warnings"] if "node_modules" in line] == []
+
+
+def test_the_provider_installed_doctor_has_no_node_line(repo, capsys, healthy_lanes):
+    _vitest_repo(repo, "npx vitest run --coverage")
+    _write_package(repo, "vitest")
+    _write_package(repo, V8)
+
+    code, text = _doctor(repo, capsys)
+
+    assert code == 0, text
+    assert "node_modules" not in text and "coverage provider" not in text
+
+
+def test_doctor_reads_no_node_package_for_a_lane_spelling_no_vitest(repo, capsys, healthy_lanes, monkeypatch):
+    """The ui lane keeps `python -c pass`, the unit lane spells nothing either:
+    neither reads node_modules."""
+    calls = []
+    monkeypatch.setattr(admin, "_node_install", lambda *args: calls.append(args))
+
+    _doctor(repo, capsys)
+
+    assert calls == []
+
+
+def test_the_unreadable_provider_warn_reaches_json_warnings(repo, capsys, healthy_lanes):
+    _vitest_repo(repo, "npx vitest run --coverage")
+    _write_package(repo, "vitest")
+    _write_package(repo, V8).write_bytes("\ufeff{}".encode("utf-16-le"))
+
+    _, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert [line for line in payload["warnings"]
+            if line.startswith("node_modules/@vitest/coverage-v8/package.json: ")]
+    assert [line for line in payload["problems"] if "no coverage provider is installed" in line]
+
+
+def test_the_doctor_payload_gains_no_key(repo, capsys, healthy_lanes):
+    _, before = _doctor(repo, capsys, "--json")
+    _vitest_repo(repo, "npx vitest run --coverage")
+    _, after = _doctor(repo, capsys, "--json")
+
+    assert sorted(json.loads(after)) == sorted(json.loads(before))
+
+
+def test_a_namespace_lane_reads_like_a_config_lane(tmp_path):
+    """init hands the first-run probe the lanes it wrote; their cwd and
+    command are all the vitest row reads."""
+    lane = SimpleNamespace(name="js", command="npx vitest run", cwd="", env=())
+
+    (finding,) = admin._vitest_findings(tmp_path, lane)
+
+    assert finding.level == "FAIL" and "no node_modules at or above ." in finding.text
