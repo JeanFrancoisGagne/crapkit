@@ -8,8 +8,6 @@ are built with gate-group-06's case builder (tests/unit/test_gate_cases.py).
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from test_gate_cases import NAME, PATH, changed, claimed, fn, judged, unread
@@ -20,7 +18,8 @@ from crapkit.cli.scoring import (GATE_VERDICT_EXITS, _gate_breaches, _gate_chang
                                  gate_block, gate_exit, gate_unread_files)
 from crapkit.errors import UNREAD_NAME_REASON, UnreadableNameError
 from crapkit.keys import MarkIndex
-from crapkit.mcp_server import TOOLS, _verdict_answer
+from crapkit.mcp_server import TOOLS, build_argv
+from crapkit.payload import read_outcome
 from crapkit.ratchet import RatchetEntry
 from crapkit.score import ScoredRow
 
@@ -142,8 +141,13 @@ def _check_gate() -> dict:
 
 
 def test_check_gate_answers_every_exit_rescore_gate_maps_a_finding_to():
+    """check_gate's verdict exits are the payload reader's row for its argv,
+    which reads them from scoring.GATE_VERDICT_EXITS."""
+    argv = build_argv(_check_gate(), {"path": PATH}, "R")
+    verdicts = [code for code in range(10) if not read_outcome(argv, '{"gate": {}}', code).failed]
+
     assert GATE_VERDICT_EXITS == (3, 6)
-    assert _check_gate()["verdict_exits"] == GATE_VERDICT_EXITS
+    assert verdicts == [0, *GATE_VERDICT_EXITS]
 
 
 @pytest.mark.parametrize(("code", "stdout", "verdict"), [
@@ -154,9 +158,9 @@ def test_check_gate_answers_every_exit_rescore_gate_maps_a_finding_to():
     (1, '{"gate": {"ok": false}}', False),
 ], ids=["3-gate-payload", "6-gate-payload", "3-error-object", "3-no-stdout", "1-not-declared"])
 def test_an_exit_check_gate_declares_is_a_verdict_only_with_its_payload(code, stdout, verdict):
-    proc = SimpleNamespace(returncode=code, stdout=stdout)
+    argv = build_argv(_check_gate(), {"path": PATH}, "R")
 
-    assert _verdict_answer(_check_gate(), proc) is verdict
+    assert read_outcome(argv, stdout, code).failed is not verdict
 
 
 def test_check_gates_description_is_the_081_text():

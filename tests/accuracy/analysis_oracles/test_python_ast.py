@@ -117,10 +117,11 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # met at 3,839, and 3,840 once the analysis pool started its workers under
 # PYTHONSAFEPATH (gate-group-17). 090/integration then reached 3,810 once the
 # runner refusals and hints read the spelled runner (m1-foundations-09), and
-# the second sync met at 3,846.
+# the second sync met at 3,846. On 090/m5-comment-fixture it reached 3,851
+# once crapkit.payload read every command's outcome (m5-comment-fixture-01).
 # A src change that adds or drops a def moves it on purpose: recount with
 # py_ast_oracle.functions and change it in the same commit.
-SRC_DEFS = 3846
+SRC_DEFS = 3851
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

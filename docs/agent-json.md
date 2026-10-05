@@ -1666,9 +1666,25 @@ names the first file and counts the rest; `unread_files` lists every one:
 {"error": {"exit": 3, "kind": "config", "message": "src/caf\\xe9.py (and 1 more) is in scope 'src', but git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; a file a scope takes is refused, not left out, so no gate passes it unread: rename it (git mv) to a UTF-8 name", "unread_files": [{"dirty": false, "path": "src/caf\\xe9.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}, {"dirty": true, "path": "src/o\\x92brien.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}]}, "schema": 1}
 ```
 
-Verdict exits are not errors: `verify`'s 6 to 9 and `rescore --gate`'s 6
+Verdict exits are not errors: `verify`'s 3 and 6 to 9 and `rescore --gate`'s 3 and 6
 print their own payloads, with the verdict inside. Without `--json`, stdout stays empty
 on an error.
+
+To tell a failure from a verdict, hand the argv, stdout and exit code to
+`crapkit.payload.read_outcome` ([public API](public-api.md#crapkitpayloadread_outcome)).
+It answers an `Outcome` whose `failed` is the answer the MCP server gives too: true for
+an error object, and for a nonzero exit that is not one of the command's verdict exits
+carrying its payload. The argv is the words after `crapkit`:
+
+| argv | stdout | exit | Outcome |
+|---|---|---|---|
+| `rescore --gate --json -- src/a.py` | `{"gate": {"ok": false, ...}, "schema": 1}` | 6 | `kind="payload"`, `failed=False` |
+| `brief --json -- src/a.py f` | `{"error": {"exit": 1, "kind": "state", ...}, "schema": 1}` | 1 | `kind="error"`, `failed=True` |
+| `runs list` | `run   1 @ 2ffd9efede7 ... inventory ...` | 0 | `kind="prose"`, `failed=False` |
+| `worklist` | empty, the refusal on stderr | 1 | `kind="nothing"`, `failed=True` |
+
+`doctor --json` with `problems` exits 1 with `kind="payload"` and `failed=True`: a
+`FAIL` finding stays a failure, as the `check_config` tool reports it.
 
 Text copied out of git's history is never an error. `explain --history --json` and the
 `get_function_history` tool list each commit that touched the function as `commits[]`,
