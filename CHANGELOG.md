@@ -47,6 +47,7 @@
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->
+- New key `[crapkit.step_coverage]`: a per-scope coverage template for `crapkit step-coverage`, an advanced mode that stays off unless you write it. [Configuration](docs/configuration.md#advanced-per-step-coverage)
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->

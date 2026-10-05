@@ -25,7 +25,7 @@ Four tables hold them: `[crapkit]`, `[[scope]]`, `[[lane]]`, `[exclude]`.
 ```
 $ crapkit doctor
 resources: up to 8 analysis worker(s) per pool, 8 shared slot(s); lane log limit 16777216 bytes per file
-FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, churn_window_months, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, target, tighten_max_jump, worklist_floor, worklist_top
+FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, churn_window_months, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, step_coverage, target, tighten_max_jump, worklist_floor, worklist_top
 doctor: 1 problem(s)
 ```
 
@@ -206,6 +206,7 @@ says how.
 | `ratchet_file` | string | `"crapkit-ratchet.tsv"` | The committed marks file, repo-relative. `\` separates directories on every OS and a leading `./` is dropped, so `gates\ratchet.tsv` written on Windows and `./gates/ratchet.tsv` both open `gates/ratchet.tsv` on Linux. |
 | `alert_command` | string | `""` | A shell command that receives a digest or override body on **stdin**, as UTF-8 with LF line ends on every OS. `digest --alert` uses it, and an override refuses to grant without it. Never interpolated into the shell string. It runs under sh, and under cmd.exe on Windows, which has no `cat`. To append each alert to a log: `alert_command = "cat >> .crapkit/alerts.log"` under sh, `alert_command = 'findstr "^" >> .crapkit/alerts.log'` on Windows. When it exits non-zero, an override grants nothing, `digest --alert` exits 5 after printing the digest, and each refusal quotes the last 300 characters the command printed as plain text, with escape codes removed and line ends read as LF. It quotes stderr when stderr holds text once the escape codes are gone, else stdout. |
 | `scoped_tests` | table | none | Written as its own table, `[crapkit.scoped_tests]`, mapping scope name to a command template. `test-scoped` fills `{files}` with the quoted file list; a template with no `{files}` runs as written, which is how a scope runs its whole suite when its tests live outside its own `paths`. `init` picks the form per scope from the tracked files: `{files}` only where the scope's own paths hold a test file; the whole-suite form otherwise, naming the repo's test directory unless pytest's `testpaths` already collects it; `npm run test -w <dir>` for an npm workspace with a test script; and the runner's related-tests mode (`npx vitest related --run {files}`, `npx jest --findRelatedTests {files}`) for a root JavaScript scope, keyed by what package.json names. One comment line above each entry says which form it chose. It is also step 4 of the burn-down loop and `brief`'s `commands.scoped_tests`, so **doctor warns** about a scope a lane measures with no template behind it (`null` there leaves a session with nothing to run between the gate and verify) and **doctor fails** a `{files}` template on a scope that holds no test file, since that template hands the runner a source path and collects nothing. |
+| `step_coverage` | table | none | Written as its own table, `[crapkit.step_coverage]`, mapping scope name to a coverage command template for `crapkit step-coverage`. **Off unless written**: `init` never writes it and doctor never asks for it. See [per-step coverage](#advanced-per-step-coverage). |
 | `notes` | array of string | `[]` | House rules for this repo, in the config rather than in a file an agent has to find. `brief` carries them into the packet as `notes`, repo-wide lines first, then the scope's own. crapkit never parses them. |
 | `mutation_command` | string | `""` | The suite run once per mutant. A nonzero exit means the mutant was killed, except exit 5, pytest's code for a run that collected no test: no test judged that mutant, so it gets **no verdict**. Its progress line says `no verdict: the suite ran no test (exit 5), counted killed`: it still counts as killed, as it did in 0.8.0, and the summary names how many of the killed ran no test; `--json` counts it as `no_verdict`, a count inside `killed`. The command is also run **once against the unmutated tree** before the first mutant and must exit 0 there: without that baseline a command that cannot start here killed every mutant and scored 100%. `mutate` refuses to run without it. Shell and PowerShell files in the diff are skipped and named on stderr: `<` and `>` are redirections in both, so their mutants would be noise. So is every file outside the scored corpus (a test file, an excluded path, a file over `max_file_bytes`, a file no scope claims): `mutate` never mutates a test, and a diff with nothing left says `nothing to mutate` at exit 0 without running the command. |
 | `mutation_timeout_seconds` | int >= 1 | `300` | Per-mutant timeout. Expiry counts as killed and is reported apart: the progress line says `timed out, counted killed`, the summary says how many of the killed timed out, and `--json` counts them as `timed_out`, a count inside `killed`. The kill takes the suite's whole process tree, so a looping mutant does not outlive the run that gave up on it. At the default cap of 100 mutants this bounds one `mutate` run at over 8 hours, so lower it for a slow suite. |
@@ -760,3 +761,45 @@ env = { NODE_OPTIONS = "--max-old-space-size=4096" }
 globs = ["**/node_modules/**", "**/dist/**", "**/*.generated.ts"]
 max_file_bytes = 400000
 ```
+
+## Advanced: per-step coverage
+
+`[crapkit.step_coverage]` maps a scope name to one command template that runs
+that scope's tests with coverage on. `crapkit step-coverage` runs it to score
+the functions a step changed before `verify` does. The mode is off unless you
+write the table: `init` never writes it, live or commented, a new or upgraded
+config has none, and doctor raises no WARN for a scope without one.
+
+The template must write the artifact of the first `[[lane]]` that claims the
+scope, at that lane's `artifact` path and in that lane's `parser` format.
+crapkit reads it with that lane's parser, `cwd`, `path_prefix` and `env`, so a
+scope no lane claims cannot use the mode. `{files}` is optional: written, it
+takes the step's changed files in that scope, each quoted, as in
+`scoped_tests`. Doctor fails a `{files}` template on a scope whose paths hold
+no test file, as it does for `scoped_tests`. A template with no `{files}` runs
+as written.
+
+A worked config for a coverage.py scope whose tests live under `tests/`:
+
+```toml
+[[scope]]
+name = "pkg"
+paths = ["pkg"]
+languages = ["python"]
+
+[[lane]]
+name = "py"
+command = "{python} -m pytest --cov --cov-branch --cov-report=json:.crapkit/cov/py.json --junitxml=.crapkit/cov/junit-py.xml"
+artifact = ".crapkit/cov/py.json"
+results_artifact = ".crapkit/cov/junit-py.xml"
+parser = "coveragepy"
+scopes = ["pkg"]
+
+[crapkit.step_coverage]
+pkg = "{python} -m pytest tests -q -p no:cacheprovider --cov --cov-branch --cov-report=json:.crapkit/cov/py.json"
+```
+
+The `py` lane is the first lane claiming `pkg`, so the template writes
+coverage.py JSON to `.crapkit/cov/py.json`, the lane's own artifact. It names
+no `{files}`, because `pkg/` holds no test file.
+

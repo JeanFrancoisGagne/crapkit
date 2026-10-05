@@ -18,8 +18,8 @@ doc: docs/agent-json.md:723-818 sha256=f3c853dac1dd5235be9e8037c1e865e14fc2028f4
 doc: docs/agent-json.md:820-855 sha256=430d45fb0828fae3e18ed80a19403d46e0b916533626241ebe8b54fe60a131de
 doc: docs/agent-json.md:1155-1164 sha256=78428986d595aaf5f91ee68b612ff29ba72ffeac5a13df6aa1ca350e8eccb12f
 doc: docs/configuration.md:202-202 sha256=34f7afec831b09edb7bd1c92940727005cd92d1d398e9a416999c6965598c567
-doc: docs/configuration.md:277-277 sha256=f4f4b349d64468b5ce2fe66c8f4f3b9a5fcaff4baaa2afc81c11cbfe38597e3c
-doc: docs/configuration.md:659-693 sha256=297f2f22ed9741e471e65a58d40b4ba244b8f61f20c14b43f8c38e8b34bad1b7
+doc: docs/configuration.md:278-278 sha256=f4f4b349d64468b5ce2fe66c8f4f3b9a5fcaff4baaa2afc81c11cbfe38597e3c
+doc: docs/configuration.md:660-694 sha256=297f2f22ed9741e471e65a58d40b4ba244b8f61f20c14b43f8c38e8b34bad1b7
 doc: docs/lanes.md:1659-1705 sha256=a3831d3fd0280427081bb8cb07e633fb55695f38d10c1982f44e0a3e816b9e83
 doc: docs/lanes.md:323-386 sha256=e361ccb46c5331552f8723a102f86973a04b54e746fada1ad566e9025fd8aa89
 """
