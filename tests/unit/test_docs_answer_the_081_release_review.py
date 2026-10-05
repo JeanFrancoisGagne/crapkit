@@ -334,9 +334,10 @@ def test_adding_a_language_edits_no_hook_file_and_the_contributor_guide_says_so(
             "`languages.LANGUAGE_EXTENSIONS`") in guide
     assert ("give it a `cc-only` row in the handbook's language table "
             "(`<table id=\"languages\">`) listing its suffixes") in guide
-    assert "add its display name to `DISPLAY` in `tests/unit/test_polyglot_constants.py`" in guide
+    assert "`tests/unit/test_language_docs_contract.py` holds each of those lists and counts" in guide
     assert "def test_the_handbook_table_carries_a_row_for_every_supported_language" in polyglot
-    assert "def test_every_supported_language_has_a_display_name" in polyglot
+    assert "def test_the_readme_lists_exactly_the_mapped_languages" in _doc(
+        "tests/unit/test_language_docs_contract.py")
 
 
 # --- the version-gap line claude-hook prints (docs[7]) ------------------------------
