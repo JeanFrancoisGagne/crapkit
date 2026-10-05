@@ -131,7 +131,7 @@ LOAD_REFUSALS = [
     ("differ only in case", "`unit?`", None),
     ('`results_artifact` is `"."`', "Name the report file", None),
     ("upper-case extension (`src/MAIN.CPP`, `src/Tool.PY`)", "commit hook", None),
-    ("outside every scope and outside a `test`", "belongs to no declared scope", "src/crapkit/cli/verifying.py"),
+    ("outside every scope and outside a `test`", "belongs to no declared scope", "src/crapkit/universe.py"),
     ("the Action's `top` input", "::warning", "tools/action/comment.py"),
     ("more than four decimals", "29.99996", None),
 ]

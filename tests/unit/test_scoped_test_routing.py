@@ -7,19 +7,15 @@ substituted into pytest's collection list, where it collects nothing (exit 5).
 """
 import pytest
 
-from crapkit.cli.verifying import _group_files_by_scope
 from crapkit.errors import ConfigError
-
-
-
-
+from crapkit.universe import route_to_templates
 
 
 def test_the_multi_scope_routing_error_names_a_recipe_that_works():
     with pytest.raises(ConfigError) as err:
-        _group_files_by_scope(["tests/test_curve.py"],
-                              {"calc": ("calc",), "util": ("util",)},
-                              {"calc": "a {files}", "util": "b {files}"})
+        route_to_templates(["tests/test_curve.py"],
+                           {"calc": ("calc",), "util": ("util",)},
+                           {"calc": "a {files}", "util": "b {files}"}, "scoped_tests")
 
     message = str(err.value)
     assert "calc" in message and "util" in message
@@ -29,7 +25,7 @@ def test_the_multi_scope_routing_error_names_a_recipe_that_works():
 
 def test_a_test_file_with_no_template_anywhere_says_that_no_scope_declares_one():
     with pytest.raises(ConfigError) as err:
-        _group_files_by_scope(["tests/test_curve.py"], {"calc": ("calc",)}, {})
+        route_to_templates(["tests/test_curve.py"], {"calc": ("calc",)}, {}, "scoped_tests")
 
     assert str(err.value) == ("tests/test_curve.py is a test file outside every scope, and no "
                               "scope declares a [crapkit.scoped_tests] template")

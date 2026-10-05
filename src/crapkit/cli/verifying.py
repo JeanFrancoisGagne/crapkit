@@ -17,7 +17,7 @@ from ..invocation import _self
 from ..named import first_few
 from ..repopath import typed_path
 from ..store import SnapshotStore
-from ..universe import in_test_dir, owning_scope, path_matchers
+from ..universe import route_to_templates
 from ._shared import (_analysis_tools, _command_root, _emit_findings,
                       _load_ratchet_or_die, _load_repo_config, _print_json,
                       _ratchet_key_version, _refuse_unwritable_outputs, _repo_out_path,
@@ -1172,69 +1172,6 @@ def _more_skips_line(name: str, base_n: int | None, fresh_n: int | None) -> str 
     return None
 
 
-def _owning_scope(path: str, scope_paths: dict[str, tuple[str, ...]]) -> str | None:
-    """The scope matching deepest, so a nested scope wins over the parent that also contains it.
-
-    universe owns the rule. Respelling it here answered `a` where the scored
-    corpus answered `b` for the same nested path, and `brief` then took a
-    function's lane and test command from one scope and its ceiling from the
-    other. Extension-blind, because a test file's language need not be one any
-    scope declares.
-    """
-    return owning_scope(path, path_matchers(scope_paths))
-
-
-_AMBIGUOUS_TEST = (
-    "{path} is a test file outside every scope and {n} scopes declare templates "
-    "({names}). Two routes work: name a SOURCE file from the scope you mean and "
-    "give that scope a scoped_tests template with no {{files}} placeholder, which "
-    "runs the scope's whole suite; or move the test file under one scope's paths, "
-    "where a {{files}} template can name it."
-)
-
-
-def _route_unowned(path: str, templates: dict) -> str:
-    """Test directories sit outside every scope by design, so a file in one routes
-    to the templated scope, unambiguously when there is exactly one. A test name
-    elsewhere is source to the scored corpus and routes nowhere: calling
-    tools/test_helper.py a test once ran the only template on a file no scope owns."""
-    if not in_test_dir(path):
-        raise ConfigError(f"{path} belongs to no declared scope, and only a file under a "
-                          "test, tests or __tests__ directory runs without one")
-    if len(templates) != 1:
-        raise ConfigError(_no_single_owner(path, templates))
-    return next(iter(templates))
-
-
-def _no_single_owner(path: str, templates: dict) -> str:
-    """Why a file in a test directory outside every scope has no template to run it."""
-    if not templates:
-        return (f"{path} is a test file outside every scope, and no scope declares a "
-                "[crapkit.scoped_tests] template")
-    return _AMBIGUOUS_TEST.format(path=path, n=len(templates), names=", ".join(sorted(templates)))
-
-
-def _group_files_by_scope(files, scope_paths: dict, templates: dict,
-                          root: Path = Path("."), cwd: Path | None = None) -> dict[str, list[str]]:
-    """Route each requested file to its owning scope; unowned or untemplated is a config error.
-
-    Every spelling of a path arrives here as the one the scopes are declared in,
-    because `owning_scope` matches on a prefix and `./src/a.py` shares none with
-    `src`; a file said from `cwd` below the root is placed under the root first."""
-    by_scope: dict[str, list[str]] = {}
-    for raw in files:
-        path = _repo_relative(raw, root, cwd)
-        owner = _owning_scope(path, scope_paths) or _route_unowned(path, templates)
-        if owner not in templates:
-            raise ConfigError(f"no [crapkit.scoped_tests] template for scope {owner!r}")
-        by_scope.setdefault(owner, []).append(path)
-    return by_scope
-
-
-
-
-
-
 def cmd_test_scoped(args: argparse.Namespace) -> int:
     import os
     from ..procs import own_processes, prepare_template, run_owned
@@ -1242,8 +1179,9 @@ def cmd_test_scoped(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     templates = dict(cfg.scoped_tests)
-    by_scope = _group_files_by_scope(args.files, cfg.scope_paths, templates, root,
-                                     cwd=_stand(args.repo))
+    cwd = _stand(args.repo)
+    by_scope = route_to_templates((_repo_relative(raw, root, cwd) for raw in args.files),
+                                  cfg.scope_paths, templates, "scoped_tests")
 
     with own_processes(()) as owner:
         for scope, files in sorted(by_scope.items()):
