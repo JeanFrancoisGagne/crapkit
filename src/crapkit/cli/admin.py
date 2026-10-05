@@ -10,8 +10,10 @@ import os
 import posixpath
 import re
 import sys
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from .. import __version__, config
@@ -520,16 +522,10 @@ def _lane_first_run_note(spec: LaunchSpec, lane) -> str | None:
     return None
 
 
-def _probed_lanes(lanes: tuple, packages: PackageMap = NO_PACKAGES) -> list:
-    """Only a lane that spells `pytest --cov` has a plugin to probe: pytest
-    named in its command or in the package.json script it runs
-    (toolchain.infer's `spelled`), with --cov written where pytest is."""
-    return [lane for lane in lanes if _spells_pytest_cov(lane, packages)]
-
-
-def _spells_pytest_cov(lane, packages: PackageMap) -> bool:
-    found = _lane_toolchain(lane, packages)
-    return found.name == "pytest" and found.spelled and "--cov" in _spelling_text(lane, found, packages)
+def _writes_cov(lane, found, packages: PackageMap) -> bool:
+    """Only a pytest lane with --cov has a plugin to probe: --cov written where
+    pytest is, in the lane's command or the package.json script it runs."""
+    return "--cov" in _spelling_text(lane, found, packages)
 
 
 def _spelling_text(lane, found, packages: PackageMap) -> str:
@@ -541,7 +537,7 @@ def _spelling_text(lane, found, packages: PackageMap) -> str:
     return (cwd_package or root_package).scripts[found.script]
 
 
-def _warn_missing_pytest_cov(root: Path, lanes: tuple, packages: PackageMap = NO_PACKAGES) -> None:
+def _pytest_first_run_notes(root: Path, lane) -> list[str]:
     """The first-run trap, caught where it starts. The py lane shells out to
     `pytest --cov`, and the --cov flags come from pytest-cov — a package of the
     REPO's interpreter, so a crapkit dependency could only ever cover installs
@@ -555,10 +551,17 @@ def _warn_missing_pytest_cov(root: Path, lanes: tuple, packages: PackageMap = NO
     still earns the two notes ahead of the probe, a manager PATH does not carry
     and a first word the shell cannot start.
     """
-    for lane in _probed_lanes(lanes, packages):
-        note = _lane_first_run_note(launch_spec(root, lane), lane)
-        if note:
-            print(note, file=sys.stderr)
+    note = _lane_first_run_note(launch_spec(root, lane), lane)
+    return [note] if note else []
+
+
+def _warn_first_run(root: Path, lanes: tuple, packages: PackageMap = NO_PACKAGES) -> None:
+    """What init owes each lane before the first `crapkit coverage`, printed to
+    stderr: the lines of the first-run probe the lane's runner row holds in
+    _FIRST_RUN_PROBES. init hands in the packages it already read."""
+    for lane, probe in _first_run_probes(lanes, packages):
+        for line in probe.init(root, lane):
+            print(line, file=sys.stderr)
 
 
 def _store_ignored_above(root: Path) -> bool:
@@ -726,7 +729,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
     toml_path.write_text(text, encoding="utf-8", newline="\n")
     _print_init_summary(scopes, lanes, packages)
-    _warn_missing_pytest_cov(root, written.lanes, PackageMap(packages, {}))
+    _warn_first_run(root, written.lanes, PackageMap(packages, {}))
     _print_gitignore_step(gitignore)
     return 0
 
@@ -1170,14 +1173,51 @@ def _coverage_floor(name: str, executable: str, version: str) -> tuple[Finding, 
     return coverage_floor_gap(name, executable, version, upgrade)
 
 
+class _FirstRunProbe(NamedTuple):
+    """One runner's first-run probe. `wanted(lane, found, packages)` says
+    whether a lane that spells the runner has anything to probe;
+    `doctor(root, lane)` is what doctor asks of it, as findings, and
+    `init(root, lane)` the lines init prints to stderr for it."""
+    wanted: Callable
+    doctor: Callable
+    init: Callable
+
+
+# The first-run probe of each runner, keyed by the toolchain name doctor's
+# per-lane runner line prints. A runner with no row here gets no probe: a new
+# runner's check is one row, never a second lane filter. The functions named
+# here look up what they call when they run, so a test that replaces
+# `_lane_first_run_note` replaces it for both commands.
+_FIRST_RUN_PROBES = MappingProxyType({
+    "pytest": _FirstRunProbe(_writes_cov, _lane_probe_findings, _pytest_first_run_notes),
+})
+
+
+def _first_run_probes(lanes, packages: PackageMap) -> list[tuple]:
+    """Each lane with the probe its runner's row holds, in lane order. The
+    runner is the one doctor's toolchain line names, read once per lane. A row
+    runs only where the runner word is spelled, in the command or the
+    package.json script it runs, and where the row wants the lane: a runner
+    devDependencies alone name, an unknown runner and a runner with no row get
+    no probe."""
+    picked = []
+    for lane in lanes:
+        found = _lane_toolchain(lane, packages)
+        probe = _FIRST_RUN_PROBES.get(found.name) if found.spelled else None
+        if probe is not None and probe.wanted(lane, found, packages):
+            picked.append((lane, probe))
+    return picked
+
+
 def _doctor_lane_probes(root: Path, lanes, packages: PackageMap = NO_PACKAGES) -> list[Finding]:
-    """init's first-run lane note, asked again of every lane that spells
-    `pytest --cov` (_probed_lanes), so a lane whose python cannot import
-    pytest-cov fails doctor instead of the first `crapkit coverage`. Only those
-    lanes: another runner has no plugin to import. A lane no python heads
-    names no python to ask and gets a note saying so."""
-    return [finding for lane in _probed_lanes(lanes, packages)
-            for finding in _lane_probe_findings(root, lane)]
+    """init's first-run lane checks, asked again by doctor so a lane that will
+    fail its first `crapkit coverage` fails doctor instead. The table
+    (_FIRST_RUN_PROBES) picks each lane's probe by the runner the lane spells:
+    a pytest lane with --cov gets the pytest-cov probe, and a lane no python
+    heads names no python to ask and gets a note saying so. A lane whose
+    runner has no row gets nothing."""
+    return [finding for lane, probe in _first_run_probes(lanes, packages)
+            for finding in probe.doctor(root, lane)]
 
 
 # The hint for a lane whose runner is not spelled, or whose runner's row carries

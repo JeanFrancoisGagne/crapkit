@@ -193,7 +193,7 @@ def test_only_a_lane_that_spells_pytest_with_cov_is_probed(monkeypatch):
 def test_a_lane_that_spells_pytest_with_cov_is_probed_whatever_its_parser(command):
     lanes = [_lane(command=command, parser=parser) for parser in ("coveragepy", "istanbul")]
 
-    assert admin._probed_lanes(tuple(lanes)) == lanes
+    assert [lane for lane, _ in admin._first_run_probes(tuple(lanes), admin.NO_PACKAGES)] == lanes
 
 
 def test_doctor_probes_a_pytest_its_package_json_script_names(monkeypatch):
