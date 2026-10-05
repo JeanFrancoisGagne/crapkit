@@ -241,26 +241,38 @@ Run `python tools/docs/generate.py` to update the editor schema. Nothing in
 `plugin/hooks/hooks.json` changes: it registers one `Edit|Write` handler and lists no
 extension, and `claude-hook` screens each edit by `languages.LANGUAGE_EXTENSIONS`, so the
 advisory reads the new suffixes once the map has them. Name the language in the README
-intro and the handbook standfirst, give it a `cc-only` row in the handbook's language
-table (`<table id="languages">`) listing its suffixes, and add its display name to
-`DISPLAY` in `tests/unit/test_polyglot_constants.py`, whose tests pin all four to the
-language set. Bump `ANALYSIS_VERSION` in `analyze.py` so existing stores re-analyze. Coverage joins only where a parser exists, so a new language's scopes declare
+intro, the README's `## Languages` table and the handbook standfirst, give it a `cc-only`
+row in the handbook's language table (`<table id="languages">`) listing its suffixes, add
+it to the `languages` cell and the extensions table in `docs/configuration.md` and to the
+list in `.github/ISSUE_TEMPLATE/language_request.yml`, and raise the language count on
+every page that states one. `tests/unit/test_language_docs_contract.py` holds each of
+those lists and counts to `languages.LANGUAGE_EXTENSIONS`, and each failure names the file
+and the entry to add. A language whose display name differs from its label also gets an
+entry in that test's `DISPLAY_NAMES`.
+Add the language to `analyze.ANALYSIS_VERSIONS` at `FIRST_ANALYSIS_VERSION`, the start
+value every language shares, and raise no number: a new language moves no existing
+function's score, and the analysis cache keys each file on its own language's number.
+Coverage joins only where a parser exists, so a new language's scopes declare
 `coverage_optional = true` until one does.
 
-Bumping `ANALYSIS_VERSION` touches `analyze.py`, which `calcs.tsv` rows name, so declare
+The new `ANALYSIS_VERSIONS` entry touches `analyze.py`, which `calcs.tsv` rows name, so declare
 the change: `python tools/accuracy/change_control.py declare <id> --kind feature --calcs
 "<the calcs declare lists as moved>" --reason "<language> support"`. It regenerates the
-goldens, appends the `metric-digests.tsv` row for the new version and prints the
-CHANGELOG line. Re-measure `GOLDEN_RECORDS` and set `GOLDEN_ANALYSIS_VERSION` in
-`tests/unit/test_analysis_cache_identity.py`. A new reader module also gets a
+goldens and prints the CHANGELOG line. A function that starts to score in a file crapkit
+did not read before moves no function that was there, so when the small corpus holds files
+of the new language, declare adds a second `metric-digests.tsv` row under the running
+version and raises nothing. A new reader module also gets a
 `calcs.tsv` row in `tests/accuracy/analysis_oracles` naming the module, its functions
 and an independent test; then run `python tools/docs/generate.py`.
 
-`mutate.py` needs nothing unless the language spells its operators differently. Anything
-unnamed there falls through to the C-family table, which is right for Swift, Go, Vue, Zig,
-C, C++, Objective-C and Java. Add an entry only for a real difference, and add a
-`UNMUTABLE` reason when the operators mean something else entirely, as `<` and `>` do in
-shell and PowerShell.
+A new language goes in `mutate.UNMUTABLE`, with the reason a user reads, until its
+operator table has three independent checks. `mutate.py` routes every suffix in the map to
+its own language, and a language with no `_OPS` entry takes the C-family table, so without
+the refusal its mutants would come from a table nobody checked for it, and a mutant that
+does not compile counts as a kill no test made. Once three independent checks agree on how
+the language spells its comparisons and connectives, take it out of `UNMUTABLE` and add an
+`_OPS` entry only where its spelling differs from the C-family table. Shell and PowerShell
+stay in `UNMUTABLE`: `<` and `>` are redirections there.
 
 **lizard reads it wrong, or not at all.** Use the existing readers and extension as examples:
 

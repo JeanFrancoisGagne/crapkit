@@ -63,7 +63,7 @@ def test_a_version_bump_is_declared_where_the_guides_ask_for_it():
 
     assert "def _digest_row" in _doc("tools/accuracy/change_control.py")
     assert "`python tools/accuracy/change_control.py declare <id> --kind feature" in guide
-    assert "`metric-digests.tsv` row for the new version" in guide
+    assert "adds a second `metric-digests.tsv` row under the running version and raises nothing" in guide
     assert "`python tools/accuracy/change_control.py declare` appends the `metric-digests.tsv` row" in bullet
 
 
