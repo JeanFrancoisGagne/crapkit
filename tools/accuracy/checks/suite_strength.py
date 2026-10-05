@@ -28,7 +28,7 @@ CHECKS = [
     {"name": "crapkit mutate against mutmut and Stryker", "seconds": 0,
      "pytest": [_SS + "test_mutate_differential.py"]},
     {"name": "self-measurement floor", "seconds": 0,
-     "pytest": [_SS + "test_self_measure_floor.py"]},
+     "pytest": [_SS + "test_self_measure_recorded.py"]},
     {"name": "calc functions run on the golden run or their independent tests", "seconds": 0,
      "pytest": [_SS + "test_calc_reach.py"]},
     {"name": "release gate model", "seconds": 1,
@@ -48,4 +48,11 @@ CHECKS = [
     {"name": "mutation receipts cover the release", "seconds": 0, "tiers": ["release"],
      "local": True,
      "argv": ["python", "tools/accuracy/mutation.py", "covered"]},
+    # The lane test reads crapkit's own py lane report, and accuracy.yml runs no
+    # py lane, so every CI cell failed it on `no coverage report at`. The
+    # releasing machine runs it after `crapkit verify` writes the report;
+    # ci.yml's verdict job runs it by node id over the candidate's report.
+    {"name": "self-measurement floor on the release lane", "seconds": 0, "tiers": ["release"],
+     "local": True,
+     "pytest": [_SS + "test_self_measure_floor.py"]},
 ]
