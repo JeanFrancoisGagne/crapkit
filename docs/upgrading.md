@@ -113,6 +113,11 @@ refusal too.
 <!-- /0.9.0:m1-readers -->
 
 <!-- 0.9.0:m5-comment-fixture -->
+The MCP server's `check_gate` tool entry (`mcp_server.TOOLS`) no longer has a
+`verdict_exits` key. Code that read it to tell a verdict from a failure calls
+`crapkit.payload.read_outcome(argv, stdout, exit_code)` instead, and reads `failed`
+([public API](public-api.md#crapkitpayloadread_outcome)). The tool's listing, description
+and output schema are unchanged, and so is every answer an MCP client receives.
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->

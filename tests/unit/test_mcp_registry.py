@@ -144,21 +144,23 @@ def test_an_unknown_revision_gets_the_newest_this_server_implements():
 def test_a_json_answer_reaches_the_client_parsed_as_well_as_printed():
     """Every tool that emits JSON did so for machines; a client on the current
     revision reads structuredContent and skips re-parsing the text block."""
-    from crapkit.mcp_server import _structured
+    from crapkit.mcp_server import _answer
+    from crapkit.payload import read_outcome
 
-    result = _structured({"content": [{"type": "text", "text": '{"empty": false, "top": 1}'}],
-                          "isError": False})
+    text = '{"empty": false, "top": 1}'
+    result = _answer(read_outcome(("worklist", "--json"), text, 0), text)
 
     assert result["structuredContent"] == {"empty": False, "top": 1}
     assert result["content"][0]["text"] == '{"empty": false, "top": 1}'
 
 
 def test_prose_and_errors_stay_text_only():
-    from crapkit.mcp_server import _structured
+    from crapkit.mcp_server import _answer
+    from crapkit.payload import read_outcome
 
-    prose = _structured({"content": [{"type": "text", "text": "doctor: no problems found"}],
-                         "isError": False})
-    err = _structured({"content": [{"type": "text", "text": '{"a": 1}'}], "isError": True})
+    prose = _answer(read_outcome(("doctor",), "doctor: no problems found", 0),
+                    "doctor: no problems found")
+    err = _answer(read_outcome(("doctor", "--json"), '{"a": 1}', 1), '{"a": 1}')
 
     assert "structuredContent" not in prose
     assert "structuredContent" not in err
