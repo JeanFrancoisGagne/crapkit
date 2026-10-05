@@ -167,7 +167,9 @@ def test_a_path_with_no_suffix_or_a_dotfile_resolves_as_lizard_does(path, monkey
 
 
 # Each admitted suffix's cache key with the table empty, measured on the tree
-# before the table existed. A reader correction that moves one updates its row.
+# before the table existed, less the language analysis numbers the key carries
+# from cache=10 on (read live below). A reader correction that moves one updates
+# its row.
 ANALYSIS_KEYS = {
     ".bash": "crapkit.lizardshell.ShellReader:0:0:d",
     ".c": "crapkit.lizardclike.CLikeReader:0:0:d",
@@ -199,7 +201,12 @@ ANALYSIS_KEYS = {
 
 @pytest.mark.parametrize("suffix,key", sorted(ANALYSIS_KEYS.items()))
 def test_the_empty_table_keeps_each_admitted_suffix_cache_key(suffix, key):
-    assert analyze._analysis_key(f"src/probe{suffix}", "d") == key
+    path = f"src/probe{suffix}"
+    numbers = ",".join(f"{language}-analysis={number}"
+                       for language, number in analyze.analysis_version_of(path))
+    reader_part, digest = key.rsplit(":", 1)
+
+    assert analyze._analysis_key(path, "d") == f"{reader_part}:{numbers}:{digest}"
 
 
 def test_the_golden_keys_cover_every_admitted_suffix():
@@ -208,11 +215,11 @@ def test_the_golden_keys_cover_every_admitted_suffix():
 
 
 def test_the_table_adds_nothing_to_the_fingerprint():
-    """The 0.8.1 tree wrote `cache=9` after these three versions. The versions are
-    read live so a bump elsewhere does not move this row; the table may add no
-    part and may not move the cache number."""
-    assert analyze.fingerprint() == (f"crapkit={__version__};analysis={analyze.ANALYSIS_VERSION};"
-                                     f"lizard={lizard.version};cache=9")
+    """The tree before the table wrote `cache=10` after these two versions (the
+    per-language analysis numbers left the fingerprint for each cache key). The
+    versions are read live so a bump elsewhere does not move this row; the table
+    may add no part and may not move the cache number."""
+    assert analyze.fingerprint() == f"crapkit={__version__};lizard={lizard.version};cache=10"
 
 
 @pytest.mark.parametrize("extension", sorted({e for exts in LANGUAGE_EXTENSIONS.values()
