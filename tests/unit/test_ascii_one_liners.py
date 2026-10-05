@@ -133,6 +133,19 @@ def test_the_install_step_fail_is_ascii():
     assert line.isascii()
 
 
+def test_the_jest_install_step_fail_is_ascii():
+    """mission-9-05: the jest row's one line, for the npm lockfile case."""
+    from crapkit.doctor import provider_findings
+
+    lane = Lane(name="js", command="npx jest --coverage", artifact="x.json", parser="istanbul",
+                scopes=("s",), cwd="web")
+    (finding,) = provider_findings(lane, "jest", _node(), False)
+
+    assert finding.text == ("lane 'js' runs jest and no node_modules at or above web holds it, so `crapkit "
+                            "coverage` will exit 5 - run npm ci in web, then `crapkit doctor`")
+    assert finding.text.isascii()
+
+
 def test_the_plug_n_play_note_is_ascii():
     line = _only(_node(pnp=True))
 

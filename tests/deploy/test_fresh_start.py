@@ -421,16 +421,33 @@ def test_a_provider_from_another_vitest_major_is_a_doctor_warn(box, templates, c
     record_property("coverage_after_mismatch", f"exit {coverage.returncode}: {first}")
 
 
+JEST_NOT_INSTALLED = ("lane 'js' runs jest and no node_modules at or above . holds it, so `crapkit coverage` "
+                      "will exit 5 - run npm ci in ., then `crapkit doctor`")
+
+
 @cell("lin-jest-start", channel="pip venv", harness="none (node)",
-      scenario="fresh: init's jest lane with jest-junit, coverage, worklist", use_cases="istanbul coverage",
+      scenario="fresh: init's jest lane with jest-junit; before npm ci doctor exits 1 naming npm ci; npm ci, "
+               "then the rest of the start: doctor exits 0, coverage, worklist", use_cases="istanbul coverage",
       os="linux", image="core", cadence="nightly")
 def test_the_readme_start_on_a_jest_repo_writes_a_jest_junit_lane(box, templates, candidate):
+    """The README start with doctor run before the install step: init notes the
+    missing jest and doctor exits 1 naming `npm ci` (mission-9-05). After the
+    install the start goes on as before, its own doctor exiting 0."""
     installers.pip_venv(box, "3.12")
     repo = repos.checkout(box, "jest", cache=templates)
+    want = Expect(lane="js", row=r"src/grade\.js:\d+\s+grade \( score , attempts , late , bonus \)")
+    init, *rest = [line for line in installers.fence_commands(README, installers.START)[1:]
+                   if not line.startswith("cd ")]
+
+    noted = installers.start_step(box, repo, init, want)
+    refused = box.run(["crapkit", "doctor"], cwd=repo, expect=1)
     box.run(["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=repo, expect=0)
-    readme_start(box, repo, Expect(lane="js", row=r"src/grade\.js:\d+\s+grade \( score , attempts , late , bonus \)"))
+    steps = {line: installers.start_step(box, repo, line, want) for line in rest}
     config = (repo / "crapkit.toml").read_text(encoding="utf-8")
 
+    assert f"note: {JEST_NOT_INSTALLED}" in said(noted).splitlines(), said(noted)
+    assert f"FAIL {JEST_NOT_INSTALLED}" in said(refused).splitlines(), said(refused)
+    assert said(steps["crapkit verify"]).startswith("verify OK")
     assert "npm run test -- --coverage" in config and "--reporters=jest-junit" in config
     assert (repo / ".crapkit" / "cov").is_dir()
 

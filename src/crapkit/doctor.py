@@ -1,7 +1,7 @@
 """`crapkit doctor` checks: does crapkit.toml still describe THIS repo? Pure."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import os
 import re
@@ -1107,6 +1107,9 @@ def claude_code_floor_gap(where: str, answer: str) -> str | None:
 # one vitest major (0.x: one minor), and one from another major, forced in past
 # npm's ERESOLVE or left behind by a vitest upgrade, gets a WARN with the same
 # install line at vitest's major.
+#
+# jest bundles istanbul, so a jest lane is read for jest alone: a lane whose
+# node_modules is missing, or holds no jest, gets the same install-step FAIL.
 
 VITEST_PROVIDERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")
 # What the vitest row reads out of node_modules: the runner, then each provider.
@@ -1171,17 +1174,17 @@ _NO_PROVIDER = (
     "lane {name!r} runs {runs} and no coverage provider is installed, so `{crapkit} coverage` "
     'will exit 5 (MISSING DEPENDENCY) - run {add} "{spec}" in {where}, then `{crapkit} doctor`'
 )
-_NO_VITEST = (
-    "lane {name!r} runs vitest and no node_modules at or above {lane_dir} holds it, so "
+_NO_RUNNER = (
+    "lane {name!r} runs {runner} and no node_modules at or above {lane_dir} holds it, so "
     "`{crapkit} coverage` will exit 5 - run {install} in {where}, then `{crapkit} doctor`"
 )
 _PNP = (
-    "lane {name!r} runs vitest under Yarn Plug'n'Play (a .pnp.cjs at or above {lane_dir}), "
-    "which keeps no node_modules for doctor to read: coverage provider not checked"
+    "lane {name!r} runs {runner} under Yarn Plug'n'Play (a .pnp.cjs at or above {lane_dir}), "
+    "which keeps no node_modules for doctor to read: {unchecked} not checked"
 )
 _CHANGES_DIR = (
-    "lane {name!r} runs vitest after a cd, and doctor read node_modules from the lane's cwd "
-    "({lane_dir}), not the directory the command enters: coverage provider not checked there"
+    "lane {name!r} runs {runner} after a cd, and doctor read node_modules from the lane's cwd "
+    "({lane_dir}), not the directory the command enters: {unchecked} not checked there"
 )
 _UNREADABLE_PROVIDER = "{path}: {reason}; doctor counts that package as not installed for lane {name!r}"
 _MAJOR_MISMATCH = (
@@ -1192,20 +1195,23 @@ _MAJOR_MISMATCH = (
 
 def provider_findings(lane, toolchain: str | None, install: NodeInstall, changes_dir: bool, *,
                       crapkit: str = "crapkit") -> tuple[Finding, ...]:
-    """What doctor says about a lane's coverage provider. `toolchain` is the
-    runner the lane spells, None when it spells none: only a spelled vitest is
-    checked, never one devDependencies alone name. A FAIL when node_modules
-    holds no vitest or no provider, a WARN per provider built for another
-    vitest major; one note instead, and never a FAIL, under
-    Plug'n'Play and when the command changes directory first, since
-    node_modules was read from the lane's cwd. `crapkit` is how the lines
-    spell crapkit."""
-    if toolchain != "vitest":
+    """What doctor says about what a lane's node_modules hold. `toolchain` is
+    the runner the lane spells, None when it spells none: only a runner with a
+    NODE_RUNNERS row is checked, and only when spelled, never one
+    devDependencies alone name. vitest: a FAIL when node_modules holds no
+    vitest or no provider, a WARN per provider built for another vitest major.
+    jest bundles its coverage, so a FAIL only when node_modules holds no jest.
+    One note instead, and never a FAIL, under Plug'n'Play and when the command
+    changes directory first, since node_modules was read from the lane's cwd.
+    `crapkit` is how the lines spell crapkit."""
+    runner = NODE_RUNNERS.get(toolchain)
+    if runner is None:
         return ()
-    words = {"name": lane.name, "lane_dir": lane.cwd or ".", "crapkit": crapkit}
+    words = {"name": lane.name, "runner": toolchain, "unchecked": runner.unchecked,
+             "lane_dir": lane.cwd or ".", "crapkit": crapkit}
     if install.pnp:
         return (Finding("note", _PNP.format(**words)),)
-    found = _unreadable_providers(install, lane.name) + _vitest_gaps(install, words)
+    found = _unreadable_providers(install, lane.name) + runner.gaps(install, words)
     if found and changes_dir:
         return (Finding("note", _CHANGES_DIR.format(**words)),)
     return found
@@ -1223,8 +1229,7 @@ def _vitest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
     manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
     vitest = install.packages.get("vitest")
     if vitest is None:
-        return (Finding("FAIL", _NO_VITEST.format(install=manager.install, where=install.package_dir,
-                                                  **words)),)
+        return (_install_step(install, words),)
     mismatched = _major_mismatches(install, vitest.version, manager.add, words["name"])
     if any(provider in install.packages for provider in VITEST_PROVIDERS):
         return mismatched
@@ -1259,3 +1264,32 @@ def _major_mismatches(install: NodeInstall, vitest: str | None, add: str, name: 
                 name=name, provider=provider, version=package.version.strip(), built=built,
                 vitest=vitest.strip(), add=add, key=key, where=install.package_dir)))
     return tuple(found)
+
+
+def _install_step(install: NodeInstall, words: dict) -> Finding:
+    """The FAIL for a runner no node_modules holds: the install step the lockfile shows."""
+    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
+    return Finding("FAIL", _NO_RUNNER.format(install=manager.install, where=install.package_dir, **words))
+
+
+def _jest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
+    """jest bundles istanbul, so the install-step FAIL when no jest resolves
+    is the whole check: no provider is owed."""
+    return () if "jest" in install.packages else (_install_step(install, words),)
+
+
+class NodeRunner(NamedTuple):
+    """One runner whose node_modules doctor reads: `packages` the names
+    admin._node_install reads for it, `unchecked` what the Plug'n'Play and cd
+    notes say went unread, `gaps(install, words)` the findings for an install."""
+    packages: tuple[str, ...]
+    unchecked: str
+    gaps: Callable[[NodeInstall, dict], tuple[Finding, ...]]
+
+
+# The node runners doctor checks, by toolchain name. A runner with no row is
+# never read: its lane gets no node finding.
+NODE_RUNNERS = MappingProxyType({
+    "vitest": NodeRunner(VITEST_PACKAGES, "coverage provider", _vitest_gaps),
+    "jest": NodeRunner(("jest",), "jest install", _jest_gaps),
+})

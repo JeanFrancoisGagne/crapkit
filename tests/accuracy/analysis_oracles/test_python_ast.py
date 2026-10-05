@@ -125,8 +125,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 3,852 once doctor and init picked each lane's first-run probe from one table
 # keyed by toolchain (mission-9-02), and 3,867 once doctor read a vitest lane's
 # node_modules for its coverage provider (mission-9-03), and 3,868 once it
-# WARNed on a provider built for another vitest major (mission-9-04).
-SRC_DEFS = 3868
+# WARNed on a provider built for another vitest major (mission-9-04), and
+# 3,872 once a jest lane got the install-step check (mission-9-05).
+SRC_DEFS = 3872
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

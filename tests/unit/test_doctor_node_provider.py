@@ -7,10 +7,12 @@ coverage` with exit 5 and vitest's MISSING DEPENDENCY. doctor now reads
 node_modules the way Node resolves a package, starts no process, and FAILs the
 lane with the install line pinned to the repo's vitest major. A lane whose
 node_modules is missing, or holds no vitest, FAILs naming the install step.
-init prints the same sentences as notes.
+init prints the same sentences as notes. A jest lane gets the install-step
+FAIL alone: jest bundles its own istanbul, so no provider is owed.
 
 The decision is `doctor.provider_findings`, pure; `admin._node_install` reads
-the files; `admin._FIRST_RUN_PROBES` holds the vitest row both commands run.
+the files; `admin._FIRST_RUN_PROBES` holds the vitest and jest rows both
+commands run.
 """
 from __future__ import annotations
 
@@ -105,10 +107,11 @@ def test_plug_n_play_is_one_note_and_no_alarm():
     assert ".pnp.cjs" in finding.text and "\n" not in finding.text
 
 
-@pytest.mark.parametrize("toolchain", [None, "jest", "pytest"])
-def test_a_lane_that_spells_no_vitest_gets_no_finding(toolchain):
+@pytest.mark.parametrize("toolchain", [None, "pytest", "go test"])
+def test_a_lane_that_spells_no_node_runner_gets_no_finding(toolchain):
     """devDependencies alone name no runner here: the table hands such a lane
-    no toolchain, and nothing is said about its provider."""
+    no toolchain, and nothing is said about its node_modules. jest has a row
+    of its own (mission-9-05)."""
     assert provider_findings(_lane(command="make cov"), toolchain, _install(modules=()), False) == ()
 
 
@@ -688,6 +691,201 @@ def test_a_namespace_lane_reads_like_a_config_lane(tmp_path):
     command are all the vitest row reads."""
     lane = SimpleNamespace(name="js", command="npx vitest run", cwd="", env=())
 
-    (finding,) = admin._vitest_findings(tmp_path, lane)
+    (finding,) = admin._node_findings(tmp_path, lane, "vitest")
 
     assert finding.level == "FAIL" and "no node_modules at or above ." in finding.text
+
+
+# --- the jest row (mission-9-05) ----------------------------------------------------------
+#
+# jest bundles istanbul, so a jest lane is read for jest alone: no node_modules,
+# or one holding no jest, is the install-step FAIL a vitest lane gets, and no
+# provider is ever owed.
+
+JEST_FAIL = ("lane 'js' runs jest and no node_modules at or above web holds it, so `crapkit coverage` "
+             "will exit 5 - run npm ci in web, then `crapkit doctor`")
+JEST_PNP = ("lane 'js' runs jest under Yarn Plug'n'Play (a .pnp.cjs at or above .), which keeps no "
+            "node_modules for doctor to read: jest install not checked")
+
+
+def _jest_lane(command: str = "npx jest --coverage", cwd: str = "") -> Lane:
+    return _lane(command=command, cwd=cwd)
+
+
+@pytest.mark.parametrize("install, levels", [
+    (_install("jest", version="30.5.2"), []),
+    (_install(modules=()), ["FAIL"]),
+    (_install(), ["FAIL"]),
+    (_install("vitest", *VITEST_PROVIDERS), ["FAIL"]),
+    (_install(modules=(), pnp=True), ["note"]),
+    (_install("jest", pnp=True), ["note"]),
+], ids=["jest-30.5.2", "no-node-modules", "no-jest", "vitest-not-jest", "pnp", "pnp-with-jest"])
+def test_each_jest_install_gets_its_findings(install, levels):
+    assert [f.level for f in provider_findings(_jest_lane(), "jest", install, False)] == levels
+
+
+def test_a_jest_lane_with_no_vitest_package_installed_gets_no_provider_finding():
+    """The rule under test: jest brings its own istanbul."""
+    install = _install("jest", version="30.5.2")
+
+    assert not set(VITEST_PACKAGES) & set(install.packages)
+    assert provider_findings(_jest_lane(), "jest", install, False) == ()
+
+
+@pytest.mark.parametrize("install", [_install(modules=(), package_dir="web"), _install(package_dir="web")],
+                         ids=["no-node-modules", "no-jest"])
+def test_a_missing_jest_is_the_install_step_fail_quoted_verbatim(install):
+    (finding,) = provider_findings(_jest_lane(cwd="web"), "jest", install, False)
+
+    assert finding == Finding("FAIL", JEST_FAIL)
+    assert "provider" not in finding.text
+
+
+@pytest.mark.parametrize("lockfile, install", [
+    ("package-lock.json", "npm ci"),
+    ("npm-shrinkwrap.json", "npm ci"),
+    (None, "npm install"),
+    ("pnpm-lock.yaml", "pnpm install"),
+    ("yarn.lock", "yarn install"),
+    ("bun.lock", "bun install"),
+    ("bun.lockb", "bun install"),
+])
+def test_the_jest_install_step_names_the_package_manager_the_lockfile_shows(lockfile, install):
+    (step,) = provider_findings(_jest_lane(), "jest", _install(lockfile=lockfile), False)
+
+    assert step.level == "FAIL"
+    assert f"run {install} in ., then" in step.text
+
+
+def test_a_jest_lane_under_plug_n_play_is_one_note_naming_jest():
+    (finding,) = provider_findings(_jest_lane(), "jest", _install(modules=(), pnp=True), False)
+
+    assert finding == Finding("note", JEST_PNP)
+
+
+@pytest.mark.parametrize("install", [_install(modules=()), _install(),
+                                     _install(unreadable=(("node_modules/jest/package.json", "bad"),))],
+                         ids=["no-node-modules", "no-jest", "unreadable"])
+def test_a_jest_command_that_changes_directory_first_gets_one_note_and_no_fail(install):
+    lane = _jest_lane(command="cd web && npx jest --coverage")
+
+    (finding,) = provider_findings(lane, "jest", install, True)
+
+    assert finding.level == "note"
+    assert finding.text.startswith("lane 'js' runs jest after a cd, and doctor read node_modules")
+    assert finding.text.endswith("jest install not checked there")
+
+
+def test_an_unreadable_jest_package_json_is_a_warn_and_jest_counts_as_absent():
+    unread = ("node_modules/jest/package.json", "it is not UTF-8")
+
+    found = provider_findings(_jest_lane(), "jest", _install(unreadable=(unread,)), False)
+
+    assert [f.level for f in found] == ["WARN", "FAIL"]
+    assert found[0].text.startswith("node_modules/jest/package.json: it is not UTF-8")
+
+
+def test_a_lane_naming_both_runners_in_dev_dependencies_only_is_unknown_and_gets_nothing(tmp_path):
+    """The toolchain table answers unknown, so neither row runs."""
+    package = {"scripts": {"plain": "node build.js"}, "devDependencies": {"jest": "30.5.2", "vitest": "5.0.1"}}
+    (tmp_path / "package.json").write_text(json.dumps(package), encoding="utf-8")
+    packages = admin.PackageMap({"": admin._read_package(tmp_path / "package.json", "it")}, {})
+    lane = _jest_lane(command="npm run plain")
+
+    assert admin._lane_toolchain(lane, packages).name is None
+    assert provider_findings(lane, None, _install(modules=()), False) == ()
+    assert admin._doctor_lane_probes(tmp_path, [lane], packages) == []
+
+
+JEST_SCRIPTS = {
+    "test": "jest",
+    "a": "npm run b", "b": "npm run c", "c": "npm run d", "d": "jest --coverage",
+}
+
+
+def _jest_repo(root: Path) -> admin.PackageMap:
+    """`root` with a package.json whose scripts run jest, an npm lockfile, and
+    no node_modules."""
+    (root / "package.json").write_text(json.dumps({"scripts": JEST_SCRIPTS}), encoding="utf-8")
+    (root / "package-lock.json").write_text("{}", encoding="utf-8")
+    return admin.PackageMap({"": admin._read_package(root / "package.json", "it")}, {})
+
+
+@pytest.mark.parametrize("command", [
+    "pnpm test",
+    "yarn test",
+    "node scripts/run-jest.mjs",
+    "npm run test -- --coverage",
+    "npx jest --coverage",
+], ids=["pnpm-test", "yarn-test", "script-stem", "init-lane", "command"])
+def test_a_lane_that_spells_jest_with_no_node_modules_gets_the_install_step_fail(tmp_path, command):
+    packages = _jest_repo(tmp_path)
+
+    findings = admin._doctor_lane_probes(tmp_path, [_jest_lane(command=command)], packages)
+
+    assert findings == [Finding("FAIL", f"lane 'js' runs jest and no node_modules at or above . holds it, so "
+                                        f"`{_self()} coverage` will exit 5 - run npm ci in ., then "
+                                        f"`{_self()} doctor`")]
+
+
+def test_four_script_hops_before_jest_get_no_finding(tmp_path):
+    packages = _jest_repo(tmp_path)
+
+    assert admin._doctor_lane_probes(tmp_path, [_jest_lane(command="npm run a")], packages) == []
+
+
+def test_an_installed_jest_gets_no_finding_through_the_probe(tmp_path):
+    packages = _jest_repo(tmp_path)
+    _write_package(tmp_path, "jest", "30.5.2")
+
+    assert admin._node_install(tmp_path, ("jest",), tmp_path).packages["jest"].version == "30.5.2"
+    assert admin._doctor_lane_probes(tmp_path, [_jest_lane(command="npm run test -- --coverage")],
+                                     packages) == []
+
+
+def test_the_jest_row_reads_jest_alone(tmp_path, monkeypatch):
+    calls = []
+    real = admin._node_install
+
+    def recorded(lane_dir, names, root):
+        calls.append(tuple(names))
+        return real(lane_dir, names, root)
+
+    monkeypatch.setattr(admin, "_node_install", recorded)
+
+    admin._doctor_lane_probes(tmp_path, [_jest_lane()])
+
+    assert calls == [("jest",)]
+
+
+def test_init_prints_the_jest_install_step_as_a_note(tmp_path, capsys):
+    packages = _jest_repo(tmp_path)
+    lane = _jest_lane(command="npm run test -- --coverage")
+
+    admin._warn_first_run(tmp_path, (lane,), packages)
+    (finding,) = admin._doctor_lane_probes(tmp_path, [lane], packages)
+
+    assert capsys.readouterr().err.splitlines() == [f"note: {finding.text}"]
+    assert finding.text.startswith("lane 'js' runs jest and no node_modules at or above . holds it")
+
+
+def test_doctor_exits_1_on_the_jest_install_step_fail_and_json_carries_it(repo, capsys, healthy_lanes):
+    _vitest_repo(repo, "npx jest --coverage")
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    problems = [line for line in json.loads(report)["problems"] if " runs jest and no node_modules" in line]
+
+    assert (code, json_code) == (1, 1), text
+    assert problems[0].startswith("lane 'unit' runs jest and no node_modules at or above . holds it")
+    assert f"FAIL {problems[0]}" in text.splitlines()
+
+
+def test_doctor_is_clean_once_jest_is_installed(repo, capsys, healthy_lanes):
+    _vitest_repo(repo, "npx jest --coverage")
+    _write_package(repo, "jest", "30.5.2")
+
+    code, text = _doctor(repo, capsys)
+
+    assert code == 0, text
+    assert "node_modules" not in text

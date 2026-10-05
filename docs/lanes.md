@@ -709,6 +709,18 @@ drops `junit.xml` at the repo root. Without `jest-junit` at all, drop the report
 the `results_artifact` and the `env`, and take the `doctor` WARN: the lane still measures
 coverage, with the crashed-worker check and no-new-failures off.
 
+jest itself has to be installed before the first run. `crapkit doctor` reads the lane's
+`node_modules` the way Node resolves a package, and a lane whose `node_modules` is missing,
+or holds no jest, FAILs naming the install step your lockfile shows. `init` prints the same
+line as a note:
+
+```
+FAIL lane 'js' runs jest and no node_modules at or above . holds it, so `crapkit coverage` will exit 5 - run npm ci in ., then `crapkit doctor`
+```
+
+jest bundles its coverage, so there is no provider to check. A `.pnp.cjs` at or above the
+lane, and a command that runs `cd` ahead of jest, get a note instead of the FAIL.
+
 ---
 
 ## pytest
