@@ -1109,7 +1109,8 @@ _DOCTOR = {
         "type": "array",
         "description": ("WARN findings: unmeasured directories, scopes with a lane but no "
         "scoped_tests template, artifacts written outside .crapkit, lanes "
-        "without results_artifact; exit stays 0"),
+        "without results_artifact, a vitest coverage provider built for another vitest "
+        "major, with the install line at vitest's; exit stays 0"),
         "items": {
             "type": "string"}},
     "versions": {

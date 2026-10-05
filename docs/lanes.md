@@ -565,6 +565,16 @@ vitest 5, the major `npm i -D vitest` installs today:
 npm i -D "@vitest/coverage-v8@5"
 ```
 
+A provider from another major can still end up in `node_modules`: npm installs it past
+ERESOLVE under `--force` or `--legacy-peer-deps`, and upgrading vitest leaves the provider
+where it was. `crapkit doctor` WARNs on such a pair and prints the install line at your
+vitest major (below 1.0, at your vitest's major.minor, such as `@0.34`); its exit stays 0,
+and `crapkit init` prints the same line as a `note:`:
+
+```
+WARN lane 'js': @vitest/coverage-v8 4.1.0 is built for vitest 4, and vitest here is 5.0.1 - run npm i -D "@vitest/coverage-v8@5" in .
+```
+
 ### The json reporter
 
 crapkit reads `coverage-final.json`, written by vitest's `json` coverage reporter, which is

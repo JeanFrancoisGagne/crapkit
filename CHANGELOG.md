@@ -33,6 +33,7 @@
 
 <!-- 0.9.0:mission-9 -->
 - doctor FAILs a vitest lane with no @vitest/coverage-v8 or @vitest/coverage-istanbul in node_modules and quotes the install line at your vitest major. A vitest lane whose node_modules is missing, or holds no vitest, FAILs naming the install step. init prints the same lines as notes. Before, the first sign was `crapkit coverage` exiting 5. [Getting an artifact out of vitest](docs/lanes.md#getting-an-artifact-out-of-vitest)
+- doctor WARNs when the installed vitest coverage provider was built for another vitest major, and names the install line at your vitest major. doctor's exit stays 0, init prints the line as a note, and check_config returns it in `warnings`. [v8 or istanbul](docs/lanes.md#v8-or-istanbul)
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
