@@ -350,12 +350,28 @@ def emulation_problem(pins: dict, image: str, runner=subprocess.run) -> str | No
 BUILD_TAIL = 30
 
 
+# A registry or mirror that answered 429 (ghcr.io with a retry-after near 1 ms)
+# or dropped a connection failed a whole image job before any cell ran; one
+# more build clears it. A step that failed on its own fails the same again.
+TRANSIENT_BUILD = re.compile(r"429 Too Many Requests|toomanyrequests|UNEXPECTED_EOF_WHILE_READING"
+                             r"|connection reset by peer|i/o timeout"
+                             r"|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)", re.IGNORECASE)
+
+
+def build_tail(log: Path) -> list[str]:
+    return log.read_text(encoding="utf-8", errors="replace").splitlines()[-BUILD_TAIL:]
+
+
+def transient_build_error(log: Path) -> str | None:
+    """The first line of the log's tail that names a transient registry or network error, or None."""
+    return next((line for line in build_tail(log) if TRANSIENT_BUILD.search(line)), None)
+
+
 def build_failure(pins: dict, image: str, log: Path, code: int) -> str:
     """What a failed build tells its user: where the whole log is, its last
     lines, and, when an emulated platform can no longer run, that the QEMU
     handler went away during the build (its log says only 'Exec format error')."""
-    tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-BUILD_TAIL:]
-    said = [f"run: building {image} exited {code}; the whole log is {log}", *tail]
+    said = [f"run: building {image} exited {code}; the whole log is {log}", *build_tail(log)]
     problem = emulation_problem(pins, image)
     lost = [f"run: the QEMU handler went away during the build: {problem}"] if problem else []
     return "\n".join(said + lost)
@@ -377,15 +393,31 @@ def build(pins: dict, image: str, cache: str, no_cache: bool, out: Path, request
                              "seconds": round(time.monotonic() - started, 1)})
     builder = choose_builder(pins, requested, cache)
     before = disk_usage()
-    with (out / f"build-{image}.log").open("w", encoding="utf-8") as stream:
-        done = subprocess.run(build_command(pins, image, cache, no_cache, builder, inputs), stdout=stream,
-                              stderr=subprocess.STDOUT)
-    if done.returncode != 0:
-        raise SystemExit(build_failure(pins, image, out / f"build-{image}.log", done.returncode))
+    attempts = build_attempts(pins, image, build_command(pins, image, cache, no_cache, builder, inputs), out)
     seconds = round(time.monotonic() - started, 1)
     unpack(tag)
     return _record(out, {"image": image, "builder": builder, "seconds": seconds, "size_bytes": image_size(tag),
-                         "no_cache": no_cache, "df_before": before, "df_after": disk_usage()})
+                         "no_cache": no_cache, **attempts, "df_before": before, "df_after": disk_usage()})
+
+
+def _run_build(argv: list[str], log: Path) -> int:
+    with log.open("w", encoding="utf-8") as stream:
+        return subprocess.run(argv, stdout=stream, stderr=subprocess.STDOUT).returncode
+
+
+def build_attempts(pins: dict, image: str, argv: list[str], out: Path) -> dict:
+    """Run the build, and once more, into its own log beside the first, when
+    the first log's tail names a transient registry or network error. Any
+    other failure, or a second one, stops with build_failure's message."""
+    log = out / f"build-{image}.log"
+    code = _run_build(argv, log)
+    retried_for = transient_build_error(log) if code else None
+    if retried_for:
+        log = out / f"build-{image}-attempt-2.log"
+        code = _run_build(argv, log)
+    if code:
+        raise SystemExit(build_failure(pins, image, log, code))
+    return {"attempts": 2, "retried_for": retried_for} if retried_for else {"attempts": 1}
 
 
 def _record(out: Path, record: dict) -> dict:
