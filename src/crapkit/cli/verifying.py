@@ -23,7 +23,7 @@ from ._shared import (_analysis_tools, _command_root, _emit_findings,
                       _ratchet_key_version, _refuse_unwritable_outputs, _repo_out_path,
                       _repo_relative, _say_left_out, _stand, _unreadable_json, _write_tsv,
                       behind_head, no_config, repo_text)
-from .scoring import _scored_run
+from .scoring import _measured_uncommitted, _scored_run
 
 if TYPE_CHECKING:
     from ..ratchet import RatchetDelta, RatchetEntry
@@ -84,8 +84,8 @@ def _named_baseline(store: SnapshotStore, root: Path, requested: int) -> dict:
 
 
 def _verify_baseline(root: Path, store: SnapshotStore, requested: int | None, git) -> dict:
-    """The trusted run this verify measures against: the newest one behind HEAD
-    that the taint rule admits."""
+    """The trusted run this verify measures against: the newest clean one
+    behind HEAD that the taint rule admits."""
     from ..store import pick_baseline
 
     if requested is not None:
@@ -94,20 +94,41 @@ def _verify_baseline(root: Path, store: SnapshotStore, requested: int | None, gi
     pick = pick_baseline(runs, behind_head(git))
     if pick.run is None:
         raise _unpicked(root, runs, pick, git)
+    _warn_dirty_passed(runs, pick.run, behind_head(git))
     if pick.blocker:
         print(f"warning: {_taint_note(pick)}", file=sys.stderr)
     return pick.run
 
 
+def _warn_dirty_passed(runs: list[dict], chosen: dict, behind) -> None:
+    """Name the dirty runs newer than `chosen` the pick passed over, on one line."""
+    from ..store import dirty_note, passed_dirty
+
+    passed = passed_dirty(runs, chosen, behind)
+    if passed:
+        print(f"warning: {dirty_note(passed, chosen)}", file=sys.stderr)
+
+
 def _unpicked(root: Path, runs: list[dict], pick, git) -> CrapkitError:
     """Why no run behind HEAD can serve: a failure stands in front of every one,
-    the store holds no trusted run at all, or every trusted run sits on history
-    HEAD does not contain (exit 4, as the ancestor check always gave)."""
-    from ..errors import GitError
-    from ..store import is_trusted
+    every one measured uncommitted edits, the store holds no trusted run at
+    all, or every trusted run sits on history HEAD does not contain (exit 4,
+    as the ancestor check always gave)."""
+    from ..store import dirty_note, passed_dirty
 
     if pick.blocker:
         return CrapkitError(_taint_note(pick))
+    dirty = passed_dirty(runs, None, behind_head(git))
+    if dirty:
+        return CrapkitError(dirty_note(dirty, None))
+    return _none_trusted_behind(root, runs, git)
+
+
+def _none_trusted_behind(root: Path, runs: list[dict], git) -> CrapkitError:
+    """No trusted run at all, or none at or behind HEAD."""
+    from ..errors import GitError
+    from ..store import is_trusted
+
     trusted = [r for r in runs if is_trusted(r)]
     if not trusted:
         return CrapkitError(_no_baseline(root, runs))
@@ -158,15 +179,31 @@ def _baseline_behind(git, store: SnapshotStore, basis: str) -> dict:
     A run made further up the branch would measure the diff from its own commit,
     and everything committed before it stops being touched — which is exactly the
     shrinking --base exists to stop.
-    """
-    from ..store import trusted_runs
 
-    behind = [r for r in trusted_runs(store) if git.is_ancestor(r["commit"], basis)]
-    if not behind:
-        raise CrapkitError(
-            f"no trusted scored run at or behind {basis[:11]} - run `{_self()} coverage` "
+    A dirty run is passed over as verify's own pick passes it over, and the
+    warning names it: it measured edits the fork point does not hold.
+    """
+    from ..store import passed_dirty, trusted_runs
+
+    def behind(run: dict) -> bool:
+        return git.is_ancestor(run["commit"], basis)
+
+    trusted = trusted_runs(store)
+    picked = next((r for r in reversed(trusted) if not r["dirty"] and behind(r)), None)
+    if picked is None:
+        raise CrapkitError(_none_behind(basis, passed_dirty(trusted, None, behind)))
+    _warn_dirty_passed(trusted, picked, behind)
+    return picked
+
+
+def _none_behind(basis: str, dirty: list[dict]) -> str:
+    """No clean trusted run at or behind the fork point: the dirty ones that are, or none."""
+    from ..store import dirty_note
+
+    if dirty:
+        return dirty_note(dirty, None)
+    return (f"no trusted scored run at or behind {basis[:11]} - run `{_self()} coverage` "
             "on the base commit before verifying against it")
-    return behind[-1]
 
 
 def _tsv_baseline(root: Path, rel: str) -> dict:
@@ -1066,7 +1103,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     check_verdict(verdict, _verify_exit_code(verdict), kept=STORED)
     run_id = store.write_run(commit=commit, tool_versions=tool_versions, rows=scored,
                              lanes=_stored_lanes(provenance, verdict.retried_passes), kind="verify",
-                             sources=run.sources)
+                             sources=run.sources,
+                             dirty=_measured_uncommitted(root, commit, run.sources))
     verdict = _apply_verify_override(store, run_id, root, cfg, verdict, args.override,
                                      key_version=key_version, identity_rows=scored,
                                      ratchet_input=saved)

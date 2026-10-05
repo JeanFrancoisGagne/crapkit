@@ -121,10 +121,11 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # once crapkit.payload read every command's outcome (m5-comment-fixture-01).
 # 090/m1-foundations reached 3,813 once the producer facts read the coverage
 # format adapter (m1-foundations-10), the third sync met at 3,849, and its
-# sync into 090/m5-comment-fixture met at 3,854.
+# sync into 090/m5-comment-fixture met at 3,854. It reached 3,868 once a
+# coverage run over uncommitted edits recorded dirty (m5-comment-fixture-07).
 # A src change that adds or drops a def moves it on purpose: recount with
 # py_ast_oracle.functions and change it in the same commit.
-SRC_DEFS = 3854
+SRC_DEFS = 3868
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

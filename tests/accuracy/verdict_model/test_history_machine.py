@@ -51,6 +51,7 @@ import re
 import runpy
 import shutil
 import stat
+import subprocess
 import sys
 
 from hypothesis import strategies as st
@@ -112,7 +113,9 @@ REFUSED = {1: ["refused"], 3: ["refused", "version-upgrade"], 5: ["refused"]}
 
 @dataclass
 class Measured:
-    """One run the model expects in the store."""
+    """One run the model expects in the store. Its run's `dirty` is git's
+    answer at write time (dirty_tree): the run measured a scored file HEAD does
+    not hold."""
     run: model.Run
     world: vw.World | None = None
     failures: frozenset = frozenset()
@@ -199,6 +202,31 @@ def _ok(ok) -> int | None:
     return None if ok is None else int(ok)
 
 
+# The run kinds that score the tree and so record whether it was dirty; an
+# inventory and a hook run never pass for a baseline, and record none.
+SCORED = frozenset({"coverage", "partial", "lane-subset", "verify-ok", "verify-fail"})
+
+
+def dirty_tree(root: Path) -> bool:
+    """git's answer with no crapkit code in the way (docs/ratchet.md, Seed and
+    prune pick the run verify picks: a run is dirty when a file it scored held
+    other bytes than HEAD): a scored file git does not track, or one whose
+    content differs from HEAD. The refresh makes git's stat cache agree with
+    the bytes first, so a rewrite of the same bytes reads as unchanged."""
+    subprocess.run(["git", "update-index", "-q", "--refresh"], cwd=root, capture_output=True)
+    return any(_untracked(root, path) or _differs(root, path) for path in vw.FILES.values())
+
+
+def _untracked(root: Path, path: str) -> bool:
+    return subprocess.run(["git", "ls-files", "--error-unmatch", "--", path], cwd=root,
+                          capture_output=True).returncode != 0
+
+
+def _differs(root: Path, path: str) -> bool:
+    return subprocess.run(["git", "diff", "--quiet", "HEAD", "--", path], cwd=root,
+                          capture_output=True).returncode != 0
+
+
 def _covered(decisions: int, share: int) -> int:
     return (share * 2 * decisions) // 4 if decisions else min(share, 1)
 
@@ -253,6 +281,9 @@ class History(RuleBasedStateMachine):
         stored = self.sc.runs() if self.history else []
         assert [(r["id"], r["kind"], r["verdict_ok"]) for r in stored] == \
             [(m.id, m.run.kind, _ok(m.run.ok)) for m in self.history]
+        flags = self.sc.driver.store("SELECT id, dirty FROM runs ORDER BY id") if self.history else []
+        assert [(r["id"], bool(r["dirty"])) for r in flags] == \
+            [(m.id, m.run.dirty) for m in self.history]
         self._check_marks()
         if self.history:
             self._check_listing()
@@ -263,7 +294,8 @@ class History(RuleBasedStateMachine):
     def _append(self, kind: str, world=None, lanes=()) -> Measured:
         """Append a run of `kind`, a RUN_KINDS name, and count it."""
         ok = {"verify-ok": True, "verify-fail": False}.get(kind)
-        run = model.Run(self.next_id, STORED[kind], self.sc.head(), ok, self.running or "")
+        run = model.Run(self.next_id, STORED[kind], self.sc.head(), ok, self.running or "",
+                        dirty=kind in SCORED and dirty_tree(self.sc.root))
         measured = Measured(run, world, failed_tests(world) if world else frozenset(), lanes)
         self.history.append(measured)
         self.next_id += 1
@@ -757,8 +789,8 @@ SCRIPT = (
     (("edit", "app", 0, 7, 4), "hook"),           # a1 staged past the ceiling: exit 6
     (("none",), "hook_grant"),                    # the hook's override grants it
     (("commit",), "verify"),
-    (("toggle", "lib"), "coverage"),              # b3 leaves the run
-    (("none",), "prune"),                         # its mark, if any, goes
+    (("toggle", "lib"), "coverage"),              # b3 leaves the run, uncommitted: a dirty run
+    (("none",), "prune"),                         # reads the run before it, so b3's mark stays
     (("none",), "upgrade"),                       # marks under an older analysis version
     (("none",), "verify"),                        # refused, exit 3
     (("none",), "inventory"),                     # reads no mark: no version upgrade
@@ -770,6 +802,9 @@ SCRIPT = (
     (("none",), "runs_prune"),
     (("none",), "grant"),                         # the first function with no mark, granted
     (("none",), "failed_lane"),                   # a partial run, and lane b mended again
+    (("none",), "coverage"),                      # a2's edit is still uncommitted: a dirty run
+    (("none",), "seed"),                          # passes it over to the newest clean run
+    (("commit",), "coverage"),                    # committed, the next run is clean
 )
 
 

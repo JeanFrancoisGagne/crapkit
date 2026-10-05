@@ -5,27 +5,28 @@ sha256, so a docs edit that moves or rewrites one fails the kit contract until
 this model is read against the new text again. No crapkit import: the tests
 compare what crapkit prints with what these functions say it should print.
 
-doc: README.md:1379-1471 sha256=1c2801ea923ab793b72240c35aa05bdf750c63fa0b596aacfd8e862acadfae30
-doc: README.md:1473-1500 sha256=2a0ca63518c599c9ed7c425b5b85bfc1bea28854e6aed403ccc5f0f04938601f
+doc: README.md:1379-1474 sha256=ff4244c9396ed6248d171119eb377bb7f63168b707756a3cd72f2b187d0b21a8
+doc: README.md:1476-1503 sha256=2a0ca63518c599c9ed7c425b5b85bfc1bea28854e6aed403ccc5f0f04938601f
 doc: README.md:1285-1285 sha256=b468eff446265c0eeee5557ec042e40db30799e459c6011f389a9ce89ac9e1fc
 doc: CONTEXT.md:34-41 sha256=f7baa578e3f82045a5588991a9c2a408ee7995faa7f12e682342b60295ef2987
 doc: CONTEXT.md:91-173 sha256=ce732ed847f97557247935674bbcf7ed298c85c3f1901d00eb19f63062e8884f
 doc: docs/ratchet.md:20-89 sha256=c632bda254159ea7a636a8959cac9f4eda6e27f71bb32729d05aefde1eda14c2
 doc: docs/ratchet.md:118-142 sha256=8bc7df912a11fc8893505b9bc766fcbd08a2c4d0cc14f911dafb66bbe139a5cb
-doc: docs/ratchet.md:189-252 sha256=e4ca95739a264be11a9e79d98b2d4b7f8792124bfc6fd2ec223f371b8ec08729
-doc: docs/ratchet.md:337-395 sha256=c7885067090b5f114ae7ea9ebc2911bba938f9edfee98cb20cf84862e53df96d
-doc: docs/ratchet.md:485-504 sha256=8962538fcb9660a65b4db6bbabf4066b59d1dca7806438a783db076fc1a7df9b
-doc: docs/ratchet.md:596-687 sha256=61b5a7c38b473dba2247a67d3974d07c9848cebd4210166c4b224c1f2726b435
-doc: docs/ratchet.md:823-959 sha256=28a98789e1c287e6ae12af9136d2ccff9513a692533c37555852c93bb1c665c9
-doc: docs/ratchet.md:961-1039 sha256=7a31937dfa217b07387c20a6015e185465ff73512772c72686f85b7cefd33871
-doc: docs/ratchet.md:1083-1085 sha256=0b0353f91de49806c816e6fbb56a8ce38494cd5d093a357a4feb9420e0c9250e
+doc: docs/ratchet.md:189-252 sha256=5d6e3b280c848e6ca2b5764b4faa5b67bd3920a7db7bb0b5c694f2a39d82484e
+doc: docs/ratchet.md:289-315 sha256=4ca2f094991eca7d4aae2496f42dcf5346b54343a2a0e58d51daf385203d64a3
+doc: docs/ratchet.md:364-422 sha256=c7885067090b5f114ae7ea9ebc2911bba938f9edfee98cb20cf84862e53df96d
+doc: docs/ratchet.md:512-531 sha256=8962538fcb9660a65b4db6bbabf4066b59d1dca7806438a783db076fc1a7df9b
+doc: docs/ratchet.md:623-714 sha256=61b5a7c38b473dba2247a67d3974d07c9848cebd4210166c4b224c1f2726b435
+doc: docs/ratchet.md:850-986 sha256=28a98789e1c287e6ae12af9136d2ccff9513a692533c37555852c93bb1c665c9
+doc: docs/ratchet.md:988-1066 sha256=7a31937dfa217b07387c20a6015e185465ff73512772c72686f85b7cefd33871
+doc: docs/ratchet.md:1110-1112 sha256=0b0353f91de49806c816e6fbb56a8ce38494cd5d093a357a4feb9420e0c9250e
 doc: docs/agent-json.md:306-330 sha256=46e36bc36e895f6379112955a0182505cc361f45c214960ea48d2ee35003f40e
 doc: docs/agent-json.md:1010-1030 sha256=4a1e66a7653f0a869438a7e5a44b8790f192c77e2d881aae3dd4a94859e1a178
 doc: docs/agent-json.md:949-1008 sha256=c0a493d50f60ea4374f0683df853d58a08f6cbdee9791909f6f8bf00787d79c8
 doc: docs/configuration.md:220-220 sha256=e6dc43339c7ab96208524957553d2995e11fc3bd1349d4f7d3b7aa6647f33d5f
 doc: docs/lanes.md:1612-1650 sha256=964831502d735a929aaae499fd2404f9f8d39a2827e02cc7ee3ddcca513ca08e
 doc: docs/lanes.md:1786-1799 sha256=c80c08b87c893b48a67c8dc8b92f1d37f947e41bee1efafb8670fe670064689c
-doc: docs/ratchet.md:1103-1107 sha256=d595fbb2cd6d8f4d0597fa6fab845041af6c1da7ddb2aaf38e4f7884ca2bf974
+doc: docs/ratchet.md:1130-1134 sha256=d595fbb2cd6d8f4d0597fa6fab845041af6c1da7ddb2aaf38e4f7884ca2bf974
 doc: docs/agent-json.md:593-613 sha256=64d6cb9b71322533826e0516f0eb3a3646b001c9636575730dc41313cfd76acf
 doc: docs/lanes.md:1287-1444 sha256=7d28889683d759dc2dc72783fd1428ceb32951db241a9b8735352e65a8fa1c9e
 doc: docs/lanes.md:1446-1507 sha256=9562d770e19872b412caf2ed5a4dbf8760c219d517f71ae90efa2d54b7f5c8a0
@@ -50,13 +51,15 @@ COVERAGE, VERIFY, INVENTORY, HOOK, PARTIAL = "coverage", "verify", "inventory", 
 @dataclass(frozen=True)
 class Run:
     """One stored run. `ok` is a verify's verdict (None for a verify with no
-    verdict and for every other kind)."""
+    verdict and for every other kind). `dirty`: a file the run scored held other
+    bytes than HEAD (docs/ratchet.md:289-315)."""
     id: int
     kind: str
     commit: str = ""
     ok: bool | None = None
     metric: str = ""
     scores: dict = field(default_factory=dict, compare=False)
+    dirty: bool = False
 
 
 def refusal(run: Run) -> str | None:
@@ -97,10 +100,13 @@ def _in_front(runs: list[Run], anchor: Run | None) -> list[Run]:
 
 
 def baseline(runs: list[Run]) -> Run | None:
-    """verify's pick: the newest trusted run in front of any standing failure.
-    Only runs at or behind HEAD compete (README: a run on another branch never
-    serves); callers pass the runs of HEAD's own line."""
-    candidates = [run for run in _in_front(runs, standing_failure(runs)) if trusted(run)]
+    """verify's pick: the newest clean trusted run in front of any standing
+    failure. Only runs at or behind HEAD compete (README: a run on another
+    branch never serves); callers pass the runs of HEAD's own line. A dirty run
+    is passed over (docs/ratchet.md:289-315), yet still counts toward the
+    standing failure: the taint rule comes first, and a dirty passing verify
+    answers the failures before it as any passing verify does."""
+    candidates = [run for run in _in_front(runs, standing_failure(runs)) if trusted(run) and not run.dirty]
     return candidates[-1] if candidates else None
 
 
@@ -607,11 +613,12 @@ def keep_set(runs: list[Run], keep: int, override_runs: set[int], digest_pair: s
     non-hook run. It is a floor, not a cap. "Every passing verify baseline" is
     read as every passing verify, the run kind that can serve as a baseline;
     the older reading, every run some passing verify measured against, keeps
-    runs no reader picks again. The taint rule's runs are kept too (ruling V1)."""
+    runs no reader picks again. The taint rule's runs are kept too (ruling V1),
+    and so are the dirty runs verify passed over (dirty_runs)."""
     passing = [run.id for run in runs if _passed(run)]
     non_hook = [run.id for run in runs if run.kind != HOOK][-1:]
     return set(chain(_newest_trusted(runs, keep), digest_pair, passing, override_runs, non_hook,
-                     taint_runs(runs)))
+                     taint_runs(runs), dirty_runs(runs)))
 
 
 def taint_runs(runs: list[Run]) -> set[int]:
@@ -624,6 +631,16 @@ def taint_runs(runs: list[Run]) -> set[int]:
     after = runs[runs.index(picked) + 1:] if picked else runs
     named = chain([picked] if picked else [], list(filter(trusted, after))[-1:], filter(_failed, after))
     return {run.id for run in named}
+
+
+def dirty_runs(runs: list[Run]) -> set[int]:
+    """The dirty trusted runs newer than verify's pick, every one of them when
+    it picks none: the runs its warning names and offers to `--baseline ID`
+    (docs/ratchet.md:289-315). A prune that dropped one would make that offer
+    name a run that is gone; README.md:1285's list does not name them either,
+    the same gap as the taint rule's runs."""
+    picked = baseline(runs)
+    return {run.id for run in runs if run.dirty and trusted(run) and run.id > (picked.id if picked else 0)}
 
 
 def _newest_trusted(runs: list[Run], keep: int) -> list[int]:

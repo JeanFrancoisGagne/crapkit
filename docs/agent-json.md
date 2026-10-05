@@ -1117,6 +1117,7 @@ $ crapkit coverage --json
   "commit": "9a1d11895c5ff5b791b497a13294494fdab949ce",
   "crap_load": 124.07,
   "db": "/repo/.crapkit/crap.sqlite",
+  "dirty": false,
   "empty_scopes": {},
   "excluded": 0,
   "files": 2,
@@ -1147,6 +1148,7 @@ $ crapkit coverage --json
 | Key | Meaning |
 |---|---|
 | `run_id`, `commit`, `db` | The run written, its commit, and the absolute store path. |
+| `dirty` | `true` when a file the run scored held other bytes than HEAD: an uncommitted edit, or a new file staged but not committed. `commit` is still HEAD's sha, the one git reads. Blob ids decide it, so a touched file or a CRLF checkout under `core.autocrlf` reads `false`, and a file git does not track is not scored at all. `verify`, `ratchet seed` and `ratchet prune` pass a dirty run over with one warning that names it, unless `--baseline ID` names it ([docs/ratchet.md](ratchet.md#seed-and-prune-pick-the-run-verify-picks)). |
 | `files`, `functions` | Corpus size. |
 | `cache_hits` | Files served from the content-hash analysis cache. |
 | `skipped_max_bytes` | Files dropped by `[exclude] max_file_bytes`. |
@@ -1186,7 +1188,8 @@ run 2 @ 9a1d11895c5: 3 functions scored: 2 measured / 1 untested, 2 over ceiling
 ```
 
 With a scope at its own ceiling the label reads `over their ceilings (6; reports 12)`. A
-partial run opens with `partial run (lane py; web unmeasured; not a baseline)`, a failed
+dirty run says so after its commit, as in
+`run 2 @ 9a1d11895c5 (dirty: measured uncommitted edits): 3 functions scored: ...`. A partial run opens with `partial run (lane py; web unmeasured; not a baseline)`, a failed
 lane named in it as `lane ui failed` and listed after the line as `  lane 'ui' FAILED: ...`,
 counts `over` and the grade over the measured scopes only, and ends with `-> rerun changed
 lanes: crapkit coverage --reuse-unchanged`. With uncommitted changes in the tree that line
@@ -1548,7 +1551,7 @@ name, so `anchor_ts`, every age and every repayment count across the rename, and
 
 | Command | Shape |
 |---|---|
-| `runs --json` | `{"runs": [{id, kind, verdict_ok, findings, baseline, commit, lanes[], created_at}]}`. `kind` is `inventory`, `coverage`, `partial`, `verify`, `hook` or `legacy`. Only `coverage`, `legacy` and passing `verify` runs are baseline candidates. `verdict_ok` is `null` on a run that renders no verdict, which is every kind but `verify`. `findings` is how many a verify recorded. `baseline` is true on the one run `verify` compares against today, which is not always the newest candidate: see [the trusted baseline](../README.md#the-trusted-baseline). |
+| `runs --json` | `{"runs": [{id, kind, verdict_ok, findings, baseline, commit, lanes[], created_at, dirty}]}`. `kind` is `inventory`, `coverage`, `partial`, `verify`, `hook` or `legacy`. Only `coverage`, `legacy` and passing `verify` runs are baseline candidates. `verdict_ok` is `null` on a run that renders no verdict, which is every kind but `verify`. `findings` is how many a verify recorded. `baseline` is true on the one run `verify` compares against today, which is not always the newest candidate: see [the trusted baseline](../README.md#the-trusted-baseline). `dirty` is `true` on a run that measured uncommitted edits to the files it scored, as `coverage --json` says it; such a run is never `baseline`, and runs a crapkit older than 0.9.0 wrote read `false`. The text form ends a dirty run's line with `dirty`. |
 | `runs prune --json` | `{"pruned_runs": 6, "kept_runs": 4, "freed_bytes": 0}`. |
 | `trend --json` | `{"runs": [{run_id, commit, created_at, functions, over_target, crap_load, avg, by_scope}], "target": 6}`, trusted runs only. Reads and fills the `run_rollup` cache; see below. |
 | `overrides --json` | `{"overrides": [{run_id, commit, created_at, path, function, crap, reason}]}`. |

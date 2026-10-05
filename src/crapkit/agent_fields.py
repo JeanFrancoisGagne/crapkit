@@ -37,6 +37,12 @@ _UNREADABLE_NAMES = ("tracked or staged files no scope takes whose names git giv
                      "every name is UTF-8")
 
 
+_DIRTY_RUN = ("true when the run measured a scored file in other bytes than its commit holds: an "
+              "uncommitted edit, or a new file staged but not committed; commit stays HEAD's sha. "
+              "verify, ratchet seed and ratchet prune pass such a run over unless --baseline ID "
+              "names it; false on every run a crapkit older than 0.9.0 wrote")
+
+
 class AgentField(NamedTuple):
     payload: str
     key: str
@@ -172,6 +178,8 @@ _ADDED = (
                _EMPTY_SCOPES),
     *(AgentField(payload, "unreadable_names", ("array",), _UNREADABLE_NAMES)
       for payload in ("inventory --json", "coverage --json", "verify --json")),
+    AgentField("coverage --json", "dirty", ("boolean",), _DIRTY_RUN),
+    AgentField("runs --json", "runs[].dirty", ("boolean",), _DIRTY_RUN),
     AgentField("mutate --json", "timed_out", ("integer",),
                "mutants whose suite ran past mutation_timeout_seconds, a count inside killed"),
     AgentField("mutate --json", "no_verdict", ("integer",),
@@ -545,7 +553,8 @@ _RUNS = {
                         "type": "string"}},
                 "created_at": {
                     "type": "string",
-                    "description": "UTC timestamp, ISO 8601"}}}}}
+                    "description": "UTC timestamp, ISO 8601"},
+                "dirty": schema_of("runs --json", "runs[].dirty")}}}}
 
 
 _TREND = {
@@ -1593,6 +1602,7 @@ _COVERAGE = {
         "additionalProperties": {"type": "string", "description": "the failure, plain text"}},
     "unmeasured_scopes": _strings("scopes a declared lane measures that no succeeding lane "
                                   "reached this run, in declaration order; [] on a full run"),
+    "dirty": schema_of("coverage --json", "dirty"),
     "ceilings": {
         "type": "object",
         "description": ("the ceilings in force: default (the [crapkit] target) and each scope "

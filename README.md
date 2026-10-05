@@ -1461,6 +1461,9 @@ always advances the baseline.
 `verify --baseline ID`, admitted by the same rule. When a failed verify pins seed to a run
 it cannot read or sign, that is the way out
 ([docs/ratchet.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/ratchet.md#naming-the-run-to-seed-from)).
+A run that measured uncommitted edits to the files it scored (`dirty` in `runs --json`) is
+passed over by all three with one warning that names it, and the same `--baseline ID` reads
+it on purpose.
 
 **When the id you pass cannot serve.** A `--baseline ID` naming a real run that is not a
 candidate says which run it is, why, and which ones can:
@@ -1706,6 +1709,10 @@ crapkit-ratchet.tsv: added 1, tightened 0 - 1 mark(s) vs run 1 (fae4db93108)
 $ git add crapkit.toml crapkit-ratchet.tsv .gitignore && git commit -m "adopt crapkit"
 ```
 
+Seed reads run 1 although crapkit.toml and .gitignore are not committed yet: no scope scores
+them, and only a run whose scored files held uncommitted edits is passed over, with a warning
+that names it and the `ratchet seed --baseline ID` that reads it anyway.
+
 A `verify` here would pass and give the repo its first passing verdict. This walk runs it
 in step 6, after the fix.
 
@@ -1925,6 +1932,8 @@ verify FAILED @ 0296156ff21 vs baseline 8bfbe613fcd (6 changed files)
 
 ### 7. Verify
 
+Commit the fix and its tests, then:
+
 ```
 $ crapkit verify
 verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (7 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
@@ -1937,7 +1946,8 @@ run 3 @ 2af3433d979: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load
 
 CRAP load 56.68 to 22.0, grade F to A+, and the mark seeded in step 4 is gone: `verify`
 dropped it once `classify` scored under the ceiling, rewriting the tracked
-`crapkit-ratchet.tsv` in place. Commit it with your change. Marks only ever fall.
+`crapkit-ratchet.tsv` in place. Commit it as a follow-up. Marks only ever fall.
+Run 3 measured the commit, so it is the next `verify`'s baseline.
 
 The seven changed files are everything since run 1's commit: the three files step 4
 committed, the `package.json` and `package-lock.json` that step 2's install changed, and
