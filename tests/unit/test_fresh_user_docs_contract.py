@@ -242,6 +242,29 @@ def test_the_provider_step_shows_the_fail_doctor_prints():
     assert "$ crapkit doctor" in step and "doctor: 1 problem(s), 1 warning above" in step
 
 
+def test_the_which_version_row_points_at_doctors_major_mismatch_warn():
+    """A provider forced in past ERESOLVE, or left behind by a vitest upgrade,
+    gets a doctor WARN with the install line (mission-9-04); the row keeps its
+    worked example and says so. docs/lanes.md shows the line doctor prints."""
+    from types import MappingProxyType
+
+    from crapkit.config import Lane
+    from crapkit.doctor import NodeInstall, provider_findings
+    from crapkit.scaffold import npm_package
+
+    row = _row_starting(_provider_step(), "Which version?")
+    lane = Lane(name="js", command="npm run test -- --coverage", artifact="a.json", parser="istanbul",
+                scopes=("src",))
+    packages = MappingProxyType({"vitest": npm_package({"version": "5.0.1"}),
+                                 "@vitest/coverage-v8": npm_package({"version": "4.1.0"})})
+    (warn,) = provider_findings(lane, "vitest", NodeInstall(False, ("node_modules",), packages,
+                                                             "package-lock.json", "."), False)
+
+    assert "`npm ls vitest`" in row and '"@vitest/coverage-v8@5"' in row
+    assert "`crapkit doctor` WARN that prints the install line at your vitest major" in row
+    assert f"WARN {warn.text}" in _doc("docs/lanes.md").splitlines()
+
+
 def test_the_failed_lane_step_says_it_stores_nothing():
     """Measured: with every lane failing, `coverage` exits 5 before it opens a
     store, so `.crapkit/crap.sqlite` is never created and the run ids below

@@ -177,6 +177,104 @@ def test_the_lines_spell_crapkit_the_way_they_are_handed():
     assert "`python -m crapkit coverage`" in finding.text and "`python -m crapkit doctor`" in finding.text
 
 
+# --- a provider built for another vitest major (mission-9-04) -----------------------------
+#
+# A provider is built for one vitest major, one minor below 1.0. npm refuses
+# the pair with ERESOLVE, so a user who forced past it, or who upgraded vitest
+# and left the provider behind, learned of it from a failed coverage run.
+
+def _pair(vitest, *, lockfile: str | None = "package-lock.json", package_dir: str = "web",
+          **providers) -> NodeInstall:
+    """A NodeInstall holding vitest at `vitest` and each provider at its own
+    version, as npm_package reads package.json: `v8=` and `istanbul=`."""
+    names = {"v8": V8, "istanbul": ISTANBUL}
+    packages = {"vitest": npm_package({"name": "vitest", "version": vitest}),
+                **{names[key]: npm_package({"name": names[key], "version": version})
+                   for key, version in providers.items()}}
+    return NodeInstall(False, ("node_modules",), MappingProxyType(packages), lockfile, package_dir)
+
+
+MISMATCH_WARN = ("lane 'js': @vitest/coverage-v8 4.1.0 is built for vitest 4, and vitest here is 5.0.1 - "
+                 'run npm i -D "@vitest/coverage-v8@5" in web')
+
+PAIRS = [
+    ("5.0.1", {"v8": "4.1.0"}, ["WARN"]),
+    ("5.0.1", {"v8": "5.2.0"}, []),
+    ("0.34.6", {"v8": "0.33.0"}, ["WARN"]),
+    ("0.34.1", {"v8": "0.34.6"}, []),
+    ("5.0.0-beta.1", {"v8": "5.0.1"}, []),
+    ("5.0.1", {"v8": "5.0.1", "istanbul": "4.1.0"}, ["WARN"]),
+    ("5.0.1", {"istanbul": "6.0.0"}, ["WARN"]),
+]
+
+
+@pytest.mark.parametrize("vitest, providers, levels", PAIRS,
+                         ids=["5-with-4", "5-with-5", "0.34-with-0.33", "0.34-with-0.34", "beta-with-5",
+                              "v8-ok-istanbul-4", "istanbul-ahead"])
+def test_each_pair_gets_its_findings(vitest, providers, levels):
+    assert [f.level for f in provider_findings(_lane(), "vitest", _pair(vitest, **providers), False)] == levels
+
+
+def test_a_provider_from_another_major_is_one_warn_quoting_the_install_line_at_the_vitest_major():
+    found = provider_findings(_lane(), "vitest", _pair("5.0.1", v8="4.1.0"), False)
+
+    assert found == (Finding("WARN", MISMATCH_WARN),)
+
+
+def test_below_one_the_warn_names_major_and_minor():
+    (finding,) = provider_findings(_lane(), "vitest", _pair("0.34.6", v8="0.33.0"), False)
+
+    assert "@vitest/coverage-v8 0.33.0 is built for vitest 0.33, and vitest here is 0.34.6" in finding.text
+    assert finding.text.endswith('run npm i -D "@vitest/coverage-v8@0.34" in web')
+
+
+def test_two_providers_warn_on_the_mismatched_one_only():
+    (finding,) = provider_findings(_lane(), "vitest", _pair("5.0.1", v8="5.0.1", istanbul="4.1.0"), False)
+
+    assert finding.text.startswith("lane 'js': @vitest/coverage-istanbul 4.1.0 is built for vitest 4")
+    assert 'run npm i -D "@vitest/coverage-istanbul@5" in web' in finding.text
+    assert "coverage-v8" not in finding.text
+
+
+@pytest.mark.parametrize("vitest, provider", [
+    ("5.0.1", None), ("5.0.1", 4), ("5.0.1", "latest"), ("5.0.1", "4"), ("5.0.1", "04.1.0"),
+    (None, "4.1.0"), (5, "4.1.0"), ("latest", "4.1.0"), ("workspace:*", "4.1.0"),
+], ids=["provider-none", "provider-number", "provider-tag", "provider-major-only", "provider-leading-zero",
+        "vitest-none", "vitest-number", "vitest-tag", "vitest-workspace"])
+def test_a_version_that_is_not_a_string_or_does_not_parse_gives_no_warn(vitest, provider):
+    """npm_package keeps a version only when package.json holds a string."""
+    assert provider_findings(_lane(), "vitest", _pair(vitest, v8=provider), False) == ()
+
+
+def test_only_a_mismatched_provider_is_the_warn_and_no_fail():
+    """A provider is present, so the no-provider FAIL is not owed."""
+    assert [f.level for f in provider_findings(_lane(), "vitest", _pair("5.0.1", v8="4.1.0"), False)] == ["WARN"]
+
+
+def test_a_mismatch_under_a_cd_is_the_cd_note():
+    lane = _lane(command="cd web && npx vitest run --coverage")
+
+    (finding,) = provider_findings(lane, "vitest", _pair("5.0.1", v8="4.1.0"), True)
+
+    assert finding.level == "note"
+    assert "doctor read node_modules from the lane's cwd" in finding.text
+
+
+@pytest.mark.parametrize("lockfile, add", [(None, "npm i -D"), ("pnpm-lock.yaml", "pnpm add -D"),
+                                           ("yarn.lock", "yarn add -D"), ("bun.lock", "bun add --dev")])
+def test_the_warn_names_the_package_manager_the_lockfile_shows(lockfile, add):
+    (finding,) = provider_findings(_lane(), "vitest", _pair("5.0.1", lockfile=lockfile, package_dir=".",
+                                                             v8="4.1.0"), False)
+
+    assert finding.text.endswith(f'- run {add} "@vitest/coverage-v8@5" in .')
+
+
+def test_the_warn_trims_the_versions_it_quotes():
+    (finding,) = provider_findings(_lane(), "vitest", _pair(" 5.0.1 ", v8=" 4.1.0\n"), False)
+
+    assert finding == Finding("WARN", MISMATCH_WARN)
+
+
 # --- _node_install: real trees -------------------------------------------------------
 
 def _write_package(directory: Path, name: str, version: str = "5.0.1") -> Path:
@@ -547,6 +645,34 @@ def test_the_unreadable_provider_warn_reaches_json_warnings(repo, capsys, health
     assert [line for line in payload["warnings"]
             if line.startswith("node_modules/@vitest/coverage-v8/package.json: ")]
     assert [line for line in payload["problems"] if "no coverage provider is installed" in line]
+
+
+def test_the_major_mismatch_warn_leaves_doctor_at_0_and_reaches_json_warnings(repo, capsys, healthy_lanes):
+    _vitest_repo(repo, "npx vitest run --coverage")
+    _write_package(repo, "vitest", "5.0.1")
+    _write_package(repo, V8, "4.1.0")
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert (code, json_code) == (0, 0), text
+    (warn,) = [line for line in payload["warnings"] if "is built for vitest 4" in line]
+    assert warn.startswith("lane 'unit': @vitest/coverage-v8 4.1.0 is built for vitest 4, and vitest here is 5.0.1")
+    assert f"WARN {warn}" in text.splitlines()
+    assert [line for line in payload["problems"] if "coverage-v8" in line] == []
+
+
+def test_init_prints_the_major_mismatch_as_a_note(tmp_path, capsys):
+    packages = _vitest_without_provider(tmp_path, {"scripts": SCRIPTS})
+    _write_package(tmp_path, V8, "4.1.0")
+    lane = _lane(command="npm run test -- --coverage")
+
+    admin._warn_first_run(tmp_path, (lane,), packages)
+
+    assert capsys.readouterr().err.splitlines() == [
+        "note: lane 'js': @vitest/coverage-v8 4.1.0 is built for vitest 4, and vitest here is 5.0.1 - "
+        'run npm i -D "@vitest/coverage-v8@5" in .']
 
 
 def test_the_doctor_payload_gains_no_key(repo, capsys, healthy_lanes):

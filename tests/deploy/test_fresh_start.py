@@ -382,6 +382,45 @@ def test_the_typescript_quickstart_on_windows(box, templates, candidate):
     assert "src/grade.ts" not in (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
 
 
+# --- a provider built for another vitest major ----------------------------------------
+
+def _fixture_pin(box, name: str) -> str:
+    """The exact version npm-fixtures pins `name` at; an alias's spec
+    (npm:@vitest/coverage-v8@4.1.0) gives the version after its last @."""
+    package = json.loads((Path(box.toolchain["npm_fixtures"]) / "package.json").read_text(encoding="utf-8"))
+    return package["devDependencies"][name].rsplit("@", 1)[-1]
+
+
+@cell("lin-ts-provider-mismatch", channel="pip venv", harness="none (sh + node)",
+      scenario="fresh: vitest-only repo with a @vitest/coverage-v8 one major behind, installed offline past "
+               "ERESOLVE with --legacy-peer-deps; doctor WARNs with the install line at vitest's major and exits 0; "
+               "what coverage then does is recorded", use_cases="TypeScript quickstart, istanbul coverage",
+      os="linux", image="core", cadence="push")
+def test_a_provider_from_another_vitest_major_is_a_doctor_warn(box, templates, candidate, record_property):
+    """npm refuses the pair with ERESOLVE; a user who forces past it, or who
+    upgrades vitest and leaves the provider behind, gets doctor's WARN and the
+    line that installs the provider at vitest's major, and doctor still exits 0."""
+    installers.pip_venv(box, "3.12")
+    vitest, provider = _fixture_pin(box, "vitest"), _fixture_pin(box, "coverage-v8-4")
+    repo = repos.checkout(box, "ts-vitest-only", cache=templates)
+    box.run(["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=repo, expect=0)
+    box.run(["npm", "i", "-D", "--offline", "--legacy-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund",
+             f"@vitest/coverage-v8@{provider}"], cwd=repo, expect=0)
+    major, built = vitest.split(".")[0], provider.split(".")[0]
+    line = (f"lane 'js': @vitest/coverage-v8 {provider} is built for vitest {built}, and vitest here is {vitest} "
+            f'- run npm i -D "@vitest/coverage-v8@{major}" in .')
+
+    init = box.run(["crapkit", "init"], cwd=repo, expect=0)
+    doctor = box.run(["crapkit", "doctor"], cwd=repo, expect=0)
+    coverage = box.run(["crapkit", "coverage"], cwd=repo, env=box.commit_env())
+
+    assert built != major
+    assert f"note: {line}" in init.stderr.splitlines(), said(init)
+    assert f"WARN {line}" in said(doctor).splitlines(), said(doctor)
+    first = (said(coverage).splitlines() or [""])[0]
+    record_property("coverage_after_mismatch", f"exit {coverage.returncode}: {first}")
+
+
 @cell("lin-jest-start", channel="pip venv", harness="none (node)",
       scenario="fresh: init's jest lane with jest-junit, coverage, worklist", use_cases="istanbul coverage",
       os="linux", image="core", cadence="nightly")

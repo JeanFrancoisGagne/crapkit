@@ -124,8 +124,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (m1-foundations-10), and the third sync met at 3,849. 090/mission-9 reached
 # 3,852 once doctor and init picked each lane's first-run probe from one table
 # keyed by toolchain (mission-9-02), and 3,867 once doctor read a vitest lane's
-# node_modules for its coverage provider (mission-9-03).
-SRC_DEFS = 3867
+# node_modules for its coverage provider (mission-9-03), and 3,868 once it
+# WARNed on a provider built for another vitest major (mission-9-04).
+SRC_DEFS = 3868
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

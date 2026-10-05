@@ -4,7 +4,9 @@ coverage provider.
 Before 0.9.0 init and doctor both passed this repo and the first `crapkit
 coverage` exited 5 with vitest's MISSING DEPENDENCY. Now init prints a note
 naming the install line, doctor FAILs with the same sentence and exits 1, and
-once the provider is in node_modules doctor is clean. node_modules is written
+once the provider is in node_modules doctor is clean. A provider built for
+another vitest major is a WARN: doctor exits 0, init notes it, and check_config
+returns it in `warnings`. node_modules is written
 as an install leaves it, untracked, and nothing here runs npm: the deploy cells
 lin-uvtool-ts-quickstart and win-ts-quickstart run the real install offline.
 
@@ -132,6 +134,32 @@ def test_check_config_answers_the_provider_fail_with_is_error(ts_repo, npm_on_pa
     assert reply["isError"] is True, reply
     problems = json.loads(reply["content"][0]["text"])["problems"]
     assert [line for line in problems if PROVIDER.fullmatch(line)], problems
+
+
+# A provider built for vitest 4 beside vitest 5.0.1, as `npm i --force` or
+# `--legacy-peer-deps` leaves it (mission-9-04).
+MISMATCH = re.compile(r"lane 'js': @vitest/coverage-v8 4\.1\.0 is built for vitest 4, and vitest here is 5\.0\.1 - "
+                      r'run npm i -D "@vitest/coverage-v8@5" in \.')
+
+
+def test_a_provider_from_another_major_is_a_warn_a_note_and_a_check_config_warning(ts_repo, npm_on_path):
+    run = cli_runner(env_extra=npm_on_path)
+    _install(ts_repo, "vitest")
+    _install(ts_repo, "@vitest/coverage-v8", "4.1.0")
+
+    init = run(ts_repo, "init")
+    doctor = run(ts_repo, "doctor")
+    report = json.loads(run(ts_repo, "doctor", "--json").stdout)
+    reply = _check_config(ts_repo, npm_on_path)
+
+    assert init.returncode == 0, init.stdout + init.stderr
+    (note,) = _matching(MISMATCH, init.stderr.splitlines(), "note: ")
+    line = note.removeprefix("note: ")
+    assert doctor.returncode == 0, doctor.stdout
+    assert f"WARN {line}" in doctor.stdout.splitlines(), doctor.stdout
+    assert line in report["warnings"] and not [p for p in report["problems"] if "coverage" in p]
+    assert reply["isError"] is False, reply
+    assert line in json.loads(reply["content"][0]["text"])["warnings"]
 
 
 def _check_config(repo: Path, env: dict) -> dict:

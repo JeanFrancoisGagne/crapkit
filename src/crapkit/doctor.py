@@ -1103,7 +1103,10 @@ def claude_code_floor_gap(where: str, answer: str) -> str | None:
 # runs init and doctor clean and dies on the first `crapkit coverage` with exit
 # 5 and vitest's MISSING DEPENDENCY. admin._node_install reads node_modules the
 # way Node resolves a package and starts no process; the decision is here, so
-# doctor's FAIL and init's note are the same sentence.
+# doctor's FAIL and init's note are the same sentence. A provider is built for
+# one vitest major (0.x: one minor), and one from another major, forced in past
+# npm's ERESOLVE or left behind by a vitest upgrade, gets a WARN with the same
+# install line at vitest's major.
 
 VITEST_PROVIDERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")
 # What the vitest row reads out of node_modules: the runner, then each provider.
@@ -1181,6 +1184,10 @@ _CHANGES_DIR = (
     "({lane_dir}), not the directory the command enters: coverage provider not checked there"
 )
 _UNREADABLE_PROVIDER = "{path}: {reason}; doctor counts that package as not installed for lane {name!r}"
+_MAJOR_MISMATCH = (
+    "lane {name!r}: {provider} {version} is built for vitest {built}, and vitest here is {vitest} "
+    '- run {add} "{provider}@{key}" in {where}'
+)
 
 
 def provider_findings(lane, toolchain: str | None, install: NodeInstall, changes_dir: bool, *,
@@ -1188,7 +1195,8 @@ def provider_findings(lane, toolchain: str | None, install: NodeInstall, changes
     """What doctor says about a lane's coverage provider. `toolchain` is the
     runner the lane spells, None when it spells none: only a spelled vitest is
     checked, never one devDependencies alone name. A FAIL when node_modules
-    holds no vitest or no provider; one note instead, and never a FAIL, under
+    holds no vitest or no provider, a WARN per provider built for another
+    vitest major; one note instead, and never a FAIL, under
     Plug'n'Play and when the command changes directory first, since
     node_modules was read from the lane's cwd. `crapkit` is how the lines
     spell crapkit."""
@@ -1210,14 +1218,16 @@ def _unreadable_providers(install: NodeInstall, name: str) -> tuple[Finding, ...
 
 def _vitest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
     """The install-step FAIL when no vitest resolves, the provider FAIL when
-    vitest does and no provider does, else nothing."""
+    vitest does and no provider does, else a WARN per provider built for
+    another vitest major."""
     manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
     vitest = install.packages.get("vitest")
     if vitest is None:
         return (Finding("FAIL", _NO_VITEST.format(install=manager.install, where=install.package_dir,
                                                   **words)),)
+    mismatched = _major_mismatches(install, vitest.version, manager.add, words["name"])
     if any(provider in install.packages for provider in VITEST_PROVIDERS):
-        return ()
+        return mismatched
     runs, spec = _pinned(vitest.version)
     return (Finding("FAIL", _NO_PROVIDER.format(runs=runs, add=manager.add, spec=spec,
                                                 where=install.package_dir, **words)),)
@@ -1230,3 +1240,22 @@ def _pinned(version: str | None) -> tuple[str, str]:
     if key is None:
         return "vitest", VITEST_PROVIDERS[0]
     return f"vitest {version.strip()}", f"{VITEST_PROVIDERS[0]}@{key}"
+
+
+def _major_mismatches(install: NodeInstall, vitest: str | None, add: str, name: str) -> tuple[Finding, ...]:
+    """One WARN per installed provider whose peer key is not vitest's: npm let
+    it in only past ERESOLVE, or vitest moved and the provider stayed. The
+    line installs that provider at vitest's key. A version on either side
+    that does not parse says nothing."""
+    key = peer_key(vitest)
+    if key is None:
+        return ()
+    found = []
+    for provider in VITEST_PROVIDERS:
+        package = install.packages.get(provider)
+        built = peer_key(package.version) if package else None
+        if built not in (None, key):
+            found.append(Finding("WARN", _MAJOR_MISMATCH.format(
+                name=name, provider=provider, version=package.version.strip(), built=built,
+                vitest=vitest.strip(), add=add, key=key, where=install.package_dir)))
+    return tuple(found)

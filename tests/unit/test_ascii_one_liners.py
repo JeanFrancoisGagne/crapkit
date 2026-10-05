@@ -156,3 +156,19 @@ def test_the_unreadable_provider_warn_is_ascii():
 
     assert warn.text.startswith("web/node_modules/@vitest/coverage-v8/package.json: it is not UTF-8")
     assert warn.text.isascii()
+
+
+def test_the_major_mismatch_warn_is_ascii():
+    from types import MappingProxyType
+
+    from crapkit.doctor import NodeInstall, provider_findings
+    from crapkit.scaffold import npm_package
+
+    packages = MappingProxyType({"vitest": npm_package({"version": "5.0.1"}),
+                                 "@vitest/coverage-v8": npm_package({"version": "4.1.0"})})
+    install = NodeInstall(False, ("node_modules",), packages, "package-lock.json", "web")
+    (warn,) = provider_findings(_vitest_lane(), "vitest", install, False)
+
+    assert warn.text == ("lane 'js': @vitest/coverage-v8 4.1.0 is built for vitest 4, and vitest here is "
+                         '5.0.1 - run npm i -D "@vitest/coverage-v8@5" in web')
+    assert warn.text.isascii()
