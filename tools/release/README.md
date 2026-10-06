@@ -79,10 +79,18 @@ suite. `run accuracy VERSION` comes after verify and does two things, both on th
 commit. Keep it in its own background process: it can take two hours.
 
 1. Here: `python tools/accuracy/run.py --tier release --local --receipt .crapkit/release-accuracy-VERSION.json`,
-   about 30 minutes. It runs the push tier, both wheel diffs, the store upgrade check,
-   the consumer replay, the retro replays and the mutation coverage check.
-   `--local` selects the two rows no CI cell runs because they read this machine's
-   state: the bundle replays and the mutation receipts. When the tag commit changes
+   about 30 minutes with a recorded retro ledger. It runs the push tier, both wheel
+   diffs, the store upgrade check, the consumer replay, the retro replays and the
+   mutation coverage check. `retro.py release` replays every stale ledger row, so
+   30 minutes hold only while `retro.py stale` lists few rows. CI's Windows 3.13
+   runner took about 14 s a replay (193 rows in 2734 s on 2026-10-05), so 217 stale
+   rows add about 50 minutes here, and more on a machine that builds each commit's
+   venv cold. `check` refuses a ledger past `RETRO_STALE_BUDGET` (see the preflight
+   below).
+   `--local` adds three rows no CI cell runs because they read this machine's
+   state: the bundle replays, the mutation receipts, and the self-measurement floor
+   on the release lane, which reads the py lane report `crapkit verify` writes here.
+   When the tag commit changes
    only the release files (stage 1's version bump), the stage sets
    `CRAPKIT_COVERED_AT=HEAD~1`, so `mutation.py covered` judges the code the release
    ships at the commit the mutation runs could judge; the bump alone would void every
@@ -258,6 +266,45 @@ marked `you` yourself: `check` never looks at which python launched it, at what 
 login may reach or at the accuracy corpus.
 Each takes seconds. A missing credential or gh login shows up only after the push;
 a python outside the release venv or a missing build or twine stops the release before it.
+
+In a tree that holds `tools/accuracy/retro.py`, `check` also asks `retro.py stale`
+how many retro ledger rows the release would replay. The accuracy release run's
+oracles leg (suite-strength, 3.12) replays every one of them inside its 115-minute
+bound. The accuracy release run of 2026-10-05 replayed 173 rows there in 1619 s,
+about 9.4 s a row from cold worktrees and venvs, and the leg's setup and other checks
+took about 5 minutes. That fits about 702 rows; `RETRO_STALE_BUDGET` is half of that,
+351, to leave room for a slow runner. Past it `check` prints one line and exits 1,
+and a retro.py that exits non-zero gives a line with its exit and stderr, never a
+pass:
+
+```
+retro ledger: `retro.py stale` lists 400 rows, more than RETRO_STALE_BUDGET 351; the release's oracles leg (suite-strength, 3.12) replays each one, about 9.4 s a row, inside its 115-minute bound, so record the ledger at this head: dispatch `gh workflow run accuracy.yml -f mode=nightly -f ref=SHA -f retro_seconds=10800`, download its retro-verdicts-linux and retro-verdicts-windows artifacts and run `CRAPKIT_RETRO_VERDICTS=DIR python tools/accuracy/retro.py adopt --env-key KEY` for each (KEY is the folder under DIR), replay the bundle rows with `CRAPKIT_RETRO_BUNDLE=BUNDLE python tools/accuracy/retro.py run ID... --record`, and commit tests/accuracy/suite_strength/retro/ledger.tsv before stage 1
+```
+
+Record the ledger on the head you release from, pushed to a scratch branch:
+
+```
+gh workflow run accuracy.yml --repo JeanFrancoisGagne/crapkit --ref SCRATCH -f mode=nightly -f ref=SHA -f retro_seconds=10800
+gh run download RUN -n retro-verdicts-linux -D linux
+gh run download RUN -n retro-verdicts-windows -D windows
+CRAPKIT_RETRO_VERDICTS=linux python tools/accuracy/retro.py adopt --env-key KEY
+CRAPKIT_RETRO_VERDICTS=windows python tools/accuracy/retro.py adopt --env-key KEY
+CRAPKIT_RETRO_BUNDLE=BUNDLE python tools/accuracy/retro.py run ID... --record
+```
+
+The nightly's `retro` job replays the Linux public rows and its Windows 3.13 cell the
+Windows rows; KEY is the folder name under each download. The bundle rows replay
+here, from the bundle `tools/release/retro-bundle.path` names. `adopt` writes only a
+verdict a real replay produced at the row's digest, so the record keeps each row
+honest; then commit `tests/accuracy/suite_strength/retro/ledger.tsv`. The release
+still replays every row whose check changed after the record.
+
+A row you replay yourself with `run ID... --record` needs what its check needs, or the
+replay reads as `not replayable` and `--record` keeps the row pending. The checks
+against the TypeScript compiler need the push oracles installed (`npm ci --prefix
+tools/accuracy/node/push`). A Windows probe that reads a file in the machine's code
+page needs that code page: unset `PYTHONUTF8`, since in UTF-8 mode Python names
+UTF-8 as the locale encoding and the probe refuses to judge.
 
 | Check | Checked by | Command | Why it bites |
 | --- | --- | --- | --- |

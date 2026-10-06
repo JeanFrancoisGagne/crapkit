@@ -1254,6 +1254,58 @@ def bundle_rows(root: Path, version: str) -> list[str]:
     return [line.partition("\t")[0] for line in said if line.strip()]
 
 
+# --- the retro ledger preflight ----------------------------------------------------------
+
+# The accuracy release run's oracles leg (suite-strength, 3.12) runs `retro.py
+# release`, which replays every stale ledger row inside the leg's 115-minute bound
+# (accuracy.yml). The accuracy release run of 2026-10-05 replayed 173 rows in 1619 s,
+# about 9.4 s a row, from cold worktrees and venvs; the leg's setup and other checks
+# took about 5 min. (115 - 5) * 60 / 9.4 is about 702 rows. Half of that leaves room
+# for a slow runner.
+RETRO_STALE_BUDGET = 351
+RETRO_BOUND_MINUTES = 115
+RETRO_TOOL = "tools/accuracy/retro.py"
+RETRO_LEDGER = "tests/accuracy/suite_strength/retro/ledger.tsv"
+RETRO_RECORD = (
+    "record the ledger at this head: dispatch `gh workflow run accuracy.yml -f mode=nightly "
+    "-f ref=SHA -f retro_seconds=10800`, download its retro-verdicts-linux and "
+    "retro-verdicts-windows artifacts and run `CRAPKIT_RETRO_VERDICTS=DIR python "
+    "tools/accuracy/retro.py adopt --env-key KEY` for each (KEY is the folder under DIR), "
+    "replay the bundle rows with `CRAPKIT_RETRO_BUNDLE=BUNDLE python tools/accuracy/retro.py "
+    f"run ID... --record`, and commit {RETRO_LEDGER} before stage 1")
+
+
+def stale_rows(root: Path) -> int:
+    """How many rows `retro.py stale` lists, asked in a child process as bundle_rows
+    asks `needs-bundle`. A retro.py that cannot answer raises: an unknown count is
+    no pass."""
+    done = subprocess.run((PY, RETRO_TOOL, "stale"), cwd=root, env=_child_env(), capture_output=True)
+    if done.returncode != 0:
+        raise ReleaseError(f"`retro.py stale` exited {done.returncode}: "
+                           f"{done.stderr.decode(errors='replace').strip()}")
+    return sum(1 for line in done.stdout.decode(errors="replace").splitlines() if line.strip())
+
+
+def _retro_problem(count: int) -> list[str]:
+    if count <= RETRO_STALE_BUDGET:
+        return []
+    return [f"retro ledger: `retro.py stale` lists {count} rows, more than RETRO_STALE_BUDGET "
+            f"{RETRO_STALE_BUDGET}; the release's oracles leg (suite-strength, 3.12) replays each "
+            f"one, about 9.4 s a row, inside its {RETRO_BOUND_MINUTES}-minute bound, so "
+            f"{RETRO_RECORD}"]
+
+
+def retro_preflight(root: Path) -> list[str]:
+    """check's retro line: a ledger the release cells cannot replay in time, or a
+    retro.py that cannot say. A tree without the retro kit has nothing to replay."""
+    if not (root / RETRO_TOOL).is_file():
+        return []
+    try:
+        return _retro_problem(stale_rows(root))
+    except ReleaseError as exc:
+        return [f"retro ledger: {exc}; the release cannot know how many rows its oracles leg replays"]
+
+
 def _tier_env(root: Path, version: str) -> dict:
     """CRAPKIT_RETRO_BUNDLE for the tier when the bundle is there. Without it the
     tier still runs while no stale bundle row needs it: `retro.py release` reads
@@ -2709,7 +2761,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _cmd_check(root: Path, version: str, args: argparse.Namespace) -> int:
     report = check(root, version)
-    problems = report.problems + preflight() + deploy_preflight(root)
+    problems = report.problems + preflight() + deploy_preflight(root) + retro_preflight(root)
     print(NL.join(problems) or f"ok: every surface at {report.current}, {version} next")
     return 1 if problems else 0
 
