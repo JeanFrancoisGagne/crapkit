@@ -57,8 +57,8 @@ What crapkit does that teams have rebuilt by hand:
 Coverage comes from the istanbul or coverage.py artifact your own test command already
 writes, and complexity from [lizard](https://github.com/terryyin/lizard). JSON commands use
 sorted keys and a versioned schema for scripts, coding agents and the optional MCP server.
-Next to crap4py, radon, xenon, wily and SonarQube:
-[docs/comparison.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/comparison.md).
+Next to the CRAP scorers in Python and TypeScript (crap4py, pytest-crap, fallow, crap-typescript),
+coverage gates (diff-cover, Codecov) and mutation tools (mutmut, Stryker): [docs/comparison.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/comparison.md).
 
 crapkit scores **git-tracked files only**. Source you have not `git add`ed is invisible to
 it; `init` and `verify` name the first three such files they find.
@@ -2016,7 +2016,7 @@ with no debt.
 | [docs/commands.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md) | What `doctor`, `mutate` and `claude-hook` check, print and refuse, and which lines `duplication` compares, past what a Subcommands row holds. |
 | [docs/agent-json.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md) | The machine surface: `schema`, every payload field, real captured examples. |
 | [docs/harnesses.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md) | Wiring crapkit into 27 agents: each one's MCP config, whether it runs the advisory hook, and how it restarts after an upgrade. |
-| [docs/comparison.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/comparison.md) | Where crapkit sits next to radon, xenon, wily, coverage.py and SonarQube, and how they run together. |
+| [docs/comparison.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/comparison.md) | Where crapkit sits next to the CRAP scorers in Python and TypeScript (crap4py, pytest-crap, fallow, crap-typescript), coverage gates (diff-cover, Codecov) and mutation tools (mutmut, Stryker), and how they run together. |
 | [docs/accuracy.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/accuracy.md) | How crapkit checks its own numbers: each calculation against outside tools, hand tables and models, the tiers that run the checks, and every place crapkit reads a construct differently from an oracle on purpose. |
 | [AGENTS.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/AGENTS.md) | The burn-down loop an agent runs, and the rules for changing crapkit itself. |
 | [CHANGELOG.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/CHANGELOG.md) | What each release changed and how to upgrade to it. |

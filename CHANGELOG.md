@@ -59,6 +59,7 @@
 - The README and PyPI summary open with the CRAP formula and three equal ways to start: report only, a fixed limit of 30, or the ratchet.
 - The sdist on PyPI holds no setup.py, so installing it runs no build script; a wheel built from it still names the release commit.
 - For contributors: CI's test legs install `tools/accuracy/requirements-push.txt` with its hashes checked, and CONTRIBUTING.md gives the same install, so a new release of a dev dependency changes no test run until the lock is recompiled.
+- docs/comparison.md covers fallow, pytest-crap, riskratchet, the CRAP tools for TypeScript, Java, Go, .NET and C#, crapper, claude-crap, cargo-crap, diff-cover, Codecov, CodeScene, qlty and the mutation tools.
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->
