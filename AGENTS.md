@@ -710,10 +710,18 @@ run. The store fills missing per-run rollups when `trend` or `report` asks for t
 
 ## Setup
 
-    pip install -e ".[dev,accuracy-push]"
+    python -m pip install --require-hashes --no-deps -r tools/accuracy/requirements-push.txt
+    python -m pip install --no-deps -e .
     npm ci --prefix tools/accuracy/node/push
     git config core.hooksPath git-hooks
     git config merge.crapkit-ratchet.driver "python -P -m crapkit ratchet merge %O %A %B"
+
+The two pip lines are the install CI's test jobs run: the hashed lock of the dev and
+accuracy-push extras, then crapkit with no dependencies of its own, so a new release of
+a dev dependency changes no test run until the lock is recompiled. To try the newest
+releases instead:
+
+    pip install -e ".[dev,accuracy-push]"
 
 The driver line makes git merge `crapkit-ratchet.tsv` through `crapkit ratchet merge`,
 so a land or a worktree merge combines the marks instead of leaving a conflict for a
@@ -742,10 +750,10 @@ xdist is not a convenience either. `tests/fixtures/mini_repo` declares a lane th
 out to `pytest ... -n 0`, and `tests/fixtures/mini_repo_xdist` keeps `pytest ... -n 2` for the one
 test in `test_inventory_e2e.py` about xdist fragments combining. pytest rejects `-n`
 without xdist, `-n 0` included, so either lane dies on an unrecognized `-n` and fails the
-e2e tests that assert it exited 0. CI's test jobs install this extra and nothing else, so a pytest
-plugin a committed fixture lane needs belongs in it.
+e2e tests that assert it exited 0. CI's test jobs install the lock compiled from this extra and
+nothing else, so a pytest plugin a committed fixture lane needs belongs in it, and in the lock.
 
-The second line arms the complexity gate on commits and change control on pushes.
+The `core.hooksPath` line arms the complexity gate on commits and change control on pushes.
 Without it your commits pass locally and get rejected in review. The `accuracy-push`
 extra holds the pinned oracles change control and the calculation-accuracy suite read
 (docs/accuracy.md); without it the pre-push hook stops and prints the install line.

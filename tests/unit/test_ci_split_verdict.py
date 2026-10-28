@@ -48,8 +48,8 @@ def reinstalling(ci, monkeypatch):
     """Record each venv the join builds and each provenance proof it runs."""
     calls = []
 
-    def install_wheel(destination, requirement):
-        calls.append(("install", destination.name, Path(requirement).name))
+    def install_wheel(root, destination, wheel):
+        calls.append(("install", destination.name, Path(wheel).name))
         return Path(sys.executable), ENVIRONMENT
 
     def installed_source(root, python, environment):
@@ -59,6 +59,56 @@ def reinstalling(ci, monkeypatch):
     monkeypatch.setattr(ci, "_install_wheel", install_wheel)
     monkeypatch.setattr(ci, "installed_source", installed_source)
     return calls
+
+
+def recording(ci, monkeypatch):
+    """Stand in for every process an install starts and record its argv; a
+    wheel build writes its wheel, and git names one commit."""
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append([str(word) for word in command])
+        if "build" in command:
+            dist = Path(command[command.index("--outdir") + 1])
+            dist.mkdir(parents=True)
+            (dist / WHEEL).write_text("a built wheel", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, stdout="c0ffee\n" if command[0] == "git" else "")
+
+    monkeypatch.setattr(ci, "_run", run)
+    monkeypatch.setattr(ci, "installed_source", lambda root, python, environment: {"package": "site-packages"})
+    return commands
+
+
+def hand_off_of(measured):
+    """A hand-off of one wheel with its proof and coverage report, from commit c0ffee."""
+    (measured / "cov").mkdir(parents=True)
+    (measured / "cov/py.json").write_text("{}", encoding="utf-8")
+    (measured / WHEEL).write_text("a measured wheel", encoding="utf-8")
+    proof = {"wheel": WHEEL, "wheel_sha256": hashlib.sha256(b"a measured wheel").hexdigest(),
+             "commit": "c0ffee", "suite_exit": 0}
+    (measured / "proof.json").write_text(json.dumps(proof), encoding="utf-8")
+    return measured
+
+
+@pytest.mark.parametrize("step", ["install_revision", "reinstall_revision"])
+def test_each_venv_installs_its_tree_s_hashed_lock_then_the_wheel_alone(tmp_path, monkeypatch, step):
+    """A side's venv takes the lock of the tree it measures, hashes checked,
+    then the wheel without its dependencies: a new upstream release moves no
+    measurement, and a change to the lock measures as a change."""
+    ci = driver()
+    commands = recording(ci, monkeypatch)
+    root, destination = tmp_path / "candidate", tmp_path / "candidate-install"
+    root.mkdir()
+    if step == "install_revision":
+        ci.install_revision(root, destination)
+        wheel = destination / "dist" / WHEEL
+    else:
+        ci.reinstall_revision(root, hand_off_of(tmp_path / "measured"), destination)
+        wheel = tmp_path / "measured" / WHEEL
+
+    installs = [command[4:] for command in commands if command[1:4] == ["-m", "pip", "install"]]
+    assert installs == [["--require-hashes", "--no-deps", "-r", str(root / "tools/accuracy/requirements-push.txt")],
+                        ["--no-deps", str(wheel)]]
 
 
 def hand_offs(ci, repo, base, measured):
