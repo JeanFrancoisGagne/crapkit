@@ -15,6 +15,22 @@ One lane can measure several scopes, so ten scopes do not require ten commands.
 Each measured scope also needs a `scoped_tests` template for the edit loop. Start
 with the scope boundaries your coverage commands and test routing can support.
 
+`crapkit init` writes one scope per top-level source directory until a language has more
+than N = 12 of them. Past that it writes one scope for the language, named after it, whose
+`paths` list each of those directories. Three repos set N, the smallest count that folds the
+first and neither of the others:
+
+| Repo | Top-level packages | Scopes `init` writes |
+|---|---|---|
+| a layered repo, one python package per layer | 100 | 1 (`python`) |
+| a python library | 3 | 3 |
+| a python monorepo | 12 | 12 |
+
+`crapkit init --scopes per-package` keeps one scope per directory at any count, and
+`--scopes per-language` folds at any count. A directory holding a workspace whose
+`package.json` names its own test runner keeps its own scope in every layout, since a lane
+runs there. Over an existing `crapkit.toml`, `init` changes no scope.
+
 Splitting later is cheap. Ratchet marks are keyed by path and function name with no scope
 in the key, so re-cutting scopes leaves every recorded mark exactly where it was. Start
 coarse, and split a scope the day you actually want a different ceiling or a different test

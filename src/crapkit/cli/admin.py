@@ -341,6 +341,15 @@ def _print_init_summary(scopes: dict, lanes: tuple, package_json=None) -> None:
         print(note)
 
 
+def _print_folds(paths: dict) -> None:
+    """One line per scope init folded over several top-level packages, naming
+    the way back: init never re-cuts a crapkit.toml it finds."""
+    for name, folded in paths.items():
+        if folded != (name,):
+            print(f"scope {name!r} takes {len(folded)} top-level {name} package(s); for one scope "
+                  f"per package, delete crapkit.toml and run `{_self()} init --scopes per-package`")
+
+
 def _no_scopes_reason(root: Path) -> str:
     """Why init found nothing to scope.
 
@@ -722,8 +731,8 @@ def cmd_init(args: argparse.Namespace) -> int:
     """Every read comes first, so a file init cannot read stops it before it
     writes anything. Then .gitignore, then crapkit.toml: a run stopped between
     the two leaves no config, and the next init starts over."""
-    from ..scaffold import (detect_lanes, live_lanes, pytest_testpaths, sniff_scopes,
-                            starter_toml)
+    from ..scaffold import (cut_scopes, detect_lanes, live_lanes, pytest_testpaths,
+                            sniff_scopes, starter_toml)
 
     root = _init_root(args.repo)  # init writes where the user stands; it adopts nothing
     toml_path = root / "crapkit.toml"
@@ -731,8 +740,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         return _finish_init(root)
     _refuse_claimed_by_ancestor(root)
     files = _init_files(root)
-    scopes = sniff_scopes(files)
-    if not scopes:
+    tops = sniff_scopes(files)
+    if not tops:
         raise ConfigError(_no_scopes_reason(root))
     # A config whose lanes are all commented out scores every function no-lane,
     # so a fresh repo cannot rank anything until somebody hand-writes a lane.
@@ -740,18 +749,21 @@ def cmd_init(args: argparse.Namespace) -> int:
     # lane to read it back off, and its commented template is what the reader
     # uncomments. The tracked files and the package.json map go to the starter
     # too: they decide which scoped-test form each scope gets.
-    interpreter = _interpreter(root, tuple(scopes))
+    interpreter = _interpreter(root, tuple(tops))
     packages = _package_json(root)
+    cut = cut_scopes(tops, args.scopes, packages)
+    scopes = cut.languages
     lanes = detect_lanes(_present_markers(root), packages, interpreter=interpreter)
     text = starter_toml(scopes, lanes, interpreter=interpreter,
                         testpaths=pytest_testpaths(_marker_texts(root)),
-                        tracked=files, package_json=packages)
+                        tracked=files, package_json=packages, paths=cut.paths)
     # Self-check: never write a config crapkit cannot read back. The probe asks
     # the lanes as they load, with the launcher token read for this OS.
     written = load_config_text(text)
     gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
     toml_path.write_text(text, encoding="utf-8", newline="\n")
     _print_init_summary(scopes, lanes, packages)
+    _print_folds(cut.paths)
     _warn_first_run(root, written.lanes, PackageMap(packages, {}))
     _print_gitignore_step(gitignore)
     return 0
