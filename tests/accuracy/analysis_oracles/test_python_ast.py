@@ -124,8 +124,18 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # sync into 090/m5-comment-fixture met at 3,854. It reached 3,868 once a
 # coverage run over uncommitted edits recorded dirty (m5-comment-fixture-07).
 # A src change that adds or drops a def moves it on purpose: recount with
-# py_ast_oracle.functions and change it in the same commit.
-SRC_DEFS = 3868
+# py_ast_oracle.functions and change it in the same commit. 090/metric-stamp
+# reached 3,850 with analyze.analysis_version_of (metric-stamp-02), and 3,866
+# once each marks revision carried the marks of the one it changed
+# (gate-group-04a), and 3,862 once verify --json dropped the 0.8.1 per-kind
+# keys (gate-group-13). The repair that names the js lane init wrote in its
+# workspace note (m1-foundations-09) added one, the typed ratchet.MetricStamp
+# and its members (metric-stamp-01) added six, and the repair that names a
+# runner the root test script names in that note (m1-foundations-09) one more.
+# The one decode init and the full-suite guard read pytest's config files with
+# (build-map-18) added one, for 3,871 on 090/integration, and its sync into
+# 090/m5-comment-fixture at 3,868 met at 3,890.
+SRC_DEFS = 3890
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
