@@ -2,6 +2,7 @@
 
     python tools/deploy/lock.py                  resolve pins.toml [wheelhouse] into wheelhouse.lock
     python tools/deploy/lock.py --check          the lock covers pins.toml; online, nothing newer on PyPI
+                                                 except what an == pin in pyproject.toml holds
     python tools/deploy/lock.py --check --offline   the coverage half only
     python tools/deploy/lock.py fetch --os linux --arch x86_64 --dest /opt/wheelhouse
     python tools/deploy/lock.py manifest --image crapkit-deploy:core [--image ...]
@@ -20,6 +21,12 @@ API, with the URL and sha256 PyPI serves. `fetch` downloads exactly those files
 and refuses any whose sha256 differs, which is how a Linux image and a Windows
 toolchain get the same wheelhouse. Resolving needs uv, network and the
 `packaging` module; fetching needs only the standard library.
+
+The online check reads the repository's pyproject.toml. A project its
+[project] dependencies pin with == is held on purpose: a newer release on PyPI
+prints one line and counts no problem, and a lock at another version than the
+pin is the problem. The offline check and `fetch` read no pyproject.toml, since
+the image's wheelhouse stage copies none.
 """
 from __future__ import annotations
 
@@ -28,6 +35,7 @@ import difflib
 import hashlib
 import http.client
 import json
+import re
 import shutil
 import ssl
 import subprocess
@@ -43,6 +51,7 @@ import pins as pinsfile
 HERE = Path(__file__).resolve().parent
 LOCK = HERE / "wheelhouse.lock"
 MANIFEST = HERE / "image-manifest.lock"
+PYPROJECT = HERE.parents[1] / "pyproject.toml"
 PYPI = "https://pypi.org/pypi"
 UV_PLATFORM = {("linux", "x86_64"): "x86_64-manylinux_2_28", ("linux", "aarch64"): "aarch64-manylinux_2_28",
                ("windows", "x86_64"): "x86_64-pc-windows-msvc", ("macos", "aarch64"): "aarch64-apple-darwin"}
@@ -196,15 +205,49 @@ def coverage_problems(pins: dict, lock: dict) -> list[str]:
     return problems
 
 
-def drift_problems(lock: dict, newest=newest_release) -> list[str]:
-    """A newer crapkit or lizard on PyPI than the lock names."""
-    return [f"{project} {newest(project)} is on PyPI; the lock names {pinned}"
-            for project, pinned in lock["newest"].items() if newest(project) != pinned]
+# A bare name==version. A range, a wildcard, a second specifier, extras or a
+# marker is no exact pin here, so that project drifts as an unpinned one does.
+EXACT_PIN = re.compile(r"([A-Za-z0-9._-]+)\s*==\s*([A-Za-z0-9.!+_-]+)")
 
 
-def check(pins: dict, lock: dict, offline: bool) -> list[str]:
+def exact_pins(pyproject: Path) -> dict[str, str]:
+    """project -> version for each [project] dependency pinned with ==."""
+    dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["dependencies"]
+    pinned = (EXACT_PIN.fullmatch(dependency) for dependency in dependencies)
+    return {match[1].lower(): match[2] for match in pinned if match}
+
+
+def _say(line: str) -> None:
+    print(f"lock: {line}", file=sys.stderr)
+
+
+def _pinned_drift(project: str, locked: str, released: str, pin: str) -> list[str]:
+    """An == pin holds its project: a lock at another version is the problem,
+    and a newer release on PyPI is only said, so the news still shows."""
+    if locked != pin:
+        return [f"{project}: pyproject.toml holds {pin}; the lock names {locked}"]
+    if released != pin:
+        _say(f"{project} {released} is on PyPI; pyproject.toml holds {pin}")
+    return []
+
+
+def drift_problems(lock: dict, newest=newest_release, pyproject: Path = PYPROJECT) -> list[str]:
+    """A newer crapkit or lizard on PyPI than the lock names, save a project
+    pyproject.toml pins with ==, which _pinned_drift judges."""
+    held = exact_pins(pyproject)
+    problems = []
+    for project, locked in lock["newest"].items():
+        released = newest(project)
+        if project in held:
+            problems += _pinned_drift(project, locked, released, held[project])
+        elif released != locked:
+            problems.append(f"{project} {released} is on PyPI; the lock names {locked}")
+    return problems
+
+
+def check(pins: dict, lock: dict, offline: bool, pyproject: Path = PYPROJECT) -> list[str]:
     problems = coverage_problems(pins, lock)
-    return problems if offline else problems + drift_problems(lock)
+    return problems if offline else problems + drift_problems(lock, pyproject=pyproject)
 
 
 # --- fetching ---------------------------------------------------------------
@@ -356,7 +399,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _report(problems: list[str]) -> int:
     for problem in problems:
-        print(f"lock: {problem}", file=sys.stderr)
+        _say(problem)
     print("lock: OK" if not problems else f"lock: {len(problems)} problem(s)")
     return 1 if problems else 0
 
