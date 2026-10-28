@@ -1011,12 +1011,12 @@ patch = ["subprocess"]
 
 Without it, on pytest-cov 7 and later, a suite that drives its CLI through
 `subprocess.run` measures the parent only: every entry point reads 0% and every function
-behind one is scored as untested. Nothing warns. crapkit's own e2e suite is exactly that
-shape, and the key is in crapkit's pyproject.toml for exactly that reason. Note that
-coverage 7.9 and earlier answer the key with a warning and ignore it. Pin
-`coverage>=7.13.1` beside `pytest-cov` wherever the lane's environment is declared: it
-takes the key, and it writes the `start_line` crapkit
-[needs](#a-report-from-coverage-76-to-7130).
+behind one is scored as untested. `crapkit doctor` WARNs on such a coverage.py lane: a tracked
+test runs `sys.executable -m`, `-m` a scored package or a `[project.scripts]` name, and the
+settings coverage reads there name no subprocess patch. crapkit's own e2e suite is that shape,
+and the key is in its pyproject.toml. Pin `coverage>=7.13.1` beside `pytest-cov` wherever the
+lane's environment is declared: 7.9 and earlier ignore the key, and 7.13.1 writes the
+`start_line` crapkit [needs](#a-report-from-coverage-76-to-7130).
 
 **Prefer `--cov=<module>` over `--cov=<path>`.** The source has to resolve from the
 **child's** cwd, and a suite that runs its CLI in a tmp directory is not in the repo any

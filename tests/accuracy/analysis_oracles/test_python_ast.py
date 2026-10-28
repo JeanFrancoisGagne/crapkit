@@ -139,8 +139,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (mission-9-02), 3,867 once doctor read a vitest lane's node_modules for its
 # coverage provider (mission-9-03), 3,868 once it WARNed on a provider built
 # for another vitest major (mission-9-04), and 3,872 once a jest lane got the
-# install-step check (mission-9-05). The mission-9 sync met at 3,908.
-SRC_DEFS = 3908
+# install-step check (mission-9-05). The mission-9 sync met at 3,908, and
+# 3,934 once doctor read a coverage.py lane's settings and tests for an unseen
+# Python child (mission-9-07).
+SRC_DEFS = 3934
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -11,7 +11,7 @@ import posixpath
 import re
 import sys
 from collections.abc import Callable
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
@@ -1842,6 +1842,7 @@ def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
             + _doctor_path_names(cfg, raw, files)
             + _doctor_lanes(root, cfg, packages)
             + _doctor_runners(cfg, packages)
+            + _doctor_subprocess_coverage(root, cfg, named)
             + _doctor_inputs(root, cfg.lanes)
             + _doctor_stamps(root, cfg.lanes)
             + _doctor_artifact_litter(cfg)
@@ -1859,6 +1860,23 @@ def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
             + _doctor_scoped_tests(cfg, named)
             + _doctor_unmeasured(root, cfg, named)
             + _doctor_unread(root, cfg, named))
+
+
+def _doctor_subprocess_coverage(root: Path, cfg, files: list[str]) -> list[Finding]:
+    """A coverage.py lane whose tests start a Python child coverage cannot see
+    (WARN). The lane's coverage settings are read first, and the tracked test
+    files only when those name no subprocess patch."""
+    from ..doctor import subprocess_coverage_gaps
+
+    return list(subprocess_coverage_gaps(cfg.lanes, cfg.scope_paths, files, partial(_bytes_or_none, root)))
+
+
+def _bytes_or_none(root: Path, path: str) -> bytes | None:
+    """A repo-relative file's bytes, None when it cannot be opened."""
+    try:
+        return (root / path).read_bytes()
+    except OSError:
+        return None
 
 
 def _written_globs(raw: dict, cfg) -> tuple[tuple[str, str], ...]:
