@@ -509,7 +509,10 @@ files a wheel does not carry, such as `action.yml`. Every tier's items run, but 
 item a `python` marker keeps for a newer Python than the replay's is left out, since
 it cannot run there. A row's `env` cell may set
 `CRAPKIT_ACCURACY_LANGUAGES` and `CRAPKIT_ACCURACY_ROOT_PATHS` for a commit that
-read fewer languages or refused a root scope of `.`. `CRAPKIT_RETRO_WORK` moves
+read fewer languages or refused a root scope of `.`. Every replay child drops the
+host's `PYTHONUTF8` and `PYTHONIOENCODING`, so it runs in the machine's locale
+encoding; a row whose bug needs one sets it back in its `env` cell, which reaches
+that row's pytest check or probe alone. `CRAPKIT_RETRO_WORK` moves
 the worktrees and venvs (default `.crapkit/accuracy/retro`). Keep it between runs:
 a worktree there is reused with its venvs when `git worktree repair` and
 `git rev-parse HEAD` say it holds its commit, and one that dangles (copied into a

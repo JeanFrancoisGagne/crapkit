@@ -15,7 +15,7 @@ CHECKS = [
     {"name": "retro ledger and triage", "seconds": 1,
      "pytest": [_SS + "test_retro_ledger.py"]},
     {"name": "retro tool", "seconds": 2,
-     "pytest": [_SS + "test_retro_tool.py"]},
+     "pytest": [_SS + "test_retro_tool.py", _SS + "test_retro_replay_env.py"]},
     {"name": "mutation tool and floors", "seconds": 3,
      "pytest": [_SS + "test_mutation_tool.py", _SS + "test_mutation_floors.py",
                 _SS + "test_mutation_carry.py", _SS + "test_mutation_ci.py"]},
