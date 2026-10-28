@@ -5,6 +5,7 @@ wheel has no checkout beside it, and every wheel printed commit null: a deploy
 run's candidate, a `pip install git+URL` and a PyPI wheel could not be told
 apart from another build that said the same version. setup.py's build_py and
 sdist write crapkit/_build.json, and the reader in crapkit.cli.parser prints it.
+The sdist ships no setup.py; MANIFEST.in carries its stamp into a wheel built from it.
 """
 import importlib.util
 import json
@@ -186,7 +187,7 @@ def _project(root: Path) -> Path:
     (root / "src" / "crapkit").mkdir(parents=True)
     (root / "src" / "crapkit" / "__init__.py").write_text('__version__ = "0.0.0"\n',
                                                           encoding="utf-8")
-    for name in ("pyproject.toml", "README.md", "setup.py", ".gitignore"):
+    for name in ("pyproject.toml", "README.md", "setup.py", "MANIFEST.in", ".gitignore"):
         shutil.copyfile(ROOT / name, root / name)
     return root
 
@@ -216,6 +217,28 @@ def _committed(tree: Path) -> str:
     return git(tree, "rev-parse", "HEAD").strip()
 
 
+def _sdist_files(sdist: Path) -> dict[str, bytes]:
+    """Each file the sdist holds, keyed by its path under the sdist's top directory."""
+    with tarfile.open(sdist) as archive:
+        return {member.name.split("/", 1)[1]: archive.extractfile(member).read()
+                for member in archive.getmembers() if member.isfile()}
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+def test_the_sdist_holds_the_checkouts_stamp_and_no_build_script(tmp_path, builds, dirty):
+    """Installing an sdist that ships setup.py runs it, and setup.py starts git.
+    The sdist leaves it out and still names the commit git read in the checkout."""
+    tree = _project(tmp_path / "checkout")
+    commit = _committed(tree)
+    if dirty:
+        (tree / "src" / "crapkit" / "__init__.py").write_text("X = 1\n", encoding="utf-8")
+    files = _sdist_files(_built(tree, "build_sdist", tmp_path / "sdist"))
+
+    assert "setup.py" not in files
+    assert json.loads(files[f"src/crapkit/{setup.STAMP}"]) == {
+        "commit": commit, "dirty": dirty, "release": False}
+
+
 def test_a_wheel_built_in_a_checkout_names_its_commit(tmp_path, builds):
     tree = _project(tmp_path / "checkout")
     commit = _committed(tree)
@@ -226,7 +249,8 @@ def test_a_wheel_built_in_a_checkout_names_its_commit(tmp_path, builds):
 
 def test_a_release_wheel_built_from_the_sdist_names_the_checkouts_commit(tmp_path, builds):
     """`python -m build`, which the release script runs once the tag is cut,
-    builds the wheel from the sdist, which has no .git."""
+    builds the wheel from the sdist, which has no .git and no setup.py: the
+    stamp reaches the wheel as package data, through MANIFEST.in."""
     tree = _project(tmp_path / "checkout")
     commit = _committed(tree)
     git(tree, "tag", f"v{setup.project_version(tree)}")
@@ -234,9 +258,13 @@ def test_a_release_wheel_built_from_the_sdist_names_the_checkouts_commit(tmp_pat
     with tarfile.open(sdist) as archive:
         archive.extractall(tmp_path / "unpacked", **_EXTRACT)
     unpacked, = (tmp_path / "unpacked").iterdir()
+    wheel = _built(unpacked, "build_wheel", tmp_path / "dist")
 
-    assert _wheel_stamp(_built(unpacked, "build_wheel", tmp_path / "dist")) == {
-        "commit": commit, "dirty": False, "release": True}
+    assert not (unpacked / "setup.py").exists()
+    assert _wheel_stamp(wheel) == {"commit": commit, "dirty": False, "release": True}
+    with zipfile.ZipFile(wheel) as archive:
+        assert archive.read(f"crapkit/{setup.STAMP}") == _sdist_files(sdist)[
+            f"src/crapkit/{setup.STAMP}"]
 
 
 def test_a_wheel_built_with_no_checkout_at_hand_carries_no_stamp(tmp_path, builds):
