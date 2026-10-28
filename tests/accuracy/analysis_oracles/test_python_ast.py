@@ -121,13 +121,26 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # A src change that adds or drops a def moves it on purpose: recount with
 # py_ast_oracle.functions and change it in the same commit. 090/m1-foundations
 # reached 3,813 once the producer facts read the coverage format adapter
-# (m1-foundations-10), and the third sync met at 3,849. 090/mission-9 reached
-# 3,852 once doctor and init picked each lane's first-run probe from one table
-# keyed by toolchain (mission-9-02), and 3,867 once doctor read a vitest lane's
-# node_modules for its coverage provider (mission-9-03), and 3,868 once it
-# WARNed on a provider built for another vitest major (mission-9-04), and
-# 3,872 once a jest lane got the install-step check (mission-9-05).
-SRC_DEFS = 3872
+# (m1-foundations-10), and the third sync met at 3,849. 090/metric-stamp reached
+# 3,850 with analyze.analysis_version_of (metric-stamp-02), and 3,866 once each
+# marks revision carried the marks of the one it changed (gate-group-04a), and
+# 3,862 once verify --json dropped the 0.8.1 per-kind keys (gate-group-13). The
+# repair that names the js lane init wrote in its workspace note
+# (m1-foundations-09) added one, the typed ratchet.MetricStamp and its members
+# (metric-stamp-01) added six, and the repair that names a runner the root test
+# script names in that note (m1-foundations-09) one more. 090/mission-3 reached
+# 3,745 once gitio.blobs_at read a set of paths' bytes at one revision
+# (mission-3-01), and the sync met at 3,878. It reached 3,884 once
+# hook-precommit refused a marked rise with a block and a fix line of its own
+# (mission-3-04). On 090/integration the one decode init and the full-suite
+# guard read pytest's config files with (build-map-18) added one, and the
+# next sync met at 3,885. 090/mission-9 reached 3,852 once doctor and init
+# picked each lane's first-run probe from one table keyed by toolchain
+# (mission-9-02), 3,867 once doctor read a vitest lane's node_modules for its
+# coverage provider (mission-9-03), 3,868 once it WARNed on a provider built
+# for another vitest major (mission-9-04), and 3,872 once a jest lane got the
+# install-step check (mission-9-05). The mission-9 sync met at 3,908.
+SRC_DEFS = 3908
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

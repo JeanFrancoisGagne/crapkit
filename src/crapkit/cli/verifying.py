@@ -730,10 +730,9 @@ def _verify_result(verdict, run_id: int | None, baseline: dict, commit: str, ran
     says how much of the tree the ratchet is not holding.
 
     `findings` lists every finding once, each kind's row giving its common
-    fields, and `counts` the numbers beside them; the 0.8.1 per-kind keys
-    print beside them until every reader has moved. `dirty` flags the
-    uncovered lines in files with uncommitted edits."""
-    from ..verify import finding_items, json_lists
+    fields, and `counts` the numbers beside them; no kind has a key of its
+    own. `dirty` flags the uncovered lines in files with uncommitted edits."""
+    from ..verify import finding_items
 
     return {
         "ok": verdict.ok,
@@ -743,13 +742,10 @@ def _verify_result(verdict, run_id: int | None, baseline: dict, commit: str, ran
         "commit": commit,
         "changed_files": len(ranges),
         "changed_paths": sorted(ranges),
-        **json_lists(verdict, uncovered),
         "findings": finding_items(verdict, uncovered, dirty),
         "counts": {"diff_uncovered_count": len(uncovered), "diff_uncovered_max": diff_uncovered_max},
         "forgiven_failures": list(verdict.forgiven_failures),
         "retried_passes": list(verdict.retried_passes),
-        "diff_uncovered_count": len(uncovered),
-        "diff_uncovered_max": diff_uncovered_max,
         "unmarked_over_target": unmarked_over_target,
         **_verify_attribution(verdict),
     }
@@ -818,8 +814,8 @@ def _receipt(tool_versions: dict, saved, judged: _JudgedMarks,
     marks verify judged against (`ratchet_source` "tree", or "committed" with
     the commit that held them and their digest), and the tighten's counts, null
     when this run's tighten wrote nothing (a failed run, --no-tighten, nothing
-    to move). An override's grant is its own write and is listed under
-    `overridden`, not counted here."""
+    to move). An override's grant is its own write and is an `overridden`
+    findings item, not counted here."""
     return {"tool_versions": tool_versions, "ratchet_sha256": saved.sha256,
             "ratchet_source": "committed" if judged.commit else "tree",
             "ratchet_source_commit": judged.commit,
@@ -966,13 +962,12 @@ def _stopped(args, root: Path, cfg, names: tuple, stop: _Stop) -> int:
 def _stop_payload(verdict, cfg, stop: _Stop) -> dict:
     """Every key a verify payload prints, each the value verify knew at the
     stop: no diff was read and nothing was measured, so run_id is null and the
-    lists and counts a run fills are empty. `unread_files` lists each name in
-    the item 0.8.1's error object listed it in, {path, reason, dirty}."""
+    lists and counts a run fills are empty; each name is an unreadable_name
+    item in `findings`."""
     return {**_verify_result(verdict, None, stop.baseline, stop.commit, {}, [], cfg.diff_uncovered_max, 0),
             **_receipt(_tool_versions(), stop.saved, stop.judged, None),
             "lanes_without_results": [], "lanes_without_baseline_results": [],
-            "unreadable_names": [], "untracked_in_scope": stop.untracked,
-            "unread_files": _claimed_unread(verdict.claimed_names)}
+            "unreadable_names": [], "untracked_in_scope": stop.untracked}
 
 
 def _tool_versions() -> dict:
@@ -982,13 +977,6 @@ def _tool_versions() -> dict:
 
     lizard, *_ = _analysis_tools()
     return {"crapkit": __version__, "lizard": lizard.version, "analysis_version": str(ANALYSIS_VERSION)}
-
-
-def _claimed_unread(names) -> list[dict]:
-    from ..errors import UNREAD_NAME_REASON
-    from ..gitpaths import shown
-
-    return [{"path": shown(name.path), "reason": UNREAD_NAME_REASON, "dirty": name.dirty} for name in names]
 
 
 def _refuse_failed_lanes(run) -> None:
@@ -1350,18 +1338,24 @@ def _warn_unscoped_staged(unscoped: list) -> None:
 
 
 def _note_marked_staged(carried: int, noun: str = "staged") -> None:
-    """One line, never a list. The count says the exemption fired; the marks
-    themselves are in the committed TSV, and naming them at every commit would
-    reprint debt the repo reads through `crapkit ratchet report`."""
+    """One line, never a list. The count says how many breaches a mark carried
+    through; the marks themselves are in the committed TSV, and naming them at
+    every commit would reprint debt the repo reads through `crapkit ratchet
+    report`."""
     if carried:
         print(f"crapkit gate: {carried} {noun} function(s) carry a ratchet mark and "
               "were not gated - `crapkit verify` fails a mark that rises", file=sys.stderr)
 
 
-# The gate's pardon kinds the hook passes on a mark's existence, with one count
-# line: a blob has no coverage, so a marked function's CRAP is a range and
-# `verify` judges the mark. mission-3-04 turns marked_rise into a refusal.
-_CARRIED = ("pardoned", "marked_rise", "unproven")
+# The gate's pardon kinds the hook passes, counted on that one line. A blob has
+# no coverage, so a marked function's CRAP is a range from its ccn to its
+# untested CRAP: a range at or under the mark (pardoned) or across it (unproven)
+# passes, and `verify` judges the exact CRAP. A range above the mark is a marked
+# rise, refused: its ccn alone puts the CRAP past the mark at any coverage.
+_CARRIED = ("pardoned", "unproven")
+
+# A mark only falls, so the fix for a marked rise is in the code.
+_RISE_FIX = "bring each one's ccn back to its mark or under it (a mark only falls, so no commit raises it)."
 
 
 def _hook_marks(root: Path, cfg, records):
@@ -1405,15 +1399,38 @@ def _breach_scopes(breaches) -> dict[str, list[str]]:
     return scopes
 
 
-def _refused_violations(cfg, result) -> tuple[list, int]:
-    """The breaches the commit is refused for, worst ccn first, and how many a
-    mark carries. Every breach is held to its scope's ceiling first."""
+class _Refused(NamedTuple):
+    """What the hook refuses the commit for, each list worst ccn first, and how
+    many breaches a mark carries through it."""
+    violations: list  # hook.Violation rows over the ceiling that no mark covers
+    rises: list  # gate.Breach rows whose ccn alone passed their mark
+    carried: int
+    paths: set  # the files of both lists, for the note on a fix never staged
+
+
+def _refused_violations(cfg, result) -> _Refused:
+    """The breaches the commit is refused for and how many a mark carries.
+    Every breach is held to its scope's ceiling first."""
+    from operator import attrgetter
+
     from ..invariants import check_violations
 
-    breaches = (*result.over_ceiling, *(breach for kind in _CARRIED for breach in getattr(result, kind)))
-    check_violations([_violation(breach) for breach in breaches], _breach_scopes(breaches), cfg.ceiling_of)
-    refused = sorted(map(_violation, result.over_ceiling), key=lambda v: (-v.ccn, v.path, v.start))
-    return refused, len(breaches) - len(refused)
+    refused, carried = _of_kinds(result, ("over_ceiling", "marked_rise")), _of_kinds(result, _CARRIED)
+    breaches = refused + carried
+    check_violations(list(map(_violation, breaches)), _breach_scopes(breaches), cfg.ceiling_of)
+    return _Refused(list(map(_violation, _worst_first(result.over_ceiling))), _worst_first(result.marked_rise),
+                    len(carried), set(map(attrgetter("path"), refused)))
+
+
+def _of_kinds(result, kinds: tuple) -> list:
+    """The gate's breaches of `kinds`, kind by kind."""
+    return [breach for kind in kinds for breach in getattr(result, kind)]
+
+
+def _worst_first(breaches) -> list:
+    """Highest ccn first, then by file and line: the order a refusal prints."""
+    return sorted(breaches, key=lambda breach: (-breach.function.record.ccn, breach.path,
+                                                breach.function.record.start))
 
 
 def _contents(gate, kind) -> tuple:
@@ -1542,8 +1559,9 @@ def _hook_gate(root: Path, shown: str, base: str | None) -> int:
 def _hook_exit(root: Path, cfg, gate, shown: str = "") -> int:
     """The staged rows judged and mapped to the hook's exit: a claimed name
     exits 3 before anything else, an unread file exits 6 before any grant, a
-    function over its ceiling exits 6 unless granted, and a marked breach
-    passes with the count line.
+    marked function whose ccn alone passed its mark exits 6 before any grant,
+    a function over its ceiling no mark covers exits 6 unless granted, and
+    every other marked breach passes with the count line.
 
     Every line the gate says beside its verdict prints before `judge` runs:
     judging reads the marks file on a breach, and an unreadable one exits 3
@@ -1596,25 +1614,58 @@ def _hook_override_refusal(unread: dict) -> str | None:
 
 
 def _judge_staged(root: Path, cfg, gate, result, unread: dict, shown: str = "") -> int:
-    violations, carried = _refused_violations(cfg, result)
-    _note_marked_staged(carried, _judged(gate))
+    refused = _refused_violations(cfg, result)
+    _note_marked_staged(refused.carried, _judged(gate))
     refusal = _hook_override_refusal(unread) if _env_override_reason() else None
-    if violations:
-        _print_staged_violations(root, cfg, gate, violations, shown)
+    _print_refused(root, cfg, gate, refused, shown)
     if refusal:
         # Before any side effect: the grant writes and stages the marks file,
         # raises the alert and stores a run, and the unread file refuses the
         # commit whatever the grant signed.
         print(f"crapkit: {refusal}")
         return 6
-    return _grant_or_refuse(root, cfg, violations, gate.records, gate.whole)
+    if refused.rises:
+        return _refuse_rises(refused.violations, gate.whole)
+    return _grant_or_refuse(root, cfg, refused.violations, gate.records, gate.whole)
 
 
-def _print_staged_violations(root: Path, cfg, gate, violations: list, shown: str) -> None:
-    """The breaches, then, inside a commit, each one whose fix was never staged."""
-    _print_breaches(violations, cfg.target, shown, _judged(gate))
-    if not gate.whole:
-        _note_stale_staged(root, {v.path for v in violations}, shown)
+def _print_refused(root: Path, cfg, gate, refused: _Refused, shown: str) -> None:
+    """The breaches no mark covers, then the marked rises, then, inside a
+    commit, each of their files whose fix was never staged."""
+    if refused.violations:
+        _print_breaches(refused.violations, cfg.target, shown, _judged(gate))
+    if refused.rises:
+        _print_rises(refused.rises, shown, _judged(gate))
+    _note_unstaged_fix(root, gate, refused.paths, shown)
+
+
+def _note_unstaged_fix(root: Path, gate, paths: set, shown: str) -> None:
+    """Asks git only when the hook refused something on a staged diff. With
+    nothing staged outside a commit the index equals HEAD, every file was
+    judged whole, and no fix can be left unstaged."""
+    if paths and not gate.whole:
+        _note_stale_staged(root, paths, shown)
+
+
+def _print_rises(rises: list, shown: str, judged: str) -> None:
+    """Each marked function whose ccn alone puts its CRAP past its mark at any
+    coverage: a blob has no coverage, and CRAP is never below ccn. The handle
+    is the key its mark sits under, `#2` for a second twin."""
+    print(f"crapkit gate: {len(rises)} {judged} function(s) rose past their ratchet mark:")
+    for breach in rises:
+        record = breach.function.record
+        print(f"  ccn {record.ccn:>3}  {shown}{breach.path}:{record.start}  {breach.key_name}  "
+              f"mark {breach.mark:.4f}")
+
+
+def _refuse_rises(violations: list, whole: bool) -> int:
+    """A marked rise refuses the commit before any grant, with the fix for
+    each block printed: CRAPKIT_OVERRIDE_REASON signs for a breach no mark
+    covers, and a mark only falls."""
+    if violations:
+        _refuse_breaches(whole)
+    print(_RISE_FIX)
+    return 6
 
 
 def _print_breaches(violations: list, target: int, shown: str, judged: str) -> None:
@@ -1653,11 +1704,17 @@ def _grant_or_refuse(root: Path, cfg, violations: list, records, whole: bool = F
     commit nothing is granted: the breach is already committed."""
     if not violations:
         return 0
-    if whole:
-        return _refuse_tracked()
     reason = _env_override_reason()
-    if reason:
+    if reason and not whole:
         _grant_env_override(root, cfg, violations, reason, records)
         return 0
+    return _refuse_breaches(whole)
+
+
+def _refuse_breaches(whole: bool) -> int:
+    """The fix for breaches no mark covers. Outside a commit nothing is
+    granted, and the fix names the seed that records committed debt."""
+    if whole:
+        return _refuse_tracked()
     print("decompose before committing (coverage cannot save a function above the target).")
     return 6
