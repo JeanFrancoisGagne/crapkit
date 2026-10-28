@@ -141,8 +141,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # for another vitest major (mission-9-04), and 3,872 once a jest lane got the
 # install-step check (mission-9-05). The mission-9 sync met at 3,908, and
 # 3,934 once doctor read a coverage.py lane's settings and tests for an unseen
-# Python child (mission-9-07).
-SRC_DEFS = 3934
+# Python child (mission-9-07), and 3,942 once init folded many top-level
+# packages into one scope per language (mission-9-08).
+SRC_DEFS = 3942
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
