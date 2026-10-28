@@ -1305,6 +1305,11 @@ headings = ["crapkit.toml", "Scope matching", "`coverage_optional = true`", "`[e
 exclude = "reference: doctor and rescore reading a config shape no cell's template holds"
 
 [[doc]]
+page = "docs/first-run.md"
+headings = ["Report only", "A fixed limit: `target = 30`", "The ratchet"]
+exclude = "reference: the three starts; lin-pip-start-py311 runs coverage, worklist, ratchet seed and verify from README's 60-second start, and tests/unit/test_first_screen.py loads each config"
+
+[[doc]]
 page = "docs/lanes.md"
 headings = ["What the istanbul parser reads"]
 cells = ["lin-uvtool-ts-quickstart"]

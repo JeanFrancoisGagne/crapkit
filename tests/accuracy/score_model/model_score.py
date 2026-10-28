@@ -5,11 +5,11 @@ exact values come from kit.exact, and the rest is read off the docs. Where the
 docs say nothing, the model says what it assumed, and rulings.tsv records the
 gap.
 
-doc: README.md:22-31 sha256=58a8efc378668435998df0eec0fcc96f968802e558c0729fda608abd82ff6346
-doc: README.md:1332-1376 sha256=8802758a84183c6c57ffb274bfadf83e7257c575a0ea88ffad1eaf62fa16d570
-doc: README.md:1377-1410 sha256=78fda9aff23776068eef1c77300abb437b55793cdf69c65629b404cf5abe1239
-doc: README.md:1315-1315 sha256=a24b6f3b1f060729e5db7e5f02527608e9b3e15352d8893c3a6f8a19d3adaa8c
-doc: README.md:1319-1320 sha256=d30c8f474b32d868dfad0b10b5e633bf1a406effd064b1dc9376cebe8f56bded
+doc: README.md:19-28 sha256=58a8efc378668435998df0eec0fcc96f968802e558c0729fda608abd82ff6346
+doc: README.md:1349-1393 sha256=8802758a84183c6c57ffb274bfadf83e7257c575a0ea88ffad1eaf62fa16d570
+doc: README.md:1394-1427 sha256=78fda9aff23776068eef1c77300abb437b55793cdf69c65629b404cf5abe1239
+doc: README.md:1332-1332 sha256=a24b6f3b1f060729e5db7e5f02527608e9b3e15352d8893c3a6f8a19d3adaa8c
+doc: README.md:1336-1337 sha256=d30c8f474b32d868dfad0b10b5e633bf1a406effd064b1dc9376cebe8f56bded
 doc: docs/agent-json.md:56-58 sha256=b810777e09330020c2391a09065f5d2f4f61c27f30649680c1731aee97dfa0a5
 doc: docs/agent-json.md:122-147 sha256=d15b0324ec9398b2299b3d2b27af5181a16bd9aa15b5278857ea445b855b47ed
 doc: docs/agent-json.md:264-304 sha256=777d55b80ac8fc9148e88e96ad878e4b7197d97f77ca9bbb8c0693d34aab96b1
