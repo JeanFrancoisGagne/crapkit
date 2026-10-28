@@ -1,19 +1,21 @@
 """`crapkit doctor` checks: does crapkit.toml still describe THIS repo? Pure."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from functools import cache
 import os
 import re
-from pathlib import PurePath
+from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from .coverage_format import lane_format
 from .lane_command import command_steps
 from .named import first_few
+from .repotext import lenient
 from .toolchain import command_spells
-from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, scopes_with_tests
+from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, is_test_file, scopes_with_tests
 
 from .config_contract import known_keys
 
@@ -1293,3 +1295,214 @@ NODE_RUNNERS = MappingProxyType({
     "vitest": NodeRunner(VITEST_PACKAGES, "coverage provider", _vitest_gaps),
     "jest": NodeRunner(("jest",), "jest install", _jest_gaps),
 })
+
+
+# --- subprocess coverage --------------------------------------------------------------
+#
+# pytest-cov 7.0.0 dropped its own subprocess measurement and points at
+# coverage's patch system (coverage 7.10 and later). A coverage.py lane whose
+# tests start the package in a child Python then scores every function only the
+# child runs at 0%, and the gate fires on it. The settings are read first, so a
+# lane that carries the key costs no test file read.
+
+# The files coverage.py takes its settings from, in the order it tries them
+# (coverage/config.py, config_files_to_try), each with whether it is coverage's
+# own: its own file is read whenever it exists, another tool's only when it
+# holds a coverage section. A `--cov-config` file takes .coveragerc's place.
+_SETTINGS_FILES = ((".coveragerc", True), (".coveragerc.toml", True), ("setup.cfg", False),
+                   ("tox.ini", False), ("pyproject.toml", False))
+_COV_CONFIG = re.compile(r"--cov-config(?:=|\s+)['\"]?([^\s'\"]+)")
+# The key as each kind of file spells it, by whether the file is TOML. The INI
+# form's `coverage:` prefix is read in .coveragerc, setup.cfg and tox.ini alike.
+_PATCH_KEY = {True: '[tool.coverage.run] patch = ["subprocess"]', False: "[coverage:run] patch = subprocess"}
+
+# A test's text, not a parse: `sys.executable` followed by `-m`, `-m NAME`, or a
+# quoted string that opens with a console script's name. A string that only
+# mentions a script name reads as a start too: a false WARN whose fix costs nothing.
+_EXECUTABLE_M = re.compile(r"sys\.executable[\s,'\")}+]*-m\b")
+_MODULE_M = re.compile(r"(?<![\w-])-m(?:\s+|['\"]\s*,\s*['\"])([A-Za-z_]\w*)")
+_NO_SCRIPTS = re.compile(r"(?!)")
+
+_SUBPROCESS_COVERAGE = (
+    "lane {name!r}: {test} starts a Python subprocess ({how}), and {settings} holds no coverage "
+    "patch naming subprocess, so pytest-cov 7 and later measure the parent alone and a function "
+    "only the child runs scores 0%; add `{key}` to {settings} and install `{floor}`"
+)
+
+
+class _Settings(NamedTuple):
+    """The settings file coverage.py reads for a lane, repo-relative; whether
+    it is TOML; whether its run patch names subprocess."""
+    path: str
+    toml: bool
+    patched: bool
+
+
+def subprocess_coverage_gaps(lanes, scope_paths: dict[str, tuple[str, ...]], tracked: list[str],
+                             read: Callable[[str], bytes | None]) -> tuple[Finding, ...]:
+    """One WARN per coveragepy lane whose coverage settings name no subprocess
+    patch while a tracked test .py file under its cwd runs `sys.executable -m`,
+    `-m` a package its scopes score, or a [project.scripts] name. `read` gives
+    a repo-relative file's bytes, None when it cannot open it. Each file is
+    read once, decoded leniently, and only settings files and test files are."""
+    from . import coverage_py
+
+    texts = cache(lambda path: _decoded(read(path)))
+    return tuple(finding for lane in lanes if lane_format(lane) is coverage_py
+                 for finding in _subprocess_gap(lane, scope_paths, tracked, texts))
+
+
+def _decoded(data: bytes | None) -> str | None:
+    return None if data is None else lenient(data)
+
+
+def _subprocess_gap(lane, scope_paths, tracked: list[str], texts) -> tuple[Finding, ...]:
+    from .coverage_py import COVERAGE_FLOOR
+
+    settings = _coverage_settings(lane, texts)
+    if settings.patched:
+        return ()
+    cwd = _lane_dir(lane)
+    names = _scored_names(tracked, _lane_roots(lane, scope_paths))
+    scripts = _console_scripts(texts(_join(cwd, "pyproject.toml")))
+    hit = next(((path, how) for path in _test_sources(tracked, cwd)
+                if (how := _start_in(texts(path), names, scripts))), None)
+    if hit is None:
+        return ()
+    return (Finding("WARN", _SUBPROCESS_COVERAGE.format(
+        name=lane.name, test=hit[0], how=hit[1], settings=settings.path,
+        key=_PATCH_KEY[settings.toml], floor=COVERAGE_FLOOR)),)
+
+
+def _lane_dir(lane) -> str:
+    return str(PurePosixPath(lane.cwd or "."))
+
+
+def _join(directory: str, name: str) -> str:
+    return str(PurePosixPath(directory, name))
+
+
+def _coverage_settings(lane, texts) -> _Settings:
+    """The file coverage.py reads in the lane's cwd, picked the way coverage
+    picks it; that cwd's pyproject.toml, unpatched, when it reads none."""
+    cwd = _lane_dir(lane)
+    for name, ours in _settings_files(lane.command):
+        path = _join(cwd, name)
+        sections = _sections(path, texts(path))
+        if sections is not None and (ours or _has_coverage(sections)):
+            return _Settings(path, path.endswith(".toml"), _patches_subprocess(sections, ours))
+    return _Settings(_join(cwd, "pyproject.toml"), True, False)
+
+
+def _settings_files(command: str) -> tuple[tuple[str, bool], ...]:
+    named = _COV_CONFIG.search(command)
+    return ((named.group(1), True), *_SETTINGS_FILES[1:]) if named else _SETTINGS_FILES
+
+
+def _sections(path: str, text: str | None) -> dict | None:
+    """A settings file's sections by coverage's names (`run`, `coverage:run`),
+    None for a file that cannot be opened. One that does not parse holds none."""
+    if text is None:
+        return None
+    return _toml_sections(text) if path.endswith(".toml") else _ini_sections(text)
+
+
+def _toml_sections(text: str) -> dict:
+    """Each table, and each [tool.coverage.X] again as coverage:X."""
+    data = _toml(text)
+    coverage = _tables(_sub(_sub(data, "tool"), "coverage"))
+    return {**_tables(data), **{f"coverage:{name}": table for name, table in coverage.items()}}
+
+
+def _toml(text: str | None) -> dict:
+    import tomllib
+
+    try:
+        return tomllib.loads(text or "")
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def _sub(mapping: dict, key: str) -> dict:
+    value = mapping.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _tables(mapping: dict) -> dict:
+    return {key: value for key, value in mapping.items() if isinstance(value, dict)}
+
+
+def _ini_sections(text: str) -> dict:
+    import configparser
+
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string(text)
+    except configparser.Error:
+        return {}
+    return {name: dict(parser[name]) for name in parser.sections()}
+
+
+def _has_coverage(sections: dict) -> bool:
+    return any(name.startswith("coverage:") and options for name, options in sections.items())
+
+
+def _patches_subprocess(sections: dict, ours: bool) -> bool:
+    """Does the run section coverage reads name subprocess in `patch`? Its own
+    file is read under `coverage:run`, then `run`; another tool's under the first."""
+    names = ("coverage:run", "run") if ours else ("coverage:run",)
+    run = next((sections[name] for name in names if name in sections), {})
+    return "subprocess" in _patch_names(run.get("patch"))
+
+
+def _patch_names(value) -> set[str]:
+    """`patch` as a TOML list, or as INI's comma- and line-separated text."""
+    if isinstance(value, str):
+        return set(re.split(r"\s*[,\n]\s*", value.strip()))
+    return set(value) if isinstance(value, list) else set()
+
+
+def _lane_roots(lane, scope_paths: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    return tuple(root for scope in lane.scopes for root in scope_paths.get(scope, ()))
+
+
+def _scored_names(tracked: list[str], roots: tuple[str, ...]) -> frozenset[str]:
+    """Each directory and module name on the path of a .py file the roots
+    hold: the names `-m` can spell to run what they score."""
+    sources = (path for path in tracked if _scored_source(path, roots))
+    return frozenset(part for path in sources for part in PurePosixPath(path).with_suffix("").parts)
+
+
+def _scored_source(path: str, roots: tuple[str, ...]) -> bool:
+    return path.endswith(".py") and any(_under(root, path) for root in roots)
+
+
+def _console_scripts(pyproject: str | None) -> re.Pattern:
+    """A pattern for a quoted string that opens with a [project.scripts] name."""
+    names = sorted(_sub(_sub(_toml(pyproject), "project"), "scripts"), key=len, reverse=True)
+    if not names:
+        return _NO_SCRIPTS
+    return re.compile("['\"](" + "|".join(map(re.escape, names)) + ")(?=['\"\\s])")
+
+
+def _test_sources(tracked: list[str], cwd: str) -> Iterator[str]:
+    return (path for path in tracked if path.endswith(".py") and is_test_file(path) and _under(cwd, path))
+
+
+def _start_in(text: str | None, names: frozenset[str], scripts: re.Pattern) -> str | None:
+    """How a test's text starts a Python child, or None when it starts none."""
+    if text is None:
+        return None
+    if _EXECUTABLE_M.search(text):
+        return "sys.executable -m"
+    return _module_start(text, names) or _script_start(text, scripts)
+
+
+def _module_start(text: str, names: frozenset[str]) -> str | None:
+    module = next((name for name in _MODULE_M.findall(text) if name in names), None)
+    return f"-m {module}" if module else None
+
+
+def _script_start(text: str, scripts: re.Pattern) -> str | None:
+    match = scripts.search(text)
+    return f"the console script {match.group(1)}" if match else None
