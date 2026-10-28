@@ -56,6 +56,7 @@
 - Releases build the wheel and sdist once, before the release gates, and publish those same files to PyPI and the GitHub release.
 - A release publishes only after the deploy suite passes on the exact wheel and sdist PyPI receives.
 - An npm package, `crapkit`, runs the same PyPI release through uv: `npx crapkit@0.9.0 coverage`.
+- The README and PyPI summary open with the CRAP formula and three equal ways to start: report only, a fixed limit of 30, or the ratchet.
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->

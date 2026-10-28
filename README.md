@@ -10,13 +10,10 @@
 
 ![crapkit init, coverage and worklist --top 5 on a small Python repo, then a shell heredoc adding a function at ccn 7: the per-edit advisory reports it and exits 2, and the commit gate refuses the staged file with exit 6](https://raw.githubusercontent.com/JeanFrancoisGagne/crapkit/main/docs/demo.gif)
 
-crapkit scores every function in your repo on complexity times uncovered risk, ranks the
-worst ones by how often the file changes, and blocks commits that add more. It reads
-Python, TypeScript, TSX, JavaScript, Swift, Go, Rust, shell, PowerShell, C and C++,
-Objective-C, Vue, Java and Zig through [lizard](https://github.com/terryyin/lizard), and
-joins per-function branch coverage from the istanbul or coverage.py artifact your own test
-command already writes. JSON commands use sorted keys and a versioned schema for
-scripts, coding agents and the optional MCP server.
+crapkit scores every function in your repo with CRAP, one number for its complexity and
+the code its tests miss, and gates the changes that push a function over its ceiling.
+It reads Python, TypeScript, TSX, JavaScript, Swift, Go, Rust, shell, PowerShell, C and C++,
+Objective-C, Vue, Java and Zig. The score:
 
 ```
 CRAP = ccn^2 * (1 - cov)^3 + ccn
@@ -30,18 +27,37 @@ lizard pass. `cov` is branch coverage inside the function's span; with no branch
 falls back to statement coverage, and with no statements to invoked-or-not, so a
 half-executed straight-line function never reads as fully covered.
 
-**Above the ceiling, coverage cannot save you. Decompose.** At the default ceiling of 6, a
-function at ccn 7 with 100% coverage still scores 7 and still fails the gate. The only
-move that clears it is splitting the function.
+Start one of three ways. Read
+[docs/first-run.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/first-run.md)
+first: it gives each one as a complete `crapkit.toml` and the commands that run it.
 
-**Why 6 and not 30.** crap4j's conventional threshold of 30 is a CRAP score: it lets an
-untested `ccn 5` through (25 + 5 = 30) and a fully covered `ccn 30` too. crapkit's default
-is a complexity ceiling, because coverage can at best collapse CRAP to `ccn`, and a
-function you cannot cover past `ccn 6` is one you decompose. Set `target = 30` in
-`crapkit.toml` if you want the crap4j number. A repo with existing debt does not need to:
-`ratchet seed` marks today's over-ceiling functions at today's score, the gate then judges
-only the functions a change touches, and marks may only fall, so adoption never starts with
-a wall of red. Next to crap4py, radon, xenon, wily and SonarQube:
+- **Report only.** Findings go in the pull request comment and CI stays green: [the GitHub Action](#the-github-action) with its default `gate: "false"`.
+- **A fixed limit.** Set `target = 30`, the crap4j number, and CI fails any function a change touches whose CRAP passes 30 ([the `[crapkit]` table](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#crapkit)).
+- **The ratchet.** `crapkit ratchet seed` marks today's debt at today's score, and CI judges only the functions a change touches ([seeding](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/ratchet.md#seeding)).
+
+`target` is the CRAP ceiling, 6 unless you set it. A ceiling of N also caps ccn at N,
+because coverage can at best bring CRAP down to ccn: at the default 6, a function at ccn 7
+with 100% coverage still scores 7 and still fails, and only splitting it clears the gate.
+`target = 30` lets an untested ccn 5 through (25 + 5 = 30), and a fully covered ccn 30 too.
+The ratchet keeps the ceiling at 6 without a wall of red on day one: marks may only fall, so
+the repo can get better and never worse. Report only shows the same findings and fails
+nothing. Churn, how often a file changes, orders the worklist and never enters the score.
+
+What crapkit does that teams have rebuilt by hand:
+
+- Python, TypeScript and every language in [the languages table](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#scope), scored in one report.
+- Vue single-file components, scored from their `<script>` block ([Languages](#languages)).
+- Every closure and callback scored as its own row ([what the istanbul parser reads](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#what-the-istanbul-parser-reads)).
+- Code the tests never reach counts as 0%, never N/A ([Flags](#flags-why-a-coverage-number-is-missing)).
+- A crashed or stale coverage run fails the gate ([a failed lane](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#what-a-failed-lane-does-to-scoring)).
+- Unit and integration coverage both count: several lanes can measure one scope, and a function keeps its best measurement ([lanes](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#the-full-suite-rule)).
+- Marks only fall, and fall on their own ([how verify uses the ratchet](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/ratchet.md#how-verify-uses-the-ratchet)).
+- Only the functions a change touches are judged, against the merge base ([the verdict line](#what-the-verdict-line-covers)).
+
+Coverage comes from the istanbul or coverage.py artifact your own test command already
+writes, and complexity from [lizard](https://github.com/terryyin/lizard). JSON commands use
+sorted keys and a versioned schema for scripts, coding agents and the optional MCP server.
+Next to crap4py, radon, xenon, wily and SonarQube:
 [docs/comparison.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/comparison.md).
 
 crapkit scores **git-tracked files only**. Source you have not `git add`ed is invisible to
@@ -259,8 +275,9 @@ uv's cache fixes nothing the suite needs.
 
 Requires Python 3.11 or newer and Git on PATH. On an older Python pip stops with
 `No matching distribution found for crapkit`, and `uvx crapkit` runs crapkit on a Python
-3.11 or newer that uv finds or downloads. The CLI has one runtime dependency,
-`lizard>=1.24.0,<1.25`; a package mirror needs both distributions. Install into the environment
+3.11 or newer that uv finds or downloads. The runtime needs 4 packages: crapkit,
+`lizard>=1.24.0,<1.25`, and lizard's own pygments and pathspec; the rest are optional
+extras, and a package mirror needs those four distributions. Install into the environment
 you intend to use, then check `crapkit --version`. The `pip install -e ".[dev,accuracy-push]"` under
 [Development](#development) is a different thing: it adds the test extras, for people
 changing crapkit.
