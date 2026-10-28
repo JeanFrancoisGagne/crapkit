@@ -5,10 +5,21 @@
 ```
 git clone https://github.com/JeanFrancoisGagne/crapkit
 cd crapkit
-pip install -e ".[dev,accuracy-push]"
+python -m pip install --require-hashes --no-deps -r tools/accuracy/requirements-push.txt
+python -m pip install --no-deps -e .
 npm ci --prefix tools/accuracy/node/push
 git config core.hooksPath git-hooks
 git config merge.crapkit-ratchet.driver "python -P -m crapkit ratchet merge %O %A %B"
+```
+
+The two pip lines are the install CI's test jobs run. `tools/accuracy/requirements-push.txt`
+pins the dev and accuracy-push extras and every package under them, each with its
+hashes, and crapkit then goes in with no dependencies of its own. A new release of a
+dev dependency changes no test run, here or in CI, until the lock is recompiled. To try
+the newest releases instead, install the extras unpinned:
+
+```
+pip install -e ".[dev,accuracy-push]"
 ```
 
 Quote `".[dev,accuracy-push]"`: zsh globs the bare form and the install fails before pip
