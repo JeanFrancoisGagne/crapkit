@@ -3,8 +3,9 @@
 Each asserts through what a cell will use the piece for: the mirror answers a
 GitHub URL, the index answers pip with PyPI's headers, the shim records a
 start and still runs crapkit, the MCP clients reach all twelve tools, the
-model stubs answer a harness-shaped request, every repo template builds, and
-each host an adapter cell drives comes up fresh or at N-1 inside the sandbox.
+model stubs answer a harness-shaped request, the start's doctor step takes the
+lizard the installed crapkit accepts, every repo template builds, and each
+host an adapter cell drives comes up fresh or at N-1 inside the sandbox.
 """
 from __future__ import annotations
 
@@ -21,8 +22,8 @@ from types import SimpleNamespace
 import pytest
 
 import hang_guard
-from kit import (cells, docsnip, gitmirror, hooks_rules, hosts, httpstub, profiles, pyindex, repos, sandbox, shim,
-                 stub_anthropic, stub_gemini, stub_openai, wheels)
+from kit import (cells, docsnip, gitmirror, hooks_rules, hosts, httpstub, installers, profiles, pyindex, repos,
+                 sandbox, shim, stub_anthropic, stub_gemini, stub_openai, wheels)
 from kit.mcp_client import McpClient
 from kit.transcript import Step, Transcript
 import test_kit_isolation as isolation
@@ -122,6 +123,21 @@ def test_docsnip_reads_the_stamped_readme_and_names_a_moved_fence(candidate):
     assert f"crapkit {candidate.version}\n" in (candidate.staged / "README.md").read_text(encoding="utf-8")
     with pytest.raises(docsnip.DocSnipError, match="README.md > The 90-second start"):
         docsnip.fence("README.md", "The 90-second start")
+
+
+def test_the_start_s_doctor_step_holds_lizard_to_the_installed_crapkit_s_requirement():
+    exact, ranged = "lizard==1.24.0", "lizard<1.25,>=1.24.0"
+    failed = ("FAIL lizard is not importable by the python running crapkit (/home/user/venv/bin/python) - run "
+              "`/home/user/venv/bin/python -m pip install lizard`, or reinstall crapkit\n")
+
+    assert installers.lizard_accepted("ok   lizard 1.24.0\nno problems found\n", exact) == "1.24.0"
+    assert installers.lizard_accepted("ok   lizard 1.24.3\n", ranged) == "1.24.3"
+    for output, requirement in [("ok   lizard 1.24.3\n", exact), ("ok   lizard 1.25.0\n", ranged)]:
+        with pytest.raises(AssertionError, match=f"outside the installed crapkit's {re.escape(requirement)}"):
+            installers.lizard_accepted(output, requirement)
+    with pytest.raises(AssertionError, match="no `ok   lizard` line") as missing:
+        installers.lizard_accepted(failed, exact)
+    assert failed in str(missing.value)
 
 
 # --- the mirror and the index -------------------------------------------------------------
