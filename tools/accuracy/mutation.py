@@ -45,12 +45,15 @@ SIGHUP included) judged nothing, the serial rerun of the unfinished mutants
 included: the command writes no receipt, names how mutmut ended and each
 in-process call the test kit logged as stuck in the stage's in-process-hangs.log,
 and exits 4. So does a run where the diffs launcher died by a signal or the kit
-logged a stuck call though mutmut ended with 0: a stuck call fails its test
-whatever the mutant, and a crash on a degraded host can fail one too, and either
-reads as a kill. No verdict of a mutant whose test process a signal ended (a
-timeout or mutmut's `segfault`) carries to another run. mutmut runs its stats
-pass in its own process, so every run names that file to the kit (HANGS_ENV),
-and the kit then never ends the process on a stuck call.
+logged a stuck call outside every mutant's child though mutmut ended with 0: a
+call stuck in the stats, clean or forced-fail tests fails its test whatever the
+mutant, and a crash on a degraded host can fail one too, and either reads as a
+kill. A call stuck in a mutant's child failed its test under that mutant alone:
+the kit's line names the mutant, and the run counts it killed. No verdict of a
+mutant whose test process a signal ended (a timeout or mutmut's `segfault`)
+carries to another run. mutmut runs its stats pass in its own process, so every
+run names that file to the kit (HANGS_ENV), and the kit then never ends the
+process on a stuck call.
 
 Carrying a verdict. Each weekly and diff receipt stores, beside its results,
 what each function's verdicts rest on (carry_problem): the function's key (its
@@ -721,9 +724,11 @@ LAUNCH = (LAUNCHER_FILE,)
 # The file each mutmut run names to the test kit (tests/e2e/cli_in_process.py,
 # STAGE_HANGS_ENV): an in-process CLI call stuck in C code past its bound leaves
 # its stacks there and the process lives, since mutmut's stats run is mutmut's
-# own process and it times each mutant's child itself.
+# own process and it times each mutant's child itself. A line from a mutant's
+# child opens with `mutant <name>: `, the MUTANT_UNDER_TEST mutmut set there.
 HANGS_ENV = "CRAPKIT_IN_PROCESS_HANGS"
 HANGS_FILE = "in-process-hangs.log"
+_HUNG_IN = re.compile(r"mutant (\S+): ")
 
 
 def _run_mutmut(repo: Path, args: list[str], budget: float | None, mutmut: tuple = LAUNCH,
@@ -742,8 +747,9 @@ def died(repo: Path, code: int | None, run: str = "mutmut's run") -> str:
     """Why mutmut's run in `repo` proves nothing, or "". mutmut ends a run it
     finished with 0, and None is the budget stopping it; any other end (a failed
     stats run, a crash, a signal) leaves its mutants unjudged. A run that finished
-    proves nothing either when the test kit logged a call stuck past its bound:
-    that call fails its test whatever the mutant, which reads as a kill."""
+    proves nothing either when the test kit logged a call stuck past its bound
+    outside every mutant's child: that call fails its test whatever the mutant,
+    which reads as a kill. One in a mutant's child is that mutant's kill."""
     if code is not None and code != 0:
         return (f"{run} in {repo} ended with {_ending(code)} before it judged its mutants, "
                 f"so the run proves nothing and writes no receipt{_stuck_calls(repo)}")
@@ -768,14 +774,34 @@ def _ending(code: int) -> str:
         return f"signal {-code}"
 
 
-def _stuck_calls(repo: Path) -> str:
-    """The in-process calls the kit logged as stuck past their bound in this run."""
+def _hangs(repo: Path) -> list[tuple[str, str]]:
+    """(mutant, line) for each in-process call the kit logged as stuck past its
+    bound in this run; mutant is "" when the line names none."""
     log = Path(repo) / HANGS_FILE
-    stuck = [line for line in _read(log).splitlines() if "past its" in line] if log.is_file() else []
-    return "".join(f"\n  stuck: {line}" for line in stuck)
+    lines = _read(log).splitlines() if log.is_file() else []
+    return [(_hung_in(line), line) for line in lines if "past its" in line]
+
+
+def _hung_in(line: str) -> str:
+    named = _HUNG_IN.match(line)
+    return named.group(1) if named else ""
+
+
+def _stuck_calls(repo: Path) -> str:
+    """The stuck calls that void this run: each one no mutant of the run made."""
+    judged = _meta_codes(repo)
+    return "".join(f"\n  stuck: {line}" for mutant, line in _hangs(repo) if mutant not in judged)
 
 
 def _meta_statuses(repo: Path) -> dict[str, str]:
+    """Each mutant's status: mutmut's own, or killed when the kit logged a call
+    stuck in its child. That test failed under the mutant alone, and mutmut's
+    score counts a child it timed out as a kill too."""
+    statuses = _meta_codes(repo)
+    return statuses | {mutant: "killed" for mutant, _ in _hangs(repo) if mutant in statuses}
+
+
+def _meta_codes(repo: Path) -> dict[str, str]:
     statuses: dict[str, str] = {}
     for meta in sorted((repo / "mutants").rglob("*.meta")):
         codes = json.loads(_read(meta))["exit_code_by_key"]
