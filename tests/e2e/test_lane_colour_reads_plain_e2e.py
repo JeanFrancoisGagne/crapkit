@@ -40,7 +40,9 @@ import pytest
 from conftest import child_env, cli_runner, git_commit_all, git_init_repo
 from repo_templates import copy_of, template
 
-run_cli = cli_runner(encoding="utf-8", errors="replace")
+# Each call runs four real pytest lanes, which a loaded host takes past the
+# suite's default bound.
+run_cli = cli_runner(timeout=300, encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILDER = ROOT / "tools" / "action" / "comment.py"

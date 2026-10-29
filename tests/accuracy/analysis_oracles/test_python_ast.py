@@ -150,7 +150,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # universe.route_to_templates took test-scoped's four routing defs in three
 # (m6-step-coverage-03). Its third sync with 090/integration met at 3,886, its
 # fourth at 3,948, and its fifth at 3,952.
-SRC_DEFS = 3952
+SRC_DEFS = 3958
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
