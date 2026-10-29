@@ -128,16 +128,26 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # repair that names the js lane init wrote in its workspace note
 # (m1-foundations-09) added one, the typed ratchet.MetricStamp and its members
 # (metric-stamp-01) added six, and the repair that names a runner the root test
-# script names in that note (m1-foundations-09) one more. The one decode init
-# and the full-suite guard read pytest's config files with (build-map-18)
-# added one. 090/m6-step-coverage reached 3,752 once
-# mutate_pool lent one kept worktree at a named commit and gitio snapshotted the
-# working tree as a commit (m6-step-coverage-01, -02), and 3,865 with doctor's
-# template noun for [crapkit.step_coverage] (m6-step-coverage-04); its second
-# sync with 090/integration met at 3,879, and 3,878 once universe.route_to_templates
-# took test-scoped's four routing defs in three (m6-step-coverage-03). Its third
-# sync with 090/integration met at 3,886.
-SRC_DEFS = 3886
+# script names in that note (m1-foundations-09) one more. 090/mission-3 reached
+# 3,745 once gitio.blobs_at read a set of paths' bytes at one revision
+# (mission-3-01), and the sync met at 3,878. It reached 3,884 once
+# hook-precommit refused a marked rise with a block and a fix line of its own
+# (mission-3-04). On 090/integration the one decode init and the full-suite
+# guard read pytest's config files with (build-map-18) added one, and the
+# next sync met at 3,885. It reached 3,892 once hook-precommit warned about a
+# straddling marked function whose ccn rose since the diff base (mission-3-05).
+# The per-scope stamp's reader and writer and keys.expression_language
+# (metric-stamp-04) added 35 on 090/metric-stamp, and the sync met at 3,927.
+# 090/mission-3 reached 3,898 once claude-hook spoke on marked functions
+# (mission-3-06), and the sync met at 3,933. 090/m6-step-coverage reached 3,752
+# once mutate_pool lent one kept worktree at a named commit and gitio
+# snapshotted the working tree as a commit (m6-step-coverage-01, -02), and
+# 3,865 with doctor's template noun for [crapkit.step_coverage]
+# (m6-step-coverage-04); its second sync with 090/integration met at 3,879, and
+# 3,878 once universe.route_to_templates took test-scoped's four routing defs
+# in three (m6-step-coverage-03). Its third sync with 090/integration met at
+# 3,886, and its fourth at 3,948.
+SRC_DEFS = 3948
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
