@@ -2007,9 +2007,10 @@ locale's, and a child that is not Python ignores it.
 ### When the measurement owner stops
 
 A lane run holds its locks through a helper process, the measurement owner, which also
-stops each command's process tree. When that helper stops early the command exits 5 with
-one of three lines, `before confirming ownership`, `during command registration` or
-`before publication`, and each names the file the helper's stderr went to:
+stops each command's process tree. When that helper fails the command, it exits 5 with
+one of four lines, and each names the file the helper's stderr went to. Three say it
+stopped early, `before confirming ownership`, `during command registration` or
+`before publication`:
 
 ```
 crapkit: measurement owner stopped before confirming ownership; its error is at the end of /repo/.crapkit/owner.log
@@ -2024,6 +2025,20 @@ to` in place of `its error is at the end of` means no Python error ended the own
 signal did, such as the one the OOM killer sends. When the file cannot be opened, the
 line ends at the reason. Before 0.8.1 the owner's stderr went nowhere, so one process on a
 Linux host whose name was not UTF-8 stopped every lane run with this line and no cause.
+
+The fourth says the owner started but never said it holds its locks:
+
+```
+crapkit: measurement owner did not answer within 300 s of its start; it wrote nothing to /repo/.crapkit/owner.log
+```
+
+The owner answers once it has opened its locks, one file per declared output in
+`~/.cache/crapkit/measurements/` and the checkout's `.crapkit/measurement.lock`. That took
+under 2 s on most hosts timed, one at 91% CPU, and over a minute on a Windows host running
+several test suites at once. When 300 s pass first, crapkit kills the owner and every
+process it started, so no lock stays held. `its error is at the end of` means the owner
+wrote why before it was killed: read that entry. `it wrote nothing to` means it raised no
+error while it started: rerun. Before 0.9.0 the command waited for that answer without end.
 
 ### A killed run leaves its coverage shards behind
 

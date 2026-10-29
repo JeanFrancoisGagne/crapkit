@@ -58,6 +58,7 @@
 <!-- 0.9.0:m6-step-coverage -->
 - New key `[crapkit.step_coverage]`: a per-scope coverage template for `crapkit step-coverage`, an advanced mode that stays off unless you write it. [Configuration](docs/configuration.md#advanced-per-step-coverage)
 - A lane no longer counts the time the machine slept as silence or against its deadline. [A suite that stops making progress](docs/lanes.md#a-suite-that-stops-making-progress)
+- A measurement owner that does not answer within 300 s of its start now ends the command with exit 5 and a line naming owner.log, where the command used to wait without end. [Lanes](docs/lanes.md#when-the-measurement-owner-stops)
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->

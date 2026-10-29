@@ -87,7 +87,10 @@ means the helper that holds the lane locks and stops each command's process tree
 Read the last dated entry in the file the line names: `.crapkit/owner.log` for `coverage`,
 `verify` and `mutate`, `~/.cache/crapkit/owner.log` for `test-scoped` and the MCP server.
 `it wrote nothing to` in place of `its error is at the end of` means a signal ended it, often
-the OOM killer: rerun.
+the OOM killer: rerun. `measurement owner did not answer within 300 s of its start`, exit 5,
+means the helper started but never said it held its locks, and crapkit killed it and what it
+started: read the entry when the line says `its error is at the end of`, and rerun when it says
+`it wrote nothing to`.
 [docs: when the measurement owner stops](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#when-the-measurement-owner-stops).
 
 ## Three exit-3 signatures worth naming
