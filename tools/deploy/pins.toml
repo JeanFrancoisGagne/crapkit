@@ -232,7 +232,7 @@ arch = "aarch64"
 
 [harness.claude-code]
 npm = "@anthropic-ai/claude-code"
-version = "2.1.281"
+version = "2.1.312"
 floors = ["2.1.139", "2.1.138"]
 image = "core"
 command = "claude"

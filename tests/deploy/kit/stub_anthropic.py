@@ -29,11 +29,18 @@ from kit.httpstub import Reply, Request, Stub
 # of 6 runs; waiting up to 5 s for the servers at startup made it 5 of 5.
 STARTUP_WAIT = {"CLAUDE_CODE_MCP_STARTUP_WAIT_MS": "5000"}
 
+# Since 2.1.304 Claude Code turns MCP tool search on behind a base URL that is
+# not Anthropic's: a request offers ToolSearch and defers every crapkit tool, so
+# a script that calls a crapkit tool by name finds none offered. `false` loads
+# the MCP tools upfront, as every earlier version did behind a gateway.
+UPFRONT_TOOLS = {"ENABLE_TOOL_SEARCH": "false"}
+
 
 def claude_env(url: str, key: str = "sk-ant-stub") -> dict[str, str]:
-    """What `claude -p` needs to talk to a stub at `url`: the URL, any key, and
-    the startup wait that lets MCP servers connect before the first request."""
-    return {"ANTHROPIC_BASE_URL": url, "ANTHROPIC_API_KEY": key, **STARTUP_WAIT}
+    """What `claude -p` needs to talk to a stub at `url`: the URL, any key, the
+    startup wait that lets MCP servers connect before the first request, and
+    MCP tools offered upfront rather than behind ToolSearch."""
+    return {"ANTHROPIC_BASE_URL": url, "ANTHROPIC_API_KEY": key, **STARTUP_WAIT, **UPFRONT_TOOLS}
 
 
 def _turn(script, body: dict, number: int) -> dict:

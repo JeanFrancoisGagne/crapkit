@@ -72,16 +72,16 @@ front of the real one and read what the agent passed it.
 
 A headless `claude -p` asks permission for each crapkit call, finds no one to answer, and
 hands the model `Claude requested permissions to use mcp__crapkit__list_runs, but you
-haven't granted it yet.` in place of the answer (measured, 2.1.281). Pass
+haven't granted it yet.` in place of the answer (measured, 2.1.312). Pass
 `--allowedTools mcp__crapkit` for a server from this block, or
 `--allowedTools mcp__plugin_crapkit_crapkit` for the plugin's.
 
 | | Claude Code |
 |---|---|
 | Config file | The plugin carries this server already: `claude plugin install crapkit@crapkit` ([README](../README.md#the-claude-code-plugin)). Without the plugin, the block goes in `.mcp.json` at the repository root, or `claude mcp add --scope user crapkit -- crapkit mcp --repo /absolute/path/to/your/repo` writes it into `~/.claude.json`. A user entry named `crapkit` hides the plugin's server. |
-| Starts in | The directory Claude Code runs in (measured, 2.1.281). A project `.mcp.json` can drop `--repo`. |
+| Starts in | The directory Claude Code runs in (measured, 2.1.312). A project `.mcp.json` can drop `--repo`. |
 | Environment | Claude Code's own environment, plus `CLAUDE_PROJECT_DIR` and `CLAUDECODE` (measured). `env` adds variables. |
-| Versions | Any release with plugin support runs the plugin's hook, which is one shell command; crapkit's install tests run it on Claude Code 2.1.138 as well. A plugin from 0.8.0 or earlier passes the hook's arguments in `args`, which releases before 2.1.139 drop; beside such a plugin, `crapkit doctor --plugin-root` names a Claude Code below 2.1.139. The deploy suite runs 2.1.281. |
+| Versions | Any release with plugin support runs the plugin's hook, which is one shell command; crapkit's install tests run it on Claude Code 2.1.138 as well. A plugin from 0.8.0 or earlier passes the hook's arguments in `args`, which releases before 2.1.139 drop; beside such a plugin, `crapkit doctor --plugin-root` names a Claude Code below 2.1.139. The deploy suite runs 2.1.312. |
 | Plugin hooks | Runs the advisory PostToolUse hook on `Edit` and `Write`. Add the `Bash` entry yourself ([README](../README.md#the-claude-code-plugin)). |
 | After an upgrade | `claude plugin marketplace update crapkit`, then `claude plugin update crapkit@crapkit --scope user`, then restart the session. A server from `.mcp.json` restarts with the session, or from `/mcp`. |
 
