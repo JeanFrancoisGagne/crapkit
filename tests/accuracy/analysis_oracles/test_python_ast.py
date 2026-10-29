@@ -145,7 +145,11 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # the sync met at 3,927. 090/mission-3 reached 3,898 once claude-hook spoke on
 # marked functions (mission-3-06), and the sync met at 3,933. Its sync into
 # 090/m5-comment-fixture at 3,890 met at 3,952.
-SRC_DEFS = 3952
+# It reached 3,896 on the lane once the hook's override grant named the marks
+# it kept and left a marks file it only kept marks in unwritten (mission-3-07),
+# the landing met at 3,937, and its sync into 090/m5-comment-fixture at 3,952
+# met at 3,956.
+SRC_DEFS = 3956
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
