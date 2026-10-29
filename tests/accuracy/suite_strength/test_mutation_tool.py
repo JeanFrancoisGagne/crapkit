@@ -1552,6 +1552,82 @@ def test_a_run_whose_kit_logged_a_stuck_call_keeps_no_verdict_though_mutmut_ende
     assert "keeps no verdict and writes no receipt" in said
 
 
+# mutmut 3.8.0 runs its stats, clean and forced-fail tests in its own process and
+# each mutant in a forked child, where it sets MUTANT_UNDER_TEST to the mutant's
+# name (workers/isolation.py, ForkRunner.submit). The nightly's and the weekly's
+# stuck `crapkit coverage` call came from a mutant's child, and voided the run.
+
+def _kit_line(tmp_path: Path, monkeypatch, mutant: str | None) -> str:
+    """The line the test kit writes for an in-process call stuck past its bound, in
+    a process whose MUTANT_UNDER_TEST is `mutant` (None: unset). The call runs
+    under the environment a Driver copies from that process. The variable is put
+    back before the test calls mutation.py, whose trampolines read it under mutmut."""
+    from accuracy.kit import drive
+    kit, log = drive._in_process_runner(), io.StringIO()
+    with monkeypatch.context() as patch:
+        if mutant is None:
+            patch.delenv("MUTANT_UNDER_TEST", raising=False)
+        else:
+            patch.setenv("MUTANT_UNDER_TEST", mutant)
+        patch.setattr(kit, "_hang_log", lambda: log)
+        patch.setattr(kit, "_set_async", lambda thread, error: None)
+        patch.setattr(kit, "_watched", lambda argv, timeout: kit._Watch(argv, timeout)._fire() or 0)
+        env = drive.child_env({"PYTEST_CURRENT_TEST": "tests/t.py::test_slow (setup)"})
+        kit.run(tmp_path, ["coverage"], env=env, timeout=120)
+    return log.getvalue()
+
+
+def _logging_run(monkeypatch, line: str) -> list:
+    """Stand in for mutmut: each run writes `line` to the stage's hang file and ends with 0."""
+    runs = []
+
+    def run(repo, args, budget, mutmut=(), env=None):
+        runs.append(args)
+        (repo / mutation.HANGS_FILE).write_text(line, encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(mutation, "_run_mutmut", run)
+    return runs
+
+
+def test_a_call_stuck_in_a_mutant_s_child_is_that_mutant_s_kill_and_the_run_keeps_its_verdict(
+        tmp_path, monkeypatch):
+    """The call failed its test under that mutant alone, so it counts killed, as
+    mutmut's score counts a child it timed out; every other mutant keeps mutmut's
+    status, and the serial rerun asks for nothing."""
+    _fake_stage(tmp_path, monkeypatch)
+    hung = "crapkit.score.x_crap__mutmut_4"
+    line = _kit_line(tmp_path, monkeypatch, hung)
+    runs = _logging_run(monkeypatch, line)
+
+    rows, complete = mutation.staged_run(Path("w"), {}, ["crapkit.score.*"], {}, 2)
+
+    statuses = {row.name: row.status for row in rows}
+    assert line.startswith(f"mutant {hung}: tests/t.py::test_slow (setup): ")
+    assert complete and runs == [["run", "--max-children", "2", "crapkit.score.*"]]
+    assert statuses[hung] == "killed"
+    assert statuses["crapkit.score.x_crap__mutmut_2"] == "survived"
+    assert statuses["crapkit.score.x_crap__mutmut_3"] == "no tests"
+
+
+@pytest.mark.parametrize("mutant", [None, "", "fail", "crapkit.score.x_crap__mutmut_9"],
+                         ids=["stats", "clean tests", "forced fail", "no mutant of the run"])
+def test_a_call_stuck_outside_every_mutant_s_child_voids_the_run(tmp_path, monkeypatch, mutant):
+    """The stats, clean and forced-fail tests run with no mutant active, so a stuck
+    call there fails its test whatever the mutant; a line naming a mutant the run
+    never judged voids it too."""
+    _fake_stage(tmp_path, monkeypatch)
+    line = _kit_line(tmp_path, monkeypatch, mutant)
+    _logging_run(monkeypatch, line)
+
+    with pytest.raises(mutation.RunDied) as died:
+        mutation.staged_run(Path("w"), {}, ["crapkit.score.*"], {}, 2)
+
+    said = str(died.value)
+    assert "logged an in-process call stuck past its bound" in said
+    assert f"stuck: {line.strip()}" in said and "tests/t.py::test_slow (setup)" in said
+
+
 def test_a_mutant_a_signal_ended_is_never_carried():
     """Its verdict is the one serial rerun's, or unfinished; a run judges it again."""
     rows = [mutation.Result(f"m.x_f__mutmut_{n}", "m.py", "f", mutation.STATUS_BY_EXIT[code])
