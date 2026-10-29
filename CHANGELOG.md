@@ -57,6 +57,7 @@
 
 <!-- 0.9.0:m6-step-coverage -->
 - New key `[crapkit.step_coverage]`: a per-scope coverage template for `crapkit step-coverage`, an advanced mode that stays off unless you write it. [Configuration](docs/configuration.md#advanced-per-step-coverage)
+- A lane no longer counts the time the machine slept as silence or against its deadline. [A suite that stops making progress](docs/lanes.md#a-suite-that-stops-making-progress)
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->

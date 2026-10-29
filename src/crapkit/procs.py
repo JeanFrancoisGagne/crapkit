@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 import json
+import math
 import re
 import shlex
 import subprocess
@@ -32,6 +33,12 @@ __all__ = ["CommandCancelled", "NoProgress", "own_processes", "prepare_template"
 # lands close to the deadline, large enough that watching a two-hour suite costs
 # nothing measurable.
 _TICK = 0.5
+
+# Two of the watch's clock reads, one tick apart, that differ by more than this
+# mean the machine slept between them. Windows' clock keeps counting through a
+# sleep, and without this the first tick after a resume killed the lane for
+# silence it never produced.
+SUSPEND_GAP_SECONDS = 30
 
 
 def prepare_template(template: str, values: dict[str, list[str]]) -> tuple[str, dict[str, str]]:
@@ -363,8 +370,20 @@ def _progress(stream: IO | None, size: int, since: float) -> tuple[int, float]:
     return (grown, time.monotonic()) if grown != size else (size, since)
 
 
-def _expired(limit: float | None) -> bool:
-    return limit is not None and time.monotonic() >= limit
+def _skip_sleep(stream: IO, gap: float, now: float, since: float,
+                limit: float) -> tuple[float, float]:
+    """The silence start and the deadline with a sleep between two reads taken out.
+
+    A gap over SUSPEND_GAP_SECONDS is time the command never had: silence starts
+    again at `now`, the deadline moves out by the gap, and the stream gets one
+    line that says so. Any shorter gap leaves both as they were.
+    """
+    if gap <= SUSPEND_GAP_SECONDS:
+        return since, limit
+    stream.write(f"\n[crapkit] the clock jumped {gap:.0f}s between two checks "
+                 f"(the machine slept?); silence and deadline timers moved by {gap:.0f}s\n")
+    stream.flush()
+    return now, limit + gap
 
 
 def _wait_watching(proc: subprocess.Popen, timeout: float | None, no_progress: float,
@@ -374,18 +393,23 @@ def _wait_watching(proc: subprocess.Popen, timeout: float | None, no_progress: f
     A suite that hangs at 0% CPU never trips a total deadline the user did not
     set, and `timeout_seconds` defaults to none at all, so the run sat on it
     forever with nothing watching the log. The log IS the signal: it grows while
-    the runner reports and stops when the runner does.
+    the runner reports and stops when the runner does. The watch reads the clock
+    once per tick, and `_skip_sleep` takes a sleep between two of those reads out
+    of both bounds.
     """
-    limit = None if timeout is None else time.monotonic() + timeout
-    size, since = _stream_size(stream), time.monotonic()
+    now = time.monotonic()
+    limit = math.inf if timeout is None else now + timeout
+    size, since = _stream_size(stream), now
     while True:
         try:
             return _wait_command(proc, _TICK)
         except subprocess.TimeoutExpired:
             size, since = _progress(stream, size, since)
-        if time.monotonic() - since >= no_progress:
+        before, now = now, time.monotonic()
+        since, limit = _skip_sleep(stream, now - before, now, since, limit)
+        if now - since >= no_progress:
             raise NoProgress(no_progress)
-        if _expired(limit):
+        if now >= limit:
             return None
 
 
@@ -398,7 +422,9 @@ def run_bounded(command: str, timeout: float | None, *, stream: IO | None = None
     and NoProgress raised when `stream` has not grown for that many seconds. It
     needs a stream whose size can be read, so it is ignored for DEVNULL and for
     a handle `os.fstat` refuses: there is nothing to measure in either, and an
-    unchanging -1 would read as a stall on every command.
+    unchanging -1 would read as a stall on every command. Under that watch, a
+    sleep of the machine counts against neither deadline and writes one text
+    line into `stream`.
 
     Output goes to DEVNULL by default, never a pipe: nobody here reads it, and a
     pipe outlives the timeout - the drain has no deadline of its own, so the
