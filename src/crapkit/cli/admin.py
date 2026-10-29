@@ -1535,7 +1535,8 @@ def _doctor_commit_encoding(root: Path) -> list[Finding]:
 
 def _doctor_container(cfg) -> list[Finding]:
     """A pytest lane `crapkit coverage` refuses in this container (WARN)."""
-    from ..doctor import container_lane_findings, container_marker
+    from ..doctor import container_lane_findings
+    from ..lane_command import container_marker
 
     marker = container_marker(os.environ, Path("/.dockerenv").exists())
     return list(container_lane_findings(cfg.lanes, marker))

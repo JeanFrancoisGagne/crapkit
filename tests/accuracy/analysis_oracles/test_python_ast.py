@@ -136,8 +136,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # template noun for [crapkit.step_coverage] (m6-step-coverage-04); its second
 # sync with 090/integration met at 3,879, and 3,878 once universe.route_to_templates
 # took test-scoped's four routing defs in three (m6-step-coverage-03). Its third
-# sync with 090/integration met at 3,886.
-SRC_DEFS = 3886
+# sync with 090/integration met at 3,886, and the step-coverage command and the
+# container rule's move into lane_command (m6-step-coverage-05) took it to 3,926.
+SRC_DEFS = 3926
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

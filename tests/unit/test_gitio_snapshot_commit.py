@@ -287,6 +287,21 @@ def test_crapkit_state_gitignore_does_not_cover_stays_out(repo):
     assert snap.changed == ()
 
 
+@pytest.mark.parametrize("member", ["", "app/"], ids=["at-the-top", "below-the-top"])
+def test_crapkit_state_gitignore_covers_stays_out_and_the_step_goes_in(tmp_path, member):
+    """init gitignores `.crapkit/`, so this is every initialized repo: git add
+    refuses an exclude pathspec that spells an ignored directory."""
+    top = _repo(tmp_path / "repo", {".gitignore": b".crapkit/\n", f"{member}x.py": b"x = 1\n"})
+    _write(top, {f"{member}x.py": b"x = 2\n", f"{member}.crapkit/cov/py.json": b"{}\n"})
+    assert "!! " + f"{member}.crapkit/" in _git(top, "status", "--porcelain", "--ignored")
+
+    snap = snapshot_commit(top / member)
+
+    assert _tree(top, snap.tree)[f"{member}x.py".encode()][1] == _blob(top, b"x = 2\n")
+    assert not [path for path in _tree(top, snap.tree) if b".crapkit" in path]
+    assert snap.changed == ("x.py",)
+
+
 def test_a_detached_head_is_the_parent(repo):
     _git(repo, "checkout", "-q", "--detach")
     _write(repo, {"src/a.py": b"detached\n"})

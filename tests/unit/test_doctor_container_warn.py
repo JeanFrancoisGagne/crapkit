@@ -13,10 +13,11 @@ import pytest
 
 from cli_inproc_repo import repo, template_repo  # noqa: F401
 
-from crapkit import lanes as lanes_module
+from crapkit import lane_command
 from crapkit.cli import admin, main
 from crapkit.config import Lane
-from crapkit.doctor import container_lane_findings, container_marker
+from crapkit.doctor import container_lane_findings
+from crapkit.lane_command import container_marker
 from crapkit.errors import ToolError
 
 
@@ -52,11 +53,12 @@ def test_doctor_reads_a_container_exactly_where_the_lane_runner_refuses(monkeypa
     monkeypatch.delenv("CRAPKIT_INSIDE_CONTAINER", raising=False)
     for name, value in environ.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(lanes_module, "Path", lambda text: SimpleNamespace(exists=lambda: dockerenv))
+    monkeypatch.setattr(lane_command, "Path", lambda text: SimpleNamespace(exists=lambda: dockerenv))
 
     refused = True
     try:
-        lanes_module._refuse_container_python(lane("py", **shape))
+        shaped = lane("py", **shape)
+        lane_command.refuse_container_python(shaped.command, shaped.container_ok, shaped.name)
     except ToolError:
         pass
     else:

@@ -261,6 +261,7 @@ paths_to_mutate = [
     "src/crapkit/score.py",
     "src/crapkit/snapshot.py",
     "src/crapkit/sourcelines.py",
+    "src/crapkit/step_coverage.py",
     "src/crapkit/store.py",
     "src/crapkit/uncovered.py",
     "src/crapkit/universe.py",

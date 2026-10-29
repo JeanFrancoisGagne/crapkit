@@ -51,6 +51,7 @@
 
 <!-- 0.9.0:m6-step-coverage -->
 - New key `[crapkit.step_coverage]`: a per-scope coverage template for `crapkit step-coverage`, an advanced mode that stays off unless you write it. [Configuration](docs/configuration.md#advanced-per-step-coverage)
+- `crapkit step-coverage`, an advanced opt-in mode: runs the owning scope's tests with coverage on the files a step changed, in a pooled worktree, and prints ccn, CRAP, coverage, the changed lines no test ran and the remedy. It writes no run and never becomes a baseline. [Coverage lanes](docs/lanes.md#a-step-run-is-never-a-baseline)
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->

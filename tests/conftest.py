@@ -139,5 +139,5 @@ def on_a_host(monkeypatch):
     container_ok (docs/configuration.md#lane). A test about what such a lane does
     on a host stubs the container check, so it passes in the accuracy image and
     under CRAPKIT_INSIDE_CONTAINER=1 too."""
-    from crapkit import lanes
-    monkeypatch.setattr(lanes, "_in_container", lambda: False)
+    from crapkit import lane_command
+    monkeypatch.setattr(lane_command, "_in_container", lambda: False)

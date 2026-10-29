@@ -27,13 +27,12 @@ from typing import IO, NamedTuple
 
 from .config import Lane
 from .coverage_format import lane_format
-from .doctor import container_marker, refused_in_container
 from .errors import GitError, ToolError
 from .gitio import GitFacts, untracked_files
 from .gitpaths import readable, shown
 from . import lane_results
 from .invocation import shell_arg
-from .lane_command import install_python, launch_spec, pytest_python
+from .lane_command import install_python, launch_spec, pytest_python, refuse_container_python
 from .lane_freshness import (Freshness, Proof, ReuseVerdict, measurement_proof,  # noqa: F401
                              uncommitted_changes, unproved)
 from .lane_outputs import declared_files, declared_outputs, owned, owners, put_back, retest_owner
@@ -48,17 +47,6 @@ from .repotext import lenient, os_bytes
 from .score import FileEvidence, FnCoverage
 from .universe import ScopeMatch, owning_scope
 from .userhome import user_home
-
-
-def _in_container() -> bool:
-    return container_marker(os.environ, Path("/.dockerenv").exists()) is not None
-
-
-def _refuse_container_python(lane: Lane) -> None:
-    if refused_in_container(lane) and _in_container():
-        raise ToolError(
-            f"lane {lane.name!r} runs the python suite, which is host-only "
-            f"(container runs OOM); set container_ok = true only if this environment truly differs")
 
 
 def _lane_log_path(root: Path, lane: Lane) -> Path:
@@ -1028,7 +1016,7 @@ def _run_or_reuse(lane: Lane, fresh: Freshness, reuse_artifact: bool,
         _refuse_unwritten_artifact(fresh.root, lane, fresh.stamps)
         _warn_stale_artifact(fresh.git, lane, fresh.scope_paths, fresh)
         return None, 0.0
-    _refuse_container_python(lane)
+    refuse_container_python(lane.command, lane.container_ok, lane.name)
     started = time.monotonic()
     return _run_attempts(fresh.root, lane, owner), time.monotonic() - started
 
