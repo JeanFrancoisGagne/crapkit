@@ -139,15 +139,18 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The per-scope stamp's reader and writer and keys.expression_language
 # (metric-stamp-04) added 35 on 090/metric-stamp, and the sync met at 3,927.
 # 090/mission-3 reached 3,898 once claude-hook spoke on marked functions
-# (mission-3-06), and the sync met at 3,933. 090/m6-step-coverage reached 3,752
-# once mutate_pool lent one kept worktree at a named commit and gitio
-# snapshotted the working tree as a commit (m6-step-coverage-01, -02), and
-# 3,865 with doctor's template noun for [crapkit.step_coverage]
-# (m6-step-coverage-04); its second sync with 090/integration met at 3,879, and
-# 3,878 once universe.route_to_templates took test-scoped's four routing defs
-# in three (m6-step-coverage-03). Its third sync with 090/integration met at
-# 3,886, and its fourth at 3,948.
-SRC_DEFS = 3948
+# (mission-3-06), and the sync met at 3,933.
+# It reached 3,896 on the lane once the hook's override grant named the marks
+# it kept and left a marks file it only kept marks in unwritten (mission-3-07),
+# and the landing met at 3,937. 090/m6-step-coverage reached 3,752 once
+# mutate_pool lent one kept worktree at a named commit and gitio snapshotted
+# the working tree as a commit (m6-step-coverage-01, -02), and 3,865 with
+# doctor's template noun for [crapkit.step_coverage] (m6-step-coverage-04);
+# its second sync with 090/integration met at 3,879, and 3,878 once
+# universe.route_to_templates took test-scoped's four routing defs in three
+# (m6-step-coverage-03). Its third sync with 090/integration met at 3,886, its
+# fourth at 3,948, and its fifth at 3,952.
+SRC_DEFS = 3952
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
