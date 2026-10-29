@@ -132,10 +132,20 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # workspace note (m1-foundations-09) added one, the typed ratchet.MetricStamp
 # and its members (metric-stamp-01) added six, and the repair that names a
 # runner the root test script names in that note (m1-foundations-09) one more.
-# The one decode init and the full-suite guard read pytest's config files with
-# (build-map-18) added one, for 3,871 on 090/integration, and its sync into
-# 090/m5-comment-fixture at 3,868 met at 3,890.
-SRC_DEFS = 3890
+# 090/mission-3 reached 3,745 once gitio.blobs_at read a set of paths' bytes at
+# one revision (mission-3-01), and the sync met at 3,878. It reached 3,884 once
+# hook-precommit refused a marked rise with a block and a fix line of its own
+# (mission-3-04). On 090/integration the one decode init and the full-suite
+# guard read pytest's config files with (build-map-18) added one, for 3,871,
+# whose sync into 090/m5-comment-fixture at 3,868 met at 3,890, and the next
+# sync on 090/integration met at 3,885. It reached 3,892 once hook-precommit
+# warned about a straddling marked function whose ccn rose since the diff base
+# (mission-3-05). The per-scope stamp's reader and writer and
+# keys.expression_language (metric-stamp-04) added 35 on 090/metric-stamp, and
+# the sync met at 3,927. 090/mission-3 reached 3,898 once claude-hook spoke on
+# marked functions (mission-3-06), and the sync met at 3,933. Its sync into
+# 090/m5-comment-fixture at 3,890 met at 3,952.
+SRC_DEFS = 3952
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
