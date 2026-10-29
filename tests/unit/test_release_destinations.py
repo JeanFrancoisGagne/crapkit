@@ -6,7 +6,7 @@ import pytest
 
 from test_release_guards import git, repo, tagged, verified
 from test_release_recovery import BRANCH, VERSION, publish_adapter, receipt
-from test_release_tool import _tree, release
+from test_release_tool import ROOT, _tree, release
 
 
 UPLOAD = "https://upload.pypi.org/legacy/"
@@ -41,9 +41,9 @@ def test_stage2b_ignores_external_cli_destination_overrides(tmp_path, monkeypatc
         if surface == "pages" and command[:2] == ("gh", "api"):
             target = option(command, "--hostname", "example.invalid")
             expected = "github.com"
-        if surface == "npm" and command[:2] == ("npm", "publish"):
-            target = option(command, "--registry", "https://packages.example.invalid/npm/")
-            expected = NPM_REGISTRY
+        if surface == "npm" and command[:3] == ("gh", "workflow", "run"):
+            target = option(command, "--repo", "example.invalid/other/project")
+            expected = REPOSITORY
         if target is not None:
             writes.append(target)
             if target != expected:
@@ -52,7 +52,7 @@ def test_stage2b_ignores_external_cli_destination_overrides(tmp_path, monkeypatc
 
     monkeypatch.setattr(release, "_execute", execute)
     release.run("stage2b", VERSION, root)
-    assert writes == [{"pypi": UPLOAD, "github": REPOSITORY, "pages": "github.com", "npm": NPM_REGISTRY}[surface]] * {
+    assert writes == [{"pypi": UPLOAD, "github": REPOSITORY, "pages": "github.com", "npm": REPOSITORY}[surface]] * {
         "pypi": 2, "github": 1, "pages": 1, "npm": 1}[surface]
     assert receipt(root)["pending"] == []
 
@@ -111,11 +111,17 @@ def test_printed_plan_pins_the_same_service_destinations():
     for command in steps["github release"].commands:
         assert option(command, "--repo", None) == REPOSITORY
     assert option(steps["pages"].commands[0], "--hostname", None) == "github.com"
-    assert steps["npm"].commands == (("npm", "publish", f".crapkit/release-dist/crapkit-{VERSION}.tgz",
-                                      "--registry", NPM_REGISTRY),)
+    assert steps["npm"].commands == (("gh", "workflow", "run", "npm-publish.yml", "--repo", REPOSITORY,
+                                      "--ref", f"v{VERSION}", "-f", f"version={VERSION}",
+                                      "-f", "sha256=$(the receipt's npm tarball sha256)",
+                                      "-f", f"tarball=$(base64 .crapkit/release-dist/crapkit-{VERSION}.tgz)"),)
 
 
-def test_the_npm_readback_reads_the_registry_the_publish_names(monkeypatch):
+def test_the_npm_readback_reads_the_registry_the_workflow_publishes_to(monkeypatch):
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "npm-publish.yml").read_text(encoding="utf-8"))
+    (setup,) = [step for job in workflow["jobs"].values() for step in job["steps"]
+                if step.get("uses", "").startswith("actions/setup-node@")]
     asked = []
 
     def remote_json(url, *, absent=False):
@@ -126,6 +132,7 @@ def test_the_npm_readback_reads_the_registry_the_publish_names(monkeypatch):
 
     assert release._npm_published(VERSION, "sha512-x") is False
     assert asked == [(f"{NPM_REGISTRY}crapkit/{VERSION}", True)]
+    assert NPM_REGISTRY == setup["with"]["registry-url"] + "/"
 
 
 def test_every_gh_release_command_of_the_candidate_stage_and_stage2b_names_the_repository():

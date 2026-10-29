@@ -10,8 +10,10 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from crapkit.store import SnapshotStore
-from test_release_tool import _tree, release
+from test_release_tool import ROOT, _tree, release
 from repo_copy import copy_repo
+
+NPM_WORKFLOW = Path(".github") / "workflows" / "npm-publish.yml"
 
 
 def git(root, *arguments):
@@ -358,6 +360,61 @@ def test_contracts_require_the_requested_version_on_clean_main(tmp_path, monkeyp
     commands = capture(monkeypatch)
     assert release.main(["run", "stage2a", "0.5.2", "--repo", str(root)]) == 1
     assert commands == []
+
+
+# --- check: the workflow stage 2b publishes the npm package through ----------------------------
+
+NPM_LINES = {
+    "missing": "npm: .github/workflows/npm-publish.yml is missing; stage 2b dispatches it to publish the npm "
+               "package through npm trusted publishing",
+    "no-id-token": "npm: .github/workflows/npm-publish.yml grants no id-token: write; npm trusted publishing "
+                   "takes only the job's OIDC token, which that permission lets GitHub issue",
+}
+
+
+def _npm_workflow_changed(root, change):
+    workflow = root / NPM_WORKFLOW
+    if change == "missing":
+        workflow.unlink()
+    elif change == "no-id-token":
+        workflow.write_text(workflow.read_text(encoding="utf-8").replace("id-token: write", "id-token: none"),
+                            encoding="utf-8")
+    return root
+
+
+def _check(root, monkeypatch, capsys):
+    monkeypatch.setattr(release, "preflight", lambda: [])
+    code = release.main(["check", "0.9.0", "--repo", str(root)])
+    return code, capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("change", sorted(NPM_LINES))
+def test_check_refuses_a_tree_without_the_npm_workflow_or_its_id_token_in_one_line(tmp_path, monkeypatch, capsys,
+                                                                                   change):
+    root = _npm_workflow_changed(_tree(tmp_path, version="0.8.1", heading="0.9.0"), change)
+
+    assert _check(root, monkeypatch, capsys) == (1, [NPM_LINES[change]])
+
+
+def test_check_passes_a_tree_whose_npm_workflow_grants_id_token_write(tmp_path, monkeypatch, capsys):
+    root = _tree(tmp_path, version="0.8.1", heading="0.9.0")
+
+    assert _check(root, monkeypatch, capsys) == (0, ["ok: every surface at 0.8.1, 0.9.0 next"])
+
+
+def test_the_readme_quotes_each_npm_line_check_prints(tmp_path):
+    readme = (ROOT / "tools" / "release" / "README.md").read_text(encoding="utf-8").splitlines()
+    lines = [line for change in sorted(NPM_LINES)
+             for line in release.npm_preflight(_npm_workflow_changed(_tree(tmp_path / change), change))]
+
+    assert lines == [NPM_LINES[change] for change in sorted(NPM_LINES)]
+    assert [line for line in lines if line not in readme] == []
+
+
+def test_no_publish_token_is_named_by_the_release_tool_or_its_readme():
+    """npm trusts the workflow's OIDC token: nothing on the release machine holds an npm credential."""
+    for path in ("tools/release/release.py", "tools/release/README.md"):
+        assert "NPM_TOKEN" not in (ROOT / path).read_text(encoding="utf-8"), path
 
 
 def test_pages_is_checked_against_the_commit_the_release_tag_names(tmp_path):

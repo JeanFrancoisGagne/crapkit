@@ -131,6 +131,20 @@ DEPLOY_WORKFLOW = "deploy.yml"
 DEPLOY_RELEASE_CADENCE = "release"
 DEPLOY_PUBLISHED_CADENCE = "published"
 
+# Stage 2b publishes the npm package through npm trusted publishing: it
+# dispatches this workflow at the tag with the candidate's tarball, and npm
+# trusts that GitHub-hosted job's OIDC token, so no publish token exists.
+NPM_WORKFLOW = "npm-publish.yml"
+NPM_WORKFLOW_PATH = f".github/workflows/{NPM_WORKFLOW}"
+# Stands in the dispatch's sha256 input for the receipt's npm_artifact digest.
+NPM_DIGEST_ARG = "$(the receipt's npm tarball sha256)"
+# The dispatch's tarball input: the argv carries the file's base64, the echo this text.
+NPM_TARBALL_ARG = re.compile(r"tarball=\$\(base64 (\S+)\)")
+# One stage call waits at most this long for the publish run, reading its state
+# every NPM_POLL_SECONDS; a rerun keeps waiting on the same run.
+NPM_WAIT_SECONDS = 240
+NPM_POLL_SECONDS = 15
+
 # Gates a release ships past while they cannot pass, one row per (version, gate)
 # with the reason a person ruled on. Stage 2b prints a listed gate's problems as
 # advisory and writes them into the release receipt under "advisory"; a gate not
@@ -325,6 +339,19 @@ def _gh_problem(which: Callable, token: Callable) -> str | None:
         return (f"gh auth token returned nothing, so the deploy stage cannot dispatch "
                 f"{DEPLOY_WORKFLOW} or read its runs; run gh auth login")
     return None
+
+
+def npm_preflight(root: Path) -> list[str]:
+    """check's npm line: the workflow stage 2b dispatches to publish the npm
+    package, and the `id-token: write` npm trusted publishing needs from it."""
+    path = root / NPM_WORKFLOW_PATH
+    if not path.is_file():
+        return [f"npm: {NPM_WORKFLOW_PATH} is missing; stage 2b dispatches it to publish the npm package "
+                "through npm trusted publishing"]
+    if re.search(r"^\s*id-token:\s*write\s*$", path.read_text(encoding="utf-8"), re.M) is None:
+        return [f"npm: {NPM_WORKFLOW_PATH} grants no id-token: write; npm trusted publishing takes only the "
+                "job's OIDC token, which that permission lets GitHub issue"]
+    return []
 
 
 # --- bump ------------------------------------------------------------------------
@@ -664,6 +691,20 @@ def _accuracy_step(version: str) -> Step:
              "report")
 
 
+def _npm_step(version: str) -> Step:
+    return Step("npm", "stage2b", (
+        ("gh", "workflow", "run", NPM_WORKFLOW, "--repo", GITHUB_REPO, "--ref", f"v{version}",
+         "-f", f"version={version}", "-f", f"sha256={NPM_DIGEST_ARG}",
+         "-f", f"tarball=$(base64 {npm_tarball(version)})"),),
+        note=f"once PyPI serves the version its bin runs, dispatches {NPM_WORKFLOW} at the tag with "
+             "the candidate's tarball; that GitHub-hosted job publishes it through npm trusted "
+             "publishing, so no publish token exists. The stage finds the run by its name, "
+             "`npm publish VERSION SHA256`, waits for it at most 240 s a call and stops on a red "
+             "run with its URL; a rerun waits on a run still going and dispatches nothing. The "
+             "readback compares the registry's dist.integrity with the local tarball, and a "
+             "confirmed publish is never repeated")
+
+
 # Stands in the draft's `--target` for the tag commit, which only the receipt names.
 TARGET_ARG = "$(the tag commit)"
 
@@ -733,10 +774,7 @@ def plan(version: str) -> list:
              note="reads the candidate's draft by its id first: an asset that changed since the "
                   "candidate stage stops the push. Stage 2b builds nothing"),
         Step("pypi", "stage2b", ((*_upload_prefix("pypi", version), f"{RELEASE_DIST}/*"),)),
-        Step("npm", "stage2b", (("npm", "publish", npm_tarball(version), "--registry", NPM_REGISTRY),),
-             note="the candidate's tarball, once PyPI serves the version its bin runs; the readback "
-                  "compares the registry's dist.integrity with the local tarball, and a confirmed "
-                  "publish is never repeated. Needs NPM_TOKEN"),
+        _npm_step(version),
         Step("github release", "stage2b", (
             ("gh", "release", "edit", f"v{version}", "--repo", GITHUB_REPO, "--draft=false"),),
             note="publishes the candidate's draft, whose notes are the changelog section and whose "
@@ -1375,10 +1413,14 @@ def _dispatched(listed: Callable, known: set, missing: str, pause: Callable = ti
     raise ReleaseError(missing)
 
 
+def _run_page(run: dict) -> str:
+    return f"https://{GITHUB_REPO}/actions/runs/{run['id']}"
+
+
 def _watch(run: dict, root: Path, version: str, watched: Watched = ACCURACY_WATCH) -> None:
     argv = [_executable("gh"), "run", "watch", str(run["id"]), "--repo", GITHUB_REPO,
             "--exit-status", "--interval", "60"]
-    page = f"https://{GITHUB_REPO}/actions/runs/{run['id']}"
+    page = _run_page(run)
     rerun = _rerun(version, watched.stage)
     try:
         done = subprocess.run(argv, cwd=root, timeout=watched.seconds, env=_child_env())
@@ -1577,14 +1619,15 @@ def _is_tree_id(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
 
 
-def _deploy_runs(head: str) -> list:
-    """deploy.yml's dispatched runs at `head`, as GitHub reports them. The same
-    query as `_accuracy_runs`, which the accuracy calc owns and mutates."""
-    url = (f"{GITHUB_API}repos/{REPO_SLUG}/actions/workflows/{DEPLOY_WORKFLOW}/runs"
+def _workflow_runs(workflow: str, head: str) -> list:
+    """deploy.yml's or npm-publish.yml's dispatched runs at `head`, as GitHub
+    reports them. The same query as `_accuracy_runs`, which the accuracy calc
+    owns and mutates."""
+    url = (f"{GITHUB_API}repos/{REPO_SLUG}/actions/workflows/{workflow}/runs"
            f"?head_sha={head}&event=workflow_dispatch&per_page=100")
     runs = _remote_json(url).get("workflow_runs")
     if not isinstance(runs, list):
-        raise ReleaseError(f"cannot read {DEPLOY_WORKFLOW} runs at {head[:12]}: no workflow_runs list")
+        raise ReleaseError(f"cannot read {workflow} runs at {head[:12]}: no workflow_runs list")
     return [run for run in runs if isinstance(run, dict)]
 
 
@@ -1628,7 +1671,7 @@ def _files_problems(files, artifacts, version: str) -> list:
 
 
 def _run_problems(record: dict, version: str) -> list:
-    found = _record_runs(_deploy_runs(record["sha"]), record)
+    found = _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record)
     if _green(found):
         return []
     seen = f" (runs by that name: {', '.join(map(_run_label, found))})" if found else ""
@@ -1734,14 +1777,14 @@ def _deploy_to_watch(step: Step, root: Path, version: str, record: dict, runs: l
     if run is not None:
         return run
     _run_or_untag(step._replace(commands=step.commands[:1]), root, version, False)
-    listed = lambda: _record_runs(_deploy_runs(record["sha"]), record)  # noqa: E731
+    listed = lambda: _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record)  # noqa: E731
     rerun = _rerun_red(root, step.commands[2], _recent_red(runs), listed, _rerun(version, "deploy"))
     return rerun or _dispatch_deploy(step, root, version, record, runs)
 
 
 def _dispatch_deploy(step: Step, root: Path, version: str, record: dict, runs: list) -> dict:
     _run_or_untag(step._replace(commands=step.commands[1:2]), root, version, False)
-    return _dispatched(lambda: _record_runs(_deploy_runs(record["sha"]), record),
+    return _dispatched(lambda: _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record),
                        {old.get("id") for old in runs},
                        f"{DEPLOY_WORKFLOW} was dispatched but no run named "
                        f"`{_record_title(record)}` appeared at {record['sha'][:12]}; "
@@ -1752,7 +1795,7 @@ def _remote_deploy(step: Step, root: Path, version: str, record: dict) -> None:
     """Watch the record's release run to its end, dispatching one only when none
     ran under its key. The scratch branch stays: the candidate's draft names its
     commit until stage 2b pushes the tag, and stage 2b deletes it."""
-    runs = _record_runs(_deploy_runs(record["sha"]), record)
+    runs = _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record)
     if not _green(runs):
         _watch(_deploy_to_watch(step, root, version, record, runs), root, version, DEPLOY_WATCH)
 
@@ -1851,7 +1894,7 @@ def _kept(runs: list, title: str) -> dict | None:
 def _run_published(step: Step, root: Path, version: str, receipt: dict) -> None:
     """Dispatch the published cadence unless a run under the key passed or is running."""
     commit, files = _remote_tag_commit(root, version), _published_files(version)
-    kept = _kept(_deploy_runs(commit), published_title(version, files))
+    kept = _kept(_workflow_runs(DEPLOY_WORKFLOW, commit), published_title(version, files))
     if kept is not None:
         print(f"the published cadence reuses {_run_label(kept)}: it ran v{version} at {commit[:12]} "
               "with the files PyPI serves now")
@@ -1927,6 +1970,9 @@ def _expanded(arg: str, root: Path) -> list[str]:
     tree = TREE_ARG.fullmatch(arg)
     if tree:
         return [f"tree={_git(root, 'rev-parse', tree.group(1))}"]
+    tarball = NPM_TARBALL_ARG.fullmatch(arg)
+    if tarball:
+        return ["tarball=" + base64.b64encode(_inside(root, tarball.group(1)).read_bytes()).decode("ascii")]
     return [arg]
 
 
@@ -2115,9 +2161,77 @@ def _npm_published(version: str, local: str) -> bool:
     return served is not None
 
 
+def _npm_title(version: str, digest: str) -> str:
+    """npm-publish.yml's run-name: `npm publish <version> <tarball sha256>`."""
+    return f"npm publish {version} {digest}"
+
+
+def _npm_runs(receipt: dict) -> list:
+    """npm-publish.yml's runs at the tag commit for the receipt's tarball."""
+    title = _npm_title(receipt["version"], _npm_digest(receipt))
+    return [run for run in _workflow_runs(NPM_WORKFLOW, receipt["head"]) if run.get("display_title") == title]
+
+
+def _npm_dispatch(step: Step, receipt: dict) -> tuple:
+    """The step's dispatch with the receipt's tarball sha256 in place of its stand-in."""
+    digest = f"sha256={_npm_digest(receipt)}"
+    return tuple(digest if arg == f"sha256={NPM_DIGEST_ARG}" else arg for arg in step.commands[0])
+
+
+def _npm_run(root: Path, receipt: dict, step: Step) -> dict:
+    """The publish run to wait for: one still going or green for this tarball,
+    else a new dispatch's. A red run is not reused: the rerun after it follows a fix."""
+    version, runs = receipt["version"], _npm_runs(receipt)
+    kept = _unfinished(runs) or next((run for run in runs if run.get("conclusion") == "success"), None)
+    if kept is not None:
+        return kept
+    _guard_publish(root, version)
+    _run_one(step, _npm_dispatch(step, receipt), root, version)
+    return _dispatched(lambda: _npm_runs(receipt), {run.get("id") for run in runs},
+                       f"{NPM_WORKFLOW} was dispatched but no run named "
+                       f"`{_npm_title(version, _npm_digest(receipt))}` appeared at {receipt['head'][:12]}; "
+                       f"{_rerun(version, 'stage2b')}")
+
+
+def _npm_completed(run: dict) -> dict | None:
+    """The run once GitHub reports it completed, else None after NPM_WAIT_SECONDS.
+    It reads the run every NPM_POLL_SECONDS, each read one call of at most
+    READ_TIMEOUT, and starts no read that could end past the wait."""
+    url = f"{GITHUB_API}repos/{REPO_SLUG}/actions/runs/{run['id']}"
+    deadline = time.monotonic() + NPM_WAIT_SECONDS
+    while run.get("status") != "completed" and time.monotonic() + NPM_POLL_SECONDS + READ_TIMEOUT <= deadline:
+        time.sleep(NPM_POLL_SECONDS)
+        run = _remote_json(url)
+    return run if run.get("status") == "completed" else None
+
+
+def _npm_passed(run: dict, version: str) -> None:
+    """Stop the stage unless the run passed, naming its page."""
+    page = _run_page(run)
+    done = _npm_completed(run)
+    if done is None:
+        raise ReleaseError(f"{page} still runs after {NPM_WAIT_SECONDS} s; {_rerun(version, 'stage2b')} to keep "
+                           "waiting on it, which dispatches nothing new")
+    if done.get("conclusion") != "success":
+        raise ReleaseError(f"the npm publish run failed: {page}; fix it, then {_rerun(version, 'stage2b')}, "
+                           "which dispatches a new run")
+
+
 def _publish_npm(root: Path, receipt: dict, step: Step) -> None:
+    """Dispatch npm-publish.yml with the candidate's tarball and wait for its run,
+    unless the registry already serves those bytes. The registry's dist.integrity,
+    not the run, confirms the publish."""
+    version = receipt["version"]
     local = _integrity(_npm_tarball(root, receipt))
-    _publish_action(root, receipt, "npm", step.commands[0], lambda: _npm_published(receipt["version"], local))
+    confirm = lambda: _npm_published(version, local)  # noqa: E731
+    if not confirm():
+        run = _npm_run(root, receipt, step)
+        _npm_passed(run, version)
+        if not _settled(confirm):
+            raise ReleaseError(f"npm: {_run_page(run)} passed, and npm does not serve {PACKAGE}@{version} yet; "
+                               f"{_rerun(version, 'stage2b')} once the registry answers, which dispatches "
+                               "nothing new")
+    _record_publication(root, receipt, "npm")
 
 
 # What _fetched_json returns for a 404 the caller expects.
@@ -2761,7 +2875,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _cmd_check(root: Path, version: str, args: argparse.Namespace) -> int:
     report = check(root, version)
-    problems = report.problems + preflight() + deploy_preflight(root) + retro_preflight(root)
+    problems = report.problems + preflight() + deploy_preflight(root) + retro_preflight(root) + npm_preflight(root)
     print(NL.join(problems) or f"ok: every surface at {report.current}, {version} next")
     return 1 if problems else 0
 
