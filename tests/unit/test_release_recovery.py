@@ -3,13 +3,15 @@
 The candidate stage builds the wheel and sdist once, before the gates, and puts
 them on a draft GitHub release; it packs the npm package's tarball beside them.
 Stage 2b builds nothing: it reads that draft, pushes, uploads the same files to
-PyPI, publishes the same tarball to npm and publishes the draft.
+PyPI, dispatches npm-publish.yml with the same tarball, which publishes it to
+npm through trusted publishing, and publishes the draft.
 """
 import base64
 import hashlib
 import json
 import subprocess
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -27,6 +29,11 @@ INTEGRITY = "sha512-" + base64.b64encode(hashlib.sha512(PACKED).digest()).decode
 # report by package name, npm 10 and earlier print a list.
 PACK_REPORT = {"filename": TARBALL, "shasum": hashlib.sha1(PACKED).hexdigest(), "integrity": INTEGRITY}
 BRANCH = f"refs/heads/deploy-release/{VERSION}"
+# GitHub's Actions API for the repository, the first npm-publish.yml run the
+# adapter makes, and that run's page.
+ACTIONS = "https://api.github.com/repos/JeanFrancoisGagne/crapkit/actions/"
+NPM_RUN = 9001
+NPM_RUN_PAGE = f"https://github.com/JeanFrancoisGagne/crapkit/actions/runs/{NPM_RUN}"
 
 
 def receipt(root):
@@ -99,7 +106,7 @@ PUBLICATIONS = (
     (lambda command: command[:3] == ("gh", "release", "delete"), "_github_delete"),
     (lambda command: command[:3] == ("claude", "plugin", "update"), "_plugin"),
     (lambda command: command[:2] == ("npm", "pack"), "_npm_pack"),
-    (lambda command: command[:2] == ("npm", "publish"), "_npm_publish"),
+    (lambda command: command[:4] == ("gh", "workflow", "run", "npm-publish.yml"), "_npm_dispatch"),
     (lambda command: command[:2] == ("gh", "api"), "_pages"),
     (lambda command: "check" in command, "_check"),
 )
@@ -152,10 +159,24 @@ class GitHubReleases:
         return made
 
 
+def _inputs(command, root) -> dict:
+    """A dispatch's `-f` inputs, each expanded the way release.py hands it to gh."""
+    values = [command[index + 1] for index, arg in enumerate(command) if arg == "-f"]
+    return dict(value.split("=", 1) for arg in values for value in release._expanded(arg, root))
+
+
+# How a dispatched npm-publish.yml run ends: its status and conclusion, and
+# whether the registry serves the tarball once it ends. "lagging" is a green run
+# whose publish the registry does not show yet.
+NPM_OUTCOMES = {"success": ("completed", "success", True), "failure": ("completed", "failure", False),
+                "running": ("in_progress", None, False), "lagging": ("completed", "success", False)}
+
+
 class PublicationAdapter:
-    """A disposable repository plus publication responses: PyPI, npm and Pages
-    in memory, GitHub's releases in GitHubReleases. `npm pack` writes a local
-    file and reaches no service, so it is kept in `packed`, not in `events`."""
+    """A disposable repository plus publication responses: PyPI, npm, Pages and
+    npm-publish.yml's runs in memory, GitHub's releases in GitHubReleases. `npm
+    pack` writes a local file and reaches no service, so it is kept in `packed`,
+    not in `events`."""
     def __init__(self, root, fail_after=None):
         self.root = root
         self.fail_after = fail_after
@@ -163,6 +184,9 @@ class PublicationAdapter:
         self.packed = []
         self.pypi = {}
         self.npm = {}  # version -> the dist.integrity the registry serves
+        self.npm_runs = []  # npm-publish.yml's runs, as GitHub lists them
+        self.npm_outcome = "success"  # how the next dispatched run ends (NPM_OUTCOMES)
+        self.finish_on_read = False  # a running run ends green when release.py reads it
         self.pack_report = {"crapkit": PACK_REPORT}  # what `npm pack --json` prints
         self.github = GitHubReleases(root.parent / "github-releases.json")
         self.pages = {"commit": "old", "status": "built"}
@@ -251,11 +275,37 @@ class PublicationAdapter:
         self.packed.append(command)
         return json.dumps(self.pack_report, indent=2).encode("utf-8")
 
-    def _npm_publish(self, command, root):
-        assert command[3:] == ("--registry", "https://registry.npmjs.org/"), command
-        raw = (root / command[2]).read_bytes()
+    def _npm_dispatch(self, command, root):
+        """npm-publish.yml dispatched at the tag: GitHub lists a run under its
+        run-name at the tag commit, and a run that ends green publishes the
+        tarball the inputs carry once the job's own checks pass."""
+        assert command[4:6] == ("--ref", "v" + VERSION), command
+        inputs = _inputs(command, root)
+        status, conclusion, published = NPM_OUTCOMES[self.npm_outcome]
+        run = {"id": NPM_RUN + len(self.npm_runs), "head_sha": git(root, "rev-parse", command[5] + "^{commit}"),
+               "display_title": f"npm publish {inputs['version']} {inputs['sha256']}", "status": status,
+               "conclusion": conclusion, "inputs": inputs}
+        self.npm_runs.append(run)
+        if published:
+            self._npm_publish(run)
+        self.event("npm:dispatch", command)
+
+    def _npm_publish(self, run):
+        inputs = run["inputs"]
+        raw = base64.b64decode(inputs["tarball"])
+        assert (hashlib.sha256(raw).hexdigest(), inputs["version"]) == (inputs["sha256"], VERSION), inputs
         self.npm[VERSION] = "sha512-" + base64.b64encode(hashlib.sha512(raw).digest()).decode("ascii")
-        self.event("npm:publish", command)
+
+    def finish(self, run):
+        """The running run ends green and the registry serves its tarball."""
+        run.update(status="completed", conclusion="success")
+        self._npm_publish(run)
+
+    def _npm_run(self, run_id):
+        run = next(run for run in self.npm_runs if run["id"] == run_id)
+        if self.finish_on_read and run["status"] != "completed":
+            self.finish(run)
+        return dict(run)
 
     def _pages(self, command, root):
         self.pages = {"commit": receipt(root)["head"], "status": "built"}
@@ -272,6 +322,11 @@ class PublicationAdapter:
                 {"filename": name, "digests": {"sha256": digest}} for name, digest in self.pypi.items()]}
         if url == f"https://registry.npmjs.org/crapkit/{VERSION}":
             return {"version": VERSION, "dist": {"integrity": self.npm[VERSION]}} if self.npm else None
+        if url.startswith(f"{ACTIONS}workflows/npm-publish.yml/runs?"):
+            head = parse_qs(urlsplit(url).query)["head_sha"][0]
+            return {"workflow_runs": [dict(run) for run in self.npm_runs if run["head_sha"] == head]}
+        if url.startswith(f"{ACTIONS}runs/"):
+            return self._npm_run(int(url.rsplit("/", 1)[1]))
         if url == release.RELEASES_URL:
             assert listing, url
             return self.github.listing()
@@ -332,14 +387,14 @@ def test_stage2b_publishes_the_files_the_candidate_stage_built(tmp_path, monkeyp
 
     release.run("stage2b", VERSION, root)
 
-    assert adapter.events == ["push", *("pypi:" + name for name in sorted(ARTIFACTS)), "npm:publish",
+    assert adapter.events == ["push", *("pypi:" + name for name in sorted(ARTIFACTS)), "npm:dispatch",
                               "github:publish", "branch:delete", "plugin", "pages"]
     assert receipt(root)["artifacts"] == adapter.pypi == adapter.assets() == EXPECTED
     assert receipt(root)["npm_artifact"] == {TARBALL: hashlib.sha256(PACKED).hexdigest()}
     assert adapter.npm == {VERSION: INTEGRITY}
 
 
-@pytest.mark.parametrize("stop", ["push", *("pypi:" + name for name in sorted(ARTIFACTS)), "npm:publish",
+@pytest.mark.parametrize("stop", ["push", *("pypi:" + name for name in sorted(ARTIFACTS)), "npm:dispatch",
                                    "github:publish", "branch:delete", "pages"])
 def test_failure_after_each_publication_resumes_without_republishing(tmp_path, monkeypatch, stop):
     root = repo(tmp_path, bumped=True)
@@ -797,21 +852,100 @@ def test_the_npm_readback_refuses_another_tarball_under_the_version_naming_both(
         f"npm serves crapkit@{VERSION} with dist.integrity sha512-{'A' * 86}==, and the local tarball "
         f".crapkit/release-dist/{TARBALL} is {INTEGRITY}; npm never replaces a published version, so stage 2b "
         "publishes nothing over it")
-    assert "npm:publish" not in adapter.events and "github:publish" not in adapter.events
+    assert "npm:dispatch" not in adapter.events and "github:publish" not in adapter.events
 
 
-def test_a_rerun_after_a_confirmed_npm_publish_runs_no_npm_publish(tmp_path, monkeypatch):
+def test_a_rerun_after_a_confirmed_npm_publish_dispatches_nothing(tmp_path, monkeypatch):
     root = repo(tmp_path, bumped=True)
     verified(root, monkeypatch)
     adapter = publish_adapter(root, monkeypatch, "github:publish")
     with pytest.raises(release.ReleaseError):
         release.run("stage2b", VERSION, root)
-    assert adapter.events.count("npm:publish") == 1
+    assert adapter.events.count("npm:dispatch") == 1
 
     release.run("stage2b", VERSION, root)
 
-    assert adapter.events.count("npm:publish") == 1
+    assert adapter.events.count("npm:dispatch") == 1 and len(adapter.npm_runs) == 1
     assert "npm" not in receipt(root)["pending"]
+
+
+def test_the_dispatch_carries_the_receipt_s_tarball_to_a_run_at_the_tag_commit(tmp_path, monkeypatch):
+    """A green run plus the registry's dist.integrity of the local tarball record
+    the step: the stage goes on to publish the draft."""
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+
+    release.run("stage2b", VERSION, root)
+
+    (run,) = adapter.npm_runs
+    digest = hashlib.sha256(PACKED).hexdigest()
+    tarball = base64.b64encode(PACKED).decode("ascii")
+    assert run["inputs"] == {"version": VERSION, "sha256": digest, "tarball": tarball}
+    assert (run["display_title"], run["head_sha"]) == (f"npm publish {VERSION} {digest}", receipt(root)["head"])
+    assert adapter.npm == {VERSION: INTEGRITY}
+    assert adapter.events.index("npm:dispatch") < adapter.events.index("github:publish")
+
+
+def test_a_red_publish_run_stops_stage2b_naming_its_url_and_a_rerun_dispatches_anew(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    adapter.npm_outcome = "failure"
+
+    with pytest.raises(release.ReleaseError) as refused:
+        release.run("stage2b", VERSION, root)
+
+    assert str(refused.value) == (
+        f"the npm publish run failed: {NPM_RUN_PAGE}; fix it, then rerun `python tools/release/release.py run "
+        f"stage2b {VERSION}`, which dispatches a new run")
+    assert "github:publish" not in adapter.events and adapter.npm == {}
+    adapter.npm_outcome = "success"
+    release.run("stage2b", VERSION, root)
+    assert adapter.events.count("npm:dispatch") == 2 and adapter.npm == {VERSION: INTEGRITY}
+
+
+def test_a_run_still_going_after_the_wait_stops_stage2b_and_a_rerun_waits_on_it(tmp_path, monkeypatch):
+    """Each stage call waits at most NPM_WAIT_SECONDS; the rerun finds the same
+    run by its name, reads it until it ends, and dispatches nothing."""
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    adapter.npm_outcome = "running"
+    monkeypatch.setattr(release, "NPM_WAIT_SECONDS", 0)
+
+    with pytest.raises(release.ReleaseError) as refused:
+        release.run("stage2b", VERSION, root)
+
+    assert str(refused.value) == (
+        f"{NPM_RUN_PAGE} still runs after 0 s; rerun `python tools/release/release.py run stage2b {VERSION}` "
+        "to keep waiting on it, which dispatches nothing new")
+    monkeypatch.setattr(release, "NPM_WAIT_SECONDS", 240)
+    monkeypatch.setattr(release, "NPM_POLL_SECONDS", 0)
+    adapter.finish_on_read = True
+    release.run("stage2b", VERSION, root)
+    assert adapter.events.count("npm:dispatch") == 1 and adapter.npm == {VERSION: INTEGRITY}
+    assert "github:publish" in adapter.events
+
+
+def test_a_green_run_the_registry_does_not_serve_yet_is_never_dispatched_again(tmp_path, monkeypatch):
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    adapter.npm_outcome = "lagging"
+    said = (f"npm: {NPM_RUN_PAGE} passed, and npm does not serve crapkit@{VERSION} yet; rerun "
+            f"`python tools/release/release.py run stage2b {VERSION}` once the registry answers, which dispatches "
+            "nothing new")
+
+    for _ in range(2):
+        with pytest.raises(release.ReleaseError) as refused:
+            release.run("stage2b", VERSION, root)
+        assert str(refused.value) == said
+
+    assert adapter.events.count("npm:dispatch") == 1
+    adapter.npm[VERSION] = INTEGRITY
+    release.run("stage2b", VERSION, root)
+    assert adapter.events.count("npm:dispatch") == 1 and "github:publish" in adapter.events
 
 
 def test_npm_metadata_without_an_integrity_admits_no_publish(tmp_path, monkeypatch):
@@ -826,4 +960,4 @@ def test_npm_metadata_without_an_integrity_admits_no_publish(tmp_path, monkeypat
                                                    "lacks its version or dist.integrity"):
         release.run("stage2b", VERSION, root)
 
-    assert "npm:publish" not in adapter.events
+    assert "npm:dispatch" not in adapter.events

@@ -65,6 +65,10 @@ def _tree(tmp_path: Path, version: str = "0.5.1", heading: str = "0.5.2") -> Pat
         json.dumps({"name": "io.github.JeanFrancoisGagne/crapkit", "version": version,
                     "packages": [{"identifier": "crapkit", "version": version}]}, indent=2) + NL,
         encoding="utf-8")
+    # Stage 2b publishes the npm package only through this workflow, and check refuses a tree without it.
+    workflows = root / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "npm-publish.yml").write_bytes((ROOT / ".github" / "workflows" / "npm-publish.yml").read_bytes())
     (root / "CHANGELOG.md").write_text(
         f"# Changelog{NL}{NL}## {heading} {DASH} unreleased{NL}{NL}### One thing{NL}{NL}Text.{NL}{NL}"
         f"## {version} {DASH} 2026-09-05{NL}{NL}Older.{NL}", encoding="utf-8")
@@ -424,13 +428,29 @@ def test_the_candidate_dry_run_prints_the_pack_step_and_runs_none(tmp_path, caps
     assert not (root / ".crapkit").exists(), "a dry run packs nothing"
 
 
-def test_the_stage2b_dry_run_prints_the_npm_publish_of_the_candidate_s_tarball(tmp_path, capsys):
+NPM_DISPATCH = ('$ gh workflow run npm-publish.yml --repo github.com/JeanFrancoisGagne/crapkit --ref v{v} '
+                '-f version={v} -f "sha256=$(the receipt\'s npm tarball sha256)" '
+                '-f "tarball=$(base64 .crapkit/release-dist/crapkit-{v}.tgz)"')
+
+
+def test_the_stage2b_dry_run_prints_the_dispatch_of_the_candidate_s_tarball(tmp_path, capsys):
     root = _tree(tmp_path)
 
     release.main(["run", "stage2b", "0.5.2", "--repo", str(root), "--dry-run"])
 
-    assert ("$ npm publish .crapkit/release-dist/crapkit-0.5.2.tgz --registry https://registry.npmjs.org/"
-            in capsys.readouterr().out.splitlines())
+    out = capsys.readouterr().out
+    assert NPM_DISPATCH.format(v="0.5.2") in out.splitlines()
+    assert "npm publish" not in out, "the workflow publishes; this machine holds no npm credential"
+
+
+def test_the_plan_prints_the_npm_step_as_a_dispatch_at_the_tag_after_pypi(capsys):
+    assert release.main(["plan", "0.9.0"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    npm = lines.index("[stage2b] npm")
+    assert lines.index("[stage2b] pypi") < npm
+    assert lines[npm + 1] == "    " + NPM_DISPATCH.format(v="0.9.0")
+    assert "trusted publishing" in lines[npm + 2]
 
 
 def test_an_unknown_stage_is_refused_with_every_stage_the_plan_prints(tmp_path, capsys):

@@ -56,6 +56,7 @@
 - Releases build the wheel and sdist once, before the release gates, and publish those same files to PyPI and the GitHub release.
 - A release publishes only after the deploy suite passes on the exact wheel and sdist PyPI receives.
 - An npm package, `crapkit`, runs the same PyPI release through uv: `npx crapkit@0.9.0 coverage`.
+- The npm package is published from a GitHub Actions job through npm trusted publishing and carries a provenance statement; no publish token is stored anywhere.
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->
