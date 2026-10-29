@@ -1617,6 +1617,17 @@ Set it above the longest quiet stretch your runner has. A suite that prints a li
 stalls in seconds; one that runs a silent build step first needs that step's duration.
 Leave it `0` (the default) and the total deadline is the only one.
 
+A machine that sleeps while a lane runs costs the lane neither deadline. While it watches
+the log, crapkit reads the clock every half second, and a jump of more than 30 s between
+two reads is a sleep: the silence count starts again and `timeout_seconds` moves out by the
+jump. Windows' clock keeps counting through a sleep; Linux's stops, so there no jump shows.
+Each sleep writes one line into the lane log, and silence after the machine wakes still
+counts, so a suite that hangs after a sleep is killed as before:
+
+```
+[crapkit] the clock jumped 1500s between two checks (the machine slept?); silence and deadline timers moved by 1500s
+```
+
 ---
 
 ## Flake retest
