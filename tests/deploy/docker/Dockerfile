@@ -142,13 +142,11 @@ RUN export npm_config_cache=/opt/npm-cache npm_config_update_notifier=false npm_
     rm -rf /tmp/vitest-only /tmp/jest-only; chown -R 1000:1000 /opt/npm-cache
 
 # -------------------------------------------------------- wheelhouse -------
+# `wheels` is a build context run.py passes: the target platform's lock rows,
+# which lock.py fetch put there on the host through its wheel cache and held to
+# their pinned sha256, so no build downloads a wheel.
 FROM base AS wheelhouse
-ARG TARGETARCH
-COPY tools/deploy/lock.py tools/deploy/pins.py tools/deploy/pins.toml tools/deploy/wheelhouse.lock /tmp/lock/
-RUN arch=$([ "$TARGETARCH" = arm64 ] && echo aarch64 || echo x86_64); \
-    python3.12 /tmp/lock/lock.py fetch --os linux --arch "$arch" --dest /opt/wheelhouse \
-      --pins /tmp/lock/pins.toml --lock /tmp/lock/wheelhouse.lock; \
-    rm -rf /tmp/lock
+COPY --from=wheels . /opt/wheelhouse/
 
 # ------------------------------------------------------ harness-core -------
 # Each harness `npm ci` runs up to three times, the later runs reading what the

@@ -617,6 +617,7 @@ def _fresh_build(monkeypatch, tmp_path, image):
     monkeypatch.setattr(run, "choose_builder", lambda *a: "builder")
     monkeypatch.setattr(run, "disk_usage", lambda: "df")
     monkeypatch.setattr(run, "image_size", lambda tag: before_size.extend(calls) or 1)
+    monkeypatch.setattr(run.lock, "fetch", lambda *a, **k: [])
     run.build(PINS, image, "local", False, tmp_path)
     return before_size
 
@@ -1244,6 +1245,7 @@ def _failing_build(monkeypatch, tmp_path, printed):
     monkeypatch.setattr(run, "unchanged", lambda *a: False)
     monkeypatch.setattr(run, "choose_builder", lambda *a: "b")
     monkeypatch.setattr(run, "disk_usage", lambda: "")
+    monkeypatch.setattr(run.lock, "fetch", lambda *a, **k: [])
 
     def build(argv, stdout=None, **kwargs):
         stdout.write(printed)

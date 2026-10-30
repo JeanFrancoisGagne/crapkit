@@ -5,6 +5,7 @@
                                                  except what an == pin in pyproject.toml holds
     python tools/deploy/lock.py --check --offline   the coverage half only
     python tools/deploy/lock.py fetch --os linux --arch x86_64 --dest /opt/wheelhouse
+    python tools/deploy/lock.py --prune-cache [--idle-days 14]
     python tools/deploy/lock.py manifest --image crapkit-deploy:core [--image ...]
     python tools/deploy/lock.py manifest --check --image crapkit-deploy:core
 
@@ -22,19 +23,32 @@ and refuses any whose sha256 differs, which is how a Linux image and a Windows
 toolchain get the same wheelhouse. Resolving needs uv, network and the
 `packaging` module; fetching needs only the standard library.
 
+`fetch` reads every file through the wheel cache, $CRAPKIT_DEPLOY_WHEEL_CACHE
+or crapkit-deploy-wheels in the user cache directory, so a host downloads each
+file once per lock change: a cached file whose bytes hash to its pinned sha256
+is copied from there, a miss downloads once into the destination and is
+then stored in the cache, and a file no lock row names leaves it. Two fetches at once on
+one cache each download into their own destination. It prints `lock: fetched N, reused M`. A fetch that reads the
+cache rewrites its last-read file, and --prune-cache removes the cache once
+that file is older than --idle-days (default 14). deploy.yml keeps the cache
+with actions/cache; a host that keeps one runs --prune-cache on a schedule.
+run.py fetches an image's wheelhouse on the host the same way and passes it to
+the Dockerfile's wheelhouse stage as the `wheels` build context.
+
 The online check reads the repository's pyproject.toml. A project its
 [project] dependencies pin with == is held on purpose: a newer release on PyPI
 prints one line and counts no problem, and a lock at another version than the
-pin is the problem. The offline check and `fetch` read no pyproject.toml, since
-the image's wheelhouse stage copies none.
+pin is the problem. The offline check and `fetch` read no pyproject.toml.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import hashlib
 import http.client
 import json
+import os
 import re
 import shutil
 import ssl
@@ -297,10 +311,14 @@ def download(url: str, partial: Path, opener=urlopen) -> None:
         wait(pause)
 
 
+def _holds(path: Path, entry: dict) -> bool:
+    return path.exists() and sha256(path) == entry["sha256"]
+
+
 def fetch_one(entry: dict, dest: Path, opener=urlopen) -> Path:
     """Download one lock entry into dest, or keep a file already holding its bytes."""
     target = dest / entry["name"]
-    if target.exists() and sha256(target) == entry["sha256"]:
+    if _holds(target, entry):
         return target
     dest.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(target.suffix + ".part")
@@ -311,14 +329,102 @@ def fetch_one(entry: dict, dest: Path, opener=urlopen) -> Path:
     return partial.replace(target)
 
 
-def fetch(lock: dict, rows: set[str], dest: Path, opener=urlopen) -> list[Path]:
-    """dest holds exactly the rows' files: a wheel an older lock named is
-    removed, or pip would still find it."""
+# --- the wheel cache ------------------------------------------------------------
+
+CACHE_ENV = "CRAPKIT_DEPLOY_WHEEL_CACHE"
+LAST_READ = "last-read"
+
+
+def user_cache() -> Path:
+    """The OS's per-user cache directory, the one toolchain.py's root sits in."""
+    if os.name == "nt":
+        return Path(os.environ["LOCALAPPDATA"])
+    return Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+
+
+def cache_dir() -> Path:
+    """$CRAPKIT_DEPLOY_WHEEL_CACHE, else crapkit-deploy-wheels in the user cache directory."""
+    return Path(os.environ.get(CACHE_ENV) or user_cache() / "crapkit-deploy-wheels")
+
+
+# A .part in the cache younger than this is another fetch's copy in flight;
+# an older one is what a killed fetch left, and the prune removes it.
+PART_IDLE = 3600
+
+
+def _store(path: Path, cache: Path) -> None:
+    """Copy a verified download into the cache through this process's own .part,
+    so a fetch running at the same time never writes into it."""
+    partial = cache / f"{path.name}.{os.getpid()}.part"
+    shutil.copyfile(path, partial)
+    partial.replace(cache / path.name)
+
+
+def _copy_through_cache(entry: dict, dest: Path, cache: Path, opener) -> bool:
+    """Put entry's file in dest from the cache, else download it into dest and
+    store it in the cache; True when it downloaded. Copying before hashing
+    reads the cached file once, so another fetch's prune that removes it
+    between a check and a copy costs a download, never a crash."""
+    target = dest / entry["name"]
+    with contextlib.suppress(FileNotFoundError):
+        shutil.copyfile(cache / entry["name"], target)
+    if _holds(target, entry):
+        return False
+    _store(fetch_one(entry, dest, opener), cache)
+    return True
+
+
+def _in_flight(path: Path) -> bool:
+    return path.suffix == ".part" and time.time() - path.stat().st_mtime < PART_IDLE
+
+
+def _prune(cache: Path, names: set[str]) -> None:
+    """Remove each cached file whose name is not in names, except another
+    fetch's .part in flight. A file another fetch holds open (Windows refuses to remove it)
+    or removed first stays for a later prune."""
+    for path in cache.iterdir():
+        with contextlib.suppress(FileNotFoundError, PermissionError):
+            if path.name not in names and not _in_flight(path):
+                path.unlink()
+
+
+def _from_cache(lock: dict, entries: list[dict], dest: Path, cache: Path | None, opener) -> int:
+    """Put entries' files in dest through the cache, stamp its last-read and
+    drop each cached file no lock row names; the number downloaded."""
+    cache = cache or cache_dir()
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / LAST_READ).write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ\n", time.gmtime()), encoding="utf-8")
+    fetched = sum(_copy_through_cache(entry, dest, cache, opener) for entry in entries)
+    _prune(cache, {LAST_READ, *(entry["name"] for entry in lock["file"])})
+    return fetched
+
+
+def fetch(lock: dict, rows: set[str], dest: Path, opener=urlopen, *, cache: Path | None = None) -> list[Path]:
+    """dest holds exactly the rows' files, read through the wheel cache
+    (cache_dir() unless given): a wheel an older lock named is removed, or pip
+    would still find it. A dest that already holds every file leaves the
+    cache unread, so nothing stamps or prunes it."""
     dest.mkdir(parents=True, exist_ok=True)
-    kept = [fetch_one(entry, dest, opener) for entry in select(lock, rows)]
+    entries = select(lock, rows)
+    kept = [dest / entry["name"] for entry in entries]
+    missing = [entry for entry, path in zip(entries, kept) if not _holds(path, entry)]
+    fetched = _from_cache(lock, missing, dest, cache, opener) if missing else 0
     for stale in set(dest.iterdir()) - set(kept):
         stale.unlink()
+    print(f"lock: fetched {fetched}, reused {len(entries) - fetched}")
     return kept
+
+
+def prune_cache(cache: Path, idle_days: int) -> str:
+    """Remove the cache once its last-read file is older than idle_days; what happened, in one line."""
+    marker = cache / LAST_READ
+    if not marker.exists():
+        return f"no {LAST_READ} in {cache}; nothing removed"
+    idle = (time.time() - marker.stat().st_mtime) / 86400
+    if idle <= idle_days:
+        return f"kept {cache}: last read {idle:.1f} days ago, within {idle_days}"
+    shutil.rmtree(cache)
+    return f"removed {cache}: last read {idle:.1f} days ago, over {idle_days}"
 
 
 # --- the image manifest -------------------------------------------------------
@@ -394,6 +500,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--pins", type=Path, default=pinsfile.PINS)
     parser.add_argument("--lock", type=Path, default=LOCK)
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
+    parser.add_argument("--prune-cache", action="store_true",
+                        help="remove the wheel cache when no fetch read it for --idle-days")
+    parser.add_argument("--idle-days", type=int, default=14)
     return parser
 
 
@@ -405,8 +514,7 @@ def _report(problems: list[str]) -> int:
 
 
 def _do_fetch(args, pins: dict) -> int:
-    files = fetch(read(args.lock), row_names(pins, args.os_name, args.arch), args.dest)
-    print(f"lock: {len(files)} file(s) in {args.dest}")
+    fetch(read(args.lock), row_names(pins, args.os_name, args.arch), args.dest)
     return 0
 
 
@@ -419,6 +527,9 @@ def _do_lock(args, pins: dict) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.prune_cache:
+        print(f"lock: {prune_cache(cache_dir(), args.idle_days)}")
+        return 0
     pins = pinsfile.load(args.pins)
     if args.action == "fetch":
         return _do_fetch(args, pins)

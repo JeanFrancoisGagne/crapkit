@@ -180,6 +180,7 @@ def _builds(monkeypatch, *printed_then_code):
     monkeypatch.setattr(run, "emulation_problem", lambda pins, image: None)
     monkeypatch.setattr(run, "unpack", lambda tag: None)
     monkeypatch.setattr(run, "image_size", lambda tag: 7)
+    monkeypatch.setattr(run.lock, "fetch", lambda *a, **k: [])
     logs = []
 
     def build(argv, stdout=None, **kwargs):

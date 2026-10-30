@@ -222,6 +222,7 @@ limits:
 | `CRAPKIT_DEPLOY_REPO` | run.py | The repository every image is tagged under, `crapkit-deploy` when unset. A second checkout building other pins on the same Docker daemon sets its own, so neither replaces the other's tags. `lock.py manifest --image` then takes `<repo>:<image>`. |
 | `CRAPKIT_DEPLOY_TOOLCHAIN_ROOT` | toolchain.py, `run.py --native` | The native toolchain's root, in place of the OS default above, so two checkouts on one machine each keep their own pins. |
 | `CRAPKIT_DEPLOY_BASETEMP` | `run.py --native` | pytest's basetemp for native runs. pytest empties it when it starts, so two native runs at once on the default `C:\dt` wipe each other. |
+| `CRAPKIT_DEPLOY_WHEEL_CACHE` | lock.py, run.py | The wheel cache `lock.py fetch` and run.py's image builds read every wheelhouse file through, in place of `crapkit-deploy-wheels` beside the toolchain root's OS default above, so a host downloads each file once per lock change. `lock.py --prune-cache` removes it once no fetch has read it for `--idle-days` (14 by default). Two runs at once can share one cache: each downloads into its own folder. Each fetch removes the cached files its lock does not name, so a second checkout at another lock on the same machine sets its own cache, or each run removes the other's wheels and both download them again. |
 
 ## Images
 
