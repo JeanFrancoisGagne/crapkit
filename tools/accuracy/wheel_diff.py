@@ -4,6 +4,7 @@
         [--corpus small|full] [--corpus-dir DIR] [--out DIR] [--wheelhouse DIR]
         [--expect-calcs "CALC,..."] [--declared-since REF]
     python tools/accuracy/wheel_diff.py xplat RECEIPT RECEIPT [RECEIPT ...]
+    python tools/accuracy/wheel_diff.py --prune-cache --idle-days N
 
 A SIDE is a wheel file, a CI hand-off directory (.crapkit/ci-measure/<side>:
 one *.whl, or failure.json when that side's measurement stopped), or
@@ -11,6 +12,11 @@ one *.whl, or failure.json when that side's measurement stopped), or
 (CRAPKIT_ACCURACY_WHEELHOUSE, or a per-user cache directory). When a side
 handed off failure.json there is nothing to compare: `diff` prints one skip
 line and exits 0.
+
+A process that resolved a release, this command or a test that imports it,
+prints `wheelhouse: fetched N, reused M (DIR)` on stderr for each wheelhouse
+when it ends, and each resolve rewrites the wheelhouse's last-read file.
+`--prune-cache` removes the wheelhouse when that file is N days old or older.
 
 Each wheel is unpacked, and every crapkit command runs with that directory
 alone on PYTHONPATH, after a check that `import crapkit` resolves inside it.
@@ -43,6 +49,8 @@ difference; 3 a side could not be installed or run.
 from __future__ import annotations
 
 import argparse
+import atexit
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import hashlib
 import json
@@ -50,9 +58,11 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -246,13 +256,44 @@ def download(version: str, wheelhouse: Path) -> Path:
     publishes, fetched once into the wheelhouse."""
     entry = _wheel_entry(json.loads(_fetch(PYPI.format(version=version))), version)
     target = wheelhouse / entry["filename"]
-    if not target.is_file():
-        data = _fetch(entry["url"])
-        if hashlib.sha256(data).hexdigest() != entry["digests"]["sha256"]:
-            raise WheelDiffError(f"{entry['filename']} does not hash to PyPI's sha256")
-        wheelhouse.mkdir(parents=True, exist_ok=True)
-        _write_whole(target, data)
-    return target
+    if target.is_file():
+        return _read(target, "reused")
+    data = _fetch(entry["url"])
+    if hashlib.sha256(data).hexdigest() != entry["digests"]["sha256"]:
+        raise WheelDiffError(f"{entry['filename']} does not hash to PyPI's sha256")
+    wheelhouse.mkdir(parents=True, exist_ok=True)
+    _write_whole(target, data)
+    return _read(target, "fetched")
+
+
+# This process's resolved releases per wheelhouse, "fetched" from PyPI or
+# "reused". Keyed by wheelhouse: a test session also resolves into scratch
+# wheelhouses through stand-ins, and those counts must not read as the run's.
+TALLY: defaultdict = defaultdict(Counter)
+LAST_READ = "last-read"
+
+
+def _read(wheel: Path, how: str) -> Path:
+    """The wheel, counted for its wheelhouse's line. The wheelhouse's last-read
+    file is rewritten, so --prune-cache sees a wheelhouse a run still reads."""
+    TALLY[wheel.parent][how] += 1
+    (wheel.parent / LAST_READ).touch()
+    return wheel
+
+
+def tally_lines() -> list[str]:
+    return [f"wheelhouse: fetched {seen['fetched']}, reused {seen['reused']} ({house})"
+            for house, seen in sorted(TALLY.items())]
+
+
+def _report_tally() -> None:
+    """A test session resolves releases through this module and never through
+    main, so the lines come at exit: a CI log shows each process's downloads."""
+    for line in tally_lines():
+        print(line, file=sys.stderr)
+
+
+atexit.register(_report_tally)
 
 
 def _write_whole(target: Path, data: bytes) -> None:
@@ -302,7 +343,8 @@ def resolve(spec: str, wheelhouse: Path) -> Path | Skip:
     """A side named on the command line, as a wheel path or a Skip."""
     version = spec.removeprefix(RELEASE_SPEC)
     if version != spec:
-        return cached(version, wheelhouse) or download(version, wheelhouse)
+        found = cached(version, wheelhouse)
+        return _read(found, "reused") if found else download(version, wheelhouse)
     path = Path(spec)
     if path.is_dir():
         return hand_off(path)
@@ -466,6 +508,30 @@ def default_wheelhouse() -> Path:
     return Path(base) / "crapkit-accuracy" / "wheelhouse"
 
 
+DAY = 86400
+PRUNE = "--prune-cache"
+
+
+def prune(wheelhouse: Path, idle_days: int) -> str:
+    """Remove the wheelhouse when no run has read it for `idle_days`, by its
+    last-read file, or by the directory itself when no run wrote that file."""
+    if not wheelhouse.is_dir():
+        return f"wheelhouse: none at {wheelhouse}"
+    stamp = wheelhouse / LAST_READ
+    idle = int((time.time() - (stamp if stamp.is_file() else wheelhouse).stat().st_mtime) // DAY)
+    if idle < idle_days:
+        return f"wheelhouse: kept {wheelhouse}, read {idle} day(s) ago"
+    shutil.rmtree(wheelhouse)
+    return f"wheelhouse: removed {wheelhouse}, idle {idle} days"
+
+
+def _prune_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="wheel_diff.py")
+    parser.add_argument(PRUNE, action="store_true", required=True)
+    parser.add_argument("--idle-days", type=int, required=True)
+    return parser
+
+
 def _sides(args) -> tuple:
     return tuple(resolve(spec, args.wheelhouse) for spec in (args.base_wheel,
                                                            args.candidate_wheel))
@@ -535,6 +601,10 @@ def _xplat(args) -> tuple[int, list[str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if PRUNE in argv:
+        print(prune(default_wheelhouse(), _prune_parser().parse_args(argv).idle_days))
+        return 0
     args = _parser().parse_args(argv)
     try:
         code, lines = {"diff": _diff, "xplat": _xplat}[args.command](args)
