@@ -1,0 +1,59 @@
+name: lock-refresh
+
+# Once a week, rerun the compile command in the header of each
+# tools/accuracy/requirements-*.txt lock with --upgrade and propose what moved
+# as one pull request from deps/lock-refresh into main, or update the open one.
+# `tools/testing/dependency_drift.py refresh` keeps each header line as it was
+# and prints the version table the pull request carries as its body. lizard
+# stays at 1.24.0: pyproject.toml pins it exactly.
+#
+# GitHub runs a schedule and a dispatch from main's copy of this file only, and
+# the job acts on main alone. A pull request this job opens with GITHUB_TOKEN
+# starts its ci.yml runs waiting for approval: a maintainer clicks "Approve
+# workflows to run" in the review the merge needs anyway, so no stored token
+# has to be rotated. The repository must allow GitHub Actions to create pull
+# requests (Settings, Actions, General).
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"   # Mondays 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.17"  # tools/accuracy/pins.toml, [oracle.uv]
+      - run: python tools/testing/dependency_drift.py refresh > "$RUNNER_TEMP/refresh.md"
+      - name: Open or update the refresh pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if git diff --quiet -- tools/accuracy; then echo "no lock changed"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C deps/lock-refresh
+          git commit -q -m "deps: refresh the hash-locked requirements" -- tools/accuracy/requirements-*.txt
+          git push --force origin deps/lock-refresh
+          number=$(gh pr list --head deps/lock-refresh --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/refresh.md"
+          else
+            gh pr create --base main --head deps/lock-refresh --title "Refresh the dependency locks" \
+              --body-file "$RUNNER_TEMP/refresh.md"
+          fi

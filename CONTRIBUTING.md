@@ -237,6 +237,23 @@ revisions before scoring. The candidate must pass its suites and the real CRAP
 verdict. Missing, empty or unfinished baseline evidence refuses the comparison;
 an existing baseline failure is never rewritten as a passing test.
 
+### Dependency drift
+
+The test jobs install the hash lock, so the newest releases of the dev dependencies
+reach no test run until someone recompiles it. Two jobs say when that is due. The
+nightly accuracy run's `dependency-canary` job installs `".[dev]"` unpinned, runs the
+unit and e2e suites, and writes a table to its job summary: each package whose installed
+version differs from `tools/accuracy/requirements-push.txt`, then each failed test. It
+ends green whatever the suites did and no required check names it, so it holds no
+landing. On a run of main's head, a package that moved and a test that failed open one
+issue titled "dependency drift", or add a comment to the open one. Each Monday
+`.github/workflows/lock-refresh.yml` reruns the compile command in each lock's header
+with `--upgrade` (`python tools/testing/dependency_drift.py refresh`) and opens one pull
+request from `deps/lock-refresh`, or updates the open one, with the version table as its
+body. Its CI runs wait until a maintainer clicks "Approve workflows to run". When a new
+release breaks a test, fix crapkit, or pin the version in pyproject.toml, then recompile
+the lock with the command its header names.
+
 ## Adding a language
 
 Two cases, and the first one is most of them.
