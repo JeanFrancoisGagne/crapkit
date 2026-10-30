@@ -1728,6 +1728,10 @@ _SNAPSHOT_MESSAGE = "crapkit step snapshot"
 # The config root's own state, never part of a snapshot. The private index
 # lives there too, so the add never stages it.
 _STATE_DIR = ".crapkit"
+# git add refuses, with exit 1, a pathspec whose literal prefix names an ignored
+# path, :(exclude) included, and init gitignores `.crapkit/`. `[.]` gives the
+# pattern no literal prefix, and its `*` matches every file below at any depth.
+_STATE_EXCLUDE = ":(exclude)[.]crapkit/*"
 # The add reads pathspec magic, whatever the caller's environment asks for.
 _MAGIC_PATHSPECS = (("GIT_LITERAL_PATHSPECS", "0"),)
 
@@ -1772,7 +1776,7 @@ def _snapshot_tree(root: Path) -> str:
     try:
         _seed_index(root, index)
         pinned = (("GIT_INDEX_FILE", str(index)), *_MAGIC_PATHSPECS)
-        _snapshot_git(root, pinned, "add", "-A", "--", ":(top)", f":(exclude){_STATE_DIR}")
+        _snapshot_git(root, pinned, "add", "-A", "--", ":(top)", _STATE_EXCLUDE)
         return _snapshot_git(root, pinned, "write-tree")
     finally:
         index.unlink(missing_ok=True)

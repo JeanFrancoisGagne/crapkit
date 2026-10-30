@@ -48,6 +48,13 @@ def test_each_file_argument_help_names_the_spellings_it_reads(capsys, command):
     assert WHERE in text, text
 
 
+def test_step_coverage_help_says_where_its_files_are_read_from(capsys):
+    text = _help(capsys, "step-coverage")
+
+    assert ("FILE a changed file to measure (repo-relative; without --repo, read from the "
+            "working directory)") in text, text
+
+
 def test_the_spellings_the_help_names_read_as_the_file_git_names(tmp_path):
     """The help's examples, fed through the reader every file argument takes."""
     (tmp_path / "src").mkdir()

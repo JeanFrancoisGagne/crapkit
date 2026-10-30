@@ -1,0 +1,5 @@
+calc	independent_test	modules	functions
+step-cov	tests/accuracy/step_coverage/test_step_coverage_oracles.py::test_cov_is_coverage_py_s_ratio_for_the_function	src/crapkit/step_coverage.py	src/crapkit/step_coverage.py:_placed, src/crapkit/step_coverage.py:_scored_rows
+step-crap	tests/accuracy/step_coverage/test_step_coverage_oracles.py::test_crap_is_the_formula_over_lizard_s_ccn_and_that_cov	src/crapkit/step_coverage.py	src/crapkit/step_coverage.py:_scored_rows, src/crapkit/step_coverage.py:_touched
+step-uncovered-changed-lines	tests/accuracy/step_coverage/test_step_coverage_oracles.py::test_the_unrun_changed_lines_are_the_diff_s_lines_coverage_py_lists_missing	src/crapkit/step_coverage.py	src/crapkit/step_coverage.py:_lent_answers, src/crapkit/step_coverage.py:_unrun
+step-no-test-loads	tests/accuracy/step_coverage/test_step_coverage_oracles.py::test_no_test_loads_a_file_coverage_py_lists_with_no_executed_line	src/crapkit/step_coverage.py	src/crapkit/step_coverage.py:_loaded, src/crapkit/step_coverage.py:_lines_said

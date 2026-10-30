@@ -28,9 +28,10 @@ import shutil
 from pathlib import Path, PurePath
 from typing import NamedTuple
 
+from .errors import ToolError
 from .invocation import interpreter_word
 from .repopath import declared
-from .toolchain import runner_word
+from .toolchain import command_spells, runner_word
 
 _WINDOWS = os.name == "nt"
 
@@ -200,6 +201,43 @@ def launch_spec(root: Path, lane) -> LaunchSpec:
     and the `[lane.env]` pairs it merges. A config Lane and the LaneSpec init
     writes both carry the two fields."""
     return LaunchSpec(root / lane.cwd if lane.cwd else root, tuple(lane.env))
+
+
+# --- the container rule: a pytest command in a container ----------------------------
+#
+# One rule for every reader: the lane runner and step-coverage refuse with it,
+# and doctor WARNs from it, so doctor cannot pass a command one of them refuses.
+
+
+def container_marker(environ, dockerenv: bool) -> str | None:
+    """What makes this machine a container for the container rule, in the words
+    a user can check, or None."""
+    if environ.get("CRAPKIT_INSIDE_CONTAINER") == "1":
+        return "CRAPKIT_INSIDE_CONTAINER=1"
+    return "/.dockerenv exists" if dockerenv else None
+
+
+def refused_in_container(command: str, container_ok: bool) -> bool:
+    """A command the rule refuses inside a container: one whose steps spell
+    pytest, from a lane that does not say container_ok = true. The command
+    alone is read (toolchain.command_spells), whatever the lane's parser: a
+    lane running `make cov` names no pytest and runs."""
+    return not container_ok and command_spells(command, "pytest")
+
+
+def _in_container() -> bool:
+    return container_marker(os.environ, Path("/.dockerenv").exists()) is not None
+
+
+def refuse_container_python(command: str, container_ok: bool, lane: str) -> None:
+    """Refuse `command`, run under lane `lane`'s launch spec, when it spells
+    pytest in a container and the lane does not say container_ok = true. The
+    lane runner passes the lane's own command; step-coverage passes its
+    template and the owning lane's container_ok."""
+    if refused_in_container(command, container_ok) and _in_container():
+        raise ToolError(
+            f"lane {lane!r} runs the python suite, which is host-only "
+            f"(container runs OOM); set container_ok = true only if this environment truly differs")
 
 
 # --- how the line reads ----------------------------------------------------------

@@ -155,7 +155,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # fourth at 3,948, and its fifth at 3,952. It reached 3,958 once the
 # measurement owner's first reply had a deadline (m6-step-coverage-16), and
 # its sixth sync with 090/integration met at 3,986.
-SRC_DEFS = 3986
+# It reached 3,926 on the lane once the step-coverage command and the container
+# rule's move into lane_command (m6-step-coverage-05) added 40, and the landing
+# met at 4,026.
+SRC_DEFS = 4026
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

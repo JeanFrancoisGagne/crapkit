@@ -21,7 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from crapkit import lane_changes, lane_freshness, lane_outputs, lane_sources, lane_stamps, lanes
+from crapkit import (lane_changes, lane_command, lane_freshness, lane_outputs, lane_sources,
+                     lane_stamps, lanes)
 from crapkit.config import Lane
 from crapkit.errors import GitError, ToolError
 from crapkit.lane_freshness import Freshness, Proof, measurement_proof, proof_parts, unproved
@@ -211,15 +212,15 @@ def test_an_inherited_variable_holding_a_lone_surrogate_is_digested(monkeypatch)
 
 def test_the_container_test_reads_the_variable_or_the_marker_file(monkeypatch):
     marker = {"there": False}
-    monkeypatch.setattr(lanes, "Path", lambda path: SimpleNamespace(
+    monkeypatch.setattr(lane_command, "Path", lambda path: SimpleNamespace(
         exists=lambda: path == "/.dockerenv" and marker["there"]))
     monkeypatch.setenv("CRAPKIT_INSIDE_CONTAINER", "1")
-    flagged = lanes._in_container()
+    flagged = lane_command._in_container()
     monkeypatch.delenv("CRAPKIT_INSIDE_CONTAINER")
-    neither = lanes._in_container()
+    neither = lane_command._in_container()
     marker["there"] = True
 
-    assert (flagged, neither, lanes._in_container()) == (True, False, True)
+    assert (flagged, neither, lane_command._in_container()) == (True, False, True)
 
 
 def test_files_that_cannot_be_read_answer_empty(tmp_path):

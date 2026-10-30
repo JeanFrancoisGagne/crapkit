@@ -2179,3 +2179,51 @@ untested with exit 0 on another tree's report; it now gets the refusal above.
 The reach test is `universe.owning_scope` over the lane's own scopes, the same predicate
 that assigns files to scopes, so a scope declaring individual files rather than
 directories is reached exactly and never reads as unmeasured.
+
+---
+
+## A step run is never a baseline
+
+`crapkit step-coverage` borrows a lane to answer for one step. The step is the working
+tree against HEAD: crapkit writes it as a commit that no ref names, the mutation pool
+lends a worktree at that commit ([mutation worktrees](configuration.md#mutation-worktrees)),
+and each scope a changed file belongs to runs its `[crapkit.step_coverage]` template there
+([Advanced: per-step coverage](configuration.md#advanced-per-step-coverage)). The first
+`[[lane]]` that claims the scope, in config order, supplies the template's `cwd` and
+`[lane.env]`, the `artifact` path it must write, and the `parser` that reads that artifact.
+Its `{files}` are the step's files in that scope that the lent worktree holds, spelled from
+that `cwd`: a file the step deleted or renamed away is left out, and a scope the step only
+deleted files from runs no template. A scope two lanes claim takes the first, and the
+answer names the lane it took. A step that adds
+`band_of` to `calc/report.py`, with no test that calls it, prints:
+
+```
+step-coverage: 1 changed file(s), 1 function(s) touched (advisory, writes no run)
+  scope 'calc': lane 'py', runner exit 0, 3.1s
+  calc/report.py:36  band_of( score , curve )  ccn 5  cov 0%  crap 30.0  add-tests; changed lines no test ran: 38,39,40,41,42,43,44,45,46
+```
+
+The artifact lands in the lent worktree, never in this checkout's `.crapkit/cov/`, and the
+answer is printed and kept nowhere. No run enters the store, no lane log, stamp or marks
+file is written, and `verify` never compares with it: only a lane's own run can be a
+baseline. HEAD, the index and the working tree are left as they were, and so they are
+when the run is stopped partway; the template's process tree stops with it.
+
+A row says `no test loads this file` when no test imported the file at all, so none of
+its lines ran. The changed lines no test ran follow when the report lists the file anyway,
+as coverage.py does for a module under its `source` that nothing imports.
+
+A template whose tests import the live checkout, through an editable install of it,
+measures the live code and not the step, and is refused before any row prints a number:
+
+```
+crapkit: lane 'py''s artifact names 1 file(s) in the live checkout (/home/user/repo/calc/grade.py): the tests loaded the live checkout, not the step's snapshot, so no number here is the step's; keep the [crapkit.step_coverage] command cwd-relative, since an editable install of this checkout imports the live code
+```
+
+The refusal reads where each key lands the way the lane's
+[wrong-tree check](#an-artifact-that-measured-a-different-tree) does, so a lane with
+`path_prefix` whose report spells absolute paths into the live checkout gets it too.
+
+A template that spells pytest takes the lane's [container rule](#containers): inside a
+container it is refused with the lane's own sentence, at exit 3, unless that lane says
+`container_ok = true`.
