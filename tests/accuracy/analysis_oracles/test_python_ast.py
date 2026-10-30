@@ -142,15 +142,20 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (mission-3-06), and the sync met at 3,933.
 # It reached 3,896 on the lane once the hook's override grant named the marks
 # it kept and left a marks file it only kept marks in unwritten (mission-3-07),
-# and the landing met at 3,937. 090/m6-step-coverage reached 3,752 once
+# and the landing met at 3,937. The per-scope stamp merge (metric-stamp-09)
+# added 22 on 090/metric-stamp, and the landing met at 3,959. 090/integration
+# reached 3,943 once the marks history read one patch stream (mission-3-11),
+# and the sync met at 3,965. 090/m6-step-coverage reached 3,752 once
 # mutate_pool lent one kept worktree at a named commit and gitio snapshotted
 # the working tree as a commit (m6-step-coverage-01, -02), and 3,865 with
 # doctor's template noun for [crapkit.step_coverage] (m6-step-coverage-04);
 # its second sync with 090/integration met at 3,879, and 3,878 once
 # universe.route_to_templates took test-scoped's four routing defs in three
 # (m6-step-coverage-03). Its third sync with 090/integration met at 3,886, its
-# fourth at 3,948, and its fifth at 3,952.
-SRC_DEFS = 3958
+# fourth at 3,948, and its fifth at 3,952. It reached 3,958 once the
+# measurement owner's first reply had a deadline (m6-step-coverage-16), and
+# its sixth sync with 090/integration met at 3,986.
+SRC_DEFS = 3986
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
