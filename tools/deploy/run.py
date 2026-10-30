@@ -68,6 +68,10 @@ and run it again. Environment:
     CRAPKIT_DEPLOY_BASETEMP        --native: pytest's basetemp (C:\\dt on
                                    Windows); pytest empties it when it starts,
                                    so each native run at once needs its own
+    CRAPKIT_DEPLOY_WHEEL_CACHE     the wheel cache an image build's wheelhouse
+                                   is fetched through (lock.py), in place of
+                                   crapkit-deploy-wheels in the user cache
+                                   directory
 
 tools/deploy/README.md has what each image holds, their sizes and build
 times, and the fake clock's limits.
@@ -89,6 +93,7 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import export
+import lock
 import pins as pinsfile
 
 HERE = Path(__file__).resolve().parent
@@ -229,14 +234,37 @@ def choose_builder(pins: dict, requested: str | None, cache: str) -> str:
 
 
 def build_command(pins: dict, image: str, cache: str, no_cache: bool, builder: str = CONTAINER_BUILDER,
-                  inputs: str = "") -> list[str]:
+                  inputs: str = "", wheels: Path | None = None) -> list[str]:
     argv = ["docker", "buildx", "build", "--builder", builder, "--progress", "plain",
             "--platform", pinsfile.platform(pins, image), "--target", pinsfile.target(image), "-f", str(DOCKERFILE),
             "-t", image_tag(image), "--load"]
     argv += [f"--build-arg={key}={value}" for key, value in build_args(pins, image).items()]
     argv += [f"--label={INPUTS_LABEL}={inputs}"] if inputs else []
+    argv += [f"--build-context={WHEELS_CONTEXT}={wheels}"] if wheels else []
     argv += cache_flags(cache, image) + (["--no-cache"] if no_cache else [])
     return argv + [str(ROOT)]
+
+
+# --- the wheelhouse ---------------------------------------------------------------
+# The Dockerfile's wheelhouse stage copies its files from the `wheels` build
+# context, a folder lock.fetch fills on this host through the wheel cache, so
+# an image build downloads nothing and a host downloads each file once per lock
+# change. wheelhouse.lock is in the build context, so a lock change still
+# changes the image's inputs fingerprint and rebuilds it.
+WHEELS_CONTEXT = "wheels"
+
+
+def wheel_arch(pins: dict, image: str) -> str:
+    """The wheelhouse row arch of the image's platform: linux/arm64 -> aarch64."""
+    return "aarch64" if pinsfile.platform(pins, image) == "linux/arm64" else "x86_64"
+
+
+def fetch_wheels(pins: dict, image: str, out: Path) -> Path:
+    """<out>/wheels-<arch>: the image's Linux wheelhouse, fetched through the wheel cache."""
+    arch = wheel_arch(pins, image)
+    wheels = out / f"wheels-{arch}"
+    lock.fetch(lock.read(), lock.row_names(pins, "linux", arch), wheels)
+    return wheels
 
 
 # --- a no-change rebuild ----------------------------------------------------------
@@ -382,7 +410,9 @@ def build(pins: dict, image: str, cache: str, no_cache: bool, out: Path, request
     `docker system df` before and after in <out>/build.json. An image already
     built from the same inputs is kept, and the record says so. A host that
     cannot run the image's platform stops here either way: with the build
-    skipped, its cells stopped at `exec format error` and nothing named QEMU."""
+    skipped, its cells stopped at `exec format error` and nothing named QEMU.
+    The wheelhouse folder the build reads is removed after it, so <out>, the
+    job's artifact, never carries it."""
     started, tag = time.monotonic(), image_tag(image)
     problem = emulation_problem(pins, image)
     if problem:
@@ -393,7 +423,12 @@ def build(pins: dict, image: str, cache: str, no_cache: bool, out: Path, request
                              "seconds": round(time.monotonic() - started, 1)})
     builder = choose_builder(pins, requested, cache)
     before = disk_usage()
-    attempts = build_attempts(pins, image, build_command(pins, image, cache, no_cache, builder, inputs), out)
+    wheels = fetch_wheels(pins, image, out)
+    argv = build_command(pins, image, cache, no_cache, builder, inputs, wheels)
+    try:
+        attempts = build_attempts(pins, image, argv, out)
+    finally:
+        remove(wheels)
     seconds = round(time.monotonic() - started, 1)
     unpack(tag)
     return _record(out, {"image": image, "builder": builder, "seconds": seconds, "size_bytes": image_size(tag),

@@ -293,6 +293,15 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.12"
+      # The wheel cache lock.py fetch reads through, one per OS and architecture
+      # (the linux and arm jobs share runner.os), keyed on wheelhouse.lock. A changed lock
+      # restores the newest older entry and downloads only the files it lacks;
+      # GitHub evicts an entry no job read for 7 days.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         if: needs.scope.outputs.prebuilt != ''
         with:
@@ -432,6 +441,15 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.12"
+      # The wheel cache lock.py fetch reads through, one per OS and architecture
+      # (the linux and arm jobs share runner.os), keyed on wheelhouse.lock. A changed lock
+      # restores the newest older entry and downloads only the files it lacks;
+      # GitHub evicts an entry no job read for 7 days.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         if: needs.scope.outputs.prebuilt != ''
         with:
@@ -553,6 +571,13 @@ jobs:
         with:
           path: ~/AppData/Local/crapkit-deploy
           key: deploy-toolchain-${{ runner.os }}-${{ matrix.harness }}-${{ hashFiles('tools/deploy/pins.toml', 'tools/deploy/wheelhouse.lock', 'tools/deploy/toolchain.py', 'tests/deploy/docker/*/package-lock.json', 'tests/deploy/docker/runner-requirements.txt') }}
+      # The wheel cache toolchain.py's fetch reads through when the toolchain
+      # cache above misses (the linux job says how it is keyed).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/AppData/Local/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: install the pinned toolchain
         run: python tools/deploy/toolchain.py --harness ${{ matrix.harness }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
@@ -671,6 +696,11 @@ jobs:
         with:
           path: ~/Library/Caches/crapkit-deploy
           key: deploy-toolchain-${{ runner.os }}-${{ matrix.harness }}-${{ hashFiles('tools/deploy/pins.toml', 'tools/deploy/wheelhouse.lock', 'tools/deploy/toolchain.py', 'tests/deploy/docker/*/package-lock.json', 'tests/deploy/docker/runner-requirements.txt') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/Library/Caches/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: install the pinned toolchain
         run: python tools/deploy/toolchain.py --harness ${{ matrix.harness }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
@@ -791,6 +821,11 @@ jobs:
         with:
           path: ~/.cache/crapkit-deploy
           key: deploy-toolchain-${{ runner.os }}-${{ matrix.harness }}-${{ hashFiles('tools/deploy/pins.toml', 'tools/deploy/wheelhouse.lock', 'tools/deploy/toolchain.py', 'tests/deploy/docker/*/package-lock.json', 'tests/deploy/docker/runner-requirements.txt') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: install the pinned toolchain
         run: python tools/deploy/toolchain.py --harness ${{ matrix.harness }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
@@ -953,6 +988,13 @@ jobs:
                        f"and the release dispatched this run for {wanted}")
           (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
           print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
+      # calibrate.py builds the full image, whose wheelhouse comes through the
+      # wheel cache (the linux job says how it is keyed).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: run the command
         env:
           COMMAND: ${{ matrix.command }}
