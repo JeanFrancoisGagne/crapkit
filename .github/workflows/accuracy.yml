@@ -19,6 +19,15 @@ run-name: accuracy ${{ inputs.mode || (github.event.schedule == '0 6 * * 6' && '
 # package quota): push one bootstrap tag by hand, set the package's visibility
 # to public once, and every later push stays public.
 #
+# Each cell that unpacks released crapkit wheels (the store upgrade and the
+# Action scenarios in the corpus checks) reads them from one wheelhouse,
+# .crapkit/accuracy/release-wheels, named by CRAPKIT_ACCURACY_WHEELHOUSE; a
+# docker run passes it with -e under the /src mount. actions/cache restores the
+# newest entry for the OS before the tier and saves after it under a hash of
+# the wheels, so a run downloads only a release no earlier run kept and saves
+# only when it fetched one. The retro job keeps a uv cache of its own: it
+# builds each commit and fetches no crapkit release.
+#
 # Every cell that reads the full corpus fetches it first with
 # `tools/accuracy/corpus.py fetch`: one prerelease asset per corpus.toml
 # digest, cached per OS. A digest nobody has published yet fails that step
@@ -221,6 +230,13 @@ jobs:
           path: .crapkit/accuracy/retro-verdicts
           key: retro-verdicts-release-linux-${{ matrix.python }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: retro-verdicts-release-linux-${{ matrix.python }}-
+      - id: wheels
+        if: matrix.shard == 'corpus'
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       # The fetched corpus goes where the image looks for it, /corpus.
       - name: run.py in the image
         env:
@@ -233,8 +249,14 @@ jobs:
             ${CRAPKIT_ACCURACY_CORPUS:+-v "$CRAPKIT_ACCURACY_CORPUS:/corpus:ro"} \
             -e CRAPKIT_ACCURACY_PY=${{ matrix.python }} -e CRAPKIT_ACCURACY_IMAGE="$REF" \
             -e CRAPKIT_ACCURACY_IMAGE_DIGEST="$DIGEST" -e CRAPKIT_HYPOTHESIS_DB=/src/.hypothesis/examples \
+            -e CRAPKIT_ACCURACY_WHEELHOUSE=/src/.crapkit/accuracy/release-wheels \
             "$REF" python tools/accuracy/run.py --tier "$TIER" --shard ${{ matrix.shard }} -n 4 \
             --receipt .crapkit/accuracy/receipts/linux-${{ matrix.python }}-${{ matrix.shard }}.json
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/cache/save@v4
         if: always() && needs.plan.outputs.mode == 'release' && matrix.shard == 'suite-strength'
         with:
@@ -275,6 +297,12 @@ jobs:
         run: |
           folder=$(python3 tools/accuracy/corpus.py fetch --dest .crapkit/corpus)
           echo "CRAPKIT_ACCURACY_CORPUS=$folder" >> "$GITHUB_ENV"
+      - id: wheels
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       # Each container starts from the image's 3.12 venv, which holds lizard
       # 1.24.0 from the nightly lock; the second one upgrades it first.
       - name: run.py in the image, under the floor and the newest lizard
@@ -288,6 +316,7 @@ jobs:
             docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src \
               ${CRAPKIT_ACCURACY_CORPUS:+-v "$CRAPKIT_ACCURACY_CORPUS:/corpus:ro"} \
               -e CRAPKIT_ACCURACY_PY=3.12 -e CRAPKIT_ACCURACY_IMAGE="$REF" \
+              -e CRAPKIT_ACCURACY_WHEELHOUSE=/src/.crapkit/accuracy/release-wheels \
               -e CRAPKIT_ACCURACY_IMAGE_DIGEST="$DIGEST" "$REF" "$@"
           }
           in_image python tools/accuracy/run.py --tier nightly --shard corpus -n 4 --receipt edge/floor.json
@@ -295,6 +324,11 @@ jobs:
             && python -m lizard --version \
             && python tools/accuracy/run.py --tier nightly --shard corpus -n 4 --receipt edge/newest.json'
           in_image python tools/accuracy/run.py xplat edge/floor.json edge/newest.json
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   dependency-canary:
     # The test legs install tools/accuracy/requirements-push.txt, so a new
@@ -432,8 +466,21 @@ jobs:
           path: .crapkit/accuracy/retro-verdicts
           key: retro-verdicts-release-windows-${{ matrix.python }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: retro-verdicts-release-windows-${{ matrix.python }}-
+      - id: wheels
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       # The checks whose os list names win32, plus every check with no os list.
       - run: python tools/accuracy/run.py --tier ${{ needs.plan.outputs.tier }} -n 4 --receipt .crapkit/accuracy/receipts/windows-${{ matrix.python }}.json
+        env:
+          CRAPKIT_ACCURACY_WHEELHOUSE: ${{ github.workspace }}/.crapkit/accuracy/release-wheels
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/cache/save@v4
         if: always() && matrix.python == '3.13' && needs.plan.outputs.mode == 'release'
         with:
@@ -512,7 +559,20 @@ jobs:
         run: |
           folder=$(python tools/accuracy/corpus.py fetch --dest .crapkit/corpus)
           echo "CRAPKIT_ACCURACY_CORPUS=$folder" >> "$GITHUB_ENV"
+      - id: wheels
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       - run: python tools/accuracy/run.py --tier ${{ needs.plan.outputs.tier }} --shard corpus -n 3 --receipt .crapkit/accuracy/receipts/macos-3.12-corpus.json
+        env:
+          CRAPKIT_ACCURACY_WHEELHOUSE: ${{ github.workspace }}/.crapkit/accuracy/release-wheels
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
