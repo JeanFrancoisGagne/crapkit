@@ -148,8 +148,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
 # 090/lanes-visible reached 3,750 with lanes-visible-02, -03 and -07, and
-# the sync met at 4,028.
-SRC_DEFS = 4028
+# the sync met at 4,028. The reuse verdict's results-failure cause
+# (lanes-visible-11) added one.
+SRC_DEFS = 4029
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

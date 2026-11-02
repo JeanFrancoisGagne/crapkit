@@ -1306,7 +1306,7 @@ which is what [refuses that file on reuse](#the-artifact-a-failed-attempt-left-b
 | Flag | Behavior |
 |---|---|
 | `--reuse-artifacts` | Skip every lane command, parse whatever is on disk, except the artifact a lane's last attempt failed to write: that one is refused (exit 5) while it holds the same bytes, so a touch, a copy that drops times or a same-bytes rewrite keeps it refused and a file with new bytes is read. Warns per lane when files under that lane's scopes changed since the stamp, or when git could not tell. A declared junit it cannot read is a warning under `coverage` and [exit 5 under `verify`](#under---reuse-artifacts-it-is-a-warning). |
-| `--reuse-unchanged` | Reuse a lane only when its stamp proves nothing it reads changed; otherwise run it again. A lane without `inputs` needs the same clean HEAD, unchanged lane settings, `crapkit.toml` bytes, inherited environment, crapkit version and coverage/JUnit bytes. A lane with `inputs` needs its artifact's commit in this clone, no change under those paths between that commit's tree and the working tree, its own lane table and `env` unchanged, the same crapkit version, and the same coverage/JUnit bytes. A failed attempt's leftover always reruns, whatever its modification time says. Each lane prints one line saying which it did: a rerun names the first condition that failed, and a reuse names what its proof leaves out. |
+| `--reuse-unchanged` | Reuse a lane only when its stamp proves nothing it reads changed; otherwise run it again. A lane without `inputs` needs the same clean HEAD, unchanged lane settings, `crapkit.toml` bytes, inherited environment, crapkit version and coverage/JUnit bytes. A lane with `inputs` needs its artifact's commit in this clone, no change under those paths between that commit's tree and the working tree, its own lane table and `env` unchanged, the same crapkit version, and the same coverage/JUnit bytes. A failed attempt's leftover always reruns, whatever its modification time says, and so does a lane whose last results recorded a failing test. Each lane prints one line saying which it did: a rerun names the first condition that failed, and a reuse names what its proof leaves out. |
 
 Without `inputs`, automatic reuse covers the whole tracked tree, including tests and
 shared helpers: any tracked or untracked change, or a new commit, reruns the lane.
@@ -1377,6 +1377,15 @@ matches its stamp: `PATH: missing`, `PATH: unreadable (why)` or
 `PATH: bytes differ from its stamp`. `crapkit.toml` is compared with CRLF read as LF, so a
 checkout under `core.autocrlf=true` is the file it was. `coverage --json` carries the
 same sentence per lane as `rerun_reason`, `""` for a lane it reused.
+
+A lane whose last results recorded a failing test runs again, even when every input
+above still matches: `its last run recorded 2 failing tests; it runs again`. A test
+that errored counts as failing. Reusing such a lane reported the same failure on every
+run without running anything, so a test that failed once stayed failed until an edit.
+A lane whose tests fail on every run therefore reruns each time; `--reuse-artifacts`
+stays the way to score its files as they are. A lane that declares no
+`results_artifact` gives crapkit nothing to read its failures from, so it cannot be
+told apart from a green lane and reuses as before.
 
 Some inputs are outside the proof, and the line that reuses a lane names them. For a
 lane without `inputs`: gitignored files other than `crapkit.toml`, and anything outside

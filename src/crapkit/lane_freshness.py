@@ -543,7 +543,8 @@ class Freshness:
         between its commit's tree and the working tree. Either way the stamp's
         `proof` has to equal the key the lane would stamp now and the artifact
         bytes have to match the stamp. A stamp without a `proof` is never reused
-        automatically. Explicit artifact reuse remains a separate request.
+        automatically, and neither is a results artifact that records a failing
+        test. Explicit artifact reuse remains a separate request.
         """
         memo = self._of(lane)
         if memo.reuse is None:
@@ -554,7 +555,7 @@ class Freshness:
         stamp = self.stamps.entry(lane.artifact)
         commit = self.commit(lane)
         reason = (self._stamp_gap(lane, stamp, commit) or self._proof_gap(lane, stamp, commit)
-                  or _artifact_gap(self.root, lane, stamp))
+                  or _artifact_gap(self.root, lane, stamp) or _results_gap(self.root, lane))
         return ReuseVerdict("" if reason else commit, reason)
 
     def leaves_out(self, lane) -> str:
@@ -650,6 +651,21 @@ def _artifact_gap(root: Path, lane, stamp: dict) -> str:
         if state:
             by_state.setdefault(state, []).append(name)
     return "; ".join(f"{first_few(sorted(names))}: {state}" for state, names in by_state.items())
+
+
+def _results_gap(root: Path, lane) -> str:
+    """Why a lane whose results artifact records a failing or erroring test
+    runs again, or "". Reuse would report the same failure without running
+    it, so a test that failed once stayed failed. Called once _artifact_gap
+    found the stamped bytes, which this crapkit version parsed when it ran."""
+    from .junitparse import failed_test_ids
+
+    if not lane.results_artifact:
+        return ""
+    failed = len(failed_test_ids((root / lane.results_artifact).read_bytes()))
+    if not failed:
+        return ""
+    return f"its last run recorded {failed} failing test{'' if failed == 1 else 's'}; it runs again"
 
 
 def _file_state(path: Path, expected) -> str:
