@@ -353,10 +353,10 @@ def _named_seed(named: dict) -> str:
     Seed stamps the metric of the run it reads, so a run another metric measured
     needs a coverage run first, and that run is the one to name.
     """
-    from ..ratchet import metric_version, run_stamp
+    from ..ratchet import metric_version, run_metric_version
 
     run_id = named["id"]
-    if run_stamp(named["tool_versions"]) == metric_version():
+    if run_metric_version(named["tool_versions"]) == metric_version():
         return f"re-baseline from run {run_id} with `{_self()} ratchet seed --baseline {run_id}`"
     return (f"run {run_id} was measured under another metric too, so run `{_self()} coverage`, "
             f"then re-baseline from the run it writes with `{_self()} ratchet seed --baseline ID`")
@@ -816,8 +816,10 @@ def _receipt(tool_versions: dict, saved, judged: _JudgedMarks,
     the commit that held them and their digest), and the tighten's counts, null
     when this run's tighten wrote nothing (a failed run, --no-tighten, nothing
     to move). An override's grant is its own write and is an `overridden`
-    findings item, not counted here."""
-    return {"tool_versions": tool_versions, "ratchet_sha256": saved.sha256,
+    findings item, not counted here. The run's store-only stamp keys stay out:
+    the payload prints the three versions it declares."""
+    printed = {key: tool_versions[key] for key in ("analysis_version", "crapkit", "lizard")}
+    return {"tool_versions": printed, "ratchet_sha256": saved.sha256,
             "ratchet_source": "committed" if judged.commit else "tree",
             "ratchet_source_commit": judged.commit,
             "ratchet_source_sha256": judged.marks.sha256,
@@ -1305,6 +1307,8 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
     pending commit), and a snapshot record — all three or nothing. A function
     the marks file already holds keeps its mark's value: a mark only falls.
     A store that cannot take the audit stops the grant before the alert."""
+    from contextlib import suppress
+
     from ..gitio import head_commit
     from ..override import record_override
     from ..ratchet import metric_version
@@ -1314,8 +1318,11 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
 
     _require_override_alert(reason, cfg)
     db_path = root / ".crapkit" / "crap.sqlite"
-    db_path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        # A root that takes no .crapkit folder leaves SQLite to refuse the
+        # store's open (CANTOPEN), so it reads as a read-only store too.
+        with suppress(PermissionError):
+            db_path.parent.mkdir(parents=True, exist_ok=True)
         store = SnapshotStore(db_path)
         saved = RatchetFile.read(root / cfg.ratchet_file)
         key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, records, store)
