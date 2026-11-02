@@ -20,21 +20,6 @@ Commit it.
 ## What a mark is
 
 ```
-# crapkit-analysis=13 lizard=1.24.0
-# crapkit-keys=1
-path	long_name	crap
-calc/grade.py	classify( score , attempts , late , bonus )	66.0714
-calc/report.py	render( rows , wide , totals , header )	56.0000
-```
-
-Comments carrying the metric and key-format stamps, a header, then one row per mark:
-path, key name, CRAP to four decimals. Rows are sorted by that pair, so the file is
-diffable and merge conflicts are local.
-
-That is the single-number stamp crapkit 0.8.x wrote, and crapkit still reads it. The form a
-0.9.0 seed writes stamps each scope on a line of its own:
-
-```
 # crapkit-stamp=2 lizard=1.24.0: crapkit-ratchet.tsv holds one stamp per scope, which crapkit 0.9.0 or later reads
 # crapkit-keys=1
 #scope	calc	analysis python=13; coverage coveragepy=1
@@ -44,11 +29,26 @@ calc/grade.py	classify( score , attempts , late , bonus )	66.0714
 calc/report.py	render( rows , wide , totals , header )	56.0000
 ```
 
-The first line names the file and the release that reads it, so crapkit 0.8.x, which cannot
-read this form, refuses to judge or rewrite the file and names it. Each `#scope` line, sorted
-by scope name, gives the analysis number of each of the scope's languages and its coverage mode:
-`cc-only`, `no-lane`, or each coverage parser with its reader number. The header and the
-rows are the same in both forms.
+Comments carrying the metric and key-format stamps, a header, then one row per mark:
+path, key name, CRAP to four decimals. Rows are sorted by that pair, so the file is
+diffable and merge conflicts are local.
+
+That is the form `ratchet seed` writes: each scope's stamp on a line of its own. The first
+line names the file and the release that reads it, so crapkit 0.8.x, which cannot read this
+form, refuses to judge or rewrite the file and names it. Each `#scope` line, sorted by scope
+name, gives the analysis number of each of the scope's languages and its coverage mode:
+`cc-only`, `no-lane`, or each coverage parser with its reader number.
+
+crapkit 0.8.x wrote one stamp for the whole file, and crapkit still reads it; the next seed
+rewrites it per scope. The header and the rows are the same in both forms:
+
+```
+# crapkit-analysis=13 lizard=1.24.0
+# crapkit-keys=1
+path	long_name	crap
+calc/grade.py	classify( score , attempts , late , bonus )	66.0714
+calc/report.py	render( rows , wide , totals , header )	56.0000
+```
 
 Rows containing delimiters use the shared [portable record encoding](portable-records.md).
 Ordinary three-column rows retain their bytes.
@@ -327,6 +327,52 @@ crapkit: no trusted full run to work from - run `crapkit coverage` first (failed
 EXIT=1
 ```
 
+### Repairing one scope: `--scope`
+
+`seed` signs each scope with the stamp the run it read recorded for that scope, so the first
+seed after an upgrade rewrites a single-number file in the per-scope form. When verify names
+one scope whose rules moved, `ratchet seed --scope NAME` repairs that scope alone. It rewrites
+the marks whose paths the config places in NAME and NAME's `#scope` line, and leaves every
+other scope's line and marks byte for byte as they were. After `crapkit coverage` wrote run 9:
+
+```
+$ crapkit ratchet seed --scope web
+crapkit-ratchet.tsv: scope web: added 0, tightened 1 - 6 mark(s) vs run 9 (4f1c2a7b9d0)
+-> next: commit crapkit-ratchet.tsv, then run `crapkit verify`
+```
+
+A mark rises only on one move: the scope's coverage flips from `cc-only` or `no-lane` to a
+coverage reader. Its marks then take the run's values, and the line counts the rises:
+
+```
+$ crapkit ratchet seed --scope web
+crapkit-ratchet.tsv: scope web: added 0, tightened 0, raised 2 (first web/ui.ts render 12.0000 -> 18.5000) - 6 mark(s) vs run 9 (4f1c2a7b9d0)
+```
+
+Any other move (an analysis or reader number, lizard, a renamed scope, another coverage
+change) keeps "marks only fall": the seed leaves a mark the run scores higher where it was,
+and verify fails that function with exit 7. Accept that rise the way [Overrides and the audit
+trail](#overrides-and-the-audit-trail) says: `crapkit verify --override` grants no ratchet
+regression and names the escape, so raise the mark by hand to the value verify prints and
+commit it where a reviewer sees it. A seed that moves no stamp raises nothing either.
+
+`--scope` is seed's alone; prune, merge, move and report refuse it. seed refuses, with exit 3:
+a scope name the config does not declare (the refusal lists the configured scopes); a run
+that recorded no stamp per scope, or none for NAME (run `crapkit coverage` first); a run
+that measured NAME under other rules than this crapkit runs, since verify would refuse the
+line it signs (the refusal names a run this crapkit measured); and a marks file whose lizard
+version this crapkit does not run. The file records one lizard version for every scope and a
+scoped seed keeps it, so for a lizard move verify names the plain `crapkit ratchet seed`,
+which signs every scope, and `--scope` refuses and names that seed:
+
+```
+$ crapkit ratchet seed --scope web
+crapkit: ratchet seed --scope web refused: crapkit-ratchet.tsv records lizard 1.24.3 and this crapkit runs lizard 1.24.0; one lizard version signs every scope and a scoped seed keeps the file's, so verify would refuse the marks again; run `crapkit ratchet seed`, which signs every scope
+EXIT=3
+```
+
+`--scope web --baseline 7` seeds web from run 7.
+
 ### Seed and prune pick the run verify picks
 
 Since 0.4.5 both actions run `verify`'s own baseline rule, not a weaker one that agrees with
@@ -431,22 +477,43 @@ After the prune every mark names a function run 3 holds, and the seed writes
 
 ## The metric stamp
 
-Scores measured under different rules are not comparable. The file's first line records the
-analysis version and the lizard behind the numbers, so crapkit can refuse instead of
-comparing them silently.
+Scores measured under different rules are not comparable. The file's first lines record the
+rules behind the numbers: the lizard version, and for each scope the analysis number of each
+of its languages and its coverage mode (cc-only, no lane, or the reader number of each parser
+its lanes use). A file 0.8.x wrote records one analysis number for every language instead.
+Before any lane runs, verify places each mark in the scope the config gives its path and
+compares each scope that holds marks with what this crapkit runs. It refuses naming only the
+scopes whose rules moved, so a raise in one language's analysis or in one coverage reader
+leaves the marks of every scope that does not use it alone. A mark no scope claims counts
+toward no scope.
 
-Four cases:
-
-| Recorded stamp | Behavior |
+| What moved in a scope that holds marks | Behavior |
 |---|---|
-| Matches the running metric | Compare normally. |
-| Older than the running metric, or stamped by a newer lizard | **Refused**, exit 3: run `coverage`, then `ratchet prune`, then re-seed. |
-| Newer: a newer crapkit wrote the marks (a higher `crapkit-analysis`) | **Refused**, exit 3: upgrade this install. `ratchet seed` and `ratchet prune` refuse these marks too. |
-| Absent (a file written before stamping) | Warn, then apply the function-identity checks below. Anonymous JavaScript/TypeScript marks need reader proof. |
+| Nothing | Compare normally. A scope with no marks never refuses. |
+| `analysis`: one of its languages' numbers | **Refused**, exit 3: names the scope and the language, old number to new; run `coverage`, then `ratchet prune`, then `ratchet seed --scope NAME`. |
+| `reader`: the reader number of one of its lanes' parsers | **Refused**, exit 3, the same way, naming the parser. |
+| `lizard`: the lizard version | **Refused**, exit 3: every scope that holds marks is named. |
+| `coverage`: its mode, from cc-only or no lane to a parser, back, or to another set of parsers | **Refused**, exit 3: names the old mode and the new one. |
+| `unstamped`: the scope has no recorded stamp, which is how a renamed scope reads | **Refused**, exit 3: names the new name. The old name, gone from the config, refuses nothing. |
+| A language the scope added or dropped | Compare normally. Functions in an added language show as unmarked until the next seed. |
+| Newer: a newer crapkit wrote the marks (a higher number than this one runs) | **Refused**, exit 3: upgrade this install. `ratchet seed` and `ratchet prune` refuse these marks too. |
+
+A file 0.8.x wrote holds one number and no coverage mode. Each scope that holds marks reads
+that number for each of its languages, and its mode is inferred from its lanes now: a
+coveragepy or istanbul lane counts as measured by that reader, the only two 0.8.x read; a
+scope whose lanes all use another parser counts as cc-only, so it reads as the move to
+measured; a scope with no lane counts as cc-only. verify then warns once, on stderr, naming
+the scopes whose mode it inferred. There is nothing to do: the next seed records each scope's
+mode. A file with one number and no marks at all compares as one value, as the tighten that
+restamps it does. A file with no stamp at all (written before stamping) warns, then applies
+the function-identity checks below; anonymous JavaScript/TypeScript marks need reader proof.
+
+A repo with an `api` scope in Python and a `web` scope in TypeScript, after a release raises
+Python's analysis number:
 
 ```
 $ crapkit verify
-crapkit: ratchet marks were recorded under [crapkit-analysis=7 lizard=1.24.0] but this run measures [crapkit-analysis=8 lizard=1.24.0] - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed`
+crapkit: ratchet marks were recorded under [crapkit-stamp=2 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): api (python analysis 13 to 14) - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed --scope api`
 EXIT=3
 ```
 
@@ -485,7 +552,7 @@ Every write to the marks file sets the stamp by where its numbers came from:
 |---|---|
 | `ratchet seed` | The metric the run it read was measured under. The only write that replaces a recorded metric stamp. |
 | `ratchet prune`, `ratchet move`, the merge driver | The recorded stamp. None of them adds a number. A marks file prune creates holds no mark and takes the running metric. |
-| `verify`'s tighten, `verify --override` | The running metric. Marks another metric recorded are refused before the lanes run; a file written before stamping gains its stamp. |
+| `verify`'s tighten, `verify --override` | The running metric. Marks another metric recorded are refused before the lanes run; a file written before stamping gains its stamp. A file stamped per scope keeps its stamp lines. |
 | The pre-commit hook's override | The recorded stamp. A marks file it creates takes the running metric. |
 
 Seed and prune run their identity checks first. An upgrade that changes which functions a
@@ -527,7 +594,7 @@ request's own head, whose seed would sign the failed verify's findings as the ne
 
 ```
 $ crapkit verify --baseline 12
-crapkit: ratchet marks were recorded under [crapkit-analysis=9 lizard=1.24.0] but this run measures [crapkit-analysis=10 lizard=1.24.0] - CRAP scores are not comparable across metric versions; re-baseline from run 12 with `crapkit ratchet seed --baseline 12`
+crapkit: ratchet marks were recorded under [crapkit-analysis=9 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): src (python analysis 9 to 10) - CRAP scores are not comparable across metric versions; re-baseline from run 12 with `crapkit ratchet seed --scope src --baseline 12`
 EXIT=3
 ```
 
@@ -771,30 +838,79 @@ wins, because a mark can only fall and `prune` is re-runnable.
 Two branches that each created the marks file, such as two first seeds, meet in an add/add
 merge, and git hands the driver an empty base. The driver reads an empty or blank base as no
 common ancestor and merges the two files as a union, each mark both sides hold at the lower
-value. OURS and THEIRS must still share one metric stamp and one key format. Before 0.8.1
-the driver read that base as a legacy file and refused with
-`ratchet key identity versions differ`.
+value. OURS and THEIRS must still share one key format, and their stamps merge as below
+against a base that records none. Before 0.8.1 the driver read that base as a legacy file and
+refused with `ratchet key identity versions differ`.
 
 Per key means per twin. One branch tightening `__post_init__` and the other tightening
 `__post_init__#2` in the same file is not a conflict, because those are two keys; the driver
 needs no ordinal knowledge to get that right. The `#` sits in the name field, so a marks line
 never opens with the `#` that introduces the metric stamp.
 
-The driver refuses to merge across metric versions, and git falls back to a normal text
-conflict for you to resolve after re-seeding. When one side's stamp is newer, the refusal
-names that side and the metric to re-seed under, because a seed under the older release
-stamps its own older metric and the next merge refuses again:
+The stamps merge scope by scope, from the three files alone. Each side's `#scope` line is
+compared with BASE's, and the side that moved wins, as it does for a mark:
+
+| A scope's stamp on OURS and THEIRS | The merged file |
+|---|---|
+| Equal to BASE's on both sides | keeps it |
+| Moved on one side only | takes that side's line |
+| Moved the same way on both sides | keeps it |
+| Moved differently on both sides | **refused**, naming the scope |
+| On one side only, which added it | carries it |
+| Removed on one side, unchanged on the other | drops it |
+| Removed on one side, moved on the other | keeps the moved line |
+
+A renamed scope is one drop and one add. A scope the config no longer has refuses nothing in
+verify, and the next plain seed drops its line. The lizard version on the first line merges by
+the same rule, and when both sides moved it differently the refusal names every scope. A
+single-number side (`crapkit-analysis=N lizard=X.Y.Z`) stands for every scope at its one
+analysis number and records no coverage mode. A scope compares on that number alone, its
+lizard merges as the first line's does, and the result is per scope. Three single-number sides
+merge their one stamp by the same rule. An unstamped side merges only with an unstamped one.
+
+Without the config the driver cannot tell which scope a mark sits in. So when a scope's stamp
+came from one side and the other side changed any mark, it prints a line on stderr naming the
+scope and the seed to run if verify names it. The line never prints when the other side changed
+no mark.
+
+```
+$ git merge feature -m "merge feature"
+ratchet merge: 3 mark(s)
+ratchet merge: scope web's stamp came from OURS and THEIRS changed 2 mark(s); if verify names web, run crapkit ratchet seed --scope web
+Auto-merging crapkit-ratchet.tsv
+Merge made by the 'ort' strategy.
+```
+
+A mark the other side tightened under the old rules now sits under the new stamp. The per-key
+merge never loosens it, so when the new rules score that function higher, verify fails it at
+exit 7 and names it; it never passes in silence.
+
+When both sides moved one scope's stamp differently, the driver refuses at exit 3 and leaves
+OURS unchanged, and git falls back to a text conflict. The refusal names each scope, what each
+side recorded for it, and the fix:
+
+```
+$ git merge feature
+crapkit: ratchet merge refused: OURS and THEIRS moved a stamp differently - scope web: OURS records [lizard=1.24.0 analysis typescript=14; coverage istanbul=1] and THEIRS records [lizard=1.24.0 analysis typescript=15; coverage istanbul=1] - run `crapkit coverage` and `crapkit ratchet seed --scope web` on one branch, then merge again; OURS was left unchanged
+Auto-merging crapkit-ratchet.tsv
+CONFLICT (content): Merge conflict in crapkit-ratchet.tsv
+Automatic merge failed; fix conflicts and then commit the result.
+```
+
+Three single-number sides that each moved the stamp refuse the same way. When one side's stamp
+is newer, the refusal names that side and the metric to re-seed under, because a seed under the
+older release stamps its own older metric and the next merge refuses again:
 
 ```
 $ git merge main
-crapkit: ratchet merge refused: ours is [crapkit-analysis=11 lizard=1.24.0] and theirs is [crapkit-analysis=13 lizard=1.24.0] - marks from different metric versions cannot merge; theirs is newer, so with a crapkit that measures [crapkit-analysis=13 lizard=1.24.0], run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline the merged marks with `crapkit ratchet seed`
+crapkit: ratchet merge refused: OURS records [crapkit-analysis=11 lizard=1.24.0] and THEIRS records [crapkit-analysis=13 lizard=1.24.0], and each side moved the stamp away from BASE's; THEIRS is newer, so on this branch, with a crapkit that measures [crapkit-analysis=13 lizard=1.24.0], run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed`, then merge again; OURS was left unchanged
 ```
 
-When the stamps do not compare, as with an unstamped side, it asks you to re-seed one side:
+When the stamps do not compare, as with an unstamped side, it asks you to re-seed one branch:
 
 ```
 $ git merge legacy
-crapkit: ratchet merge refused: ours is [crapkit-analysis=8 lizard=1.24.0] and theirs is [unstamped] - marks from different metric versions cannot merge; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline one side with `crapkit ratchet seed`
+crapkit: ratchet merge refused: OURS records [crapkit-analysis=8 lizard=1.24.0] and THEIRS records [unstamped], and the two stamps do not compare; on one branch, run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed`, then merge again; OURS was left unchanged
 Auto-merging crapkit-ratchet.tsv
 CONFLICT (content): Merge conflict in crapkit-ratchet.tsv
 Automatic merge failed; fix conflicts and then commit the result.
@@ -803,7 +919,7 @@ Automatic merge failed; fix conflicts and then commit the result.
 The historical example joins stamps from different reader versions. Bring both
 branches through the [upgrade checks](upgrading.md#measure-before-changing-marks)
 and review function identity before restamping. The merge driver also refuses
-different key-format versions; matching metric stamps alone are not enough.
+different key-format versions; stamps that merge are not enough.
 
 `ratchet merge` runs with no `crapkit.toml` in sight, because git invokes it from a temp
 directory. It is the one ratchet subcommand that needs no config.

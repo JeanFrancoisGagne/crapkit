@@ -24,6 +24,8 @@ FORMAT_NAMES = frozenset({"coveragepy", "istanbul"})
 ALLOWED_READS = {
     ("lanes.py", "_run_owned_lane"): "provenance: the run records the parser the lane declared",
     ("packet.py", "lane_record"): "the brief packet echoes the lane as crapkit.toml declares it",
+    ("ratchet.py", "_coverage_mode"): "a run's scope stamp records each measuring lane's parser "
+                                      "with its reader number; READER_VERSIONS is keyed by parser",
     ("scaffold.py", "_lane_stanza"): "init writes the parser into the config it generates",
     ("scaffold.py", "_live_lanes"): "init leaves out the commented template of each parser a "
                                     "lane it writes already uses; _TEMPLATES is keyed by parser",
@@ -32,6 +34,8 @@ ALLOWED_READS = {
 # Each spelling of a format name outside coverage_format.py: none is compared.
 ALLOWED_NAMES = {
     ("config_contract.py", "<module>"): "the config enum a lane's parser is checked against",
+    ("ratchet.py", "<module>"): "SINGLE_NUMBER_PARSERS: the parsers 0.8.x read, each at the reader "
+                                "number a single-number marks file stands for",
     ("scaffold.py", "<module>"): "init's commented templates, one per parser",
     ("scaffold.py", "_pytest_lane"): "init writes parser = coveragepy for the lane it detects",
     ("scaffold.py", "_js_routed_lane"): "init writes parser = istanbul for the lane it detects",
