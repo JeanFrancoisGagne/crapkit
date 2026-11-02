@@ -6,6 +6,7 @@ question at different moments: does this change hold?"""
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -261,8 +262,9 @@ def _verify_store(root: Path, tsv_baseline: str | None) -> SnapshotStore:
     return SnapshotStore(db_path)
 
 
-def _guard_ratchet_stamp(saved, name: str, named: dict | None = None, pinned: bool = False) -> None:
-    """Refuse to weigh fresh scores against marks another metric produced.
+def _guard_ratchet_stamp(saved, cfg, named: dict | None = None, pinned: bool = False) -> None:
+    """Refuse to weigh fresh scores against marks another metric produced, in
+    the scopes whose rules moved.
 
     Runs before the lanes do: a metric bump that silently kept 40k old marks is
     what this exists to stop, and finding out after a 40-minute run is too late.
@@ -270,17 +272,55 @@ def _guard_ratchet_stamp(saved, name: str, named: dict | None = None, pinned: bo
     names, can be the run the refusal says to seed from, and `pinned` can say
     a failed verify holds a plain seed on an older run.
     """
-    from ..ratchet import coverage_then_seed, metric_version
+    from ..ratchet import coverage_then_seed
 
     if saved.blank:
         return
     if not saved.metric_stamp:
-        print(f"warning: {name} carries no metric stamp (written before stamping) - "
+        print(f"warning: {cfg.ratchet_file} carries no metric stamp (written before stamping) - "
               f"{coverage_then_seed()} to stamp it", file=sys.stderr)
         return
-    conflict = saved.stamp_conflict(metric_version())
-    if conflict:
-        raise ConfigError(_stamp_refusal(conflict, named, pinned))
+    _refuse_or_warn(verify_stamp_conflict(saved, cfg), cfg.ratchet_file, named, pinned)
+
+
+def _refuse_or_warn(conflict, name: str, named: dict | None, pinned: bool) -> None:
+    """Refuse when a marked scope moved; else warn once when a mode was inferred."""
+    if conflict is None:
+        return
+    if conflict.refuses:
+        raise ConfigError(_stamp_refusal(conflict, name, named, pinned))
+    if conflict.inferred:
+        print(_inferred_warning(conflict.inferred, name), file=sys.stderr)
+
+
+def verify_stamp_conflict(saved, cfg):
+    """How the marks differ from what a run on `cfg` measures, as verify weighs them.
+
+    Marks a scope's stamp can be read from are weighed scope by scope against
+    the running per-scope stamp. A single-number file that holds no mark, and a
+    stamp crapkit cannot read, compare as one value with the single number,
+    as the tighten that restamps the file does."""
+    from ..ratchet import ScopeStamps, SingleNumberStamp, metric_version, running_stamp
+
+    stamp = saved.metric_stamp
+    if isinstance(stamp, ScopeStamps) or (isinstance(stamp, SingleNumberStamp) and saved.entries):
+        return saved.stamp_conflict(running_stamp(cfg), marked_scopes(saved.entries, cfg))
+    return saved.stamp_conflict(metric_version())
+
+
+def marked_scopes(entries, cfg) -> frozenset[str]:
+    """The scopes the config places the marks' paths in, by the rule that
+    places a scored function. A mark no scope claims counts toward none."""
+    from ..universe import scope_matchers
+
+    matchers = scope_matchers(cfg.scopes)
+    return frozenset(filter(None, (owning_scope(entry.path, matchers) for entry in entries)))
+
+
+def _inferred_warning(scopes: tuple, name: str) -> str:
+    return (f"warning: {name} records one analysis number and no coverage mode, so verify read "
+            f"scope(s) {', '.join(scopes)} as measured by the coverage readers 0.8.x read for "
+            "their lanes; nothing to do: the next seed or passing verify records each scope's mode")
 
 
 # Why the stock remedy alone would loop on a store a failed verify pins.
@@ -324,7 +364,7 @@ def _warn_marks_stand_in(saved, committed, commit: str, name: str) -> None:
           f"marks of code that is gone with `{_self()} ratchet prune`", file=sys.stderr)
 
 
-def _stamp_refusal(conflict: str, named: dict | None, pinned: bool = False) -> str:
+def _stamp_refusal(conflict, name: str, named: dict | None, pinned: bool = False) -> str:
     """The stamp refusal, with what it takes to clear it on this store.
 
     The stock remedy's `ratchet seed` reads the run verify would pick. A failed
@@ -336,29 +376,28 @@ def _stamp_refusal(conflict: str, named: dict | None, pinned: bool = False) -> s
     seed remedy at all: an upgrade clears them, and a seed would restamp them
     backwards.
     """
-    from ..ratchet import coverage_then_seed
-
-    stock = coverage_then_seed()
-    if not conflict.endswith(stock):
-        return conflict
     if named is not None:
-        return conflict.removesuffix(stock) + _named_seed(named)
-    return conflict + (_PINNED_SEED if pinned else "")
+        return conflict.refusal(name, _named_seed(named, conflict))
+    pinned_line = _PINNED_SEED if pinned and not conflict.newer else ""
+    return conflict.refusal(name) + pinned_line
 
 
-def _named_seed(named: dict) -> str:
-    """The seed that re-baselines the marks from the run verify was handed.
+def _named_seed(named: dict, conflict) -> str:
+    """The seed that re-baselines the moved scopes from the run verify was handed.
 
-    Seed stamps the metric of the run it reads, so a run another metric measured
-    needs a coverage run first, and that run is the one to name.
+    Seed stamps the metric of the run it reads, so a run whose stamp still
+    differs from the running one in a moved scope needs a coverage run first,
+    and that run is the one to name.
     """
-    from ..ratchet import metric_version, run_stamp
+    from ..ratchet import ScopeStamps, run_metric_version, run_stamp, stamp_conflict
 
     run_id = named["id"]
-    if run_stamp(named["tool_versions"]) == metric_version():
-        return f"re-baseline from run {run_id} with `{_self()} ratchet seed --baseline {run_id}`"
+    read = run_stamp if isinstance(conflict.running, ScopeStamps) else run_metric_version
+    behind = stamp_conflict(read(named["tool_versions"]), conflict.running, conflict.scopes)
+    if not (behind and behind.refuses):
+        return f"re-baseline from run {run_id} with {conflict.seeds(f' --baseline {run_id}')}"
     return (f"run {run_id} was measured under another metric too, so run `{_self()} coverage`, "
-            f"then re-baseline from the run it writes with `{_self()} ratchet seed --baseline ID`")
+            f"then re-baseline from the run it writes with {conflict.seeds(' --baseline ID')}")
 
 
 def _require_override_reason(reason: str | None) -> None:
@@ -815,8 +854,10 @@ def _receipt(tool_versions: dict, saved, judged: _JudgedMarks,
     the commit that held them and their digest), and the tighten's counts, null
     when this run's tighten wrote nothing (a failed run, --no-tighten, nothing
     to move). An override's grant is its own write and is an `overridden`
-    findings item, not counted here."""
-    return {"tool_versions": tool_versions, "ratchet_sha256": saved.sha256,
+    findings item, not counted here. The run's store-only stamp keys stay out:
+    the payload prints the three versions it declares."""
+    printed = {key: tool_versions[key] for key in ("analysis_version", "crapkit", "lizard")}
+    return {"tool_versions": printed, "ratchet_sha256": saved.sha256,
             "ratchet_source": "committed" if judged.commit else "tree",
             "ratchet_source_commit": judged.commit,
             "ratchet_source_sha256": judged.marks.sha256,
@@ -913,17 +954,19 @@ def _refuse_lane_less_verify(cfg) -> None:
                           "declares coverage_optional = true instead")
 
 
-def _claimed_names(root: Path, cfg, dirty: set[str]) -> tuple:
+def _claimed_names(root: Path, cfg, dirty: set[str], git=None) -> tuple:
     """The gate's unreadable-name findings: each tracked file a scope takes
     whose name git gives in bytes that are not UTF-8, handed to the gate whole
     with its `dirty` flag. The gate refuses such a name before it judges
-    anything, so verify stops on them before any lane runs (`_stopped`)."""
+    anything, so verify stops on them before any lane runs (`_stopped`).
+    The tracked files come from `git`, the command's GitFacts, which the
+    inventory reads them from again."""
     from ..gate import WHOLE, ChangedFile, UnreadableName, judge
-    from ..gitio import ls_files
+    from ..gitio import GitFacts
     from ..keys import MarkIndex
     from ..universe import claimed_unreadable
 
-    claimed = claimed_unreadable(ls_files(root), cfg)
+    claimed = claimed_unreadable(list((git or GitFacts(root)).tracked_files()), cfg)
     if not claimed:
         return ()
     return judge([ChangedFile(path, WHOLE, UnreadableName(path, scope, path in dirty))
@@ -1009,9 +1052,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
     untracked = _untracked_in_scope(root, cfg)
     baseline, basis = _verify_basis(root, store, args, git)
     judged = _judged_marks(root, saved, baseline, cfg.ratchet_file)
-    _guard_ratchet_stamp(judged.marks, cfg.ratchet_file, *_seed_hint(store, args, baseline, git))
+    _guard_ratchet_stamp(judged.marks, cfg, *_seed_hint(store, args, baseline, git))
     _emit_baseline(root, store, baseline, args.emit_baseline)
-    claimed = _claimed_names(root, cfg, dirty)
+    claimed = _claimed_names(root, cfg, dirty, git)
     if claimed:
         return _stopped(args, root, cfg, claimed, _Stop(baseline, git.head_commit(), saved, judged, untracked))
 
@@ -1299,8 +1342,12 @@ def _print_clear_the_reason() -> None:
 
 def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) -> None:
     """The audited hook override: alert line, ratchet debt (staged into the
-    pending commit), and a snapshot record — all three or nothing."""
-    from ..gitio import head_commit, stage_path
+    pending commit), and a snapshot record — all three or nothing. A function
+    the marks file already holds keeps its mark's value: a mark only falls.
+    A store that cannot take the audit stops the grant before the alert."""
+    from contextlib import suppress
+
+    from ..gitio import head_commit
     from ..override import record_override
     from ..ratchet import metric_version
     from ..ratchetfile import RatchetFile
@@ -1309,22 +1356,79 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
 
     _require_override_alert(reason, cfg)
     db_path = root / ".crapkit" / "crap.sqlite"
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    store = SnapshotStore(db_path)
-    saved = RatchetFile.read(root / cfg.ratchet_file)
-    key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, records, store)
-    run_id = store.write_run(commit=head_commit(root), tool_versions={}, rows=[],
-                             lanes={"_hook_override": {"staged": True}}, kind="hook")
-    # Each mark is the high end of the CRAP bound the gate judged the function on.
-    gate = [GateViolation(v.path, v.long_name, v.start, v.ccn, 0.0, v.high, "decompose", False, v.key_name)
-            for v in violations]
-    record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
-                    alert_command=cfg.alert_command, violations=gate, reason=reason,
-                    raise_marks=False, key_version=key_version, identity_rows=records,
-                    ratchet_input=saved, metric=metric_version())
-    stage_path(root, cfg.ratchet_file)  # the debt must be IN the commit, not dangling
+    try:
+        # A root that takes no .crapkit folder leaves SQLite to refuse the
+        # store's open (CANTOPEN), so it reads as a read-only store too.
+        with suppress(PermissionError):
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+        store = SnapshotStore(db_path)
+        saved = RatchetFile.read(root / cfg.ratchet_file)
+        key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, records, store)
+        run_id = store.write_run(commit=head_commit(root), tool_versions={}, rows=[],
+                                 lanes={"_hook_override": {"staged": True}}, kind="hook")
+        # Each mark is the high end of the CRAP bound the gate judged the function on.
+        gate = [GateViolation(v.path, v.long_name, v.start, v.ccn, 0.0, v.high, "decompose", False, v.key_name)
+                for v in violations]
+        record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
+                        alert_command=cfg.alert_command, violations=gate, reason=reason,
+                        raise_marks=False, key_version=key_version, identity_rows=records,
+                        ratchet_input=saved, metric=metric_version())
+    except sqlite3.DatabaseError as exc:
+        # The store opens and takes the hook run before the alert fires, so a
+        # store a read-only tree holds, or one cut short, stops the grant before
+        # any of its three parts. The module's own misuse errors carry no SQLite
+        # code and pass through.
+        fault = _STORE_FAULTS.get(getattr(exc, "sqlite_errorcode", 0) & 0xFF)
+        if fault is None:
+            raise
+        raise ToolError(_STORE_FAULT.format(store=db_path.relative_to(root).as_posix(), cause=exc,
+                                            state=fault[0], fix=fault[1])) from exc
+    _stage_if_written(root, cfg.ratchet_file, saved)
     print(f"crapkit: override granted with full audit ({reason}).")
+    _print_kept_marks(saved, gate)
     _print_clear_the_reason()
+
+
+# SQLite's primary result codes for a store the hook grant cannot write, and
+# for one whose bytes hold no whole database: the state each names, and its fix.
+_STORE_FAULTS = {
+    **dict.fromkeys((sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM, sqlite3.SQLITE_CANTOPEN),
+                    ("read only", "make the store and its folder writable")),
+    **dict.fromkeys((sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB),
+                    ("damaged", "restore it from a backup, or move it aside so the next run starts a new one")),
+}
+_STORE_FAULT = ("the store {store} is {state} ({cause}): the override records its audit there, "
+                "so nothing was granted; {fix}, then commit again")
+
+
+def _stage_if_written(root: Path, rel: str, saved) -> None:
+    """Whatever the grant wrote goes IN the commit, not dangling beside it. A
+    grant that only kept marks leaves the file's bytes alone, and staging it
+    then would carry any unstaged edit of the marks into the commit."""
+    from ..gitio import stage_path
+    from ..ratchetfile import RatchetFile
+
+    if RatchetFile.read(root / rel).sha256 != saved.sha256:
+        stage_path(root, rel)
+
+
+def _print_kept_marks(saved, violations) -> None:
+    """One line naming each mark the grant kept at its recorded value, under
+    the key it sits at (`#2` for a second twin). The next `verify` reports
+    each one's rise as a ratchet regression, which no override grants."""
+    from ..keys import MarkIndex, stated_key
+
+    index = MarkIndex(saved.entries)
+    kept = [f"{path} {name} {index.mark((path, name)):.4f}"
+            for path, name in map(stated_key, violations) if (path, name) in index]
+    if kept:
+        print(f"crapkit: {_kept_count(len(kept))} (a mark only falls): {'; '.join(kept)}")
+
+
+def _kept_count(count: int) -> str:
+    if count == 1:
+        return "1 ratchet mark kept as it was"
+    return f"{count} ratchet marks kept as they were"
 
 
 def _warn_unscoped_staged(unscoped: list) -> None:
@@ -1564,10 +1668,10 @@ def _hook_gate(root: Path, shown: str, base: str | None) -> int:
 def _hook_exit(root: Path, cfg, gate, shown: str = "") -> int:
     """The staged rows judged and mapped to the hook's exit: a claimed name
     exits 3 before anything else, an unread file exits 6 before any grant, a
-    marked function whose ccn alone passed its mark exits 6 before any grant,
-    a function over its ceiling no mark covers exits 6 unless granted, a
-    straddling marked function whose ccn rose passes on the warn block, and
-    every other marked breach passes with the count line.
+    function over its ceiling no mark covers and a marked function whose ccn
+    alone passed its mark exit 6 unless granted, a straddling marked function
+    whose ccn rose passes on the warn block, and every other marked breach
+    passes with the count line.
 
     Every line the gate says beside its verdict prints before `judge` runs:
     judging reads the marks file on a breach, and an unreadable one exits 3
@@ -1631,9 +1735,7 @@ def _judge_staged(root: Path, cfg, gate, result, unread: dict, shown: str = "") 
         # commit whatever the grant signed.
         print(f"crapkit: {refusal}")
         return 6
-    if refused.rises:
-        return _refuse_rises(refused.violations, gate.whole)
-    return _grant_or_refuse(root, cfg, refused.violations, gate.records, gate.whole)
+    return _grant_or_refuse(root, cfg, refused, gate.records, gate.whole)
 
 
 def _print_refused(root: Path, cfg, gate, refused: _Refused, shown: str) -> None:
@@ -1682,9 +1784,8 @@ def _warn_unproven_rises(rises, shown: str, judged: str) -> None:
 
 
 def _refuse_rises(violations: list, whole: bool) -> int:
-    """A marked rise refuses the commit before any grant, with the fix for
-    each block printed: CRAPKIT_OVERRIDE_REASON signs for a breach no mark
-    covers, and a mark only falls."""
+    """A marked rise with no grant refuses the commit, with the fix for each
+    block printed: a mark only falls, so the fix for a rise is in the code."""
     if violations:
         _refuse_breaches(whole)
     print(_RISE_FIX)
@@ -1721,16 +1822,21 @@ def _refuse_tracked() -> int:
     return 6
 
 
-def _grant_or_refuse(root: Path, cfg, violations: list, records, whole: bool = False) -> int:
+def _grant_or_refuse(root: Path, cfg, refused: _Refused, records, whole: bool = False) -> int:
     """CRAPKIT_OVERRIDE_REASON is not a bypass: it routes through the full
-    three-record audit and the gate holds unless all three land. Outside a
-    commit nothing is granted: the breach is already committed."""
+    three-record audit and the gate holds unless all three land. A marked
+    rise joins the grant, which keeps its mark (`raise_marks=False`), so the
+    next `verify` still reports the rise. Outside a commit nothing is
+    granted: the breach is already committed."""
+    violations = refused.violations + list(map(_violation, refused.rises))
     if not violations:
         return 0
     reason = _env_override_reason()
     if reason and not whole:
         _grant_env_override(root, cfg, violations, reason, records)
         return 0
+    if refused.rises:
+        return _refuse_rises(refused.violations, whole)
     return _refuse_breaches(whole)
 
 
