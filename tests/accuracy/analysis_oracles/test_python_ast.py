@@ -161,8 +161,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # run recorded its scopes' stamps (metric-stamp-03), and the seventh sync met
 # at 4,030. It reached 4,034 on the lane once a long placeholder list ran in
 # batches under cmd.exe's line limit (m6-step-coverage-13), and the landing
-# met at 4,038.
-SRC_DEFS = 4038
+# met at 4,038. On 090/integration verify's per-scope stamp check
+# (metric-stamp-05) added 25 and seed's per-scope stamps and `--scope`
+# (metric-stamp-06) added 23, and the eighth sync met at 4,086.
+SRC_DEFS = 4086
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
