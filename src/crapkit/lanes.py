@@ -944,21 +944,39 @@ def retest_lane(root: Path, lane: Lane, tests: set[str]) -> set[str]:
 
 
 def _retest_owned(root: Path, lane: Lane, tests: set[str], owner) -> set[str]:
-    """Run the lane's retest_command on just these ids; return the ones that
-    PASS the rerun (the flakes). Any doubt — no artifact, a crash, a timeout —
-    keeps everything failed."""
+    """Run the lane's retest_command on just these ids, one batch at a time
+    (procs.prepare_batches), and return the ones that PASS the rerun (the
+    flakes). Each batch runs under the lane's deadline and is judged on its own
+    report: no artifact, a crash or a timeout keeps that batch's ids failed."""
     from .logs import command_log
+    from .procs import prepare_batches
 
-    command, additions = _retest_template(lane.retest_command, tests)
-    kwargs = launch_spec(root, lane).popen_kwargs(additions)
-    log_path = _lane_log_path(root, lane)
+    spec = launch_spec(root, lane)
+    batches = prepare_batches(lane.retest_command, "tests", sorted(tests), cwd=spec.cwd, env=spec.child_env(),
+                              render=_retest_template)
+    passes: set[str] = set()
     with owned(root, retest_owner(lane), (lane.results_artifact,)) as outputs:
-        with command_log(log_path, max_bytes=lane.log_max_bytes, append=True) as fh:
-            fh.write(f"\n--- flake retest ---\n$ {command}\n")
-            fh.flush()
-            code = _retest_exit(command, lane, fh, owner, kwargs)
-        passes = _retested_passes(root, lane) if outputs.written(lane.results_artifact) else set()
-    return tests & passes if code in (0, 1) else set()
+        with command_log(_lane_log_path(root, lane), max_bytes=lane.log_max_bytes, append=True) as fh:
+            for number, batch in enumerate(batches, 1):
+                # The template, not the render: on Windows the render holds
+                # %CRAPKIT_LITERAL_n%, which says nothing about the ids it carries.
+                fh.write(f"\n--- flake retest, batch {number} of {len(batches)}: "
+                         f"{len(batch.values)} ids ---\n$ {lane.retest_command}\n")
+                passes |= _batch_passes(root, lane, batch, fh, owner, outputs)
+    return passes
+
+
+def _batch_passes(root: Path, lane: Lane, batch, fh, owner, outputs) -> set[str]:
+    """The ids of one retest batch that its own report says passed. The
+    report an earlier batch wrote is cleared first, so a batch that writes
+    none reads none."""
+    outputs.clear()
+    fh.flush()
+    kwargs = launch_spec(root, lane).popen_kwargs(batch.environment)
+    code = _retest_exit(batch.command, lane, fh, owner, kwargs)
+    if code not in (0, 1) or not outputs.written(lane.results_artifact):
+        return set()
+    return set(batch.values) & _retested_passes(root, lane)
 
 
 def _retest_exit(command: str, lane: Lane, fh, owner, kwargs: dict) -> int | None:

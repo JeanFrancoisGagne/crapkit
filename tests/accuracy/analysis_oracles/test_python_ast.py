@@ -157,8 +157,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # its sixth sync with 090/integration met at 3,986.
 # It reached 3,926 on the lane once the step-coverage command and the container
 # rule's move into lane_command (m6-step-coverage-05) added 40, and the landing
-# met at 4,026.
-SRC_DEFS = 4026
+# met at 4,026. It reached 4,034 once a long placeholder list ran in batches
+# under cmd.exe's line limit (m6-step-coverage-13).
+SRC_DEFS = 4034
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

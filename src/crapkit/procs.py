@@ -20,14 +20,15 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import IO
+from collections.abc import Mapping
+from typing import IO, NamedTuple
 
 from ._process_owner import CommandCancelled, close_input, helper_flags, kill_process_tree, own_processes
 from .errors import ToolError
 from .repotext import lenient
 
-__all__ = ["CommandCancelled", "NoProgress", "own_processes", "prepare_template",
-           "run_bounded", "run_owned"]
+__all__ = ["Batch", "CommandCancelled", "NoProgress", "own_processes", "prepare_batches",
+           "prepare_template", "run_bounded", "run_owned"]
 
 # How often the progress watch looks at the stream. Small enough that the kill
 # lands close to the deadline, large enough that watching a two-hour suite costs
@@ -56,12 +57,16 @@ def prepare_template(template: str, values: dict[str, list[str]]) -> tuple[str, 
         variable = f"CRAPKIT_LITERAL_{index}"
         replacements[name] = _literal_arguments(arguments, variable, environment, delayed)
     if delayed:
-        environment["CRAPKIT_LITERAL_BANG"] = "!"
-        template = template.replace("!", "!CRAPKIT_LITERAL_BANG!")
+        environment[_BANG] = "!"
+        template = template.replace("!", f"!{_BANG}!")
     template = _replace_placeholders(template, replacements)
     if delayed:
         template = f'cmd /D /V:ON /S /C "{template}"'
     return template, environment
+
+
+# Only the delayed-expansion render defines this variable: a static `!` reads as it.
+_BANG = "CRAPKIT_LITERAL_BANG"
 
 
 def _has_newlines(values: dict[str, list[str]]) -> bool:
@@ -100,6 +105,100 @@ def _replace_placeholders(template: str, replacements: dict[str, str]) -> str:
     names = "|".join(re.escape(name) for name in replacements)
     pattern = re.compile(r"(?P<quote>['\"]?)\{(?P<name>" + names + r")\}(?P=quote)")
     return pattern.sub(lambda match: replacements[match["name"]], template)
+
+
+# cmd.exe holds a line to 8,191 characters once each %VAR% is expanded, carets
+# included. Past it, cmd drops the variable's text and runs the command without
+# it, exit 0: the list vanishes and nothing says so.
+CMD_LINE = 8191
+
+
+class Batch(NamedTuple):
+    """One run of a batched template: the values it carries and its render."""
+    values: list[str]
+    command: str
+    environment: dict[str, str]
+
+
+def prepare_batches(template: str, name: str, values: list[str], *, cwd: str | os.PathLike[str],
+                    env: Mapping[str, str], render=None) -> list[Batch]:
+    """Render `values` into `template` once per batch cmd.exe can hold.
+
+    Off Windows every value goes in one batch, rendered as prepare_template
+    renders it. On Windows each batch's line stays under CMD_LINE once cmd.exe,
+    started in `cwd` with `env` plus the render's additions, expands it.
+    `render(template, values)` returns the command and its additions, by default
+    `{name}` alone through prepare_template. A value too long to run even alone
+    raises ToolError naming `{name}` and its length.
+    """
+    render = render or (lambda text, chunk: prepare_template(text, {name: chunk}))
+    whole, names = render(template, values), _cmd_names(cwd, env)
+    if os.name != "nt" or _fits(whole, names):
+        return [Batch(values, *whole)]
+    batches, start = [], 0
+    while start < len(values):
+        batches.append(_first_batch(values[start:], lambda chunk: render(template, chunk), name, names))
+        start += len(batches[-1].values)
+    return batches
+
+
+def _first_batch(values: list[str], render, name: str, names: dict[str, str]) -> Batch:
+    """The longest run of leading values whose render cmd.exe holds."""
+    def fits(stop: int) -> bool:
+        return _fits(render(values[:stop]), names)
+
+    if not fits(1):
+        raise ToolError(f"one {{{name}}} value is {len(values[0]):,} characters, and with it alone "
+                        f"the command expands past cmd.exe's {CMD_LINE:,}-character line, so "
+                        f"Windows cannot run it: {values[0][:80]}")
+    stop = _longest(fits, len(values))
+    return Batch(values[:stop], *render(values[:stop]))
+
+
+def _longest(fits, limit: int) -> int:
+    """The largest stop in 1..limit that fits, given that 1 fits and that a
+    longer run never fits where a shorter one does not. Galloping keeps each
+    probe within twice the batch, so a long list costs no whole-list render."""
+    good, step = 1, 1
+    while good + step <= limit and fits(good + step):
+        good, step = good + step, step * 2
+    bad = min(good + step, limit + 1)
+    while bad - good > 1:
+        middle = (good + bad) // 2
+        good, bad = (middle, bad) if fits(middle) else (good, middle)
+    return good
+
+
+def _cmd_names(cwd: str | os.PathLike[str], env: Mapping[str, str]) -> dict[str, str]:
+    """The variables cmd.exe expands, keyed in upper case since it matches names
+    in any case. %CD% is `cwd` unless `env` defines CD. Other dynamic names
+    (%DATE%, %TIME%, %RANDOM%) count at their written length."""
+    return {"CD": str(cwd), **{key.upper(): value for key, value in env.items()}}
+
+
+def _fits(rendered: tuple[str, dict[str, str]], names: dict[str, str]) -> bool:
+    """Whether the line stays under CMD_LINE once cmd.exe expands each variable
+    in it, the render's additions over `names`: %NAME%, or !NAME! when the
+    render turned delayed expansion on."""
+    command, additions = rendered
+    names = {**names, **{key.upper(): value for key, value in additions.items()}}
+    return len(_expand(command, names, "!" if _BANG in additions else "%")) < CMD_LINE
+
+
+def _expand(command: str, names: dict[str, str], marker: str) -> str:
+    """`command` once each name between two markers that `names` defines becomes
+    its value. As cmd.exe reads a command line, an undefined name stays as
+    written and the scan resumes at its closing marker."""
+    parts, start = [], 0
+    while (opening := command.find(marker, start)) >= 0 and (closing := command.find(marker, opening + 1)) >= 0:
+        value = names.get(command[opening + 1:closing].upper())
+        if value is None:
+            parts.append(command[start:closing])
+            start = closing
+        else:
+            parts.append(command[start:opening] + value)
+            start = closing + 1
+    return "".join(parts) + command[start:]
 
 
 class NoProgress(Exception):

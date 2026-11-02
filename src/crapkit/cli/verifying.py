@@ -1177,7 +1177,7 @@ def _more_skips_line(name: str, base_n: int | None, fresh_n: int | None) -> str 
 
 def cmd_test_scoped(args: argparse.Namespace) -> int:
     import os
-    from ..procs import own_processes, prepare_template, run_owned
+    from ..procs import own_processes, prepare_batches, run_owned
 
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
@@ -1188,11 +1188,13 @@ def cmd_test_scoped(args: argparse.Namespace) -> int:
 
     with own_processes(()) as owner:
         for scope, files in sorted(by_scope.items()):
-            command, additions = prepare_template(templates[scope], {'files': files})
-            proc = run_owned(command, cwd=root, env={**os.environ, **additions}, owner=owner)
-            if proc.returncode != 0:
-                print(f"crapkit: scoped tests for {scope!r} failed (runner exit {proc.returncode})", file=sys.stderr)
-                return 1  # the runner's own code would collide with crapkit's 3/5/6/7/8
+            # Windows splits a long list under cmd.exe's line; the first batch that fails ends the run.
+            for batch in prepare_batches(templates[scope], "files", files, cwd=root, env=os.environ):
+                proc = run_owned(batch.command, cwd=root, env={**os.environ, **batch.environment}, owner=owner)
+                if proc.returncode != 0:
+                    print(f"crapkit: scoped tests for {scope!r} failed (runner exit {proc.returncode})",
+                          file=sys.stderr)
+                    return 1  # the runner's own code would collide with crapkit's 3/5/6/7/8
     return 0
 
 
