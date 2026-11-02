@@ -152,8 +152,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 090/metric-stamp, and the landing met at 3,959. 090/integration reached 3,943
 # once the marks history read one patch stream (mission-3-11), and the sync met
 # at 3,965. 090/integration at 3,969 and 090/m5-comment-fixture at 3,956 met at
-# 3,988.
-SRC_DEFS = 3988
+# 3,988. On 090/integration verify's per-scope stamp check (metric-stamp-05)
+# added 25 and seed's per-scope stamps and `--scope` (metric-stamp-06) added 23,
+# for 4,017, and its sync into 090/m5-comment-fixture at 3,988 met at 4,036.
+SRC_DEFS = 4036
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
