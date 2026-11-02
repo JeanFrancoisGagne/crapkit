@@ -30,6 +30,7 @@ from typing import NamedTuple
 
 from .invocation import interpreter_word
 from .repopath import declared
+from .toolchain import runner_word, step_runner
 
 _WINDOWS = os.name == "nt"
 
@@ -649,12 +650,14 @@ def first_word(command: str) -> str:
 
 
 def pytest_step(command: str, cmd: bool | None = None) -> list[str]:
-    """The one command on the line that runs pytest, or nothing when none does.
+    r"""The one command on the line that runs pytest, or nothing when none does.
     A lane chains steps (`coverage run -m pytest --cov=pylib && coverage json`),
     and only the step holding pytest says anything about pytest-cov. A `bash -c`
-    payload is read down to the step inside it that runs pytest."""
+    payload is read down to the step inside it that runs pytest. A token runs
+    pytest when the toolchain table reads it as pytest's spelling, so
+    `.venv\Scripts\pytest.exe` does and `run-mypytest` does not."""
     for step in command_steps(command, cmd).steps:
-        if any(token.endswith("pytest") for token in step.words):
+        if any(runner_word(token, step.cmd) == "pytest" for token in step.words):
             return list(step.words)
     return []
 
@@ -742,15 +745,19 @@ def lint(lane, root: str | os.PathLike | None, cmd: bool | None = None) -> tuple
 
 
 def _step_lint(lane, step: Step, root: str | os.PathLike | None) -> list[LaneLint]:
-    """The findings in one step: a vitest file filter beside --coverage, or a
-    pytest positional narrowing a full-suite lane. Subset coverage under a suite
-    with cross-file pollution is run-order-dependent, so a full-suite lane
-    refuses positional narrowing; a scoped suite opts out with full_suite =
-    false, an explicit and reviewable decision."""
-    if lane.parser == "istanbul":
-        return _istanbul_filters(lane.name, list(step.words))
-    if lane.parser == "coveragepy" and lane.full_suite:
-        return _pytest_narrowing(lane.name, step, _lane_dir(root, lane.cwd))
+    """The findings in one step, judged by the runner its own words spell
+    (toolchain.step_runner), whatever the lane's parser: a vitest file filter
+    beside --coverage, or a pytest positional narrowing a full-suite lane. A
+    wrapped command (`npm test`, `make cov`) names no runner and gets neither.
+    Subset coverage under a suite with cross-file pollution is run-order-
+    dependent; a scoped suite opts out with full_suite = false."""
+    spelled = step_runner(step.words, step.cmd)
+    if spelled is None:
+        return []
+    if spelled.name == "vitest":
+        return _vitest_filters(lane.name, list(step.words), spelled.word)
+    if spelled.name == "pytest" and lane.full_suite:
+        return _pytest_narrowing(lane.name, step, spelled.word, _lane_dir(root, lane.cwd))
     return []
 
 
@@ -784,9 +791,10 @@ _PYTEST_VALUE_FLAGS = frozenset({
 })
 
 
-def _pytest_narrowing(name: str, step: Step, lane_dir: Path | None = None) -> list[LaneLint]:
-    """One command's argv. A segment that runs no pytest has nothing to narrow,
-    and a positional equal to a configured testpaths entry narrows nothing.
+def _pytest_narrowing(name: str, step: Step, word: str,
+                      lane_dir: Path | None = None) -> list[LaneLint]:
+    """One step that spells pytest, `word` the token that spells it. A
+    positional equal to a configured testpaths entry narrows nothing.
 
     Two exits, not one. A scoped suite opts out with `full_suite = false`. A
     suite that cannot collect all its testpaths in one process has no full-suite
@@ -794,7 +802,7 @@ def _pytest_narrowing(name: str, step: Step, lane_dir: Path | None = None) -> li
     leaves its other testpaths unmeasured with nothing saying so, which is why
     the message names the multi-lane pattern rather than only the flag.
     """
-    positionals = _narrowing_arguments(_tokens_after_pytest(list(step.words)))
+    positionals = _narrowing_arguments(_after_runner(list(step.words), word))
     return [LaneLint(name, "fail",
                      f"lane {name!r}: positional argument '{tok}' narrows a full-suite coverage run; "
                      f"drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), "
@@ -837,13 +845,11 @@ def _flag_value_positions(tokens: list[str]) -> set[int]:
             if tok.startswith("-") and _consumes_next(tok, tokens[i + 1])}
 
 
-def _tokens_after_pytest(tokens: list[str]) -> list[str]:
-    """What pytest itself parses: everything past the `pytest` token, or nothing
-    when the word only appears inside another token (`tox -e pytest-lane`)."""
-    for i, tok in enumerate(tokens):
-        if tok.endswith("pytest"):
-            return tokens[i + 1:]
-    return []
+def _after_runner(tokens: list[str], word: str) -> list[str]:
+    """What the runner itself parses: every token past the word that spells it
+    (toolchain.step_runner's), so a script path or a wrapper in front of the
+    runner is never read as the runner's argument."""
+    return tokens[tokens.index(word) + 1:]
 
 
 def _narrowing_arguments(tokens: list[str]) -> list[str]:
@@ -885,9 +891,9 @@ def _outside_testpaths(positionals: list[str], lane_dir: Path | None) -> list[st
     return [tok for tok in positionals if _as_testpath(tok, lane_dir) not in declared]
 
 
-# Only what a vitest command line can carry: this tuple guards istanbul lane
-# commands against a positional file filter, and no .swift or .go path appears
-# in one.
+# Only what a vitest command line can carry: this tuple guards a step that
+# spells vitest against a positional file filter, and no .swift or .go path
+# appears in one.
 _SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".py")
 
 # vitest options that read the NEXT token as their value. A source path after one
@@ -905,27 +911,31 @@ _VITEST_VALUE_FLAGS = frozenset({
 })
 
 
-def _istanbul_filters(name: str, tokens: list[str]) -> list[LaneLint]:
-    """One command's argv. The measured vitest trap: any file filter passed
-    beside --coverage silently narrows the coverage include set. A segment that
-    asks for no coverage narrows none."""
+def _vitest_filters(name: str, tokens: list[str], word: str) -> list[LaneLint]:
+    """One step that spells vitest, `word` the token that spells it. The
+    measured vitest trap: any file filter passed beside --coverage silently
+    narrows the coverage include set. A step that asks for no coverage narrows
+    none."""
     if not _asks_for_coverage(tokens):
         return []
+    arguments = _vitest_arguments(tokens, word)
     return [LaneLint(name, "fail",
-                     f"lane {name!r}: file filter '{tokens[i]}' combined with --coverage silently narrows "
+                     f"lane {name!r}: file filter '{tok}' combined with --coverage silently narrows "
                      f"the coverage include set; drop the filter or use a dedicated config")
-            for i in range(_first_filter_position(tokens), len(tokens))
-            if _is_file_filter(tokens[i], tokens[i - 1])]
+            for preceding, tok in zip(["", *arguments], arguments)
+            if _is_file_filter(tok, preceding)]
 
 
 def _asks_for_coverage(tokens: list[str]) -> bool:
     return any(t == "--coverage" or t.startswith("--coverage") for t in tokens)
 
 
-def _first_filter_position(tokens: list[str]) -> int:
-    # Only tokens after the test runner's `run` subcommand can be positional file
-    # filters; the runner script path itself (node scripts/run-vitest.mjs ...) is not.
-    return tokens.index("run") + 1 if "run" in tokens else 0
+def _vitest_arguments(tokens: list[str], word: str) -> list[str]:
+    """What vitest reads as its own arguments: the tokens past the word that
+    spells it (`vitest`, or the script that spells it under the script-stem
+    rule), and past a `run` subcommand right behind that word."""
+    after = _after_runner(tokens, word)
+    return after[1:] if after[:1] == ["run"] else after
 
 
 def _is_file_filter(tok: str, preceding: str) -> bool:

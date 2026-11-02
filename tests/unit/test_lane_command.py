@@ -356,7 +356,11 @@ LINT_TABLE = [
      [_filters("src/a.ts")]),
     ("istanbul", True, "node scripts/run-vitest.mjs run --coverage src/a.test.ts", SH, None,
      [_filters("src/a.test.ts")]),
-    ("istanbul", True, "pytest tests/unit --cov=app", SH, None, []),
+    # The runner a step spells decides, never the lane's parser.
+    ("istanbul", True, "pytest tests/unit --cov=app", SH, None, [_narrows("tests/unit")]),
+    ("coveragepy", False, "npx vitest run --coverage src/a.test.ts", SH, None,
+     [_filters("src/a.test.ts")]),
+    ("coveragepy", True, "npm test -- tests/unit", SH, None, []),
 ]
 
 
