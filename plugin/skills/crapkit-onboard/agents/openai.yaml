@@ -1,5 +1,5 @@
-# Codex reads this file beside SKILL.md. Adopting crapkit happens once per
-# repo, so the skill stays out of every turn's context and runs only when the
-# user names it, as `/crapkit:crapkit-onboard` does in Claude Code.
+# Codex reads this file beside SKILL.md. A user asks for a CRAP gate before
+# anyone names crapkit, so the model sees this skill in every turn, as Claude
+# Code's model does, and its description keeps it to repos with no crapkit.toml.
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true

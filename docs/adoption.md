@@ -218,9 +218,10 @@ living in a commit message nobody reads. Keys are documented in
 
 ## Install the agent surface last
 
-Wire the harness once the repo scores and `crapkit doctor` is clean. Do it earlier and the
-`crapkit-onboard` skill points at a config that does not exist yet, while the `crapkit` skill
-points at a store with no run in it.
+Wire the harness after the CLI, which its MCP server and hook run. It can go in before the
+repo has a `crapkit.toml`: there the hook stays silent, and an agent asked to add a CRAP gate
+loads the `crapkit-onboard` skill, which runs `crapkit init`, `crapkit doctor` and the first
+`crapkit coverage`. The `crapkit` skill takes over once the repo scores.
 
 **Claude Code users install the plugin.** One artifact, versioned against the CLI:
 
@@ -286,10 +287,10 @@ Every other agent takes the MCP server from its own config file, and
 
 A runtime with a skills directory but no marketplace can copy `plugin/skills/*` into it and
 get the skills alone: `~/.claude/skills` for Claude Code, `$CODEX_HOME/skills`
-(`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for Gemini CLI. Codex and
-Claude Code keep `crapkit-onboard` out of the model's list, Gemini CLI does not;
-`gemini skills disable crapkit-onboard --scope user` takes it out once the repo is
-adopted. Each agent reads its own MCP key and fields, and one agent's block starts
+(`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for Gemini CLI. Each lists
+`crapkit-onboard` to the model with the other two, and its description keeps it to a repo
+with no `crapkit.toml`; in Gemini CLI, `gemini skills disable crapkit-onboard --scope user`
+takes it out once the repo is adopted. Each agent reads its own MCP key and fields, and one agent's block starts
 nothing in another's, without an error: [Wiring crapkit into your agent](harnesses.md)
 gives the block for each of 27. The server's contract is in
 [agent-json.md](agent-json.md#mcp-server).

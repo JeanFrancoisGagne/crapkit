@@ -4,8 +4,8 @@
   Codex manifest, registers no hook, three skills and the twelve tools, and
   starts `crapkit mcp` in the thread's working directory. The released tree
   before the manifest registered Claude Code's 50 PostToolUse handlers.
-- Codex keeps crapkit-onboard out of the model's context (agents/openai.yaml)
-  and still lists the two working skills.
+- Codex lists all three skills to the model, crapkit-onboard included
+  (agents/openai.yaml allows implicit invocation).
 - Claude Code's own validator still accepts the plugin and the marketplace.
 - `doctor --plugin-root` says nothing about the plugin's one shell-form hook on
   Claude Code 2.1.138, 2.1.139 or the pinned release, and names a Claude Code
@@ -187,14 +187,14 @@ def _skills_in_the_first_request(box, repo: Path) -> str:
 
 @cell("lin-codex-onboard-explicit", channel="Codex marketplace, README lines via the mirror",
       harness="Codex (pinned), stub Responses API", scenario="fresh: one turn; the request lists "
-      "crapkit:crapkit and crapkit:crapkit-recover, never crapkit:crapkit-onboard",
+      "crapkit:crapkit, crapkit:crapkit-recover and crapkit:crapkit-onboard",
       use_cases="skills, onboarding", os="linux", image="core", cadence="push")
-def test_codex_leaves_the_onboarding_skill_out_of_the_model_request(box, candidate, templates):
+def test_codex_offers_the_onboarding_skill_in_the_model_request(box, candidate, templates):
     _, repo = codex_ready(box, candidate, templates)
     body = _skills_in_the_first_request(box, repo)
 
     assert "crapkit:crapkit-recover" in body and "crapkit:crapkit:" in body
-    assert "crapkit-onboard" not in body
+    assert "crapkit:crapkit-onboard" in body
 
 
 # --- Claude Code ------------------------------------------------------------------------

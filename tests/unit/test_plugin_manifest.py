@@ -312,19 +312,18 @@ def test_the_codex_manifest_asks_for_the_cli_release_doctor_accepts():
     assert not _FLOOR.search(description)
 
 
-def test_codex_leaves_the_onboarding_skill_out_of_every_turn():
-    """Adopting crapkit happens once per repo. Claude Code keeps the skill out
-    of the model's context through its frontmatter; Codex reads
-    agents/openai.yaml instead, and without it listed crapkit-onboard in every
-    turn's instructions (Codex 0.156.1, one request body against a stub model:
-    three crapkit skills without the file, two with it)."""
+def test_codex_offers_the_onboarding_skill_to_the_model():
+    """A user asks for a CRAP gate before anyone names crapkit, so Codex lists
+    crapkit-onboard to the model as Claude Code does. Codex reads the policy
+    from agents/openai.yaml, not the SKILL.md frontmatter; the onboarding skill
+    is the one skill that carries the file, and it pins the policy true."""
     import yaml
 
     policy = yaml.safe_load(_doc(ONBOARD_OPENAI_YAML))["policy"]
-    assert policy == {"allow_implicit_invocation": False}
+    assert policy == {"allow_implicit_invocation": True}
     others = sorted(p.relative_to(ROOT).as_posix()
                     for p in (ROOT / PLUGIN / "skills").glob("*/agents/openai.yaml"))
-    assert others == [ONBOARD_OPENAI_YAML], "the two working skills stay implicit"
+    assert others == [ONBOARD_OPENAI_YAML], "the other two skills take Codex's default, implicit"
 
 
 def test_the_plugin_ships_the_three_skills_the_repo_holds():
