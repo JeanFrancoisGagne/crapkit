@@ -798,27 +798,51 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace | int:
     return _parse(build_parser(), argv)
 
 
+# Read through sys.modules: only a command that imported cli._shared can have
+# queued JSON, and claude-hook must never import it, since its module scope
+# imports the snapshot store.
+_PRINTER = f"{__package__}._shared"
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Run one command, then print the JSON object it queued once its exit code
+    is known: its payload, or the error object when it raised under --json. A
+    command killed any other way prints none. The holder empties on every way
+    out, so a second call in one process starts empty."""
     _reconfigure_streams()
+    try:
+        exit_code, raised = _dispatch(argv)
+        if _PRINTER in sys.modules:
+            sys.modules[_PRINTER].flush_json(exit_code, raised)
+        return exit_code
+    finally:
+        if _PRINTER in sys.modules:
+            sys.modules[_PRINTER]._queued.clear()
+
+
+def _dispatch(argv: list[str] | None) -> tuple[int, bool]:
+    """The command's exit code, and whether a CrapkitError carried it."""
     args = _arguments(argv)
     if isinstance(args, int):
-        return args
+        return args, False
     try:
-        return args.func(args)
+        return args.func(args), False
     except CrapkitError as exc:
         print(f"crapkit: {exc}", file=sys.stderr)
         if getattr(args, "json", False):
             _print_error_object(exc)
-        return exc.exit_code
+        return exc.exit_code, True
 
 
 def _print_error_object(exc: CrapkitError) -> None:
-    """The one object `--json` promised, when the command died before printing
-    its own: a wrapper reads the sentence naming the fix off stdout instead of
-    "wrote no run summary". The stderr line and the exit code are unchanged.
-    A refusal that names files adds them (`unread_files` for a name that is
-    not UTF-8)."""
-    from ._shared import _print_json
+    """The one object `--json` promised, when the command died before it could
+    print its own: a wrapper reads the sentence naming the fix off stdout
+    instead of "wrote no run summary". It takes the slot of any payload the
+    command queued before it raised. The stderr line and the exit code are
+    unchanged. A refusal that names files adds them (`unread_files` for a name
+    that is not UTF-8)."""
+    from . import _shared
 
-    _print_json({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
-                           **exc.json_fields()}})
+    _shared._queued.clear()
+    _shared._print_json({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
+                                   **exc.json_fields()}})
