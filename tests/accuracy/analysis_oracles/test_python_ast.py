@@ -148,8 +148,12 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # It reached 3,896 on the lane once the hook's override grant named the marks
 # it kept and left a marks file it only kept marks in unwritten (mission-3-07),
 # the landing met at 3,937, and its sync into 090/m5-comment-fixture at 3,952
-# met at 3,956.
-SRC_DEFS = 3956
+# met at 3,956. The per-scope stamp merge (metric-stamp-09) added 22 on
+# 090/metric-stamp, and the landing met at 3,959. 090/integration reached 3,943
+# once the marks history read one patch stream (mission-3-11), and the sync met
+# at 3,965. 090/integration at 3,969 and 090/m5-comment-fixture at 3,956 met at
+# 3,988.
+SRC_DEFS = 3988
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
