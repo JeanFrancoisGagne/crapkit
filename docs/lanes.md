@@ -2014,6 +2014,27 @@ ESC there as the text `#x1B`, and the collection refusal an xdist lane draws dro
 sequences too. Tail the file, or open it in a CI viewer that renders colour, to see the
 original.
 
+### A rerun keeps the previous run's log
+
+A fresh lane run first moves the last run's `.crapkit/lane-<name>.log` to
+`.crapkit/lane-<name>.previous.log`, and its rotated `.1` block to
+`.crapkit/lane-<name>.previous.log.1`. A last run that never rotated has no block, so the
+older `lane-<name>.previous.log.1` is deleted in the same step: a block of an earlier run
+never reads as the start of the newer previous log. One previous run is kept, and the next
+fresh run replaces both files with its own last run's. A retry attempt inside one run and a
+flake retest append to the current log and move nothing. Each file holds at most the
+`log_max_bytes` its run wrote it under, so a lane keeps at most four files of that size.
+
+Once `lane-<name>.previous.log` exists, every lane failure names it after the current log:
+
+```
+crapkit: lane 'py' FAILED: lane 'py' wrote no output for 600s (attempt 1), so crapkit killed it; log: /repo/.crapkit/lane-py.log; previous run's log: /repo/.crapkit/lane-py.previous.log
+```
+
+Rerunning is the usual next step after a failure. Until 0.9.0 the rerun opened the log from
+zero and deleted its `.1` block, so a run that lost its workers near the end and was killed
+had no record left by the time anyone looked for the order they died in.
+
 ### A Python child writes its log in UTF-8
 
 crapkit reads `.crapkit/lane-<name>.log` as UTF-8 and quotes its tail in the refusal. A

@@ -49,10 +49,24 @@ from .universe import ScopeMatch, owning_scope
 from .userhome import user_home
 
 
+def _lane_log(root: Path, lane: Lane) -> Path:
+    return root / ".crapkit" / f"lane-{lane.name}.log"
+
+
 def _lane_log_path(root: Path, lane: Lane) -> Path:
-    log_path = root / ".crapkit" / f"lane-{lane.name}.log"
+    log_path = _lane_log(root, lane)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     return log_path
+
+
+def _previous_named(root: Path, lane: Lane) -> str:
+    """`; previous run's log: <path>` while the lane has one, else nothing. A
+    rerun is the usual answer to a failure, so every failure that names the
+    lane's log also names where a rerun moved the run before it."""
+    from .logs import previous_log
+
+    previous = previous_log(_lane_log(root, lane))
+    return f"; previous run's log: {shown(str(previous))}" if previous.is_file() else ""
 
 
 _TAIL_BUDGET = 500
@@ -166,7 +180,7 @@ def _log_header(fh: IO[str], command: str, attempt: int) -> None:
     fh.flush()
 
 
-def _raise_stalled(fh: IO[str], lane: Lane, log_path: Path, attempt: int,
+def _raise_stalled(fh: IO[str], root: Path, lane: Lane, log_path: Path, attempt: int,
                    seconds: float) -> None:
     """A lane killed for silence, not for running long. The message says which:
     the command was still alive and had written nothing since the header.
@@ -176,13 +190,15 @@ def _raise_stalled(fh: IO[str], lane: Lane, log_path: Path, attempt: int,
     """
     fh.write(f"\n[crapkit] no output for {seconds:g}s; killed\n")
     raise ToolError(f"lane {lane.name!r} wrote no output for {seconds:g}s "
-                    f"(attempt {attempt}), so crapkit killed it; log: {log_path}")
+                    f"(attempt {attempt}), so crapkit killed it; log: {log_path}"
+                    f"{_previous_named(root, lane)}")
 
 
 def _stream_command(root: Path, lane: Lane, log_path: Path, attempt: int, owner=None) -> int:
     from .logs import command_log
 
-    with command_log(log_path, max_bytes=lane.log_max_bytes, append=attempt > 1) as fh:
+    with command_log(log_path, max_bytes=lane.log_max_bytes, append=attempt > 1,
+                     keep_previous=True) as fh:
         _log_header(fh, lane.command, attempt)
         # Ownership stops descendants before the log drains. Its byte counter
         # measures progress even when the bounded files rotate.
@@ -191,7 +207,7 @@ def _stream_command(root: Path, lane: Lane, log_path: Path, attempt: int, owner=
                                no_progress=_no_progress(lane), owner=owner,
                                **launch_spec(root, lane).popen_kwargs())
         except NoProgress as stalled:
-            _raise_stalled(fh, lane, log_path, attempt, stalled.seconds)
+            _raise_stalled(fh, root, lane, log_path, attempt, stalled.seconds)
         except CwdMissing as missing:
             raise _told_the_cwd_fix(fh, lane, missing) from missing
         except ToolError as failed:  # a failed start: the log says why, as it does for a kill
@@ -200,7 +216,7 @@ def _stream_command(root: Path, lane: Lane, log_path: Path, attempt: int, owner=
         if code is None:
             fh.write(f"\n[crapkit] timed out after {lane.timeout_seconds}s; killed\n")
             raise ToolError(f"lane {lane.name!r} timed out after {lane.timeout_seconds}s "
-                            f"(attempt {attempt}); log: {log_path}")
+                            f"(attempt {attempt}); log: {log_path}{_previous_named(root, lane)}")
         fh.write(f"\n(exit {code})\n")
     return code
 
@@ -397,7 +413,8 @@ def _raise_no_artifact(root: Path, lane: Lane, log_path: Path, exit_code: int | 
     hint = f"; last output: {tail}" if tail else ""
     raise UnwrittenArtifact(
         f"lane {lane.name!r} {_no_artifact_head(root, lane, list(refused), reuse)}{detail}"
-        f"; lane log: {shown(str(log_path))}{hint}{_missing_plugin_hint(tail, root, lane)}"
+        f"; lane log: {shown(str(log_path))}{_previous_named(root, lane)}{hint}"
+        f"{_missing_plugin_hint(tail, root, lane)}"
         f"{_shard_hint(root, lane)}", refused)
 
 
