@@ -1675,6 +1675,31 @@ Rules that keep this from hiding real failures:
   flake retry in its failure list`). Reading that list as it stood forgave a real failure of
   the test that once passed its rerun.
 
+### A long list on Windows
+
+On Windows the retest runs through cmd.exe, which holds a command line to 8,191 characters
+once it expands each `%NAME%`, matching names in any case. The expansion holds the list,
+which crapkit passes in an environment variable with a caret before every character (so
+twice its length), and each variable the template names: `%CD%`, a `[lane.env]` entry or
+one from crapkit's environment. Past the limit, cmd drops the list or refuses the line.
+
+So on Windows a list too long for one line runs in batches: crapkit splits the sorted ids
+into the fewest runs whose expanded lines stay under the limit, and fills `{files}` and
+`{names}` from each batch's own ids, so each `-k` value is a whole alternation. Each batch
+runs under the lane's `timeout_seconds` and counts only its own report: a batch that times
+out, crashes or writes no report keeps its ids failed, and the other batches' passes still
+count. The lane log names each batch and its id count:
+
+```
+--- flake retest, batch 2 of 3: 55 ids ---
+$ python -m pytest --junitxml=.crapkit/cov/junit.xml -q -k "{names}"
+```
+
+An id too long to run even alone (about 4,000 characters, since the carets double it) stops
+the command with an error that names the placeholder and the id's length. `crapkit
+test-scoped` splits a long `{files}` list the same way, runs the batches in order and exits
+1 at the first one that fails. On Linux and macOS the command runs once with the whole list.
+
 ---
 
 ## Running lanes in parallel
