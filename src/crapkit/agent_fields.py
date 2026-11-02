@@ -1105,9 +1105,9 @@ _DOCTOR = {
             "type": "string"}},
     "warnings": {
         "type": "array",
-        "description": ("WARN findings: unmeasured directories, scopes with a lane but no "
-        "scoped_tests template, artifacts written outside .crapkit, lanes "
-        "without results_artifact; exit stays 0"),
+        "description": ("WARN findings: unmeasured directories, tracked files in a language no "
+        "scope lists, scopes with a lane but no scoped_tests template, artifacts written "
+        "outside .crapkit, lanes without results_artifact; exit stays 0"),
         "items": {
             "type": "string"}},
     "versions": {

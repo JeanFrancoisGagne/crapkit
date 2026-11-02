@@ -51,6 +51,7 @@
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+- doctor warns about tracked files in a language no scope lists, naming them by extension; check_config returns the warning. The WARN gives each extension's count and first five paths and the languages to add to a scope's `languages`, the exit code stays 0, and `every tracked source file belongs to a scope` prints only when no such file is left. Through 0.8.1 doctor printed that line while those files went unscored. [Scope matching](docs/configuration.md#scope-matching)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
