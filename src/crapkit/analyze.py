@@ -23,6 +23,7 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     from .lizardclike import register as _register_clike
     from .lizardgolike import register as _register_golike
     from .lizardjava import register as _register_java
+    from .lizardkotlin import register as _register_kotlin
     from .lizardlinecomment import register as _register_line_comments
     from .lizardpowershell import register as _register_powershell
     from .lizardpython import register as _register_python
@@ -49,19 +50,20 @@ from .keys import bare_name
 # array parameters and every Objective-C argument, `.java` to one that hides
 # the methods after an annotated local variable, `.swift` to one that reads
 # `super.init(...)`, `r.get()` and `#fileID` as declarations and hides the
-# functions after them, and `.sh` and `.ps1` resolve to nothing at all, which
+# functions after them, `.kt` and `.kts` to one that lists no expression-bodied
+# function (lizard #493), and `.sh` and `.ps1` resolve to nothing at all, which
 # lizard answers with CLikeReader rather than a failure. In lizard's Java, Swift
 # and JavaScript-family readers a `//` comment runs on into the next line after
-# a backslash, as only C's does. All nine registrations belong HERE, at the
+# a backslash, as only C's does. All ten registrations belong HERE, at the
 # module scope of the module a ProcessPoolExecutor child imports, or spawned
 # workers measure with the readers lizard shipped and report plausible wrong
 # numbers.
 #
 # lizardshell and lizardpowershell already register themselves on import, and
-# lizardrust, lizardpython, lizardgolike, lizardclike, lizardjava, lizardswift
-# and lizardlinecomment deliberately do not (rebinding a name in another
+# lizardrust, lizardpython, lizardgolike, lizardclike, lizardjava, lizardswift,
+# lizardkotlin and lizardlinecomment deliberately do not (rebinding a name in another
 # package's namespace is not something an import should do quietly). Calling all
-# nine keeps the wiring readable in one place and costs nothing: each is
+# ten keeps the wiring readable in one place and costs nothing: each is
 # idempotent. lizardlinecomment goes last: its probe then checks the Java and
 # Swift readers that lizardjava and lizardswift put in place, which inherit the
 # comment rule from lizard's.
@@ -73,6 +75,7 @@ _register_golike()
 _register_clike()
 _register_java()
 _register_swift()
+_register_kotlin()
 _register_line_comments()
 
 _POOL_THRESHOLD = 16

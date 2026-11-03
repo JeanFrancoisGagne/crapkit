@@ -421,6 +421,7 @@ def test_the_printed_start_runs_clean_on_a_php_only_repo(php_repo: Path):
 # --- the start on a Kotlin plus C# repo, and on a.ts beside b.mts ------------
 
 # The Go pair once more, in Kotlin: classify is 1 + 5 ifs = 6, route 1 + 6 ifs + && + || = 9.
+# sign and weigh are expression-bodied, 3 and 2, each a row of its own.
 ROUTER_KT = """package com.example
 
 class Router {
@@ -442,6 +443,12 @@ class Router {
         if (code == 6) { return "six" }
         return ""
     }
+
+    fun sign(n: Int) = if (n > 0) 1 else if (n < 0) -1 else 0
+
+    fun weigh(xs: List<Int>) =
+        xs.filter { it > 0 }
+            .sumOf { it } ?: 0
 }
 """
 INVOICE_CS = """public class Invoice
@@ -471,7 +478,8 @@ def _printed_start(repo: Path, commands: list[list[str]]) -> dict[str, str]:
 
 def test_the_printed_start_runs_clean_on_a_kotlin_plus_csharp_repo(tmp_path: Path):
     """init writes one cc-only scope per language directory, coverage scores all
-    three functions cc-only, and the seed signs the one over the ceiling."""
+    five functions cc-only, the two expression-bodied ones included, and the seed
+    signs the one over the ceiling."""
     repo = tmp_path / "jvmnet"
     repo.mkdir()
     run_git(repo, "init", "-q", "-b", "main")
@@ -487,7 +495,7 @@ def test_the_printed_start_runs_clean_on_a_kotlin_plus_csharp_repo(tmp_path: Pat
     assert {scope.name: scope.languages for scope in config.scopes} == {
         "app": ("kotlin",), "svc": ("csharp",)}
     assert config.coverage_optional_scopes == frozenset({"app", "svc"})
-    assert "3 functions scored: 3 cc-only" in printed["coverage"]
+    assert "5 functions scored: 5 cc-only" in printed["coverage"]
     assert verify.returncode == 0, verify.stdout + verify.stderr
     marks = (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
     assert "\troute " in marks and "classify" not in marks and "Total" not in marks

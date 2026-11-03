@@ -148,8 +148,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
 # The flip refusal's note (metric-stamp-07) added 1. doctor's warning on
-# tracked files in a language no scope lists (mission-2-05) added 5.
-SRC_DEFS = 4023
+# tracked files in a language no scope lists (mission-2-05) added 5. The Kotlin
+# reader correction, lizardkotlin (mission-2-18), added 23.
+SRC_DEFS = 4046
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

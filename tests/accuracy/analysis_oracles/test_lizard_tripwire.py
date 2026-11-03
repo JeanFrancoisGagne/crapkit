@@ -11,8 +11,8 @@ long_name):
 
 - Every admitted language now runs on a reader crapkit wrote or corrected, so
   each is in PATCHES: a difference passes only when a patch covers its column
-  and its source shows the patch's construct. Swift, the C family, Java, Go and
-  Zig run on crapkit's readers, which find, name and count what stock lizard
+  and its source shows the patch's construct. Swift, Kotlin, the C family, Java,
+  Go and Zig run on crapkit's readers, which find, name and count what stock lizard
   misses, so their patches excuse every column. Rust and the JavaScript family
   excuse a difference only near the constructs crapkit reads differently, except
   in the nesting column, which crapkit reads off its cognitive pass in every
@@ -102,6 +102,10 @@ PATCHES = (
           "README.md 'Python and Swift read through crapkit's subclasses of lizard's readers "
           "too'; docs/configuration.md 'swift runs on crapkit's own reader too': rows lizard "
           "hid or made up, raw identifiers, and the decisions Swift spells with ? and ??"),
+    Patch("TRIP-KOTLIN", (".kt", ".kts"), None, None,
+          "docs/configuration.md 'kotlin runs on crapkit's correction of lizard's KotlinReader "
+          "(lizard #493)': expression-bodied and extension functions lizard hid, getters "
+          "named after their properties, and get or set after a receiver read as a call"),
     Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None, r"=>|`|\?[^\n]*:",
           "README.md 'Expression arrows in arrays and argument lists are measured "
           "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "
@@ -112,9 +116,9 @@ PATCHES = (
           "docs/configuration.md 'csharp runs on lizard's CSharpReader with no correction "
           "yet': an expression-bodied switch member makes lizard list its *global* "
           "pseudo-function, and crapkit refuses the whole file"),
-    # PHP and Kotlin run on the stock PHPReader and KotlinReader, so only the nesting
-    # column, which crapkit reads off its cognitive pass, can differ from stock lizard's.
-    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs", ".php", ".kt", ".kts"), ("nesting",), None,
+    # PHP runs on the stock PHPReader, so only the nesting column, which crapkit
+    # reads off its cognitive pass, can differ from stock lizard's.
+    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs", ".php"), ("nesting",), None,
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),

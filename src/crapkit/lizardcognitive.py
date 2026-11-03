@@ -484,7 +484,7 @@ _DIALECTS.update({reader: _DIALECTS[reader]._replace(bare_headers=True)
                   for reader in ("GoReader", "SwiftReader")})
 _DIALECTS["ZigReader"] = _DIALECTS["ZigReader"]._replace(error_sets=True, if_types=True)
 _DIALECTS.update({f"Corrected{stock}": _DIALECTS.get(stock, _DEFAULT_DIALECT)
-                  for stock in ("GoReader", "SwiftReader", "ZigReader")})
+                  for stock in ("GoReader", "SwiftReader", "ZigReader", "KotlinReader")})
 
 # What a function calls itself through: nothing (but see _Dialect.self_only),
 # one of these receivers, its own qualifier (`Calc::fact`, `K.fact`), its

@@ -551,7 +551,7 @@ scores on complexity alone.
 | Zig | `.zig` | none: cc-only |
 | csharp | `.cs` | none: cc-only, with four [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | PHP | `.php` | none: cc-only, with three [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
-| Kotlin | `.kt` `.kts` | none: cc-only, with three [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
+| Kotlin | `.kt` `.kts` | none: cc-only |
 
 A cc-only scope declares `coverage_optional = true`, scores `crap = ccn`, and needs no
 lane. Nothing about it is provisional: the ceiling still binds and the gate still refuses

@@ -10,8 +10,8 @@ body:
         csharp, php, kotlin.
 
         Complexity comes from lizard, except where lizard is wrong or silent:
-        crapkit ships its own readers for Rust match arms, shell and
-        PowerShell. So "lizard does not read it" is a bigger job, not a
+        crapkit ships its own readers for Rust match arms, Kotlin
+        expression bodies, shell and PowerShell. So "lizard does not read it" is a bigger job, not a
         refusal.
 
         Coverage comes from two parsers and no others: `istanbul` and

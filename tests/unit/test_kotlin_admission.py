@@ -1,12 +1,12 @@
-"""Kotlin enters the file universe as a cc-only language, on lizard 1.24.0's KotlinReader.
+"""Kotlin enters the file universe as a cc-only language, on crapkit's KotlinReader.
 
-`languages = ["kotlin"]` claims `.kt` and `.kts`, read by lizard's own reader on
-the extension chain that survives its draining preprocessor. Block-bodied
-functions read their hand counts and stock lizard's `ccn_std`. Three shapes
-read wrong and are named limits, pinned here as lizard reads them today and
-recorded in probes/kt and rulings.tsv: an expression-bodied `fun` gives no row,
-every property getter is named `get`, and an expression-bodied getter's span
-runs past its own line.
+`languages = ["kotlin"]` claims `.kt` and `.kts`, read by lizardkotlin's
+correction of lizard 1.24.0's reader on the extension chain that survives its
+draining preprocessor. Block-bodied functions read their hand counts and stock
+lizard's `ccn_std`. The three shapes stock lizard reads wrong (lizard #493) read
+their hand values here, on the probes in probes/kt: an expression-bodied `fun`
+gets its row, a property getter is named after its property, and an
+expression-bodied getter's span ends on its own line.
 """
 from __future__ import annotations
 
@@ -14,9 +14,10 @@ import json
 from pathlib import Path
 
 import lizard
+import lizard_languages
 import pytest
 
-from crapkit import analyze, mutate
+from crapkit import analyze, lizardkotlin, mutate
 from crapkit.analyze import analyze_source
 from crapkit.cli import main
 from crapkit.config import Config, Scope, load_config_text
@@ -102,17 +103,25 @@ BLOCK = """fun grade(score: Int, bonus: Boolean): String {
 """
 
 
-def _stock_ccn(path: str, source: str) -> list[int]:
-    """Stock lizard 1.24.0's ccn for each function, no crapkit extension."""
+def _stock_ccn(monkeypatch, path: str, source: str) -> list[int]:
+    """Stock lizard 1.24.0's ccn for each function: lizard's own KotlinReader, which
+    analyze.py's register calls replaced, and no crapkit extension."""
+    monkeypatch.setattr(lizard_languages, "KotlinReader", lizardkotlin._StockKotlinReader)
     info = lizard.analyze_file.analyze_source_code(path, source)
     return [function.cyclomatic_complexity for function in info.function_list]
 
 
-def test_a_block_body_reads_stock_lizards_ccn_and_its_hand_cognitive():
+def test_a_block_body_reads_stock_lizards_ccn_and_its_hand_cognitive(monkeypatch):
     (record,) = analyze_source("app/Grade.kt", BLOCK)
 
     assert (record.ccn_std, record.ccn, record.cognitive) == (6, 6, 7)
-    assert _stock_ccn("app/Grade.kt", BLOCK) == [record.ccn_std]
+    assert _stock_ccn(monkeypatch, "app/Grade.kt", BLOCK) == [record.ccn_std]
+
+
+def test_the_stock_comparison_reads_lizards_own_reader(monkeypatch):
+    """Stock lizard lists no expression-bodied fun, so the comparison above is
+    against lizard's reader, not crapkit's."""
+    assert _stock_ccn(monkeypatch, "app/A.kt", "fun one(a: Int) = if (a > 0) 1 else 0\n") == []
 
 
 def test_a_kts_script_reads_the_same_as_a_kt_file():
@@ -168,31 +177,31 @@ def test_the_equivalence_probe_reads_what_java_reads():
     assert sorted(kotlin) == ["flatSeven", "fourDeep", "nestedLoops", "straight"]
 
 
-# --- the three named limits, pinned as lizard reads them today -----------------
+# --- the three shapes lizardkotlin corrects --------------------------------------
 
-def test_an_expression_bodied_fun_gives_no_row():
-    """Limit LZ-KT-EXPRESSION-FUN (lizard #493): sign, the generic pick and the
-    extension function Int.signOf hold five decisions by hand and no row."""
-    assert analyze_source("app/GapExpressionFun.kt", _probe("kt/GapExpressionFun.kt")) == []
+def test_an_expression_bodied_fun_gets_its_row_and_its_hand_ccn():
+    """sign: if + else if = 3; the generic pick: if = 2; the extension function
+    Int.signOf: two when arms = 3."""
+    records = analyze_source("app/GapExpressionFun.kt", _probe("kt/GapExpressionFun.kt"))
+
+    assert [(analyze.bare_name(record.long_name).split(" ")[0], record.ccn_std)
+            for record in records] == [("sign", 3), ("pick", 2), ("Int.signOf", 3)]
 
 
-def test_every_getter_is_named_get_and_the_twin_takes_the_second_key(capsys):
-    """Limit LZ-KT-GETTER-NAME: two getters in one class are both `get`, so the
-    second keys as get#2 and the twin note says so."""
+def test_each_getter_is_named_after_its_property_and_no_twin_note_prints(capsys):
     records = analyze_source("app/GapGetters.kt", _probe("kt/GapGetters.kt"))
     err = capsys.readouterr().err
 
-    assert [record.long_name for record in records] == ["get", "get"]
-    assert "app/GapGetters.kt defines get more than once" in err
-    assert "suffixed #2" in err
+    assert [record.long_name for record in records] == ["first", "second"]
+    assert "more than once" not in err
 
 
-def test_an_expression_bodied_getter_spans_past_its_own_line():
-    """Limit LZ-KT-GETTER-SPAN: `val first: Int get() = if ...` sits on line 6 and
-    reads 6-15, through the second getter to the class's closing brace."""
+def test_an_expression_bodied_getter_ends_on_its_own_line():
+    """`val first: Int get() = if ...` sits on line 6; the block getter spans 9-14."""
     records = analyze_source("app/GapGetters.kt", _probe("kt/GapGetters.kt"), note=False)
 
-    assert sorted((record.start, record.end) for record in records) == [(6, 15), (9, 14)]
+    assert [(record.start, record.end, record.ccn_std) for record in records] == [
+        (6, 6, 2), (9, 14, 2)]
 
 
 # --- a repo: the onboarding walkthrough and the opt-in -------------------------
@@ -298,6 +307,40 @@ def test_a_python_only_config_scores_no_kotlin_or_csharp_file(tmp_path, capsys):
     alone = _scored(_python_repo(tmp_path / "alone", {}), capsys)
 
     assert mixed == alone == (2, ["src/mod.py"])
+
+
+KT_TOML = ('[crapkit]\ntarget = 6\n\n[[scope]]\nname = "app"\npaths = ["app"]\n'
+           'languages = ["kotlin"]\ncoverage_optional = true\n')
+# A repo in expression style: grade's when holds six arms (ccn 7, over target).
+ARMS = ["score > 90 -> \"A\"", "score > 80 -> \"B\"", "score > 70 -> \"C\"",
+        "score > 60 -> \"D\"", "score > 50 -> \"E\"", "score > 40 -> \"F\""]
+GRADE_KT = ("fun grade(score: Int) = when {\n" + "".join(f"    {arm}\n" for arm in ARMS)
+            + "    else -> \"G\"\n}\n\nfun passed(score: Int) = score > 50\n")
+
+
+def test_next_item_names_a_one_line_function_and_the_gate_judges_an_edit_to_it(tmp_path, capsys):
+    """The walkthrough on a Kotlin repo written in expression style: next-item names
+    grade, and once seeded, an edit that adds a when arm fails the gate on grade."""
+    repo = _python_repo(tmp_path / "repo", {"crapkit.toml": KT_TOML, "app/Grade.kt": GRADE_KT})
+    (repo / "src" / "mod.py").unlink()
+    commit_all(repo, "kotlin only")
+    assert main(["coverage", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+    assert main(["next-item", "--repo", str(repo)]) == 0
+    named = json.loads(capsys.readouterr().out)
+    assert main(["ratchet", "seed", "--repo", str(repo)]) == 0
+    commit_all(repo, "adopt crapkit")
+    edited = GRADE_KT.replace("    else", "    score > 30 -> \"H\"\n    else")
+    (repo / "app" / "Grade.kt").write_text(edited, encoding="utf-8", newline="\n")
+    git(repo, "add", "-A")
+    capsys.readouterr()
+
+    gate = main(["rescore", "app/Grade.kt", "--gate", "--json", "--repo", str(repo)])
+    verdict = json.loads(capsys.readouterr().out)["gate"]
+
+    assert named["item"]["function"].startswith("grade")
+    assert (gate, verdict["ok"]) == (6, False)
+    assert [breach["function"].split(" ")[0] for breach in verdict["breaches"]] == ["grade"]
 
 
 # --- the measurements kotlin does not take yet ----------------------------------
