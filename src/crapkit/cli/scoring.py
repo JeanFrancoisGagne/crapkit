@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from .. import __version__
 from ..cache import merged_cache
+from ..config import HELD_OUT
 from ..errors import UNREAD_NAME_REASON, ConfigError, CrapkitError, GitError, ToolError
 from ..gate import WHOLE, ChangedFile, CrapBound, Function, GateResult, Unread, UnreadableName, judge
 from ..gitpaths import shown
@@ -300,7 +301,9 @@ def _execute_lanes(fresh, ordered, reuse: dict, max_parallel: int, dead_lines=No
 def _refuse_all_failed(lanes, lane_errors: dict, succeeded: list) -> None:
     # `lane_errors` and not `lanes`: a cc-only repo declares no lanes, so nothing
     # succeeded and nothing failed either, and that run is still a scored run.
-    if lane_errors and not succeeded:
+    # A held-out lane that failed still writes its run: no agent reader picks
+    # the kind, and the harness reads the failure from it.
+    if lane_errors and not succeeded and not _holds_held_out(lanes):
         failed = len(lane_errors)
         raise ToolError(f"every lane failed ({failed} of {len(lanes)}); the errors are above")
 
@@ -483,11 +486,18 @@ def _note_shared_spans(fold, cfg) -> None:
         print(f"crapkit:   ... and {len(over) - _SPANS_NAMED} more", file=sys.stderr)
 
 
+def _holds_held_out(lanes) -> bool:
+    return any(lane.role == HELD_OUT for lane in lanes)
+
+
 def _run_kind(lanes, cfg, failures) -> str:
-    """A --lane subset or a run with failed lanes must never serve as the
-    verify baseline: its lane set differs from what verify runs, so every
+    """held_out when a held-out lane ran, failed or not: no agent reader picks
+    it. Otherwise a --lane subset or a run with failed lanes must never serve as
+    the verify baseline: its lane set differs from what verify runs, so every
     pre-existing failure in the missing lanes would read as NEW forever."""
-    full = not failures and {lane.name for lane in lanes} == {lane.name for lane in cfg.lanes}
+    if _holds_held_out(lanes):
+        return HELD_OUT
+    full = not failures and {lane.name for lane in lanes} == {lane.name for lane in cfg.visible_lanes}
     return "coverage" if full else "partial"
 
 
@@ -507,10 +517,10 @@ def _measured_scopes(provenance: dict) -> set[str]:
 
 
 def _unmeasured_scopes(cfg, provenance: dict) -> list[str]:
-    """Scopes a declared lane measures that this run did not, in declaration
-    order. A scope no lane declares is `no-lane` on every run and is not
-    listed: it is a configuration `doctor` names, not this run's shape."""
-    declared = {s for lane in cfg.lanes for s in lane.scopes} - _measured_scopes(provenance)
+    """Scopes a visible lane measures that this run did not, in declaration
+    order. A scope no visible lane declares is `no-lane` on every bare run and
+    is not listed: it is a configuration `doctor` names, not this run's shape."""
+    declared = {s for lane in cfg.visible_lanes for s in lane.scopes} - _measured_scopes(provenance)
     return [s.name for s in cfg.scopes if s.name in declared]
 
 
@@ -539,8 +549,13 @@ def _refuse_empty_lane_run(cfg, requested) -> None:
 
 
 def _select_lanes(cfg, requested):
-    """The lanes this run executes; an empty list is a legitimate answer."""
-    lanes = [lane for lane in cfg.lanes if requested is None or lane.name == requested]
+    """The lanes this run executes: the visible lanes, or the one lane named,
+    looked up among every lane, held-out ones included. An empty list is a
+    legitimate answer."""
+    if requested is None:
+        lanes = list(cfg.visible_lanes)
+    else:
+        lanes = [lane for lane in cfg.lanes if lane.name == requested]
     if not lanes:
         _refuse_empty_lane_run(cfg, requested)
     return lanes
@@ -617,6 +632,16 @@ def _partial_opening(shape: _RunShape) -> str:
     return f"partial run ({'; '.join(parts)}; not a baseline)"
 
 
+def _held_out_opening(shape: _RunShape) -> str:
+    """The first line of a held-out run's text: the lane it ran, failed or
+    not, and that no agent reader reads the run."""
+    return f"held-out run ({_lanes_word(shape.ran + shape.failed)}; agents never read it)"
+
+
+# The run kinds whose text opens with a line about the run's own shape.
+_OPENINGS = {"partial": _partial_opening, HELD_OUT: _held_out_opening}
+
+
 def _bucket_text(summary: dict) -> str:
     """The five flags counted, zero buckets dropped: `2 measured / 1 no-lane`."""
     buckets = [(summary["measured"], "measured"), (summary["untested"], "untested"),
@@ -645,7 +670,10 @@ def _summary_line(summary: dict) -> str:
 
 def _next_command(kind: str, root: Path) -> str:
     """What to run next: the ranking after a trusted run, the lanes a partial
-    run skipped after a partial one."""
+    run skipped after a partial one. A held-out run feeds no ranking, so the
+    line names the one listing that shows it."""
+    if kind == HELD_OUT:
+        return f"-> {_self()} runs lists it; no agent reader reads it"
     if kind == "partial":
         return f"-> rerun changed lanes: {_self()} coverage --reuse-unchanged{_dirty_note(root)}"
     return f"-> next: {_self()} worklist"
@@ -674,8 +702,9 @@ def _print_coverage(as_json: bool, summary: dict, shape: _RunShape, root: Path) 
     if as_json:
         _print_json(summary)
         return
-    if shape.kind == "partial":
-        print(_partial_opening(shape))
+    opening = _OPENINGS.get(shape.kind)
+    if opening:
+        print(opening(shape))
     print(_summary_line(summary))
     for name, err in summary["lane_failures"].items():
         print(f"  lane {name!r} FAILED: {err}")

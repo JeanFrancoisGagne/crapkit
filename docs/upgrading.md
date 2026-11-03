@@ -288,6 +288,14 @@ them. The store keeps its schema, so crapkit 0.8.x opens it without error, but 0
 held-out run as untrusted and rowful: its worklist fallback for a repo with no trusted run,
 `crapkit duplication` and the history `crapkit explain` prints can all read one. A harness
 image that writes held-out runs pins `crapkit>=0.9.0`.
+
+### A held-out lane needs crapkit 0.9.0 to stay hidden
+
+0.9.0 reads `role = "held_out"` on a `[[lane]]`: a bare `crapkit coverage` and every
+`crapkit verify` skip that lane, and `crapkit coverage --lane NAME` runs it into a held-out
+run. crapkit 0.8.x reads `role` as an unknown key, which `doctor` notes, and runs the lane
+like any other: a bare coverage measures it into the run agents read, and verify gates on
+it. A harness that declares a held-out lane pins `crapkit>=0.9.0`.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->

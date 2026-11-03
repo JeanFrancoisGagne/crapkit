@@ -368,8 +368,10 @@ def build_parser() -> argparse.ArgumentParser:
     cov = sub.add_parser("coverage", help="run coverage lanes, join onto a fresh inventory, write a scored run")
     cov.add_argument("--repo", **_REPO_FLAG)
     cov.add_argument("--lane", default=None,
-                     help="run only this lane (default: all); the run is partial and never a "
-                          "baseline, so rerun the rest with --reuse-unchanged")
+                     help="run only this lane, named among every lane (default: every lane "
+                          "without role = \"held_out\"); the run is partial and never a "
+                          "baseline, so rerun the rest with --reuse-unchanged; a held-out lane "
+                          "runs only by name, into a run agents never read")
     cov.add_argument("--reuse-artifacts", action="store_true", help="skip lane commands, parse existing artifacts")
     cov.add_argument("--reuse-unchanged", action="store_true",
                      help="reuse a lane whose stamp proves nothing it reads changed (the same "
@@ -490,7 +492,10 @@ def build_parser() -> argparse.ArgumentParser:
     tsc.add_argument("--repo", **_REPO_FLAG)
     tsc.set_defaults(func=_Handler("verifying", "cmd_test_scoped"))
 
-    ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures")
+    ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",
+                         description="Full verdict vs the baseline snapshot: gate, ratchet, new failures. "
+                                     "It runs the visible lanes, every lane without role = \"held_out\"; "
+                                     "a held-out lane never gates it.")
     ver.add_argument("--repo", **_REPO_FLAG)
     # one baseline, named one way: two of these would leave the losing flag
     # silently ignored, and which one lost would be argument order
