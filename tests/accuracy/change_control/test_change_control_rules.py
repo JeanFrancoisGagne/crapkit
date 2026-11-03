@@ -216,6 +216,23 @@ def _go_raised_for_a_python_fix(tree):
     return seeds.replace(seeds.fixed_ccn(tree), seeds.ANALYZE, '"go": 11', '"go": 12')
 
 
+F1_CRAP = (seeds.SCORED, "src/a.py", "f1", "crap", "1.5", "1.0", "kit.exact", "1.0", "")
+
+
+def _crap_fixed_in_turn(tree, c3=None, c4=(F1_CRAP,)):
+    """fixed_ccn's C3 moves parse's ccn and CRAP in scored.tsv and inventory.tsv, then
+    C4 fixes f1's CRAP (1.5 to 1.0) and relocks scored.tsv after it, so the lock row
+    names C4 alone. `c3` replaces C3's moved rows (None keeps its seven) and `c4` is C4's."""
+    head = seeds.fixed_ccn(tree)
+    head = seeds.moved(head, "C3", list(seeds.ccn_cells() if c3 is None else c3))
+    head = {**head, seeds.SCORED: seeds.scored(seeds.scored_rows(f_crap={1: "1.0"}))}
+    head = seeds.relock(seeds.change(head, "C4", "fix", "CRAP score", analysis="13"), "C4",
+                        seeds.SCORED)
+    head = seeds.replace(seeds.changelog(seeds.moved(head, "C4", list(c4)), "C4"),
+                         seeds.ANALYZE, "ANALYSIS_VERSION = 12", "ANALYSIS_VERSION = 13")
+    return seeds.with_bug(seeds.with_digest(head, "13", "C4"), "R03")
+
+
 FAILING = {
     "a python ccn fix that raises the go number": (_per_number(BASE_CCN8),
                                                    _go_raised_for_a_python_fix, {"B12"}),
@@ -262,6 +279,7 @@ CLEAN = {
     "a none change next to a fix": (BASE_CCN8, lambda tree: seeds.change(
         seeds.module_changed(seeds.fixed_ccn(tree)), "C4", "none", "",
         reason="a comment in score.py")),
+    "two fixes relocking scored.tsv in turn": (BASE_CCN8, _crap_fixed_in_turn),
     "a ruling fixed under a fix naming its calc": (BASE, _ruling_under_a_fix),
     "a reach row read fixed under a none change naming it": (BASE_REACH, _defect_to_fixed_named),
 }
@@ -1577,6 +1595,17 @@ def test_a_declaration_answers_for_changed_rulings_and_moved_files_it_did_not_re
     assert fresh.more == old.more == {"Cognitive complexity"}
 
 
+def test_a_declaration_leaves_the_cells_another_fresh_change_lists():
+    """C3 moved, relocked and listed parse's cells in scored.tsv; f1's CRAP then moves
+    in the same golden. A declaration answers for f1 alone, so no cell is listed twice."""
+    head = seeds.fixed_ccn(BASE_CCN8)
+    head = {**head, seeds.SCORED: seeds.scored(seeds.scored_rows(f_crap={1: "1.0"}))}
+
+    moves = cc.moves_of(_tree(BASE_CCN8), _tree(head), frozenset({seeds.SCORED}))
+
+    assert [cell.key() for cell in moves.cells] == [F1_CRAP[:6]]
+
+
 def test_a_relock_keeps_rows_of_files_still_there_and_adds_new_ones():
     head = {path: text for path, text in BASE.items() if path != seeds.WORKLIST}
     head = {**head, "tests/accuracy/score_model/hand_extra.tsv": "a\tsource\n1\tpaper\n"}
@@ -1684,11 +1713,53 @@ def test_every_fresh_change_keeps_its_listing_problem():
     inventory = [cell for cell in seeds.ccn_cells() if cell[0] == seeds.INVENTORY]
     head = seeds.moved(seeds.moved(head, "C3", []), "C4", inventory)
 
-    texts = [problem.text for problem in cc.verdict(
-        _tree(BASE_CCN8), _tree(head), cc.running(_tree(head), LIZARD))[0]
-        if problem.rule == "B11"]
+    assert _b11(BASE_CCN8, head) == [
+        "changes/C3.moved.tsv lists 0 cells that did not move and misses 4 that did"]
 
-    assert texts == ["changes/C3.moved.tsv lists 0 cells that did not move and misses 4 that did"]
+
+def _b11(base: dict, head: dict) -> list[str]:
+    problems, _ = cc.verdict(_tree(base), _tree(head), cc.running(_tree(head), LIZARD))
+    return [problem.text for problem in problems if problem.rule == "B11"]
+
+
+def test_two_fresh_changes_relocking_one_golden_in_turn_each_answer_for_their_own_cells():
+    """C3 and then C4 move and relock scored.tsv, so its lock row names C4 alone. Five of
+    its cells moved: C3 lists parse's four, C4 lists f1's one, and the diff is clean."""
+    head = _crap_fixed_in_turn(BASE_CCN8)
+
+    assert seeds.lock_rows(head)[seeds.SCORED][1] == "C4"
+    assert _b11(BASE_CCN8, head) == []
+    assert pure_rules(BASE_CCN8, head) == set()
+
+
+F2_CRAP = (seeds.SCORED, "src/a.py", "f2", "crap", "1.5", "1.0", "kit.exact", "1.0", "")
+LISTED_IN_TURN = {
+    "a moved cell two fresh changes list": (
+        [*seeds.ccn_cells(), F1_CRAP], [F1_CRAP],
+        [f"src/a.py:f1 crap 1.5 to 1.0 in {seeds.SCORED} is listed by changes/C3.moved.tsv "
+         "and changes/C4.moved.tsv"]),
+    "a listed cell that did not move": (
+        None, [F1_CRAP, F2_CRAP],
+        ["changes/C4.moved.tsv lists 1 cells that did not move and misses 0 that did"]),
+    "a moved cell no fresh change lists, charged to its lock row's change": (
+        None, [], ["changes/C4.moved.tsv lists 0 cells that did not move and misses 1 that did"]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LISTED_IN_TURN))
+def test_a_cell_is_credited_by_listing_and_the_listing_stays_exact(name):
+    c3, c4, expected = LISTED_IN_TURN[name]
+
+    assert _b11(BASE_CCN8, _crap_fixed_in_turn(BASE_CCN8, c3, c4)) == expected
+
+
+def test_a_fresh_change_that_only_lists_unmoved_cells_is_judged():
+    """C4 relocks nothing and its moved table lists a cell that did not move."""
+    head = seeds.moved(seeds.change(seeds.fixed_ccn(BASE_CCN8), "C4", "none", ""), "C4",
+                       [F2_CRAP])
+
+    assert _b11(BASE_CCN8, head) == [
+        "changes/C4.moved.tsv lists 1 cells that did not move and misses 0 that did"]
 
 
 def test_a_packet_of_one_test_gone_from_the_counts_drops():

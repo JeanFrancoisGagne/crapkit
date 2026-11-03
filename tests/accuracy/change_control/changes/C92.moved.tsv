@@ -2,24 +2,12 @@ golden	path	handle	column	old	new	oracle	oracle_value	ruling
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Ledger.php	Ledger::balance $entries $entries	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Ledger.php	Ledger::band $amount $amount	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Ledger.php	label $code $code	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Count	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Discount	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Tier	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Ledger.php	Ledger::balance $entries $entries	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Ledger.php	Ledger::band $amount $amount	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Ledger.php	label $code $code	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Count	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Discount	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Tier	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Ledger.php	Ledger::balance $entries $entries	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Ledger.php	Ledger::band $amount $amount	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Ledger.php	label $code $code	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Count	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Discount	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Tier	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Ledger.php	Ledger::balance $entries $entries	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Ledger.php	Ledger::band $amount $amount	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Ledger.php	label $code $code	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Count	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Discount	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Tier	row	absent	present			
