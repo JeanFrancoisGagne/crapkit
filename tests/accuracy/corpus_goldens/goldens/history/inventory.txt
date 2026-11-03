@@ -1,1 +1,1 @@
-run 1 @ 5b22e565793: 419 functions in 66 files (0 cached) -> <root>/repo/.crapkit/crap.sqlite
+run 1 @ e13d364e4ee: 422 functions in 67 files (0 cached) -> <root>/repo/.crapkit/crap.sqlite

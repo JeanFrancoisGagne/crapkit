@@ -5,14 +5,14 @@
     {
      "body": "",
      "date": "2025-06-15",
-     "sha": "076ea3f",
+     "sha": "9704ff4",
      "subject": "seed"
     }
    ],
    "history": [
     {
      "ccn": 8,
-     "commit": "076ea3f3f4d6d436f08b636cb6d138c22b633f37",
+     "commit": "9704ff4631f5c8418d9cab08a1694ed94f026129",
      "cov": null,
      "crap": null,
      "created_at": "<created_at>",
@@ -22,7 +22,7 @@
     },
     {
      "ccn": 8,
-     "commit": "076ea3f3f4d6d436f08b636cb6d138c22b633f37",
+     "commit": "9704ff4631f5c8418d9cab08a1694ed94f026129",
      "cov": 0.6666666666666666,
      "crap": 10.37037037037037,
      "created_at": "<created_at>",

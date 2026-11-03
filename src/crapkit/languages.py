@@ -27,4 +27,5 @@ LANGUAGE_EXTENSIONS = {
     "zig": (".zig",),
     "powershell": (".ps1", ".psm1"),
     "csharp": (".cs",),
+    "php": (".php",),
 }

@@ -71,17 +71,17 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|---:|---:|---:|
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
-| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 5 | 29 | 30 |
+| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 6 | 29 | 30 |
 | Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
 | Shell reader | `analysis_oracles` | `test_hand_probes.py::test_crapkit_matches_the_hand_value` | 2 | 0 | 1 |
 | PowerShell reader | `analysis_oracles` | `test_powershell_oracles.py::test_powershell_matches_parser_ast` | 5 | 0 | 3 |
-| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 44 | 14 | 24 |
+| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 45 | 17 | 24 |
 | Cognitive complexity | `analysis_oracles` | `test_cognitive_oracles.py::test_python_cognitive_matches_the_sonar_counter` | 57 | 2 | 51 |
 | Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 26 | 1 | 51 |
 | nloc | `analysis_oracles` | `test_nloc_params.py::test_python_nloc_matches_tokenize` | 7 | 5 | 1 |
-| Parameter list (params, packet.params) | `analysis_oracles` | `test_nloc_params.py::test_python_params_match_ast` | 5 | 12 | 10 |
+| Parameter list (params, packet.params) | `analysis_oracles` | `test_nloc_params.py::test_python_params_match_ast` | 5 | 13 | 10 |
 | Unanalyzable files and twin-name notes | `analysis_oracles` | `test_notes.py::test_a_truncated_signature_refuses_its_file_and_nothing_else` | 0 | 0 | 1 |
 | Analysis cache and stat index | `analysis_oracles` | `test_cache_identity.py::test_warm_equals_cold_after_every_step` | 0 | 0 | 0 |
 | Near-duplicate functions | `analysis_oracles` | `test_duplicates.py::test_copies_with_comments_blanks_and_spacing_pair_at_seven_of_eight` | 6 | 0 | 3 |
@@ -680,7 +680,7 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 162 | 61 | 176 |
+| `analysis_oracles` | 164 | 65 | 176 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
@@ -690,7 +690,7 @@ what either side says fails, whichever side moved.
 | `suite_strength` | 0 | 13 | 10 |
 | `verdict_model` | 7 | 0 | 14 |
 
-<details><summary><code>analysis_oracles</code>: 399 rows</summary>
+<details><summary><code>analysis_oracles</code>: 405 rows</summary>
 
 | Row | Calculation | Construct | crapkit | Oracle | Oracle's value | Ruling | Support |
 |---|---|---|---|---|---|---|---|
@@ -1093,6 +1093,12 @@ what either side says fails, whichever side moved.
 | AO-CS-GETTER-IF-ROW | Function discovery and spans | a property getter's if comes back as a row named C::if at ccn 1 (probe cs GapGetterIf) | 1 | hand: C# language specification | 0 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/language-specification/classes#157-properties |
 | AO-CS-FOREACH | ccn_std, ccn_mod and gated ccn | a foreach loop beside a for, a while and a do-while (probe cs Kinds, Loops) | 4 | hand: NIST SP 500-235 sec. 4.1 | 5 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/statements/iteration-statements#the-foreach-statement |
 | AO-CS-BRACELESS-NESTING | Nesting depth | seven braceless ifs side by side, `if (a == 1) n++;` (probe cs eq-flat-seven): each if is a nesting structure | 0 | hand: Sonar paper | 1 | defect | paper: Sonar Cognitive Complexity v1.7 App. B2 |
+| AO-PHP-WORD-OPERATORS | ccn_std, ccn_mod and gated ccn | `$a and $b or $c` (probe php gaps_shapes words) | 1 | hand: NIST SP 500-235 sec. 4.1 | 3 | defect | paper: NIST SP 500-235 sec. 4.1 |
+| AO-PHP-WORD-AND | ccn_std, ccn_mod and gated ccn | `$a &amp;&amp; $b and $c` (probe php methods joined) | 2 | hand: NIST SP 500-235 sec. 4.1 | 3 | defect | paper: NIST SP 500-235 sec. 4.1 |
+| AO-PHP-COALESCE | ccn_std, ccn_mod and gated ccn | `$s ?? "none"` (probe php gaps_shapes coalesce) | 1 | hand: NIST SP 500-235 sec. 4.1 | 2 | defect | paper: NIST SP 500-235 sec. 4.1 |
+| AO-PHP-MATCH-ONCE | ccn_std, ccn_mod and gated ccn | a PHP 8 match of three arms and a default, in ccn_std (probe php gaps_shapes matched) | 2 | hand: NIST SP 500-235 sec. 4.1 | 4 | definition | https://www.php.net/manual/en/control-structures.match.php |
+| AO-PHP-PARAMS | Parameter list (params, packet.params) | function fourDeep($a, $b, $c, $d) (probe php equivalence fourDeep) | 1 | hand: PHP manual, Function arguments | 4 | defect | https://www.php.net/manual/en/functions.arguments.php |
+| AO-PHP-TOP-LEVEL | Function discovery and spans | a top-level `$top = fn($x) =&gt; ...` outside any function (probe php methods) | 0 | hand: PHP manual, Arrow Functions | 1 | definition | https://www.php.net/manual/en/functions.arrow.php |
 
 </details>
 

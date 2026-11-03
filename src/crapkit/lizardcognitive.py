@@ -468,6 +468,10 @@ _DIALECTS = {
                           list_commas=True),
     "KotlinReader": _LIST_VALUES,
     "ScalaReader": _LIST_VALUES,
+    # PHP: a PHP 8 `match` is a switch, charged as Rust's is; `and` and `or` are
+    # its low-precedence logical operators; an `if` can go without braces.
+    "PHPReader": _Dialect(counting=_C_FAMILY_COUNTING | {"foreach", "match"}, word_ops=_AND_OR,
+                          braceless=True),
 }
 
 # The rules crapkit's reader fixes add: Rust's own syntax (see _Dialect.rust),

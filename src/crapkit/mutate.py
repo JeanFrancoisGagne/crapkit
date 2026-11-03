@@ -121,6 +121,10 @@ UNMUTABLE = {
     # C# is not in _ANGLE_LANGUAGES, and no accuracy check covers a C# mutant yet.
     "csharp": "a generic argument list such as 'List<int>' would be mutated as a "
               "comparison, and no accuracy check covers a C# mutant yet",
+    # No accuracy check covers a PHP mutant, and the table has no checked rows for
+    # PHP's own operators.
+    "php": "crapkit's operator table has no checked rows for PHP's '<=>', '===', '!==' "
+           "or '.' concatenation, and no accuracy check covers a PHP mutant yet",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

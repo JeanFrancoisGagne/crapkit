@@ -12,7 +12,7 @@
   "scoped_tests": "crapkit test-scoped src/py/twins.py",
   "verify": "crapkit verify"
  },
- "commit": "076ea3f3f4d6d436f08b636cb6d138c22b633f37",
+ "commit": "9704ff4631f5c8418d9cab08a1694ed94f026129",
  "coupling": [],
  "duplication_twins": [],
  "est_splits": 0,

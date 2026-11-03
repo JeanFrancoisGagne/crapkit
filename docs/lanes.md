@@ -257,7 +257,7 @@ istanbul-shaped runner write. If your suite writes one of those two files, decla
 crapkit measures it. In practice that is Python plus the JavaScript and TypeScript family.
 
 Anything else has no lane to declare today. Go's coverprofile, `cargo-llvm-cov`, Swift's
-llvm profdata, JaCoCo XML: crapkit reads none of them, and no config key unlocks one.
+llvm profdata, JaCoCo XML, PHPUnit's Clover XML: crapkit reads none, and no key unlocks one.
 Somebody writing the parser is the only thing that changes that.
 
 **Those scopes run cc-only, which is a real answer, not a failure.** Complexity, the

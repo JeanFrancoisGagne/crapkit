@@ -2,7 +2,7 @@
  "runs": [
   {
    "baseline": false,
-   "commit": "5b22e565793a9334668b01fb26f6ee727ec100a5",
+   "commit": "e13d364e4ee1357389397ff6e23b7ea2df558a54",
    "created_at": "<created_at>",
    "findings": 0,
    "id": 1,
@@ -12,7 +12,7 @@
   },
   {
    "baseline": true,
-   "commit": "5b22e565793a9334668b01fb26f6ee727ec100a5",
+   "commit": "e13d364e4ee1357389397ff6e23b7ea2df558a54",
    "created_at": "<created_at>",
    "findings": 0,
    "id": 2,

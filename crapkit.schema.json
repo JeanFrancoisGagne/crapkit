@@ -151,7 +151,8 @@
                 "java",
                 "zig",
                 "powershell",
-                "csharp"
+                "csharp",
+                "php"
               ]
             },
             "minItems": 1
