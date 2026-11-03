@@ -176,6 +176,7 @@ ANALYSIS_KEYS = {
     ".cc": "crapkit.lizardclike.CLikeReader:0:0:d",
     ".cjs": "lizard_languages.javascript.JavaScriptReader:0:0:d",
     ".cpp": "crapkit.lizardclike.CLikeReader:0:0:d",
+    ".cs": "lizard_languages.csharp.CSharpReader:0:0:d",
     ".cxx": "crapkit.lizardclike.CLikeReader:0:0:d",
     ".go": "crapkit.lizardgolike.CorrectedGoReader:0:0:d",
     ".h": "crapkit.lizardclike.CLikeReader:0:0:d",

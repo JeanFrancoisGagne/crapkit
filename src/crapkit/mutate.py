@@ -118,6 +118,9 @@ UNMUTABLE = {
     "powershell": "'<' and '>' are redirections in PowerShell, not comparisons, and its "
                   "comparisons ('-eq', '-gt', '-lt') are no part of crapkit's operator "
                   "table; '-and'/'-or' are its boolean connectives and are not either",
+    # C# is not in _ANGLE_LANGUAGES, and no accuracy check covers a C# mutant yet.
+    "csharp": "a generic argument list such as 'List<int>' would be mutated as a "
+              "comparison, and no accuracy check covers a C# mutant yet",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

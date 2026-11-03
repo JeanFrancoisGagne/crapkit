@@ -162,7 +162,7 @@
 <header class="hero">
   <p class="kicker">The Handbook · self-contained · reads offline from a clone</p>
   <h1>crapkit</h1>
-  <p class="standfirst">A deterministic <strong>change-risk gate</strong> for Python, TypeScript, TSX, JavaScript, Vue, Go, Rust, shell, PowerShell, Swift, C and C++, Objective-C, Java and Zig. It combines function complexity with coverage, ranks risk using file churn, and gives a coding agent a packet for one function. A configured commit gate blocks newly introduced complexity debt.</p>
+  <p class="standfirst">A deterministic <strong>change-risk gate</strong> for Python, TypeScript, TSX, JavaScript, Vue, Go, Rust, shell, PowerShell, Swift, C and C++, Objective-C, Java, Zig and C#. It combines function complexity with coverage, ranks risk using file churn, and gives a coding agent a packet for one function. A configured commit gate blocks newly introduced complexity debt.</p>
   <div class="formula mono">CRAP&nbsp;=&nbsp;ccn<sup>2</sup>&nbsp;×&nbsp;(1&nbsp;−&nbsp;cov)<sup>3</sup>&nbsp;+&nbsp;ccn</div>
   <figure class="demo">
     <img src="demo.gif" alt="A terminal session: crapkit init writes a config, crapkit coverage scores eight functions, crapkit worklist --top 5 ranks them, a shell heredoc appends a function at ccn 7, the per-edit advisory reports it and exits 2, and the commit gate refuses the staged file with exit 6.">
@@ -316,7 +316,7 @@
 <!-- ============================ 03 LANGUAGES ============================ -->
 <h2 id="language-support"><span class="sn">03</span>What it reads</h2>
 <p class="lede">Two questions before you install: can crapkit score my repo, and will coverage ever join the score.</p>
-<p>Fourteen languages, two coverage parsers. The left column is the label a <code>crapkit.toml</code> spells in <code>languages = [...]</code>. A file joins a scope only when its path prefix <em>and</em> its extension both match.</p>
+<p>Fifteen languages, two coverage parsers. The left column is the label a <code>crapkit.toml</code> spells in <code>languages = [...]</code>. A file joins a scope only when its path prefix <em>and</em> its extension both match.</p>
 <div class="tw" role="region" aria-label="Language support" tabindex="0"><table id="languages">
   <tr><th scope="col">Language</th><th scope="col">Extensions</th><th scope="col">Coverage</th></tr>
   <tr><td class="mono">python</td><td class="mono">.py</td><td><code>coveragepy</code></td></tr>
@@ -333,6 +333,7 @@
   <tr><td class="mono">objectivec</td><td class="mono">.m .mm</td><td>cc-only</td></tr>
   <tr><td class="mono">java</td><td class="mono">.java</td><td>cc-only</td></tr>
   <tr><td class="mono">zig</td><td class="mono">.zig</td><td>cc-only</td></tr>
+  <tr><td class="mono">csharp</td><td class="mono">.cs</td><td>cc-only</td></tr>
   <tr><td class="mono">kotlin</td><td class="mono">.kt .kts</td><td><strong>not admitted</strong>, blocked upstream</td></tr>
 </table></div>
 

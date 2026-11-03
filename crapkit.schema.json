@@ -150,7 +150,8 @@
                 "vue",
                 "java",
                 "zig",
-                "powershell"
+                "powershell",
+                "csharp"
               ]
             },
             "minItems": 1

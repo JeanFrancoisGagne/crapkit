@@ -71,15 +71,15 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|---:|---:|---:|
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
-| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 5 | 26 | 30 |
+| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 5 | 29 | 30 |
 | Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
 | Shell reader | `analysis_oracles` | `test_hand_probes.py::test_crapkit_matches_the_hand_value` | 2 | 0 | 1 |
 | PowerShell reader | `analysis_oracles` | `test_powershell_oracles.py::test_powershell_matches_parser_ast` | 5 | 0 | 3 |
-| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 44 | 11 | 24 |
+| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 44 | 14 | 24 |
 | Cognitive complexity | `analysis_oracles` | `test_cognitive_oracles.py::test_python_cognitive_matches_the_sonar_counter` | 57 | 2 | 51 |
-| Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 26 | 0 | 51 |
+| Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 26 | 1 | 51 |
 | nloc | `analysis_oracles` | `test_nloc_params.py::test_python_nloc_matches_tokenize` | 7 | 5 | 1 |
 | Parameter list (params, packet.params) | `analysis_oracles` | `test_nloc_params.py::test_python_params_match_ast` | 5 | 12 | 10 |
 | Unanalyzable files and twin-name notes | `analysis_oracles` | `test_notes.py::test_a_truncated_signature_refuses_its_file_and_nothing_else` | 0 | 0 | 1 |
@@ -680,7 +680,7 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 162 | 54 | 176 |
+| `analysis_oracles` | 162 | 61 | 176 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
@@ -690,7 +690,7 @@ what either side says fails, whichever side moved.
 | `suite_strength` | 0 | 13 | 10 |
 | `verdict_model` | 7 | 0 | 14 |
 
-<details><summary><code>analysis_oracles</code>: 392 rows</summary>
+<details><summary><code>analysis_oracles</code>: 399 rows</summary>
 
 | Row | Calculation | Construct | crapkit | Oracle | Oracle's value | Ruling | Support |
 |---|---|---|---|---|---|---|---|
@@ -1086,6 +1086,13 @@ what either side says fails, whichever side moved.
 | AO-HOOK-LONE-CR-SHIFT | Source decoding and line normalization | an edit on a def line below one lone CR (git line 8, reader line 9): the function hook-precommit gates (ccn 2, target 1) | target | hand: the staged diff changes target's def line | target | fixed | README.md#exit-codes (6: a function the diff touched is over its ceiling) |
 | AO-REVIVE-SWEEP | Nesting depth | revive reports each statement past its configured limit as `control flow nesting exceeds &lt;limit&gt;`, naming the limit and never the depth the statement reaches, so no one revive process gives a function's depth; go_adapters.revive_depths runs one process per limit, 0 upward over the files that still report, until none does, so a set whose deepest function nests d levels starts d + 1 processes where every other adapter starts one per shard (values: processes per shard, the adapter rule's 1 against revive's 4 for the hand case, a for holding an if holding an if, depth 3, every report at limit 0 naming 0) | 1 | revive 1.17.0 max-control-nesting | 4 | definition | https://github.com/mgechev/revive/blob/v1.17.0/RULES_DESCRIPTIONS.md#max-control-nesting |
 | AO-JS-SWITCH-RETURN | Function discovery and spans | a switch whose last case ends in `return 'many'` with no semicolon before its closing brace: kind runs on over after, which gets no row (hand case SWITCH_RETURN in test_ts_compiler; express lib/response.js stringify's replace callback ends a line late the same way) | 0 | TypeScript 6.0.2 compiler | 1 | defect | https://tc39.es/ecma262/2025/#sec-function-definitions |
+| AO-CS-SWITCH-MEMBER | Function discovery and spans | an expression-bodied member whose body is a switch expression: the file is refused and its methods get no row (probe cs GapSwitchMember) | 0 | hand: C# language specification | 1 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression |
+| AO-CS-SWITCH-IN-BLOCK | ccn_std, ccn_mod and gated ccn | a switch expression of three arms and a _ default inside a block-bodied method, in ccn_std (probe cs GapSwitchInBlock) | 1 | hand: NIST SP 500-235 sec. 4.1 | 4 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression |
+| AO-CS-SWITCH-IN-BLOCK-CCN | ccn_std, ccn_mod and gated ccn | the same switch expression in the gated ccn, min(ccn_std, ccn_mod) (probe cs GapSwitchInBlock) | 1 | hand: NIST SP 500-235 sec. 4.1 | 2 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression |
+| AO-CS-GETTER-IF | Function discovery and spans | a property whose getter holds an if gets no row of its own (probe cs GapGetterIf) | 0 | hand: C# language specification | 1 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/language-specification/classes#157-properties |
+| AO-CS-GETTER-IF-ROW | Function discovery and spans | a property getter's if comes back as a row named C::if at ccn 1 (probe cs GapGetterIf) | 1 | hand: C# language specification | 0 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/language-specification/classes#157-properties |
+| AO-CS-FOREACH | ccn_std, ccn_mod and gated ccn | a foreach loop beside a for, a while and a do-while (probe cs Kinds, Loops) | 4 | hand: NIST SP 500-235 sec. 4.1 | 5 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/statements/iteration-statements#the-foreach-statement |
+| AO-CS-BRACELESS-NESTING | Nesting depth | seven braceless ifs side by side, `if (a == 1) n++;` (probe cs eq-flat-seven): each if is a nesting structure | 0 | hand: Sonar paper | 1 | defect | paper: Sonar Cognitive Complexity v1.7 App. B2 |
 
 </details>
 

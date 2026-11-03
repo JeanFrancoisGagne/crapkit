@@ -25,7 +25,7 @@ DISPLAY_NAMES = {"typescript": ("TypeScript",), "tsx": ("TSX",), "javascript": (
                  "python": ("Python",), "swift": ("Swift",), "go": ("Go",), "rust": ("Rust",),
                  "shell": ("shell",), "cpp": ("C", "C++"), "objectivec": ("Objective-C",),
                  "vue": ("Vue",), "java": ("Java",), "zig": ("Zig",),
-                 "powershell": ("PowerShell",)}
+                 "powershell": ("PowerShell",), "csharp": ("C#",)}
 LANGUAGE_OF_NAME = {name: language for language, names in DISPLAY_NAMES.items() for name in names}
 
 _ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
@@ -253,7 +253,7 @@ def test_a_suffix_dropped_from_the_readme_table_is_named():
 
 
 def test_a_language_added_to_the_template_list_alone_is_named():
-    text = _doc(TEMPLATE).replace("java, zig.\n", "java, zig, kotlin.\n")
+    text = _doc(TEMPLATE).replace("csharp.\n", "csharp, kotlin.\n")
 
     assert template_problems(text) == [f"{TEMPLATE} list: remove kotlin"]
 
@@ -268,7 +268,7 @@ def test_a_wrong_count_in_the_marketplace_description_is_named():
 
 
 def test_a_language_dropped_from_the_pygdefer_docstring_is_named():
-    text = _doc(PYGDEFER).replace(", zig)", ")")
+    text = _doc(PYGDEFER).replace(", zig, csharp)", ", csharp)")
 
     assert pygdefer_problems(text) == [f"{PYGDEFER} docstring list: add zig"]
 
