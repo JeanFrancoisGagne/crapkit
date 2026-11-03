@@ -170,7 +170,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|
 | `push` | Every push and pull request: `accuracy-push` in ci.yml, on Ubuntu and on Windows (the `os_sensitive` checks) | The fast checks, at most 504 declared serial seconds on Ubuntu (about 2 min at `-n 4`) |
 | `nightly` | accuracy.yml at 03:17 UTC, in the accuracy image, plus native Windows and macOS cells | Every outside oracle, the full corpus, 20,000 Hypothesis examples, Python 3.11 to 3.14, mutation of every function whose stored verdicts do not carry, and every public past-bug row, judged by the verdict kept for it or replayed |
-| `weekly` | accuracy.yml on Saturdays | Mutation, in 8 shards, of each function in the floors' modules whose stored verdicts do not carry, and a no-cache image rebuild that checks every pin |
+| `weekly` | accuracy.yml on Saturdays | Mutation, in 12 shards split by measured cost, of each function in the floors' modules whose stored verdicts do not carry, a `mutation-floors` job that judges the floors over every shard's receipt, and a no-cache image rebuild that checks every pin |
 | `release` | The release tool's `accuracy` stage | The push tier, both wheel diffs against the previous release, the store upgrade, the consumer replay, the retro replays, the mutation coverage |
 
 accuracy.yml and deploy.yml run on their schedule on main and on a dispatch, never on
@@ -249,7 +249,7 @@ are the only reader of their verdicts; the other calculation modules held
 them. One shard of the weekly run, and the run over all of them under a cap:
 
 ```
-docker run --rm --network none --tmpfs /tmp:exec -v "$PWD:/src" -w /src crapkit-accuracy:<tag> python tools/accuracy/mutation.py weekly --shard 1 --of 8
+docker run --rm --network none --tmpfs /tmp:exec -v "$PWD:/src" -w /src crapkit-accuracy:<tag> python tools/accuracy/mutation.py weekly --shard 1 --of 12
 docker run --rm --network none --tmpfs /tmp:exec -v "$PWD:/src" -w /src crapkit-accuracy:<tag> python tools/accuracy/mutation.py diff --cap-minutes 78
 ```
 
@@ -305,6 +305,10 @@ job restores `.crapkit/accuracy/mutation/*.json` from the newest cache entry
 under that key before it runs. The nightly `diff` run saves the
 receipts it leaves; each weekly shard uploads its receipt as
 `mutation-receipt-N`, and the `mutation-store` job merges them into one entry.
+Each shard takes its share of the functions by the cost the newest receipt's
+stats pass measured, and judges the survivor gate alone, since it holds part
+of each floor group; the `mutation-floors` job judges the floors over all 12
+shards' receipts (`mutation.py floors`) and fails when one is missing.
 A new image, or any other change to the key, starts from no receipt. The
 `diff` cap is 78 minutes: the nightly run of 2026-10-01 spent 47.6 minutes
 before its first mutant (mutmut's stats pass 32.1, its clean pass 14.8), and
@@ -312,6 +316,22 @@ the cap leaves 30 minutes of judging on top. A run that judges every function
 of the 19 modules (9,627 mutants in the 18 of 2026-10-01, 118 in gate.py)
 needs hours more than that and reports `incomplete`; mutmut judges the
 mutants whose tests are cheapest first.
+
+The nightly `diff` run is therefore a partial check, cheapest first, and the
+weekly run and the release tier are the complete ones. On a night that changes
+a `.py` file outside the mutated modules and the test modules, the row "Every
+other `.py` file" voids every kill, the run sets out to judge every function
+with a mutant, and the cap stops it with `incomplete`.
+
+Carrying a kill by the import reach of its test modules, function-body imports
+included, does not help yet. Replayed from one weekly run's receipts onto each
+of 14 landings in a row, that rule re-judged the same functions as the rule
+above on all 14: on the 13 that changed a file, 511 or 512 functions and 5,259
+mutants, about 101 minutes at 1.15 s per mutant, the rate of the nightly run of
+2026-11-02, whose cap left about 32 minutes for judging. Two rows that rule
+keeps void those kills first: the suite starts programs outside any test, so
+any change voids every kill, and with that record cleared each covering test's
+own reads and program starts void the same ones.
 
 `--cold` carries nothing and compares what it judges with what would have
 carried. A difference fails the run, and the receipts older than it carry
@@ -338,15 +358,18 @@ defect ruling names. CI still runs it on the tree.
 A run that mutmut ends before it judged its mutants proves nothing: a failed stats
 run, a crash, a signal (SIGHUP included). So does a serial rerun of the timeouts
 that mutmut ends that way, a run whose diffs launcher a signal ends, and a run
-whose test kit logged a call stuck past its bound though mutmut ended with 0:
-the stuck call fails its test whatever the mutant, and a crash on a degraded
-host can fail one too, and either reads as a kill. The command then writes no
-receipt, so no verdict of that run carries, prints how the run ended and each
-in-process crapkit call the test kit logged as stuck past its bound, and exits
-4. A mutant whose test process a signal ended (a timeout, mutmut's `segfault`)
-gets its serial rerun, and its verdict never carries to another run. Only the
-`diff` run's cap stops mutmut short without a
-death, and that run reports `incomplete`. Exit 1 stays a check that failed, and
+whose test kit logged a call stuck past its bound outside every mutant's child
+(in the stats, clean or forced-fail tests) though mutmut ended with 0: that call
+fails its test whatever the mutant, and a crash on a degraded host can fail one
+too, and either reads as a kill. The command then writes no receipt, so no
+verdict of that run carries, prints how the run ended and each such stuck call,
+and exits 4. A stuck call logged inside a mutant's child opens its line with
+`mutant <name>: `, and when it names a mutant of the run, it failed its test
+under that mutant alone: the run counts that mutant killed and still writes
+its receipt. A mutant whose test process a signal ended (a timeout, mutmut's
+`segfault`) gets its serial rerun, and its verdict never carries to another
+run. Only the `diff` run's cap stops mutmut short without a death, and that
+run reports `incomplete`. Exit 1 stays a check that failed, and
 exit 3 a receipt missing on this machine. A function with a mutant its run never
 judged stores no verdict, so `covered` counts it uncovered (see
 [Release](#release)).
@@ -354,7 +377,8 @@ judged stores no verdict, so `covered` counts it uncovered (see
 mutmut runs its stats pass in its own process, so inside a stage the test kit
 never ends the process when a call is stuck in C code. It writes every thread's
 stack to the stage's `in-process-hangs.log` each time the grace runs out, and the
-call fails its test once it returns, and the run then keeps no verdict (exit 4).
+call fails its test once it returns: outside a mutant's child the run then keeps
+no verdict (exit 4), and inside one it counts as that mutant's kill.
 A SQLite commit inside one test once waited 150 s on a busy disk's journal; with
 `/tmp` on tmpfs as above, copy the checkout under `/tmp` too when other jobs
 share the disk, so the stage's own files sit in RAM as well.
