@@ -159,7 +159,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # verify's re-key of a carried mark (mission-4-04) added 4.
 # 090/mission-2 reached 4,023 once doctor warned on tracked files in a
 # language no scope lists (mission-2-05), and the sync met at 4,078.
-SRC_DEFS = 4078
+# The Kotlin reader correction, lizardkotlin (mission-2-18), added 23.
+SRC_DEFS = 4101
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

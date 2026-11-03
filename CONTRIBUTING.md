@@ -288,6 +288,7 @@ stay in `UNMUTABLE`: `<` and `>` are redirections there.
 | `lizardjava.py` | lizard's Java reader hid every method after an annotated local variable, an enum constant with a body or an annotation element with a default, read a second annotation with arguments as the method, and named a method nested in a method with its class twice (`A::A::go.run`). Same class name as lizard's, same reason. |
 | `lizardshell.py` | lizard ships no shell reader, and answers `.sh` with `CLikeReader` rather than a failure, so the numbers were plausible and wrong. |
 | `lizardpowershell.py` | same for `.ps1` and `.psm1`, plus a cp1252 decode fallback. |
+| `lizardkotlin.py` | lizard's Kotlin reader records only brace-bodied functions (lizard #493), so `fun sign(x: Int) = if (x > 0) 1 else 0` had no row and its decisions landed nowhere; it read an extension function's receiver as its name, and named every property getter `get`. This one ends an expression body where the expression ends, names an extension function `Int.sign` and a getter after its property. A test pins the stock reader's answer, so the module retires the day upstream fixes it. |
 
 Import a new reader inside the `deferred_pygments()` block at the top of `analyze.py`
 and register it at module scope beside the existing readers. That module scope is what a `ProcessPoolExecutor` child imports; register

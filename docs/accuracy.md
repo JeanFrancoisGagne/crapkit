@@ -72,7 +72,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|---:|---:|---:|
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
-| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 6 | 33 | 30 |
+| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 6 | 29 | 34 |
 | Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
@@ -685,7 +685,7 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 166 | 70 | 176 |
+| `analysis_oracles` | 166 | 66 | 180 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
@@ -1104,10 +1104,10 @@ what either side says fails, whichever side moved.
 | AO-PHP-MATCH-ONCE | ccn_std, ccn_mod and gated ccn | a PHP 8 match of three arms and a default, in ccn_std (probe php gaps_shapes matched) | 2 | hand: NIST SP 500-235 sec. 4.1 | 4 | definition | https://www.php.net/manual/en/control-structures.match.php |
 | AO-PHP-PARAMS | Parameter list (params, packet.params) | function fourDeep($a, $b, $c, $d) (probe php equivalence fourDeep) | 1 | hand: PHP manual, Function arguments | 4 | defect | https://www.php.net/manual/en/functions.arguments.php |
 | AO-PHP-TOP-LEVEL | Function discovery and spans | a top-level `$top = fn($x) =&gt; ...` outside any function (probe php methods) | 0 | hand: PHP manual, Arrow Functions | 1 | definition | https://www.php.net/manual/en/functions.arrow.php |
-| AO-KT-EXPRESSION-FUN | Function discovery and spans | an expression-bodied fun, `fun sign(x: Int) = if (x &gt; 0) 1 else if (x &lt; 0) -1 else 0`, a generic one and an extension function `fun Int.signOf(): Int = when { ... }` (probe kt GapExpressionFun): rows per function | 0 | hand: Kotlin language specification | 1 | defect | https://kotlinlang.org/spec/declarations.html#function-declaration |
-| AO-KT-GETTER-NAME | Function discovery and spans | a property getter, expression- or block-bodied (probe kt GapGetters first, second): rows named after its property | 0 | hand: Kotlin language specification | 1 | defect | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
-| AO-KT-GETTER-ROWS | Function discovery and spans | rows named get in a class holding two getters (probe kt GapGetters) | 2 | hand: Kotlin language specification | 0 | defect | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
-| AO-KT-GETTER-SPAN | Function discovery and spans | the end line of the expression-bodied getter `val first: Int get() = if (x &gt; 0) 1 else 0` on line 6 (probe kt GapGetters get@6) | 15 | hand: Kotlin language specification | 6 | defect | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
+| AO-KT-EXPRESSION-FUN | Function discovery and spans | an expression-bodied fun, `fun sign(x: Int) = if (x &gt; 0) 1 else if (x &lt; 0) -1 else 0`, a generic one and an extension function `fun Int.signOf(): Int = when { ... }` (probe kt GapExpressionFun): rows per function | 1 | hand: Kotlin language specification | 1 | fixed | https://kotlinlang.org/spec/declarations.html#function-declaration |
+| AO-KT-GETTER-NAME | Function discovery and spans | a property getter, expression- or block-bodied (probe kt GapGetters first, second): rows named after its property | 1 | hand: Kotlin language specification | 1 | fixed | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
+| AO-KT-GETTER-ROWS | Function discovery and spans | rows named get in a class holding two getters (probe kt GapGetters) | 0 | hand: Kotlin language specification | 0 | fixed | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
+| AO-KT-GETTER-SPAN | Function discovery and spans | the end line of the expression-bodied getter `val first: Int get() = if (x &gt; 0) 1 else 0` on line 6 (probe kt GapGetters first) | 6 | hand: Kotlin language specification | 6 | fixed | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
 | AO-KT-WHEN-PER-ARM | ccn_std, ccn_mod and gated ccn | a when of two arms and an else, in ccn_mod (probe kt Kinds cases, probe kts build label) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | https://kotlinlang.org/docs/control-flow.html#when-expressions-and-statements |
 | AO-KT-WHEN-PER-ARM-CCN | ccn_std, ccn_mod and gated ccn | the same when in the gated ccn, min(ccn_std, ccn_mod) (probe kt Kinds cases, probe kts build label) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | https://kotlinlang.org/docs/control-flow.html#when-expressions-and-statements |
 | AO-KT-WHEN-NESTING | Nesting depth | a when of two arms and an else whose arms return (probe kt Kinds cases, probe kts build label): the when is a nesting structure | 0 | hand: Sonar paper | 1 | defect | paper: Sonar Cognitive Complexity v1.7 App. B2 |

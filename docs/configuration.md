@@ -500,23 +500,18 @@ operator table has no checked rows for `<=>`, `===`, `!==` or `.` concatenation.
 `languages = ["php"]` is opt-in per scope; a config that lists no php scores no `.php`
 file, and `crapkit doctor` names those files with the fix.
 
-**`kotlin` runs on lizard's KotlinReader, and three shapes read wrong until crapkit
-corrects the reader.** Block-bodied functions, extension and generic functions with a
-block body, `for`, `while`, `do`, `catch`, `&&`, `||` and the elvis operator `?:` read
-their McCabe count, in `.kt` files and `.kts` scripts alike. A `when` counts each arm in
-`ccn`, its `else` excluded, where a Java `switch` counts once: `when (a) { 1 -> ...;
-2 -> ...; else -> ... }` reads ccn 3, and +1 in `cognitive`. Code at the top level of a
-`.kts` script lands in no row, the module-level limit Python has. These three do not read
-right; check for them before you point a scope at Kotlin code:
-
-- An expression-bodied function, `fun sign(x: Int) = if (x > 0) 1 else if (x < 0) -1
-  else 0`, gives no row, and its decisions land nowhere (lizard #493). So does an
-  extension function such as `fun Int.sign(): Int = when { ... }`, and a generic one.
-  Write the function with a block body to have it scored.
-- Every property getter is named `get`. Two getters in one class are keyed `get` and
-  `get#2`, and crapkit prints the twin note for the file.
-- An expression-bodied getter, `val p: Int get() = if (x > 0) 1 else 0`, spans past its
-  own line: through the next getter to the closing brace of the class.
+**`kotlin` runs on crapkit's correction of lizard's KotlinReader (lizard #493).**
+Block-bodied and expression-bodied functions, extension and generic functions, `for`,
+`while`, `do`, `catch`, `&&`, `||` and the elvis operator `?:` read their McCabe count,
+in `.kt` files and `.kts` scripts alike. An expression body, `fun sign(x: Int) = if
+(x > 0) 1 else if (x < 0) -1 else 0`, ends where its expression ends, before the next
+declaration or statement; its decisions are charged to it: ccn 3, as its block twin reads.
+An extension function is listed under its receiver, `Int.sign` for `fun Int.sign()`, and
+an extension property's getter as `Int.p`. A getter is named after its property, `p` for
+`val p: Int get() = ...`, with a span of its own; `m.get(k)` opens no getter. A `when`
+counts each arm in `ccn`, its `else` excluded, where a Java `switch` counts once: `when
+(a) { 1 -> ...; 2 -> ...; else -> ... }` reads ccn 3, and +1 in `cognitive`. Code at the
+top level of a `.kts` script lands in no row, the module-level limit Python has.
 
 The `nesting` column, which the gate does not read, takes a `when` as opening no level,
 where a Java `switch` opens one. Kotlin takes no coverage lane yet (cc-only), and

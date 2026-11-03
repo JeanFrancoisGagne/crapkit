@@ -30,6 +30,8 @@ from crapkit.lizardclike import register as register_clike
 from crapkit.lizardgolike import CorrectedGoReader, CorrectedZigReader
 from crapkit.lizardgolike import register as register_golike
 from crapkit.lizardjava import register as register_java
+from crapkit.lizardkotlin import CorrectedKotlinReader
+from crapkit.lizardkotlin import register as register_kotlin
 from crapkit.lizardpowershell import PowerShellReader
 from crapkit.lizardpowershell import register as register_powershell
 from crapkit.lizardrust import CorrectedRustReader
@@ -47,7 +49,8 @@ CRAPKIT_READERS = {".rs": CorrectedRustReader, ".sh": ShellReader, ".bash": Shel
                    ".c": lizardclike.CLikeReader, ".cpp": lizardclike.CLikeReader,
                    ".h": lizardclike.CLikeReader, ".m": lizardclike.ObjCReader,
                    ".mm": lizardclike.ObjCReader, ".java": lizardjava.JavaReader,
-                   ".swift": CorrectedSwiftReader}
+                   ".swift": CorrectedSwiftReader, ".kt": CorrectedKotlinReader,
+                   ".kts": CorrectedKotlinReader}
 
 
 def _get_reader_for(name: str):
@@ -81,6 +84,7 @@ def test_registering_all_three_again_in_any_order_appends_nothing():
         register_shell()
         register_rust()
         register_swift()
+        register_kotlin()
 
     assert languages() == before
 
@@ -187,8 +191,8 @@ ANALYSIS_KEYS = {
     ".m": "crapkit.lizardclike.ObjCReader:0:0:d",
     ".mjs": "lizard_languages.javascript.JavaScriptReader:0:0:d",
     ".mm": "crapkit.lizardclike.ObjCReader:0:0:d",
-    ".kt": "lizard_languages.kotlin.KotlinReader:1:0:d",
-    ".kts": "lizard_languages.kotlin.KotlinReader:1:0:d",
+    ".kt": "crapkit.lizardkotlin.CorrectedKotlinReader:1:0:d",
+    ".kts": "crapkit.lizardkotlin.CorrectedKotlinReader:1:0:d",
     ".php": "lizard_languages.php.PHPReader:0:0:d",
     ".ps1":"crapkit.lizardpowershell.PowerShellReader:0:0:d",
     ".psm1": "crapkit.lizardpowershell.PowerShellReader:0:0:d",
@@ -253,7 +257,8 @@ def test_a_spawned_child_importing_analyze_resolves_all_three():
              "from crapkit.lizardclike import CLikeReader;"
              "g = lizard.get_reader_for;"
              "print([g('p' + s).__module__ + '.' + g('p' + s).__name__"
-             " for s in ('.rs', '.sh', '.ps1', '.go', '.zig', '.c', '.m', '.java', '.swift')]);"
+             " for s in ('.rs', '.sh', '.ps1', '.go', '.zig', '.c', '.m', '.java', '.swift', '.kt',"
+             " '.kts')]);"
              "print('before', g('a.zz'));"
              "a._SUFFIX_READERS['.zz'] = CLikeReader;"
              "print('after', g('a.zz') is CLikeReader)")
@@ -265,6 +270,8 @@ def test_a_spawned_child_importing_analyze_resolves_all_three():
             "'crapkit.lizardpowershell.PowerShellReader', "
             "'crapkit.lizardgolike.CorrectedGoReader', 'crapkit.lizardgolike.CorrectedZigReader', "
             "'crapkit.lizardclike.CLikeReader', 'crapkit.lizardclike.ObjCReader', "
-            "'crapkit.lizardjava.JavaReader', 'crapkit.lizardswift.CorrectedSwiftReader']") in out
+            "'crapkit.lizardjava.JavaReader', 'crapkit.lizardswift.CorrectedSwiftReader', "
+            "'crapkit.lizardkotlin.CorrectedKotlinReader', "
+            "'crapkit.lizardkotlin.CorrectedKotlinReader']") in out
     assert "before None" in out
     assert "after True" in out

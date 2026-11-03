@@ -76,19 +76,30 @@ Kinds-catches	Kinds.kt	catches	ccn_mod	3	lizard 1.24.0 README option -m: a switc
 Kinds-catches	Kinds.kt	catches	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
 Kinds-catches	Kinds.kt	catches	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
 Kinds-catches	Kinds.kt	catches	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapExpressionFun-sign	GapExpressionFun.kt	sign	start	4	Kotlin language specification, Declarations: a function starts on the line holding its name	
+GapExpressionFun-sign	GapExpressionFun.kt	sign	end	4	Kotlin language specification, Declarations: a function ends on the last line of its body	
+GapExpressionFun-sign	GapExpressionFun.kt	sign	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapExpressionFun-sign	GapExpressionFun.kt	sign	cognitive	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapExpressionFun-pick	GapExpressionFun.kt	pick	start	6	Kotlin language specification, Declarations: a function starts on the line holding its name	
+GapExpressionFun-pick	GapExpressionFun.kt	pick	end	6	Kotlin language specification, Declarations: a function ends on the last line of its body	
+GapExpressionFun-pick	GapExpressionFun.kt	pick	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapExpressionFun-pick	GapExpressionFun.kt	pick	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapExpressionFun-signOf	GapExpressionFun.kt	signOf	start	8	Kotlin language specification, Declarations: a function starts on the line holding its name	
+GapExpressionFun-signOf	GapExpressionFun.kt	signOf	end	12	Kotlin language specification, Declarations: a function ends on the last line of its body	
+GapExpressionFun-signOf	GapExpressionFun.kt	signOf	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapExpressionFun-signOf	GapExpressionFun.kt	signOf	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapGetters-first	GapGetters.kt	first	start	6	Kotlin language specification, Declarations: a function starts on the line holding its name	
+GapGetters-first	GapGetters.kt	first	end	6	Kotlin language specification, Declarations: a function ends on the last line of its body	AO-KT-GETTER-SPAN
+GapGetters-first	GapGetters.kt	first	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapGetters-first	GapGetters.kt	first	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapGetters-second	GapGetters.kt	second	start	9	Kotlin language specification, Declarations: a function starts on the line holding its name	
+GapGetters-second	GapGetters.kt	second	end	14	Kotlin language specification, Declarations: a function ends on the last line of its body	
+GapGetters-second	GapGetters.kt	second	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapGetters-second	GapGetters.kt	second	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapGetters-second	GapGetters.kt	second	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
 GapExpressionFun-sign	GapExpressionFun.kt	sign	rows	1	Kotlin language specification, Declarations: one function per declaration	AO-KT-EXPRESSION-FUN
 GapExpressionFun-pick	GapExpressionFun.kt	pick	rows	1	Kotlin language specification, Declarations: one function per declaration	AO-KT-EXPRESSION-FUN
 GapExpressionFun-signOf	GapExpressionFun.kt	signOf	rows	1	Kotlin language specification, Declarations: one function per declaration	AO-KT-EXPRESSION-FUN
 GapGetters-first	GapGetters.kt	first	rows	1	Kotlin language specification, Declarations, Getters and setters: a getter is named after its property	AO-KT-GETTER-NAME
 GapGetters-second	GapGetters.kt	second	rows	1	Kotlin language specification, Declarations, Getters and setters: a getter is named after its property	AO-KT-GETTER-NAME
 GapGetters-get	GapGetters.kt	get	rows	0	Kotlin language specification, Declarations, Getters and setters: a getter is named after its property	AO-KT-GETTER-ROWS
-GapGetters-get-first	GapGetters.kt	get@6	end	6	Kotlin language specification, Declarations: a function ends on the last line of its body	AO-KT-GETTER-SPAN
-GapGetters-get-first	GapGetters.kt	get@6	start	6	Kotlin language specification, Declarations: a function starts on the line holding its name	
-GapGetters-get-first	GapGetters.kt	get@6	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
-GapGetters-get-first	GapGetters.kt	get@6	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
-GapGetters-get-first	GapGetters.kt	get@6	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
-GapGetters-get-second	GapGetters.kt	get@9	start	9	Kotlin language specification, Declarations: a function starts on the line holding its name	
-GapGetters-get-second	GapGetters.kt	get@9	end	14	Kotlin language specification, Declarations: a function ends on the last line of its body	
-GapGetters-get-second	GapGetters.kt	get@9	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
-GapGetters-get-second	GapGetters.kt	get@9	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
-GapGetters-get-second	GapGetters.kt	get@9	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
