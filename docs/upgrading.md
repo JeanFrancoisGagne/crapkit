@@ -172,6 +172,24 @@ same lines as before, and a comment edit inside a marked function stays silent.
 <!-- /0.9.0:mission-3 -->
 
 <!-- 0.9.0:metric-stamp -->
+### What each upgrade source does to the marks file
+
+0.9.0 writes one stamp per scope and reads the single-number line older releases wrote.
+
+- **From 0.8.1** (analysis 13): nothing to reseed. The first `crapkit verify` warns once,
+  naming the scopes whose coverage mode it inferred, and the first passing verify or seed
+  converts the file. A scope whose lanes use only a parser 0.8.x never read (lcov,
+  Cobertura, JaCoCo or a Go coverprofile, once crapkit reads them) reads as the move from
+  cc-only to measured: follow
+  [Turning a cc-only scope into a measured one](#turning-a-cc-only-scope-into-a-measured-one).
+- **From 0.8.0 or older** (analysis 11 or below): the first `crapkit verify` names every
+  scope that holds marks, once. Run `crapkit coverage`, `crapkit ratchet prune`, then
+  `crapkit ratchet seed --scope NAME` for each scope it names, or one plain
+  `crapkit ratchet seed`. A mark whose CRAP rose keeps its value: an analysis move keeps
+  marks only falling, and each rise goes through `crapkit verify --override`, as
+  [Analysis version 13](#analysis-version-13) says. Only a scope that also moves from
+  cc-only to measured takes the run's values on its scoped seed.
+
 ### Marks a newer lizard stamped take one reseed
 
 crapkit 0.8.1 and earlier accept any lizard below 1.25, and 0.9.0 pins `lizard==1.24.0`.
@@ -243,9 +261,67 @@ block under [Downgrading](#downgrading), which writes it again under the older r
 ```sh
 git rm -q crapkit-ratchet.tsv
 ```
+
+### Turning a cc-only scope into a measured one
+
+A cc-only scope scores `crap = ccn`, so each of its marks equals its function's ccn. Once a
+lane measures the scope, the same function scores `ccn^2 x (1 - cov)^3 + ccn`, and every
+marked function that is not fully covered scores above its mark. The marks file records
+the scope as cc-only, so crapkit reads the change from that stamp:
+
+1. Add the `[[lane]]` that measures the scope and remove the scope's
+   `coverage_optional = true`, in one commit. Keep the scope's name: a scope renamed in
+   the same commit has no recorded stamp, so it reads as `unstamped`, not as this change.
+   Rename in one commit and add the lane in the next.
+2. Run `crapkit doctor`. Its report holds one WARN for the scope, and doctor still exits 0:
+
+   ```
+   WARN `crapkit verify` refuses crapkit-ratchet.tsv at exit 3: ratchet marks were recorded under [crapkit-stamp=2 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): py (coverage cc-only to coveragepy=1) - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed --scope py`; py was cc-only and is now measured by its coveragepy lane(s), so its marks hold no coverage yet: follow docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one
+   ```
+
+   `crapkit verify` refuses the same way, at exit 3, before any lane runs.
+3. Run `crapkit coverage --export export.tsv` to measure the scope and write each
+   function's ccn, coverage and CRAP.
+4. Compare the export with the scope's marks in `crapkit-ratchet.tsv`. Each marked
+   function whose exported `crap` is above its mark is one that is not fully covered.
+5. Run `crapkit ratchet seed --scope NAME` for the scope the WARN names. On this move the
+   seed replaces the scope's marks with the run's values, rises included, and counts the
+   rises. Every other scope keeps its stamp line and its marks.
+6. Review the diff: `git diff crapkit-ratchet.tsv` shows the scope's stamp line and each
+   mark that moved.
+7. Commit the marks file.
+8. Run `crapkit verify`. It passes.
+
+For example, a function at ccn 8 carries the cc-only mark 8.0000. At 0% coverage it scores
+8^2 x 1 + 8 = 72, so the scoped seed raises its mark from 8 to 72 and its line counts the
+rise: `scope py: added 0, tightened 0, raised 1 (first py/calc.py check( a ) 8.0000 -> 72.0000)`.
+Had the same commit also renamed the scope, the scope would read as `unstamped`: the seed
+keeps the mark at 8, and `crapkit verify` names the function at exit 7.
+
+### The first passing verify converts the marks file
+
+From 0.8.1, you need no reseed. The first `crapkit verify` under 0.9.0 that passes
+rewrites the marks file with one stamp line per scope, even when no mark moves; then its OK
+line ends `ratchet: restamped -> git add crapkit-ratchet.tsv`. The conversion needs
+the file's one analysis number to be the one 0.9.0 runs; an older number refuses before any
+lane runs, as above. `verify --override` converts the file the same way when it grants.
+
+After that verify, crapkit 0.8.x refuses the file, as it refuses a reseeded one. Upgrade
+every checkout and CI job that runs crapkit first, or pass `--no-tighten` to every 0.9.0
+verify until they are: `verify --no-tighten` leaves the marks file byte-identical, so 0.8.x
+still reads it.
 <!-- /0.9.0:metric-stamp -->
 
 <!-- 0.9.0:mission-4 -->
+### A signature edit keeps its mark
+
+0.9.0's gates pass a function whose signature changed while exactly one mark in its file
+shares its bare name and its CRAP stays at or under that mark: `rescore --gate`,
+`check_gate` and `verify` print one `crapkit gate: ... carries the mark ...` line for it.
+A teammate on 0.8.x still refuses that function, since 0.8.x reads a mark only under the
+function's exact key, until the marks file holds the mark under the new key and is
+committed: by a passing verify that writes it there, or by the
+`crapkit ratchet move --function` command the line prints.
 <!-- /0.9.0:mission-4 -->
 
 <!-- 0.9.0:m1-readers -->
@@ -1877,7 +1953,7 @@ today:
 
 ```
 $ crapkit verify
-crapkit: ratchet marks were recorded under [crapkit-analysis=7 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): src (python analysis 7 to 8) - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed --scope src`
+crapkit: ratchet marks were recorded under [crapkit-analysis=7 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): calc (python analysis 7 to 8) - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed --scope calc`
 ```
 
 That transition changed cognitive complexity, not `ccn` or the CRAP formula. Later

@@ -15,8 +15,9 @@ that reads as a clean run. It has two forms: the single-number line 0.8.x wrote,
 `crapkit-analysis=N lizard=X.Y.Z`, and the per-scope form, a first line naming
 the file and the release that reads it, then one `#scope` line per scope.
 `MetricStamp` is the stamp's one parsed form: `read_stamp`, `run_stamp` and
-`metric_version` hand it out, and every caller compares and renders that value
-instead of reading the lines itself.
+`running_stamp` hand it out, and every caller compares and renders that value
+instead of reading the lines itself. crapkit writes only the per-scope form; a
+single-number stamp comes only from parsing a 0.8.x file or run.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from typing import ClassVar, NamedTuple
 
 from .invariants import check_dump, check_marks_kept
 from .invocation import _self
-from .keys import MarkIndex, mark_key, rows_by_key, split_ordinal
+from .keys import Key, MarkIndex, mark_key, pair_moves, pair_path_moves, rows_by_key, split_ordinal
 from .score import ScoredRow, over_ceiling
 from .records import decode_record, encode_record, record_lines
 
@@ -51,11 +52,9 @@ class TightenRefusal(NamedTuple):
     fresh: float
 
 
-def stamp_text(analysis_version: int | str, lizard_version: str) -> str:
-    """The metric identity a set of marks was measured under, as one line."""
-    return f"crapkit-analysis={analysis_version} lizard={lizard_version}"
-
-
+# The single-number line 0.8.x wrote. Only the parsers read it, and a parsed
+# stamp renders it back as the line it read.
+_SINGLE_LINE = "crapkit-analysis={} lizard={}"
 _SINGLE_NUMBER = re.compile(r"crapkit-analysis=([0-9]+) lizard=(\S+)")
 _ANALYSIS = re.compile(r"crapkit-analysis=([0-9]+)(?= |$)")
 
@@ -104,10 +103,13 @@ class MetricStamp(str):
 
 
 class SingleNumberStamp(MetricStamp):
-    """`crapkit-analysis=N lizard=X.Y.Z`: one analysis number for every language."""
+    """`crapkit-analysis=N lizard=X.Y.Z`: one analysis number for every language.
+
+    The form 0.8.x wrote. Only `MetricStamp.parse` builds one in crapkit, for
+    `read_stamp` and `run_stamp`, and it renders back the line it read."""
 
     def __new__(cls, analysis: int, lizard: str) -> SingleNumberStamp:
-        stamp = super().__new__(cls, stamp_text(analysis, lizard))
+        stamp = super().__new__(cls, _SINGLE_LINE.format(analysis, lizard))
         stamp._versions = (analysis, lizard)
         return stamp
 
@@ -247,26 +249,27 @@ def run_stamp(tool_versions: dict) -> MetricStamp:
     NONE for a run that recorded neither."""
     scopes = tool_versions.get("scope_stamps")
     if scopes is None:
-        return run_metric_version(tool_versions)
+        return _run_single_number(tool_versions)
     return ScopeStamps(tool_versions["lizard"],
                        {name: ScopeStamp(**stamp) for name, stamp in scopes.items()})
 
 
-def run_metric_version(tool_versions: dict) -> MetricStamp:
-    """The single-number stamp a run's `analysis_version` and `lizard` spell,
-    the form `metric_version()` gives, for the callers that still compare a run
-    with it; NONE for a run that recorded either one not."""
+def _run_single_number(tool_versions: dict) -> MetricStamp:
+    """The single-number stamp a 0.8.x run's `analysis_version` and `lizard`
+    spell, parsed from the line 0.8.x signed its marks with; NONE for a run
+    that recorded either one not."""
     analysis, lizard = tool_versions.get("analysis_version"), tool_versions.get("lizard")
     if not (analysis and lizard):
         return MetricStamp.NONE
-    return MetricStamp.parse(stamp_text(analysis, lizard))
+    return MetricStamp.parse(_SINGLE_LINE.format(analysis, lizard))
 
 
 def running_stamp(cfg) -> ScopeStamps:
     """The stamp a run of this crapkit on `cfg` records: each scope's declared
     languages at their analysis number, and its coverage mode, which the
     config sets, not the lanes a run happened to execute."""
-    # Imported here, as in metric_version: the merge driver imports none of them.
+    # Imported here, not at module scope: the git merge driver runs this module
+    # in a temp dir with no analysis stack, and it passes its own stamp through.
     import lizard
 
     from .analyze import ANALYSIS_VERSIONS
@@ -284,15 +287,6 @@ def _coverage_mode(cfg, scope: str, readers: dict) -> str | dict:
         return "cc-only"
     parsers = sorted({lane.parser for lane in cfg.lanes if scope in lane.scopes})
     return {parser: readers[parser] for parser in parsers} if parsers else "no-lane"
-
-
-def metric_version() -> MetricStamp:
-    # Imported here, not at module scope: the git merge driver runs this module
-    # in a temp dir with no analysis stack, and it passes its own stamp through.
-    import lizard
-
-    from .analyze import ANALYSIS_VERSION
-    return SingleNumberStamp(ANALYSIS_VERSION, lizard.version)
 
 
 def read_stamp(text: str) -> MetricStamp:
@@ -579,16 +573,19 @@ class StampConflict(NamedTuple):
     recorded scopes the config no longer has, which refuse nothing. `inferred`
     names the marked scopes whose coverage mode a single-number file left to
     inference, for verify's warning. With neither side per scope, or a stamp
-    no scope can be read from, the whole file refuses as one value."""
+    no scope can be read from, the whole file refuses as one value. So does a
+    single-number file that holds no mark (`one_value`, `as_one_value`): its
+    `moved` names every running scope its number or lizard differs from."""
     recorded: MetricStamp
     running: MetricStamp
     moved: tuple = ()
     gone: tuple = ()
     inferred: tuple = ()
+    one_value: bool = False
 
     @property
     def whole(self) -> bool:
-        return not _weighed_per_scope(self.recorded, self.running)
+        return self.one_value or not _weighed_per_scope(self.recorded, self.running)
 
     @property
     def refuses(self) -> bool:
@@ -606,20 +603,21 @@ class StampConflict(NamedTuple):
     def newer(self) -> bool:
         """A newer crapkit wrote the marks: an upgrade clears them, and a seed
         would restamp them backwards."""
-        if self.whole:
+        if self.whole and not self.moved:
             return bool(newer_tools(self.recorded, self.running))
         return any(move.newer for move in self.moved)
 
     def refusal(self, file_name: str, remedy: str | None = None) -> str:
         """The text verify refuses with. `remedy` replaces the stock
         coverage, prune and seed steps, which read the run a plain seed picks."""
-        head = f"ratchet marks were recorded under [{self.recorded}] but this run measures [{self.running}]"
+        head = f"ratchet marks were recorded under [{self.recorded}] but this run measures [{_label(self.running)}]"
         if not self.whole:
             head = (f"ratchet marks were recorded under [{_label(self.recorded)}] in {file_name}, and "
                     f"the rules have moved since in {_scopes_moved(self.moved)}")
         if self.newer:
             return f"{head} - {upgrade_remedy(['crapkit'])} {_BACKWARDS}"
-        return f"{head} - {_NOT_COMPARABLE}; {remedy or coverage_then_seed(seed=self.seeds())}"
+        flips = "".join(_flip_note(move) for move in self.moved if _raise_kind(move) == "coverage flip")
+        return f"{head} - {_NOT_COMPARABLE}; {remedy or coverage_then_seed(seed=self.seeds())}{flips}"
 
     def seeds(self, baseline: str = "") -> str:
         """`crapkit ratchet seed --scope NAME` for each scope a scoped seed
@@ -630,15 +628,28 @@ class StampConflict(NamedTuple):
     @property
     def _scoped_repairs(self) -> tuple:
         """The moved scopes, unless lizard moved: one lizard version signs every
-        scope and `seed --scope` keeps the file's, so only the plain seed clears it."""
-        if any(move.kind == "lizard" for move in self.moved):
+        scope and `seed --scope` keeps the file's, so only the plain seed clears
+        it. A file compared as one value holds no mark a scope's seed repairs."""
+        if self.one_value or any(move.kind == "lizard" for move in self.moved):
             return ()
         return tuple(dict.fromkeys(move.scope for move in self.moved))
 
 
+# The upgrade guide's section a flip refusal links. A test pins the anchor, so
+# moving the section breaks that test before it breaks every printed link.
+FLIP_PROCEDURE = "docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one"
+
+
+def _flip_note(move: StampMove) -> str:
+    """The sentence a coverage flip adds to the refusal: the scope, the parsers
+    of the lanes that measure it now, and the procedure that re-marks it."""
+    return (f"; {move.scope} was {move.old} and is now measured by its {' and '.join(sorted(move.new))} "
+            f"lane(s), so its marks hold no coverage yet: follow {FLIP_PROCEDURE}")
+
+
 def _label(stamp: MetricStamp) -> str:
     """A stamp as one refusal names it: a per-scope stamp by its form and lizard."""
-    return f"{_STAMP_2} lizard={stamp.lizard}" if isinstance(stamp, ScopeStamps) else stamp.render()
+    return f"{_STAMP_2} lizard={stamp.lizard}" if isinstance(stamp, ScopeStamps) else str(stamp)
 
 
 def _scopes_moved(moved: tuple) -> str:
@@ -671,6 +682,21 @@ def stamp_conflict(recorded: MetricStamp, running: MetricStamp,
     if not _weighed_per_scope(recorded, running):
         return StampConflict(recorded, running)
     return _scoped_conflict(recorded, running, marked_scopes)
+
+
+def as_one_value(recorded: MetricStamp, running: ScopeStamps) -> StampConflict | None:
+    """How a file no mark of which places in a scope differs from `running`.
+
+    A single-number file that holds no mark compares as one value: its number
+    and lizard against each language and the lizard of every running scope,
+    with no coverage mode to infer. Any other stamp compares as
+    `stamp_conflict` compares it with no marked scope."""
+    if not isinstance(recorded, SingleNumberStamp):
+        return stamp_conflict(recorded, running)
+    lizards = (recorded.lizard, running.lizard)
+    moved = tuple(move for name, now in running.scopes.items() for move in _scope_moves(
+        name, ScopeStamp(dict.fromkeys(now.analysis, recorded.analysis), now.coverage), now, lizards))
+    return StampConflict(recorded, running, moved, one_value=True) if moved else None
 
 
 def _scoped_conflict(recorded, running: ScopeStamps, marked_scopes) -> StampConflict | None:
@@ -780,7 +806,7 @@ def _is_newer(then: tuple | None, now: tuple | None) -> bool:
     return bool(then and now) and then > now
 
 
-def _stamp_versions(stamp: str) -> dict[str, tuple[int, ...]]:
+def _stamp_versions(stamp: MetricStamp) -> dict[str, tuple[int, ...]]:
     """`crapkit-analysis=11 lizard=1.24.0` as {field: (11,), ...}: numbers compare
     as numbers, so lizard 1.9.0 is older than 1.24.0. A word with no `=` is left out."""
     fields = (word.partition("=") for word in stamp.split())
@@ -960,19 +986,79 @@ def _merge_key(b: float | None, o: float | None, t: float | None) -> float | Non
 
 def merge_ratchets(base: list[RatchetEntry], ours: list[RatchetEntry],
                    theirs: list[RatchetEntry]) -> list[RatchetEntry]:
-    b, o, t = MarkIndex(base), MarkIndex(ours), MarkIndex(theirs)
-    merged = []
-    for key in sorted(b.keys() | o.keys() | t.keys()):
-        crap = _merge_key(b.mark(key), o.mark(key), t.mark(key))
-        if crap is not None:
-            merged.append(RatchetEntry(key[0], key[1], crap))
-    return merged
+    """git's 3-way merge of the marks, one mark at a time by `_merge_key`.
+
+    A key a side dropped and a key it added that keys pairs (`_mark_moves`) are one
+    mark: the merged line takes the key the moving side gave it, or both keys
+    when the two sides moved it apart. Two marks that land on one key keep the
+    lower, since a mark can only fall.
+    """
+    merged: dict[Key, float] = {}
+    for landing, crap in _merged_marks(base, ours, theirs):
+        for key in landing:
+            merged[key] = min(crap, merged.get(key, crap))
+    return [RatchetEntry(path, name, crap) for (path, name), crap in sorted(merged.items())]
+
+
+def split_moves(base: list[RatchetEntry], ours: list[RatchetEntry],
+                theirs: list[RatchetEntry]) -> list[tuple[Key, ...]]:
+    """Each mark OURS and THEIRS moved to different keys: the keys the merge keeps it under."""
+    return [landing for landing, _ in _merged_marks(base, ours, theirs) if len(landing) > 1]
 
 
 def changed_marks(base: list[RatchetEntry], side: list[RatchetEntry]) -> int:
-    """How many keys `side` marks otherwise than `base`: added, dropped or moved."""
-    b, s = MarkIndex(base), MarkIndex(side)
-    return sum(b.mark(key) != s.mark(key) for key in b.keys() | s.keys())
+    """How many marks `side` holds otherwise than `base`: added, dropped, set to
+    another value or moved to another key. A moved mark counts once."""
+    b = MarkIndex(base)
+    held = _by_mark(b, MarkIndex(side))
+    return sum(held.get(mark) != (mark, b.mark(mark)) for mark in b.keys() | held.keys())
+
+
+# The merge names each mark by its BASE key, or by its own key when it is new.
+# _ABSENT is the (key, value) of a mark a side does not hold.
+_ABSENT = (None, None)
+
+
+def _merged_marks(base: list, ours: list, theirs: list):
+    """(the keys a merged mark lands on, its value) for each mark that survives the merge."""
+    b = MarkIndex(base)
+    o, t = (_by_mark(b, MarkIndex(side)) for side in (ours, theirs))
+    for mark in sorted(b.keys() | o.keys() | t.keys()):
+        (o_key, o_crap), (t_key, t_crap) = o.get(mark, _ABSENT), t.get(mark, _ABSENT)
+        crap = _merge_key(b.mark(mark), o_crap, t_crap)
+        if crap is not None:
+            yield _landing(mark, o_key, t_key), crap
+
+
+def _landing(mark: Key, *sides: Key | None) -> tuple[Key, ...]:
+    """Each key a side moved MARK to, sorted, or MARK itself when no side moved it."""
+    moved = sorted({key for key in sides if key not in (None, mark)})
+    return tuple(moved) or (mark,)
+
+
+def _by_mark(base: MarkIndex, side: MarkIndex) -> dict[Key, tuple[Key, float]]:
+    """SIDE's (key, value) by the mark it holds: a moved key under the BASE key it left."""
+    left = {new: old for old, new in _mark_moves(base, side)}
+    return {left.get(key, key): (key, side.mark(key)) for key in side.keys()}
+
+
+def _mark_moves(base: MarkIndex, side: MarkIndex) -> list[tuple[Key, Key]]:
+    """Each (BASE key, SIDE key) pair SIDE moved: a re-key inside one file by
+    keys.pair_moves, then a path move of the keys left by keys.pair_path_moves."""
+    dropped, added = base.keys() - side.keys(), side.keys() - base.keys()
+    pairs = _file_moves(dropped, added)
+    paired = {key for pair in pairs for key in pair}
+    return pairs + pair_path_moves(_marks_of(base, dropped - paired), _marks_of(side, added - paired))
+
+
+def _file_moves(dropped: set, added: set) -> list[tuple[Key, Key]]:
+    """keys.pair_moves's pairs in each file that both lost and gained a key."""
+    paths = {key[0] for key in dropped} & {key[0] for key in added}
+    return [pair for path in sorted(paths) for pair in pair_moves(path, dropped, added).pairs]
+
+
+def _marks_of(index: MarkIndex, keys: set) -> dict[Key, float]:
+    return {key: index.mark(key) for key in keys}
 
 
 # --- the stamps of a 3-way merge ------------------------------------------------
@@ -1279,7 +1365,9 @@ def raised_marks(prior: list[RatchetEntry], seeded: list[RatchetEntry]) -> list[
 
 
 def _repath(entries: list[RatchetEntry], dest_of) -> tuple[list[RatchetEntry], int]:
-    """Rewrite paths by a per-mark chooser (None leaves a mark alone); values never move."""
+    """Rewrite whole keys by a per-mark chooser that answers a (path, key name)
+    or None to leave the mark alone. The one place a mark's key changes: the
+    value never moves, so the file writes the same digits under the new key."""
     out = []
     moved = 0
     for e in entries:
@@ -1287,9 +1375,34 @@ def _repath(entries: list[RatchetEntry], dest_of) -> tuple[list[RatchetEntry], i
         if dest is None:
             out.append(e)
             continue
-        out.append(e._replace(path=dest))
+        out.append(e._replace(path=dest[0], long_name=dest[1]))
         moved += 1
     return sorted(out, key=lambda e: (e.path, e.long_name)), moved
+
+
+def _same_name(entry: RatchetEntry, path: str | None) -> tuple[str, str] | None:
+    """ENTRY's key name at PATH, or None when no path was chosen."""
+    return None if path is None else (path, entry.long_name)
+
+
+def rekey_marks(entries: list[RatchetEntry], moves) -> tuple[list[RatchetEntry], int]:
+    """The marks with each (old key, new key) move of MOVES applied, and how many
+    moved. A key is (path, key name). An old key that holds no mark moves
+    nothing and takes no key. Moving a mark onto a key that holds a mark, or
+    that another mark's move already took, raises ValueError naming both keys.
+    Sorted by path, then key name."""
+    dest = dict(moves)
+    held = MarkIndex(entries)
+    taken = set(held.keys())
+    for old, new in sorted(dest.items()):
+        if old not in held:
+            continue
+        if new in taken:
+            target = f"{new[0]} {new[1]}"
+            why = f"{target} already holds a mark" if new in held else f"another mark moves to {target}"
+            raise ValueError(f"cannot move the mark of {old[0]} {old[1]} to {target}: {why}")
+        taken.add(new)
+    return _repath(entries, lambda e: dest.get(mark_key(e)))
 
 
 def _moved_path(path: str, old: str, new: str) -> str | None:
@@ -1303,7 +1416,7 @@ def move_marks(entries: list[RatchetEntry], old: str,
                new: str) -> tuple[list[RatchetEntry], int]:
     """Re-path marks at their recorded values. A trailing "/" on `old` moves a whole
     directory; anything else matches one exact path."""
-    return _repath(entries, lambda e: _moved_path(e.path, old, new))
+    return _repath(entries, lambda e: _same_name(e, _moved_path(e.path, old, new)))
 
 
 def _rename_target(entry: RatchetEntry, present: set, renames: dict[str, str]) -> str | None:
@@ -1326,7 +1439,7 @@ def follow_renames(prior: list[RatchetEntry], fresh: list[ScoredRow],
     """Marks for renamed files, re-pathed. Runs BEFORE prune so a rename reads as a
     move, not as code that left the repo and forfeits its high-water mark."""
     present = set(rows_by_key(fresh))
-    return _repath(prior, lambda e: _rename_target(e, present, renames))
+    return _repath(prior, lambda e: _same_name(e, _rename_target(e, present, renames)))
 
 
 def prune_ratchet(prior: list[RatchetEntry],

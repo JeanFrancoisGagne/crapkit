@@ -133,6 +133,53 @@ that twin, wherever it sits in the file. Twins whose CRAP is equal to 4 decimal 
 resolve to the first in the file.
 
 ---
+
+## A signature change keeps its mark
+
+New in 0.9.0. A key holds the function's parameters, so a signature edit gives it a new key
+that holds no mark. Before 0.9.0 the gates read that as new debt: `rescore --gate` exited 6
+and the advisory said to mark the debt again. **A mark now follows its function through a
+signature edit inside its file** when the old key has left the file and it is the one mark of
+the function's bare name that did. Its CRAP is judged against that mark by the usual rule: at
+or under it the function passes, above it the gates refuse it. Where a lane measures the scope,
+`rescore --gate` reads that CRAP from the coverage the baseline run holds under the old key.
+
+`ratchet seed` wrote `calc/grade.py classify( a , b ) 7.0000` in a cc-only scope at
+ceiling 6, and the edit changed only the signature, to `def classify(a, b, c=None):`, at
+ccn 7:
+
+```
+$ crapkit rescore calc/grade.py --gate
+crapkit gate: calc/grade.py classify( a , b , c = None ) carries the mark 7.0000 recorded for classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )"
+rescore vs run 1 @ b3f1678eeff (coverage STALE, complexity fresh)
+   ccn   cov     crap  remedy      function
+     7     -      7.0  decompose   calc/grade.py:1  classify( a , b , c = None )  (coverage not measured)
+gate: 1 changed function(s) judged, 0 over ceiling 6
+$ crapkit verify
+crapkit gate: calc/grade.py classify( a , b , c = None ) carries the mark 7.0000 recorded for classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )"
+verify OK @ 627b1606b2b vs baseline b3f1678eeff (2 changed files)
+  changed files: calc/grade.py, crapkit-ratchet.tsv
+```
+
+The line goes to stderr, once per carried function, and `check_gate`, `rescore --gate
+--json` and `verify --json` list the function as a `carried` item
+([agent JSON](agent-json.md#the-findings-list)). A second edit to ccn 8 passes the mark,
+and every gate refuses it with no carried line.
+
+**Twins never carry a mark, and neither does a name that several marks left or several
+unmarked functions took.** The gate cannot say which function the mark belongs to, so it
+pardons none, and the GATE line names every candidate key and the command that ends the
+ambiguity:
+
+```
+crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )#2"
+```
+
+`ratchet move --function` ([Moving marks by hand](#moving-marks-by-hand)) writes the mark
+under the key you name, and the carry is then an exact mark. Only a function over its
+ceiling asks for a mark, so one at or under its ceiling prints no carried line.
+
+---
 <a id="the-commit-gate-skips-marked-functions"></a>
 ## The commit gate refuses a marked function whose ccn passed its mark
 
@@ -278,6 +325,33 @@ refused the commit: on a repo carrying 40,303 marks a seeded tree could not be t
 on the same tree passed. The advisory hook `crapkit claude-hook` holds the edited file's range against the
 mark by the same rule, its ccn read against HEAD's: a ccn past the mark draws its marked block, a ccn rise
 across the mark its warn block, and the rest stays silent, so a session of green advisories no longer ends at a red commit.
+
+A mark that carried through a signature edit ([A signature change keeps its
+mark](#a-signature-change-keeps-its-mark)) pardons on both hooks the way an exact mark does,
+since 0.9.0. `hook-precommit` prints the carried line once on stderr, beside the count line
+that still counts the function, and `claude-hook` stays silent. The probe from that section,
+committed after the signature edit:
+
+```
+$ git commit -m "classify takes an optional c"
+crapkit gate: calc/grade.py classify( a , b , c = None ) carries the mark 7.0000 recorded for classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )"
+crapkit gate: 1 staged function(s) carry a ratchet mark and were not gated - `crapkit verify` fails a mark that rises
+```
+
+A carried function whose ccn rose is held to the carried mark, and its base ccn is read
+under the key the mark was recorded under. A refusal or a warn row names that key after the
+mark, on both hooks:
+
+```
+  ccn   8  calc/grade.py:1  classify( a , b , c = None )  mark 7.0000 (carried from classify( a , b ))
+```
+
+`CRAPKIT_OVERRIDE_REASON` on that refusal keeps the mark under its old key and value, and
+adds no mark under the new key. Twins, or several candidates for one bare name, carry
+nothing: `hook-precommit` exits 6 and `claude-hook` exits 2, and under the function's row
+each prints the sentence that names every candidate key and the `ratchet move --function`
+command that ends the ambiguity. Run that command, and the next commit judges the function
+under its own mark.
 
 ---
 
@@ -507,7 +581,7 @@ After the prune every mark names a function run 3 holds, and the seed writes
 Scores measured under different rules are not comparable. The file's first lines record the
 rules behind the numbers: the lizard version, and for each scope the analysis number of each
 of its languages and its coverage mode (cc-only, no lane, or the reader number of each parser
-its lanes use). A file 0.8.x wrote records one analysis number for every language instead.
+its lanes use). crapkit writes only this form; a file 0.8.x wrote holds one analysis number.
 Before any lane runs, verify places each mark in the scope the config gives its path and
 compares each scope that holds marks with what this crapkit runs. It refuses naming only the
 scopes whose rules moved, so a raise in one language's analysis or in one coverage reader
@@ -530,10 +604,10 @@ that number for each of its languages, and its mode is inferred from its lanes n
 coveragepy or istanbul lane counts as measured by that reader, the only two 0.8.x read; a
 scope whose lanes all use another parser counts as cc-only, so it reads as the move to
 measured; a scope with no lane counts as cc-only. verify then warns once, on stderr, naming
-the scopes whose mode it inferred. There is nothing to do: the next seed records each scope's
-mode. A file with one number and no marks at all compares as one value, as the tighten that
-restamps it does. A file with no stamp at all (written before stamping) warns, then applies
-the function-identity checks below; anonymous JavaScript/TypeScript marks need reader proof.
+the scopes whose mode it inferred. There is nothing to do: the next seed or passing verify
+records each scope's mode. A file with one number and no marks at all compares as one value,
+and the first passing verify converts it too. A file with no stamp at all warns, then applies
+the function-identity checks below; anonymous JavaScript/TypeScript marks need reader proof. A cc-only scope that gains a lane takes the steps in [Turning a cc-only scope into a measured one](upgrading.md#turning-a-cc-only-scope-into-a-measured-one).
 
 A repo with an `api` scope in Python and a `web` scope in TypeScript, after a release raises
 Python's analysis number:
@@ -558,8 +632,8 @@ crapkit prints that line from 0.8.1 on; the example is a 0.8.1 reader meeting ma
 later release stamped 14. A 0.8.0 reader meeting 0.8.1's marks prints the older line, which
 asks for a seed; upgrade that reader instead.
 
-The versions compare as numbers, so lizard 1.9.0 is older than 1.24.0. Only `crapkit-analysis`
-marks a newer release. crapkit pins lizard exactly, so marks a newer lizard stamped, which a
+The versions compare as numbers, so lizard 1.9.0 is older than 1.24.0. Only an analysis or a
+reader number marks a newer release. crapkit pins lizard exactly, so marks a newer lizard stamped, which a
 release that let lizard float (0.8.1 and earlier) writes, ask for `coverage`, `ratchet prune`
 and `ratchet seed` like older marks. Seed and prune refuse marks a newer crapkit stamped: a seed
 would restamp them backwards, and a prune would drop every mark whose function the older reader
@@ -573,14 +647,14 @@ verify OK @ 525a3276065 vs baseline 525a3276065 (1 changed files) ratchet: resta
 EXIT=0
 ```
 
-Every write to the marks file sets the stamp by where its numbers came from:
+Every write to the marks file sets the stamp by where its numbers came from, and none builds a new single-number line. A write of numbers this crapkit measured signs one stamp per scope, so the first passing verify under 0.9.0 converts a 0.8.1 marks file with no reseed:
 
-| Write | Metric stamp it leaves |
+| Write | Stamp it leaves |
 |---|---|
-| `ratchet seed` | The metric the run it read was measured under. The only write that replaces a recorded metric stamp. |
-| `ratchet prune`, `ratchet move`, the merge driver | The recorded stamp. None of them adds a number. A marks file prune creates holds no mark and takes the running metric. |
-| `verify`'s tighten, `verify --override` | The running metric. Marks another metric recorded are refused before the lanes run; a file written before stamping gains its stamp. A file stamped per scope keeps its stamp lines. |
-| The pre-commit hook's override | The recorded stamp. A marks file it creates takes the running metric. |
+| `ratchet seed` | The stamps the run it read recorded, or with `--scope NAME` that scope's alone. The only write that signs a run's stamps. |
+| `verify`'s tighten, `verify --override` | The running per-scope stamp. A file with no stamp, and a single-number file whose number this crapkit runs, convert: verify prints `restamped` when no mark moved. A marked scope whose rules moved, or a single-number file with an older number, refuses before the lanes run, and an override refuses before its alert and audit row. The tighten creates no file; an override's grant creates one under the running per-scope stamp. |
+| The pre-commit hook's override, `ratchet prune` | Every recorded stamp line, verbatim: neither adds a measured number, so a single-number file keeps its one line and a file with no stamp stays without one. A marks file either one creates takes the running per-scope stamp; prune's holds no mark. |
+| `ratchet move`, the merge driver | `move` keeps every recorded line, and refuses a marks file that is not there. The merge driver merges the three sides' stamps scope by scope, as [the git merge driver](#the-git-merge-driver) says. |
 
 Seed and prune run their identity checks first. An upgrade that changes which functions a
 reader finds needs a reviewed mapping first; fresh coverage alone cannot supply it. See
@@ -597,11 +671,11 @@ $ crapkit ratchet seed
 crapkit-ratchet.tsv: added 0, tightened 0 - 2 mark(s) vs run 9 (4a06338604a); run 9 was measured under [crapkit-analysis=9 lizard=1.24.0], not this crapkit's [crapkit-analysis=10 lizard=1.24.0], so verify refuses these marks until a fresh `crapkit coverage` and another seed
 ```
 
-A run stored before crapkit recorded its metric vouches for none, and seed refuses it:
+A run that recorded no metric per scope, as every run 0.8.x stored, vouches for none, and seed refuses it:
 
 ```
 $ crapkit ratchet seed
-crapkit: ratchet seed: run 3 recorded no metric (analysis version and lizard), so the marks it measured cannot be stamped; run `crapkit coverage` and seed again
+crapkit: ratchet seed: run 3 recorded no metric per scope (its analysis, lizard and coverage rules), so the marks it measured cannot be stamped; run `crapkit coverage` and seed again
 EXIT=3
 ```
 
@@ -646,9 +720,9 @@ the identity review below first.
 ### Analysis version 8: a re-seed that only restamps
 
 This historical transition changed analysis version 7 to 8. The verify refusal quoted
-above belongs to that upgrade; the current reader uses version 13. Follow
-[Upgrading](upgrading.md) for current saved-state checks. In the older transition,
-reseeding from a fresh coverage run updated the stamp as follows:
+above belongs to that upgrade; the current reader uses version 13, and a 0.9.0 crapkit
+reads the file below as a single-number file. Follow [Upgrading](upgrading.md) for current
+saved-state checks. In the older transition, reseeding from a fresh coverage run updated the stamp as follows:
 
 ```
 $ crapkit ratchet seed
@@ -779,6 +853,44 @@ scored row carries. `./calc/grading.py` and, on Windows, `calc\grading.py` name
 `calc/grading.py`. Typed from a directory below the root, a path is read from there: in
 `calc/`, `crapkit ratchet move grade.py grading.py` is the first example above. Under
 `--repo` the paths stay root-relative. The line names the paths as the marks file spells them.
+
+A mark's key holds its function's whole signature, so adding a parameter re-keys the
+function: after `def classify(a, b):` becomes `def classify(a, b, c=None):`, the mark
+under `classify( a , b )` keys no function. `--function PATH OLD NEW` moves that one mark
+to the function NEW names in PATH, at its recorded value:
+
+```
+$ crapkit ratchet move --function calc/grade.py "classify( a , b )" classify
+crapkit-ratchet.tsv: re-keyed 1 mark in calc/grade.py from classify( a , b ) to classify( a , b , c = None )
+```
+
+The row before and after, with every other byte of the file kept:
+
+```
+calc/grade.py	classify( a , b )	7.0000
+calc/grade.py	classify( a , b , c = None )	7.0000
+```
+
+Then `git add crapkit-ratchet.tsv` and commit it with the edit. OLD names a mark in PATH by
+its key name, or by a function name with `#N` for the Nth twin. NEW names a function the
+working tree's PATH holds by its key name, or as `brief` reads a name: a name, a handle such
+as `classify#2` or `(anonymous)#1`, or a start line. The command reads PATH and the marks
+file only: one lizard parse and no run, so it works right after an edit nothing measured.
+To move the second twin's mark, name both twins by their ordinal:
+`crapkit ratchet move --function calc/grade.py "classify( a )#2" "classify#2"`. When the
+commit gate cannot say which function a mark carries to, its refusal prints the
+`ratchet move --function` line that settles it.
+
+Each refusal exits 3, names PATH and its fix, and leaves the marks file as it was: OLD
+names no mark in PATH, or several; NEW names no function, or several (a bare name twins
+share names each twin, so it lists their handles); NEW's key already holds a mark; or
+PATH ends in `/`:
+
+```
+$ crapkit ratchet move --function calc/grade.py "classify( z )" classify
+crapkit: ratchet move --function: no mark named classify( z ) in calc/grade.py; its marks are "classify( a , b )"; name one of them as OLD
+EXIT=3
+```
 
 ---
 
@@ -951,6 +1063,51 @@ different key-format versions; stamps that merge are not enough.
 `ratchet merge` runs with no `crapkit.toml` in sight, because git invokes it from a temp
 directory. It is the one ratchet subcommand that needs no config.
 
+### A signature change on one branch, a tighten on the other
+
+On main, a verify tightened `classify( a , b )` in `calc/grade.py` from 7.0000 to 6.0000. On
+the feature branch, `classify` gained a parameter, and a passing verify re-keyed its mark to
+`classify( a , b , c = None )` at 7.0000. Merging the feature branch keeps one line, under the
+new key, at main's tightened value:
+
+```
+$ git merge feature -m "merge feature"
+ratchet merge: 1 mark(s)
+Auto-merging crapkit-ratchet.tsv
+Merge made by the 'ort' strategy.
+```
+
+```
+# crapkit-analysis=13 lizard=1.24.0
+# crapkit-keys=1
+path	long_name	crap
+calc/grade.py	classify( a , b , c = None )	6.0000
+```
+
+The driver compares each branch with the base before it merges. The feature branch dropped
+one key from `calc/grade.py` and added one under the same bare name, `classify`, and no other
+key of that name left or arrived in the file, so the two keys are one mark. Twins never pair,
+and two drops or two adds under one bare name do not pair: those merge key by key. A merge by
+exact key would keep the old key at 6.0000 beside the new one at 7.0000, and the function's
+mark would loosen back to 7.0000.
+
+A path move on one branch, by [`ratchet move`](#moving-marks-by-hand) or by `prune` after a
+`git mv`, and a tighten on the other merge the same way: a key that left one path and a key
+that arrived at another, under the same key name at the same value, are one mark when exactly
+one of each did.
+
+When both branches re-keyed one mark to different keys, the merged file keeps it under both
+keys at the merged value, and the driver exits 0 with one more line on stderr. Here main
+re-keyed it to `classify( a , b , d = 1 )` and tightened it to 6.0000:
+
+```
+$ git merge feature -m "merge feature"
+ratchet merge: 2 mark(s)
+ratchet merge: OURS and THEIRS moved one mark to different keys, so it stays under both: calc/grade.py "classify( a , b , c = None )" and calc/grade.py "classify( a , b , d = 1 )"; the next crapkit ratchet prune drops the one no function holds
+Auto-merging crapkit-ratchet.tsv
+Merge made by the 'ort' strategy.
+```
+
 ---
 
 ## Reporting the burn-down
@@ -983,8 +1140,8 @@ ratchet burn-down: 1 open mark(s), 0 repaid (0 in the last 30d, 0 in 90d)
       0d  calc/grade.py  classify( score , attempts , late , bonus )
 ```
 
-A mark with no commit behind it reports `0d`. The burn-down clock starts when you commit the
-file.
+A mark with no commit behind it reports `0d`. The burn-down clock starts when you commit the file.
+A move keeps the clock: a re-key (verify's, after a signature edit) or a path move (`ratchet move`, or `ratchet prune` following a `git mv`) carries the mark's age to its new key and repays nothing, so `dropped_total` does not grow. A move still on disk counts once in `uncommitted` and keeps the committed key's age.
 
 ### A history the checkout does not hold
 
@@ -1021,8 +1178,8 @@ Two optional `[crapkit]` keys turn the report into a gate:
 
 | Key | Flags |
 |---|---|
-| `debt_max_age_months` | Open marks older than this, counted at 30 days per month. |
-| `repayment_min_per_30d` | A burn-down that repaid fewer marks than this in the last 30 days, while debt is open. |
+| `debt_max_age_months` | Open marks older than this, counted at 30 days per month. A re-key or a path move keeps a mark's age. |
+| `repayment_min_per_30d` | A burn-down that repaid fewer marks than this in the last 30 days, while debt is open. A re-key or a path move is not a repayment. |
 
 `--enforce` evaluates them and exits 1 on a violation:
 

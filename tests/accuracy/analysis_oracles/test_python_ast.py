@@ -155,7 +155,17 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 3,988. On 090/integration verify's per-scope stamp check (metric-stamp-05)
 # added 25 and seed's per-scope stamps and `--scope` (metric-stamp-06) added 23,
 # for 4,017, and its sync into 090/m5-comment-fixture at 3,988 met at 4,036.
-SRC_DEFS = 4036
+# On 090/integration the flip refusal's note (metric-stamp-07) added 1.
+# The one whole-key rewrite for marks (mission-4-01) added 2.
+# `ratchet move --function` (mission-4-02) added 16.
+# The merge driver's move pairing (mission-4-05) added 10.
+# 090/integration reached 4,017 once no code could build a single-number stamp
+# (metric-stamp-11), and the sync met at 4,045.
+# ratchet report's move events (mission-4-06) added 5.
+# The gate's pardon through a carried mark (mission-4-03a) added 14.
+# Both hooks naming a carried mark and its refusal (mission-4-03b) added 5,
+# for 4,069, and its sync into 090/m5-comment-fixture at 4,036 met at 4,088.
+SRC_DEFS = 4088
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
