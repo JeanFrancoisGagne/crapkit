@@ -128,12 +128,23 @@ def _git_unflagged(root: Path, *args: str) -> str:
     return _run(root, args, args)
 
 
+def _start_failure(error: FileNotFoundError, argv) -> GitError:
+    """What a git start that raised FileNotFoundError says. Windows raises it
+    with winerror 206 for a command line past 32,767 characters, which is no
+    missing git: that one names the paths it carried after `--`."""
+    if getattr(error, "winerror", None) != 206:
+        return GitError("git executable not found")
+    paths = argv[argv.index("--") + 1:] if "--" in argv else ()
+    return GitError(f"git command line too long: {len(paths)} paths")
+
+
 # Every git process here starts the file programs.require finds on PATH's
 # absolute entries, never a `git.exe` the working directory holds, which Windows
 # searches first for a bare name. subprocess takes it as `executable`, so argv[0]
 # stays `git`; run_owned takes it as argv[0], since its POSIX launcher execs
 # argv[0] itself. No git on any absolute entry raises FileNotFoundError, which
-# each start names `git executable not found`, as it named a missing bare `git`.
+# each start names `git executable not found`, as it named a missing bare `git`
+# (_start_failure).
 def _spawn(root: Path, argv: tuple[str, ...], *, binary: bool = False,
            pinned: tuple[tuple[str, str], ...] = ()) -> subprocess.CompletedProcess:
     """One git process run to completion, whatever it exits with.
@@ -149,7 +160,7 @@ def _spawn(root: Path, argv: tuple[str, ...], *, binary: bool = False,
         res = subprocess.run(["git", *argv], executable=require("git"), cwd=root,
                              env=_environment(*pinned), capture_output=True)
     except FileNotFoundError as exc:
-        raise GitError("git executable not found") from exc
+        raise _start_failure(exc, argv) from exc
     if binary:
         return res
     return subprocess.CompletedProcess(res.args, res.returncode,
@@ -252,7 +263,7 @@ def _git_lines(root: Path, *args: str) -> Iterator[str]:
         proc = subprocess.Popen(["git", *_RELATIVE, *args], executable=require("git"), cwd=root,
                                 env=_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError as exc:
-        raise GitError("git executable not found") from exc
+        raise _start_failure(exc, args) from exc
     with proc:
         yield from lenient_lines(proc.stdout)
         stderr = lenient(proc.stderr.read())
@@ -549,10 +560,40 @@ def index_blobs(root: Path, paths=()) -> dict[str, str]:
     (all when none), from `mode id stage<TAB>path` records: a blob id for a
     file, the checked-out commit for a submodule."""
     blobs = {}
-    for record in _git_paths(root, "--literal-pathspecs", "ls-files", "-s", "-z", "--", *paths):
+    for record in _git_paths(root, "--literal-pathspecs", "ls-files", "-s", "-z", "--", *git_reach(paths)):
         meta, _, path = record.partition("\t")
         blobs[path] = meta.split(" ")[1]
-    return blobs
+    return {path: blobs[path] for path in _reached(blobs, paths)}
+
+
+# Pathspec characters a git read may carry. Windows caps a whole command line
+# at 32,767 characters and refuses a longer one (_start_failure), so a list past
+# this bound reads the whole index and keeps the paths it asked for (_reached).
+_PATHSPEC_CHARS = 16_000
+
+
+def git_reach(paths) -> tuple[str, ...]:
+    """The pathspecs a git read over `paths` takes: the paths themselves while
+    they fit on a command line, none (the whole index) past that."""
+    fits = sum(len(path) + 3 for path in paths) <= _PATHSPEC_CHARS
+    return tuple(paths) if fits else ()
+
+
+def _reached(found, paths) -> list[str]:
+    """The paths among `found`, git's answer over git_reach(paths), that
+    `paths` names: every one when git read the pathspecs itself or none were
+    given, else each one whose path or a directory above it is in `paths`, as a
+    literal pathspec names it."""
+    if git_reach(paths) or not paths:
+        return list(found)
+    asked = {path.rstrip("/") for path in paths}
+    return [path for path in found if _named(path, asked)]
+
+
+def _named(path: str, asked: set[str]) -> bool:
+    """Whether `path` or a directory above it is in `asked`."""
+    parts = path.split("/")
+    return any("/".join(parts[:end]) in asked for end in range(1, len(parts) + 1))
 
 
 def worktree_blobs(root: Path, paths) -> dict[str, str]:
@@ -888,7 +929,7 @@ def _batch_stream(root: Path, requests: bytes) -> bytes:
         res = subprocess.run(["git", "cat-file", "--batch"], executable=require("git"), cwd=root,
                              env=_environment(), input=requests, capture_output=True)
     except FileNotFoundError as exc:
-        raise GitError("git executable not found") from exc
+        raise _start_failure(exc, ("cat-file", "--batch")) from exc
     if res.returncode != 0:
         raise _failure(root, ("cat-file", "--batch"), res.returncode, lenient(res.stderr))
     return res.stdout
@@ -969,7 +1010,7 @@ class _Started:
                 stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except FileNotFoundError as exc:
-            raise GitError("git executable not found") from exc
+            raise _start_failure(exc, args) from exc
 
     @property
     def returncode(self) -> int | None:
@@ -1024,16 +1065,18 @@ def _binary_source_path(record: bytes, extensions: tuple[str, ...]) -> str | Non
 
 
 def _binary_source_paths(root: Path, basis: tuple[str, ...],
-                         paths: tuple[str, ...]) -> tuple[str, ...]:
-    """The source files git summarized as binary. With the stat refresh off,
-    numstat also names a touched file whose bytes did not change; its forced
-    --text patch is empty, so the patch is the same."""
+                         asked: tuple[str, ...]) -> tuple[str, ...]:
+    """The source files under `asked` (all when none) git summarized as binary.
+    With the stat refresh off, numstat also names a touched file whose bytes did
+    not change; its forced --text patch is empty, so the patch is the same."""
     from .universe import LANGUAGE_EXTENSIONS
 
     extensions = tuple(ext for group in LANGUAGE_EXTENSIONS.values() for ext in group)
+    paths = git_reach(asked)
     records = _git_bytes(root, *_PATCH_READ, *basis, "--numstat", "-z",
                          "--no-renames", "--no-ext-diff", "--no-textconv", "--", *paths).split(b"\0")
-    return tuple(path for record in records if (path := _binary_source_path(record, extensions)))
+    found = [path for record in records if (path := _binary_source_path(record, extensions))]
+    return tuple(_reached(found, asked))
 
 
 class SourcePatch:
@@ -1078,7 +1121,8 @@ def _new_sides(root: Path, basis: tuple[str, ...], paths: tuple[str, ...]) -> di
     index under --cached, else the working tree. A path that side does not
     hold, a deletion, has no entry."""
     if "--cached" in basis:
-        return staged_blobs(root, _git_paths(root, "--literal-pathspecs", "ls-files", "-z", "--", *paths))
+        listed = _git_paths(root, "--literal-pathspecs", "ls-files", "-z", "--", *git_reach(paths))
+        return staged_blobs(root, _reached(listed, paths))
     return {path: (root / path).read_bytes() for path in paths if (root / path).is_file()}
 
 
@@ -1430,7 +1474,7 @@ def _worktree_git(root: Path, *args: str, owner=None) -> str:
         result = run_owned([require("git"), *_RELATIVE, *args], cwd=root, env=_environment(),
                            capture_output=True, owner=owner)
     except FileNotFoundError as error:
-        raise GitError("git executable not found") from error
+        raise _start_failure(error, args) from error
     if result.returncode != 0:
         raise _failure(root, args, result.returncode, result.stderr)
     return result.stdout

@@ -70,6 +70,7 @@
 
 <!-- 0.9.0:protocol-2-step -->
 - The `crapkit-onboard` skill is offered to the model, so asking an agent to add a CRAP gate starts crapkit's setup. Its description names that request, a CRAP threshold, crap4j's limit of 30 and a crap.py or check_crap script, in a repo with no `crapkit.toml`; Claude Code and Codex now list it to the model beside `crapkit` and `crapkit-recover`, where 0.8.1 waited for `/crapkit:crapkit-onboard` or `$crapkit:crapkit-onboard`. [The Claude Code plugin](README.md#the-claude-code-plugin)
+- On Windows, a tree with hundreds of modified files no longer stops verify, coverage and the hook with `git executable not found`.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
