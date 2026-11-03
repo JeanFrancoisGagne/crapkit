@@ -21,7 +21,7 @@ import pytest
 
 from crapkit import gate
 from crapkit.cli import main, verifying
-from crapkit.ratchet import metric_version
+from lizard import version as LIZARD_VERSION
 from crapkit.ratchetfile import RatchetFile
 from crapkit.store import SnapshotStore
 
@@ -57,14 +57,14 @@ def run(argv, repo, capsys) -> tuple[int, str, str]:
 
 def marks_text(*rows: tuple[str, str, str]) -> str:
     """The marks file as crapkit writes it: stamp, key format, header, rows sorted."""
-    lines = [f"# {metric_version()}", "# crapkit-keys=1", "path\tlong_name\tcrap"]
+    lines = [f"# crapkit-analysis=13 lizard={LIZARD_VERSION}", "# crapkit-keys=1", "path\tlong_name\tcrap"]
     return "\n".join(lines + ["\t".join(row) for row in sorted(rows)]) + "\n"
 
 
 def legacy_marks_text(*rows: tuple[str, str, str]) -> str:
     """A marks file a release before 0.8.1 wrote, then edited by hand: no
     key-format line, and each mark as typed (7.5, not 7.5000)."""
-    lines = [f"# {metric_version()}", "path\tlong_name\tcrap"]
+    lines = [f"# crapkit-analysis=13 lizard={LIZARD_VERSION}", "path\tlong_name\tcrap"]
     return "\n".join(lines + ["\t".join(row) for row in rows]) + "\n"
 
 
@@ -153,6 +153,26 @@ def test_a_reason_grants_a_marked_rise_and_keeps_its_mark_byte_for_byte(marked, 
     after = (marked / MARKS).read_bytes()
     assert hashlib.sha256(after).hexdigest() == hashlib.sha256(before).hexdigest()
     assert RatchetFile.read(marked / MARKS).entries == parsed
+    assert MARKS not in staged_names(marked)
+
+
+def test_a_reason_grants_a_carried_rise_and_keeps_the_mark_under_its_old_key(marked, capsys):
+    """A signature edit renamed knotty ( m ) to knotty ( n ) and its mark of
+    7.3333 carried; then the ccn rose to 9. The grant keeps the mark under the
+    key it was recorded under, at its value, and adds none under the new key."""
+    before = committed(marked, ("src/app.ts", "knotty ( m )", "7.3333"))
+    start = grow(marked)
+
+    code, out, err = run(["hook-precommit"], marked, capsys)
+
+    assert code == 0, out + err
+    assert out.splitlines() == [
+        RISE_HEAD, f"  ccn   9  src/app.ts:{start}  {KNOTTY}  mark 7.3333 (carried from knotty ( m ))", GRANTED,
+        KEPT.format(path="src/app.ts", name="knotty ( m )", mark="7.3333"), *clear_lines(capsys)]
+    assert alerts(marked) == [f"crapkit OVERRIDE ({REASON}): src/app.ts:{start} {KNOTTY} crap=90.0"]
+    assert runs_and_overrides(marked) == [("hook", [("src/app.ts", "knotty ( m )", 90.0, REASON)])]
+    assert hashlib.sha256((marked / MARKS).read_bytes()).digest() == hashlib.sha256(before).digest()
+    assert [(e.long_name, e.crap) for e in RatchetFile.read(marked / MARKS).entries] == [("knotty ( m )", 7.3333)]
     assert MARKS not in staged_names(marked)
 
 

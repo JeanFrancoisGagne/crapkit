@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -857,6 +857,30 @@ def _rescore_overlay(store: SnapshotStore, latest: dict, rows: list, flat: list,
                                   baseline_run_id=latest["id"], unjoined=unjoined)
 
 
+class _Overlay(NamedTuple):
+    """The rescored rows over the baseline's coverage, and the rows whose cov
+    no measurement stands behind."""
+    rows: list
+    unjoined: set
+
+
+def _renamed(rows, names: dict) -> list:
+    """ROWS with each (path, long_name) that NAMES holds under the name it maps to."""
+    return [r._replace(long_name=names.get((r.path, r.long_name), r.long_name)) for r in rows]
+
+
+def _overlay_named(store: SnapshotStore, latest: dict, rows: list, flat: list, cfg,
+                   names: dict) -> _Overlay:
+    """The overlay with each (path, long_name) in NAMES joined to the baseline
+    under the name it maps to, then given its own name back. A signature edit
+    leaves the function's stale coverage under its old key, and a carried mark
+    names that key."""
+    unjoined: set = set()
+    joined = _rescore_overlay(store, latest, _renamed(rows, names), flat, cfg, unjoined)
+    back = {(path, old): new for (path, new), old in names.items()}
+    return _Overlay(_renamed(joined, back), set(_renamed(unjoined, back)))
+
+
 def _unmeasured(row, unjoined: set) -> bool:
     """No measurement behind this row's cov: the overlay found nothing to join
     it to (a function added or renamed since the run), or its flag says no
@@ -909,15 +933,19 @@ def _coverage_path(root: Path, raw: str, stand: Path | None) -> Path:
 
 
 def _coverage_source(root: Path, args: argparse.Namespace):
-    """The source and the join that goes with it, called as
-    join(rows, flat, cfg, unjoined). Settled before any analysis, so a
-    refusal (no run, no artifact) costs nothing."""
+    """The source and the overlay that goes with it, called as
+    overlay(rows, flat, cfg, names) for an `_Overlay`. Settled before any
+    analysis, so a refusal (no run, no artifact) costs nothing. An artifact
+    joins by span, so NAMES, the old keys a carried mark reads, move nothing."""
     if args.coverage is None:
         store, latest = _rescore_baseline(root)
-        return _latest_source(latest), partial(_rescore_overlay, store, latest)
+        return _latest_source(latest), partial(_overlay_named, store, latest)
     artifact = _coverage_path(root, args.coverage, _stand(args.repo))
-    return (_artifact_source(artifact),
-            lambda rows, flat, cfg, _unjoined: _rescore_on_artifact(root, cfg, rows, flat, artifact))
+
+    def on_artifact(rows: list, flat: list, cfg, _names: dict) -> _Overlay:
+        return _Overlay(_rescore_on_artifact(root, cfg, rows, flat, artifact), set())
+
+    return _artifact_source(artifact), on_artifact
 
 
 def _artifact_lanes(cfg, scopes: set) -> list:
@@ -1056,7 +1084,7 @@ def _violation(breach) -> GateViolation:
 
     r = breach.function.record
     return GateViolation(r.path, r.long_name, r.start, r.ccn, r.cov, r.crap, r.remedy, False,
-                         breach.key_name)
+                         breach.key_name, breach.mark_ambiguity)
 
 
 def _worst_ccn_first(v: GateViolation) -> tuple:
@@ -1113,11 +1141,11 @@ class _RescoreGate(NamedTuple):
     unmeasured: frozenset = frozenset()
 
 
-def _gate_verdict(root: Path, cfg, overlay, ceilings: dict[str, int],
-                  unread: dict[str, str], unjoined: set = frozenset(),
-                  measured: bool = False) -> _RescoreGate:
-    """The verdict, once the rescored rows and the breaches meet their bounds
-    against the parsed config (`invariants.check_gate`). check_gate holds a
+def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
+                  unread: dict[str, str], measured: bool = False) -> tuple[_RescoreGate, _Overlay]:
+    """The verdict and the rows it judged, once the rows and the breaches meet
+    their bounds against the parsed config (`invariants.check_gate`).
+    `overlay_of` is `_overlay_named` over the rescored rows. check_gate holds a
     breach to ccn over its ceiling; a breach on a `measured` CRAP need not be
     one, so only the rows meet it then.
 
@@ -1128,12 +1156,39 @@ def _gate_verdict(root: Path, cfg, overlay, ceilings: dict[str, int],
     cannot parse, and the next gate that breaches still does."""
     from ..invariants import check_gate
 
-    untracked = _untracked_of(root, {r.path for r in overlay} | set(unread))
-    changes = _gate_changes(overlay, _changed_since_head(root), untracked, unread, measured)
-    result = judge(changes, cfg.ceiling_of, lambda: MarkIndex(_ratchet_entries(root, cfg, overlay) or []))
-    breaches = _gate_breaches(result, overlay, measured)
-    check_gate(overlay, () if measured else breaches, cfg.ceiling_of)
-    return _RescoreGate(result, breaches, ceilings, sorted(untracked), _unmeasured_keys(overlay, unjoined))
+    first = overlay_of({})
+    untracked = _untracked_of(root, {r.path for r in first.rows} | set(unread))
+    judged = _judging(root, cfg, first.rows, untracked, unread, measured)
+    result, view = _carried_judgement(judged, first, overlay_of)
+    breaches = _gate_breaches(result, view.rows, measured)
+    check_gate(view.rows, () if measured else breaches, cfg.ceiling_of)
+    unmeasured = _unmeasured_keys(view.rows, view.unjoined)
+    return _RescoreGate(result, breaches, ceilings, sorted(untracked), unmeasured), view
+
+
+def _judging(root: Path, cfg, overlay: list, untracked: set[str], unread: dict[str, str],
+             measured: bool = False):
+    """The gate module's judgement of rescored rows against the change since
+    HEAD, the marks read at most once however often it judges. Over a
+    `measured` CRAP the ceiling and the mark both read it."""
+    ranges = _changed_since_head(root)
+    marks = cache(lambda: MarkIndex(_ratchet_entries(root, cfg, overlay) or []))
+    return lambda rows: judge(_gate_changes(rows, ranges, untracked, unread, measured),
+                              cfg.ceiling_of, marks)
+
+
+def _carried_judgement(judged, view: _Overlay, overlay_of) -> tuple[GateResult, _Overlay]:
+    """The verdict on VIEW, judged again where a carried mark judges a breach
+    whose new name joined no coverage: that function takes the coverage the
+    baseline holds under the key its mark carried from, so an unproven carry
+    can pass and a rise reports the CRAP verify would measure."""
+    result = judged(view.rows)
+    stale = {(b.path, b.function.long_name): b.carried_from for b in (*result.unproven, *result.marked_rise)
+             if b.carried_from is not None and b.function.record in view.unjoined}
+    if not stale:
+        return result, view
+    view = overlay_of(stale)
+    return judged(view.rows), view
 
 
 def _unmeasured_keys(rows, unjoined: set) -> frozenset:
@@ -1145,16 +1200,29 @@ def _unmeasured_keys(rows, unjoined: set) -> frozenset:
 def _breach_json(v, ceilings: dict[str, int]) -> dict:
     return {"path": v.path, "function": v.long_name, "start": v.start, "ccn": v.ccn,
             "cov": v.cov, "crap": v.crap, "remedy": v.remedy, "key_name": v.key_name,
-            "ceiling": ceilings[v.path]}
+            "ceiling": ceilings[v.path], "mark_ambiguity": v.mark_ambiguity}
+
+
+def gate_carried(result: GateResult) -> list:
+    """The functions a carried mark pardons, as verify's `carried` finding;
+    every file this gate judges is a working-tree change, so each is dirty."""
+    from ..verify import carried_of
+
+    return [carried_of(breach, True) for breach in result.carried]
 
 
 def gate_block(result: GateResult, ceilings: dict[str, int], breaches: list = (),
                untracked: list = ()) -> dict:
     """The `gate` block of `rescore --gate --json`, check_gate's verdict on a
     name no reader can key included: the fields a wrapper needs to say which
-    function, which rule, and whether the tree clears the gate."""
+    function, which rule, and whether the tree clears the gate. `carried` lists
+    each function a carried mark pardons, with verify's carried item fields."""
+    from ..agent_fields import CARRIED_FIELDS
+
     return {"ok": gate_exit(result) == 0, "judged": result.judged, "ceilings": ceilings,
             "breaches": [_breach_json(v, ceilings) for v in breaches],
+            "carried": [{name: getattr(c, name) for name in CARRIED_FIELDS}
+                        for c in gate_carried(result)],
             "untracked": list(untracked), "unread_files": gate_unread_files(result)}
 
 
@@ -1173,7 +1241,11 @@ def _report_gate(verdict: _RescoreGate, as_json: bool) -> int:
     """The verdict on stderr when it fails, so `--json` stdout stays one
     parseable object; one stdout line when it passes, so the exit code is
     not the only signal."""
+    from ..verify import carried_line
+
     _warn_untracked(set(verdict.untracked))
+    for carried in gate_carried(verdict.result):
+        print(carried_line(carried), file=sys.stderr)
     code = gate_exit(verdict.result)
     if code == 0:
         if not as_json:
@@ -1209,18 +1281,25 @@ def _rescore_baseline(root: Path) -> tuple[SnapshotStore, dict]:
 def cmd_rescore(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
-    source, join = _coverage_source(root, args)
+    source, overlay = _coverage_source(root, args)
 
     rows, flat, ceilings, unread = _rescore_analyze(root, cfg, args.files, cwd=_stand(args.repo))
-    unjoined: set = set()
-    overlay = join(rows, flat, cfg, unjoined)
-    verdict = (_gate_verdict(root, cfg, overlay, ceilings, unread, unjoined, source.measured)
-               if args.gate else None)
-    if args.json:
-        _rescore_json(overlay, source, None if verdict is None else _gate_json(verdict), unjoined)
+    overlay_of = partial(overlay, rows, flat, cfg)
+    if not args.gate:
+        _print_rescore(overlay_of({}), source, args.json)
+        return 0
+    verdict, view = _gate_verdict(root, cfg, overlay_of, ceilings, unread, source.measured)
+    _print_rescore(view, source, args.json, _gate_json(verdict))
+    return _report_gate(verdict, args.json)
+
+
+def _print_rescore(view: _Overlay, source: _Source, as_json: bool, gate: dict | None = None) -> None:
+    """The rescored rows as the payload, the gate's verdict beside them under
+    --gate, or as the table."""
+    if as_json:
+        _rescore_json(view.rows, source, gate, view.unjoined)
     else:
-        _print_rescore_table(overlay, source, unjoined)
-    return 0 if verdict is None else _report_gate(verdict, args.json)
+        _print_rescore_table(view.rows, source, view.unjoined)
 
 
 def _rescore_cov(r, unjoined: set) -> tuple[str, str]:

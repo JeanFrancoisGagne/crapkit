@@ -295,16 +295,22 @@ def _refuse_or_warn(conflict, name: str, named: dict | None, pinned: bool) -> No
 def verify_stamp_conflict(saved, cfg):
     """How the marks differ from what a run on `cfg` measures, as verify weighs them.
 
-    Marks a scope's stamp can be read from are weighed scope by scope against
-    the running per-scope stamp. A single-number file that holds no mark, and a
-    stamp crapkit cannot read, compare as one value with the single number,
-    as the tighten that restamps the file does."""
-    from ..ratchet import ScopeStamps, SingleNumberStamp, metric_version, running_stamp
+    The marks are read first: a line no reader parses, a cut scope stamp line
+    among them, refuses naming that line, as seed and prune do. Weighed as a
+    stamp first, it would name coverage, prune and seed, and prune and seed
+    refuse that line.
 
-    stamp = saved.metric_stamp
-    if isinstance(stamp, ScopeStamps) or (isinstance(stamp, SingleNumberStamp) and saved.entries):
-        return saved.stamp_conflict(running_stamp(cfg), marked_scopes(saved.entries, cfg))
-    return saved.stamp_conflict(metric_version())
+    Marks a scope's stamp can be read from are weighed scope by scope against
+    the running per-scope stamp. A single-number file that holds no mark, and
+    any other stamp crapkit cannot read, compare as one value with the single
+    number; the tighten then signs the running per-scope stamp over a passing
+    file."""
+    from ..ratchet import ScopeStamps, SingleNumberStamp, as_one_value, running_stamp
+
+    entries, stamp = saved.entries, saved.metric_stamp
+    if isinstance(stamp, ScopeStamps) or (isinstance(stamp, SingleNumberStamp) and entries):
+        return saved.stamp_conflict(running_stamp(cfg), marked_scopes(entries, cfg))
+    return as_one_value(stamp, running_stamp(cfg))
 
 
 def marked_scopes(entries, cfg) -> frozenset[str]:
@@ -388,10 +394,10 @@ def _named_seed(named: dict, conflict) -> str:
     differs from the running one in a moved scope needs a coverage run first,
     and that run is the one to name.
     """
-    from ..ratchet import ScopeStamps, run_metric_version, run_stamp, stamp_conflict
+    from ..ratchet import run_stamp, stamp_conflict
 
     run_id = named["id"]
-    read = run_stamp if isinstance(conflict.running, ScopeStamps) else run_metric_version
+    read = run_stamp
     behind = stamp_conflict(read(named["tool_versions"]), conflict.running, conflict.scopes)
     if not (behind and behind.refuses):
         return f"re-baseline from run {run_id} with {conflict.seeds(f' --baseline {run_id}')}"
@@ -445,16 +451,19 @@ def _apply_verify_override(store: SnapshotStore, run_id: int, root: Path, cfg, v
     refuses one grants nothing (`_refuse_override` says so once the verdict is
     printed)."""
     from ..override import record_override
-    from ..ratchet import metric_version
+    from ..ratchet import running_stamp
+    from ..ratchetfile import RatchetFile
     from ..verify import grant, override_grants
 
     granted = override_grants(verdict) if reason else ()
     if not granted:
         return verdict
+    saved = ratchet_input or RatchetFile.read(root / cfg.ratchet_file)
     record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
                     alert_command=cfg.alert_command, violations=list(granted),
                     reason=reason, key_version=key_version, identity_rows=identity_rows,
-                    ratchet_input=ratchet_input, metric=metric_version())
+                    ratchet_input=saved, metric=running_stamp(cfg),
+                    marked_scopes=marked_scopes(saved.entries, cfg))
     return grant(verdict)
 
 
@@ -509,11 +518,13 @@ def _held_marks(store: SnapshotStore, cfg, commit: str, run_id: int, ratchet,
     return frozenset((r.path, r.long_name) for r in refusals)
 
 
-def _write_marks_if_changed(saved, prior: list[RatchetEntry],
-                            updated: list[RatchetEntry], *, key_version: int | None = None) -> RatchetDelta | None:
+def _write_marks_if_changed(saved, prior: list[RatchetEntry], updated: list[RatchetEntry], cfg, *,
+                            key_version: int | None = None) -> RatchetDelta | None:
     """Rewrite the marks file only when its text would change, and never create
     one to hold zero marks. Returns what the write did, or None when the file
-    was left alone.
+    was left alone. The write signs the running per-scope stamp, so a
+    single-number or unstamped file whose marks the guard passed converts
+    here, and verify prints `restamped` when no mark moved.
 
     A clean checkout used to end every green verify with an untracked marks
     file holding a stamp, a header and no rows, and a repo with marks got a
@@ -523,11 +534,12 @@ def _write_marks_if_changed(saved, prior: list[RatchetEntry],
     emptied file is left empty too: restamped into a header with no rows, it
     asked for a `git add` that committed the lost marks as a valid empty file.
     """
-    from ..ratchet import metric_version, ratchet_delta
+    from ..ratchet import ratchet_delta, running_stamp
 
     if saved.blank:
         return None
-    if not saved.publish(saved.measured(updated, metric_version(), keys=key_version)):
+    text = saved.measured(updated, running_stamp(cfg), marked_scopes(prior, cfg), keys=key_version)
+    if not saved.publish(text):
         return None
     return ratchet_delta(prior, updated)
 
@@ -554,7 +566,7 @@ def _settle_verify(store: SnapshotStore, run_id: int, verdict,
         hold = _held_marks(store, cfg, commit, run_id, ratchet, scored)
         updated = update_ratchet(ratchet, scored, target=cfg.target,
                                  scope_targets=cfg.scope_targets, hold=hold)
-        changes = _write_marks_if_changed(saved, ratchet, updated, key_version=key_version)
+        changes = _write_marks_if_changed(saved, ratchet, updated, cfg, key_version=key_version)
     store.set_verdict_ok(run_id, verdict.ok, findings=sum(dirty_counts(verdict)))
     return changes
 
@@ -789,6 +801,14 @@ def _verify_result(verdict, run_id: int | None, baseline: dict, commit: str, ran
     }
 
 
+def _uncarried(unmarked: list, carried) -> list:
+    """The standing debt less each function a carried mark judged: its mark sits
+    under its old key, so telling the reader to seed it would add a second one.
+    A twin never carries, so a carried function's key name is its long name."""
+    held = {(c.path, c.key_name) for c in carried}
+    return [row for row in unmarked if (row.path, row.long_name) not in held]
+
+
 def _warn_standing_debt(unmarked: list) -> None:
     """One stderr line for the over-ceiling functions no mark covers.
 
@@ -912,6 +932,11 @@ def _retried_suffix(out: dict) -> str:
 
 def _report_verify(as_json: bool, out: dict, verdict, ratchet_file: str,
                    sources: frozenset[str] = frozenset()) -> None:
+    from ..verify import lines_of
+
+    # The carried line goes to stderr in both modes: --json stdout stays one object.
+    for line in lines_of("carried", verdict.carried):
+        print(line, file=sys.stderr)
     if as_json:
         _print_json(out)
         return
@@ -1087,7 +1112,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     uncovered = diff_uncovered(ranges, missing_by_path(root, cfg, folded=run.dead_lines),
                                scored) if ranges else []
     _warn_diff_uncovered(uncovered)
-    unmarked = unmarked_over_ceiling(scored, ratchet, cfg.target, cfg.scope_targets)
+    unmarked = _uncarried(unmarked_over_ceiling(scored, ratchet, cfg.target, cfg.scope_targets),
+                          verdict.carried)
     _warn_standing_debt(unmarked)
     verdict = with_diff_coverage(verdict, uncovered, cfg.diff_uncovered_max, dirty)
     _warn_diff_cover_breach(verdict, cfg.diff_uncovered_max)
@@ -1348,7 +1374,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
 
     from ..gitio import head_commit
     from ..override import record_override
-    from ..ratchet import metric_version
+    from ..ratchet import running_stamp
     from ..ratchetfile import RatchetFile
     from ..verify import GateViolation
     from ._shared import _check_ratchet_identity
@@ -1377,7 +1403,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
     record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
                     alert_command=cfg.alert_command, violations=gate, reason=reason,
                     raise_marks=False, key_version=key_version, identity_rows=records,
-                    ratchet_input=saved, metric=metric_version())
+                    ratchet_input=saved, metric=running_stamp(cfg))
     _stage_if_written(root, cfg.ratchet_file, saved)
     print(f"crapkit: override granted with full audit ({reason}).")
     _print_kept_marks(saved, gate)
@@ -1445,8 +1471,9 @@ def _note_marked_staged(carried: int, noun: str = "staged") -> None:
 # passes, and `verify` judges the exact CRAP. A range above the mark is a marked
 # rise, refused: its ccn alone puts the CRAP past the mark at any coverage. An
 # unproven function whose ccn rose since the diff base passes too, but on the
-# warn block instead of this count.
-_CARRIED = ("pardoned", "unproven")
+# warn block instead of this count. A carried pardon counts as a pardon, so a
+# repo with no carry sees the count it always saw, and adds the carried line.
+_CARRIED = ("pardoned", "unproven", "carried")
 
 # A mark only falls, so the fix for a marked rise is in the code.
 _RISE_FIX = "bring each one's ccn back to its mark or under it (a mark only falls, so no commit raises it)."
@@ -1479,13 +1506,15 @@ def _judge_hook(root: Path, cfg, gate):
 
 
 def _violation(breach):
-    """A breach as the row the hook prints and grants: the function's ccn, its
-    ratchet key, its scope's ceiling and the high end of its CRAP bound."""
+    """A breach as the row the hook prints and grants: the function's ccn, the
+    key its mark sits under, its scope's ceiling and the high end of its CRAP
+    bound. A carried rise is granted under the key its mark was recorded under,
+    so the kept mark stays there and no second mark lands under the new key."""
     from ..hook import Violation
 
     record = breach.function.record
-    return Violation(breach.path, record.long_name, record.start, record.ccn, breach.key_name,
-                     breach.ceiling, breach.function.bound.high)
+    return Violation(breach.path, record.long_name, record.start, record.ccn,
+                     breach.carried_from or breach.key_name, breach.ceiling, breach.function.bound.high)
 
 
 def _breach_scopes(breaches) -> dict[str, list[str]]:
@@ -1503,6 +1532,7 @@ class _Refused(NamedTuple):
     rises: list  # gate.Breach rows whose ccn alone passed their mark
     carried: int
     paths: set  # the files of both lists, for the note on a fix never staged
+    ambiguous: dict  # keys' sentence for each (path, key name) no mark could carry to
 
 
 def _refused_violations(cfg, result) -> _Refused:
@@ -1515,8 +1545,9 @@ def _refused_violations(cfg, result) -> _Refused:
     refused, carried = _of_kinds(result, ("over_ceiling", "marked_rise")), _of_kinds(result, _CARRIED)
     breaches = refused + carried + list(result.unproven_rise)
     check_violations(list(map(_violation, breaches)), _breach_scopes(breaches), cfg.ceiling_of)
+    ambiguous = {(b.path, b.key_name): b.mark_ambiguity for b in result.over_ceiling if b.mark_ambiguity}
     return _Refused(list(map(_violation, _worst_first(result.over_ceiling))), _worst_first(result.marked_rise),
-                    len(carried), set(map(attrgetter("path"), refused)))
+                    len(carried), set(map(attrgetter("path"), refused)), ambiguous)
 
 
 def _of_kinds(result, kinds: tuple) -> list:
@@ -1713,6 +1744,7 @@ def _hook_override_refusal(unread: dict) -> str | None:
 
 def _judge_staged(root: Path, cfg, gate, result, unread: dict, shown: str = "") -> int:
     refused = _refused_violations(cfg, result)
+    _say_carried(result.carried)
     _note_marked_staged(refused.carried, _judged(gate))
     _warn_unproven_rises(result.unproven_rise, shown, _judged(gate))
     refusal = _hook_override_refusal(unread) if _env_override_reason() else None
@@ -1726,11 +1758,21 @@ def _judge_staged(root: Path, cfg, gate, result, unread: dict, shown: str = "") 
     return _grant_or_refuse(root, cfg, refused, gate.records, gate.whole)
 
 
+def _say_carried(carried) -> None:
+    """The carried line verify and `rescore --gate` print, once for each staged
+    function a carried mark pardons: the count line still counts it, and this
+    line names the key the mark sits under and the move that makes it its own."""
+    from ..verify import carried_line, carried_of
+
+    for breach in carried:
+        print(carried_line(carried_of(breach, False)), file=sys.stderr)
+
+
 def _print_refused(root: Path, cfg, gate, refused: _Refused, shown: str) -> None:
     """The breaches no mark covers, then the marked rises, then, inside a
     commit, each of their files whose fix was never staged."""
     if refused.violations:
-        _print_breaches(refused.violations, cfg.target, shown, _judged(gate))
+        _print_breaches(refused.violations, cfg.target, shown, _judged(gate), refused.ambiguous)
     if refused.rises:
         _print_rises(refused.rises, shown, _judged(gate))
     _note_unstaged_fix(root, gate, refused.paths, shown)
@@ -1747,12 +1789,15 @@ def _note_unstaged_fix(root: Path, gate, paths: set, shown: str) -> None:
 def _print_rises(rises: list, shown: str, judged: str) -> None:
     """Each marked function whose ccn alone puts its CRAP past its mark at any
     coverage: a blob has no coverage, and CRAP is never below ccn. The handle
-    is the key its mark sits under, `#2` for a second twin."""
+    is the key its mark sits under, `#2` for a second twin, or the function's
+    new key with the key a carried mark was recorded under."""
+    from ..gate import carried_note
+
     print(f"crapkit gate: {len(rises)} {judged} function(s) rose past their ratchet mark:")
     for breach in rises:
         record = breach.function.record
         print(f"  ccn {record.ccn:>3}  {shown}{breach.path}:{record.start}  {breach.key_name}  "
-              f"mark {breach.mark:.4f}")
+              f"mark {breach.mark:.4f}{carried_note(breach)}")
 
 
 def _warn_unproven_rises(rises, shown: str, judged: str) -> None:
@@ -1760,6 +1805,8 @@ def _warn_unproven_rises(rises, shown: str, judged: str) -> None:
     since the diff base, on stderr: the commit goes through, and `verify`
     reads the coverage that says whether the mark held. `new` stands for a
     base with no function under the key."""
+    from ..gate import carried_note
+
     if not rises:
         return
     print(f"crapkit gate: {len(rises)} {judged} marked function(s) rose in ccn and may pass their "
@@ -1768,7 +1815,7 @@ def _warn_unproven_rises(rises, shown: str, judged: str) -> None:
         record = breach.function.record
         before = "new" if breach.base_ccn is None else breach.base_ccn
         print(f"  ccn {before} -> {record.ccn}  {shown}{breach.path}:{record.start}  {breach.key_name}  "
-              f"mark {breach.mark:.4f}", file=sys.stderr)
+              f"mark {breach.mark:.4f}{carried_note(breach)}", file=sys.stderr)
 
 
 def _refuse_rises(violations: list, whole: bool) -> int:
@@ -1780,11 +1827,16 @@ def _refuse_rises(violations: list, whole: bool) -> int:
     return 6
 
 
-def _print_breaches(violations: list, target: int, shown: str, judged: str) -> None:
+_NO_AMBIGUITY: dict = {}
+
+
+def _print_breaches(violations: list, target: int, shown: str, judged: str,
+                    ambiguous: dict = _NO_AMBIGUITY) -> None:
     """The refusal's head line names the ceiling the breaches were judged
     against, a scope's own `target` included. Breaches under scopes with
     different ceilings each name theirs on the row, `ccn   6 > 5`. `target`
-    stands in for a violation built without a ceiling."""
+    stands in for a violation built without a ceiling. Under the row of a
+    function no mark could carry to goes keys' sentence from `ambiguous`."""
     ceilings = [_judged_ceiling(v, target) for v in violations]
     shared = len(set(ceilings)) == 1
     head = f"of {ceilings[0]}" if shared else "of their scope"
@@ -1792,6 +1844,12 @@ def _print_breaches(violations: list, target: int, shown: str, judged: str) -> N
     for v, ceiling in zip(violations, ceilings):
         over = "" if shared else f" > {ceiling}"
         print(f"  ccn {v.ccn:>3}{over}  {shown}{v.path}:{v.start}  {v.long_name}")
+        _print_ambiguity(ambiguous.get((v.path, v.key_name)))
+
+
+def _print_ambiguity(sentence: str | None) -> None:
+    if sentence:
+        print(f"    {sentence}")
 
 
 def _judged_ceiling(violation, target: int) -> int:

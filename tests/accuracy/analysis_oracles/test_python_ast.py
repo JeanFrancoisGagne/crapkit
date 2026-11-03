@@ -148,6 +148,14 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
 # The flip refusal's note (metric-stamp-07) added 1.
+# The one whole-key rewrite for marks (mission-4-01) added 2.
+# `ratchet move --function` (mission-4-02) added 16.
+# The merge driver's move pairing (mission-4-05) added 10.
+# 090/integration reached 4,017 once no code could build a single-number stamp
+# (metric-stamp-11), and the sync met at 4,045.
+# ratchet report's move events (mission-4-06) added 5.
+# The gate's pardon through a carried mark (mission-4-03a) added 14.
+# Both hooks naming a carried mark and its refusal (mission-4-03b) added 5.
 # gitio's bounded path-list reads (protocol-2-step-22) added 3.
 # The read-only store open (protocol-2-step-02) added 6. doctor's lizard
 # requirement read (protocol-2-step-23) added 2.
@@ -155,7 +163,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # doctor's scan for a test that replaces the trace function (protocol-2-step-24) added 8.
 # The store's fault translation (protocol-2-step-26) added 10.
 # rescore --coverage and lanes.read_artifact (protocol-2-step-25) added 10.
-SRC_DEFS = 4061
+# 090/protocol-2-step at 4,061 and 090/integration at 4,069 met at 4,113 in the
+# sync, the artifact overlay in rescore's coverage source adding 1.
+SRC_DEFS = 4113
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
