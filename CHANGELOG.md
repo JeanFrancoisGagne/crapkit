@@ -73,6 +73,7 @@
 - The `crapkit-onboard` skill is offered to the model, so asking an agent to add a CRAP gate starts crapkit's setup. Its description names that request, a CRAP threshold, crap4j's limit of 30 and a crap.py or check_crap script, in a repo with no `crapkit.toml`; Claude Code and Codex now list it to the model beside `crapkit` and `crapkit-recover`, where 0.8.1 waited for `/crapkit:crapkit-onboard` or `$crapkit:crapkit-onboard`. [The Claude Code plugin](README.md#the-claude-code-plugin)
 - On Windows, a tree with hundreds of modified files no longer stops verify, coverage and the hook with `git executable not found`.
 - doctor's lizard line names the lizard version this crapkit requires, and warns when another version is installed.
+- doctor warns when a coverage.py lane's tests replace the trace function without restoring it, which leaves the rest of the worker's tests unmeasured. [A test that replaces the trace function](docs/lanes.md#a-test-that-replaces-the-trace-function)
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

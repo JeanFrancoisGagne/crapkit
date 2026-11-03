@@ -1,17 +1,21 @@
 """`crapkit doctor` checks: does crapkit.toml still describe THIS repo? Pure."""
 from __future__ import annotations
 
+import ast
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from functools import cache
 import os
 import re
 from pathlib import PurePath
+from types import MappingProxyType
 from typing import NamedTuple
 
 from .coverage_format import lane_format
 from .lane_command import command_steps
 from .named import first_few
 from .toolchain import command_spells
-from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, scopes_with_tests
+from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, is_test_file, scopes_with_tests
 
 from .config_contract import known_keys
 
@@ -1089,3 +1093,101 @@ def claude_code_floor_gap(where: str, answer: str) -> str | None:
             f"{CLAUDE_CODE_ARGS_FLOOR}, the first release that passes a hook's args, so each of "
             "the plugin's hooks starts a bare `crapkit`, which exits 2 with its usage on every "
             "edit. Update Claude Code (`claude update`), then restart its sessions.")
+
+
+# --- a test that replaces the trace function ---------------------------------------
+#
+# coverage.py's default C tracer measures through sys.settrace, and through
+# threading.settrace for each new thread, on CPython before 3.14. A test that
+# installs its own trace function and never hands the old one back leaves the
+# rest of its worker unmeasured, and only coverage's Python tracer warns. On
+# 3.14 coverage measures through sys.monitoring, which settrace does not touch.
+
+# Each call that installs a trace function: the read that saves the old one,
+# and what goes unmeasured when nothing puts it back.
+_REST = "the rest of the worker's tests go unmeasured"
+_TRACE_SETTERS = MappingProxyType({
+    ("sys", "settrace"): ("sys.gettrace()", _REST),
+    ("threading", "settrace"): (
+        "threading.gettrace()", "the threads the rest of the worker's tests start go unmeasured"),
+    ("threading", "settrace_all_threads"): ("sys.gettrace()", _REST),
+})
+# A file that calls either is taken to save the old function and restore it.
+_TRACE_READS = frozenset({("sys", "gettrace"), ("threading", "gettrace")})
+
+_TRACE_REPLACED = (
+    "lane {name!r}: {test}:{line} calls {module}.{function}(), which replaces coverage.py's "
+    "tracer, and the file never calls gettrace() to save it; save {save} before the call and "
+    "pass it back in a `finally` or a fixture's teardown, or {lost} (coverage.py on CPython "
+    "3.14 and later measures through sys.monitoring by default and is not affected)"
+)
+
+
+class _Replacement(NamedTuple):
+    """A test file's first call that installs a trace function."""
+    line: int
+    call: tuple[str, str]
+
+
+def trace_replacements(lanes, tracked: list[str],
+                       read: Callable[[str], str]) -> tuple[Finding, ...]:
+    """One WARN per coveragepy lane and tracked test .py file under its cwd that
+    calls sys.settrace, threading.settrace or threading.settrace_all_threads
+    and never calls sys.gettrace or threading.gettrace. `read` gives a
+    repo-relative file's text. Each file is read once, and only one whose text
+    holds `settrace` is parsed, so a call written in a string is no call."""
+    from . import coverage_py
+
+    replacement = cache(lambda path: _first_replacement(read(path)))
+    return tuple(finding for lane in lanes if lane_format(lane) is coverage_py
+                 for finding in _lane_replacements(lane, tracked, replacement))
+
+
+def _lane_replacements(lane, tracked: list[str], replacement) -> Iterator[Finding]:
+    # config keeps a declared cwd's trailing slash (`./api/` reads as `api/`),
+    # and `_under` would then look for `api//` and match no file.
+    for path in _python_tests(tracked, lane.cwd.rstrip("/") or "."):
+        found = replacement(path)
+        if found:
+            yield _replaced(lane.name, path, found)
+
+
+def _python_tests(tracked: list[str], cwd: str) -> Iterator[str]:
+    return (path for path in tracked
+            if path.endswith(".py") and is_test_file(path) and _under(cwd, path))
+
+
+def _first_replacement(text: str) -> _Replacement | None:
+    """The file's first call that installs a trace function, None when it has
+    none or also calls gettrace."""
+    calls = _calls(text)
+    if any(call in _TRACE_READS for _, call in calls):
+        return None
+    return min((_Replacement(*hit) for hit in calls if hit[1] in _TRACE_SETTERS), default=None)
+
+
+def _calls(text: str) -> list[tuple[int, tuple[str, str] | None]]:
+    """Each call's line and `name.attribute` callee in a file whose text holds
+    `settrace`; none in any other file, or in one that does not parse here."""
+    if "settrace" not in text:
+        return []
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):  # ValueError: a NUL byte before 3.12
+        return []
+    return [(node.lineno, _dotted(node.func)) for node in ast.walk(tree) if isinstance(node, ast.Call)]
+
+
+def _dotted(func: ast.expr) -> tuple[str, str] | None:
+    """(module, function) for a `name.attribute` callee."""
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        return func.value.id, func.attr
+    return None
+
+
+def _replaced(name: str, test: str, found: _Replacement) -> Finding:
+    save, lost = _TRACE_SETTERS[found.call]
+    module, function = found.call
+    return Finding("WARN", _TRACE_REPLACED.format(
+        name=name, test=test, line=found.line, module=module, function=function,
+        save=save, lost=lost))

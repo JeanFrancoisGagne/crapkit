@@ -152,7 +152,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The read-only store open (protocol-2-step-02) added 6. doctor's lizard
 # requirement read (protocol-2-step-23) added 2.
 # gitio answering claude-hook's git questions (protocol-2-step-01) added 4.
-SRC_DEFS = 4033
+# doctor's scan for a test that replaces the trace function (protocol-2-step-24) added 8.
+SRC_DEFS = 4041
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
