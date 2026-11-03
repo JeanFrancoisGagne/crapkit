@@ -632,7 +632,7 @@ def test_the_run_table_is_scanned_once_for_every_match(repo, capsys, monkeypatch
 
     _explain(repo, capsys)
 
-    scans = [s for s in seen if "FROM runs ORDER BY id" in s]
+    scans = [s for s in seen if "kind, verdict_ok, findings, created_at FROM runs" in s]
     assert len(scans) == 1, f"one run-table scan per command, not per match: {scans}"
 
 

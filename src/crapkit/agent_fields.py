@@ -520,10 +520,11 @@ _RUNS = {
                     "description": "run id, the run_id other payloads cite"},
                 "kind": {
                     "type": "string",
-                    "description": ("inventory, coverage, partial, verify, hook or legacy; "
-                    "only coverage, legacy and passing verify runs can be "
-                    "trusted baselines"),
-                    "enum": ("inventory", "coverage", "partial", "verify", "hook", "legacy")},
+                    "description": ("inventory, coverage, partial, verify, hook, held_out "
+                    "or legacy; only coverage, legacy and passing verify runs can be "
+                    "trusted baselines, and no other command reads a held_out run"),
+                    "enum": ("inventory", "coverage", "partial", "verify", "hook", "held_out",
+                             "legacy")},
                 "verdict_ok": {
                     "type": ("boolean", "null"),
                     "description": "the verify verdict; null on every kind that renders none"},

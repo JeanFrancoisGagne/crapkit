@@ -315,6 +315,15 @@ shims, and importing any of them raises `ImportError`.
 
 [Public names](public-api.md) lists `Freshness`, `Freshness.lines`,
 `Freshness.line_verdict` and `LineVerdict`.
+
+### Held-out runs need crapkit 0.9.0 on every reader
+
+A 0.9.0 store can hold runs of kind `held_out`: the coverage of a lane that agents never
+see. `crapkit runs` and `crapkit runs prune` list them, and no other 0.9.0 command reads
+them. The store keeps its schema, so crapkit 0.8.x opens it without error, but 0.8.x reads a
+held-out run as untrusted and rowful: its worklist fallback for a repo with no trusted run,
+`crapkit duplication` and the history `crapkit explain` prints can all read one. A harness
+image that writes held-out runs pins `crapkit>=0.9.0`.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->

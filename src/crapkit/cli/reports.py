@@ -235,7 +235,7 @@ def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool) -> int:
     from ..gitio import GitFacts
     from ..store import pick_baseline
 
-    history = store.list_runs()
+    history = store.list_runs(held_out=True)
     picked = pick_baseline(history, behind_head(GitFacts(root))).run
     baseline_id = picked["id"] if picked else None
     runs = [{"id": r["id"], "kind": r["kind"], "verdict_ok": r["verdict_ok"],
@@ -270,7 +270,7 @@ def _runs_prune(store: SnapshotStore, *, keep: int, as_json: bool) -> int:
 
     if keep < 1:
         raise ConfigError(f"runs prune --keep must be >= 1, got {keep}")
-    history = store.list_runs()
+    history = store.list_runs(held_out=True)
     keep_ids = prune_keep_set(history, store.override_run_ids(), keep=keep,
                               identity_run_ids=store.identity_witness_run_ids())
     before = store.size_bytes()
