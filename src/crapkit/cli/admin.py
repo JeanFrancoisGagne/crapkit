@@ -1550,6 +1550,14 @@ def _text_at(path: Path) -> str:
         return ""
 
 
+def _doctor_trace_replaced(root: Path, cfg, files: list[str]) -> list[Finding]:
+    """A coverage.py lane whose test installs a trace function and never saves
+    the old one with gettrace (WARN). Each tracked test file is read once."""
+    from ..doctor import trace_replacements
+
+    return list(trace_replacements(cfg.lanes, files, lambda path: _text_at(root / path)))
+
+
 def _hooks_path_setting(root: Path) -> tuple[str, str]:
     """(scope, value) of core.hooksPath, or ("", "") when unset."""
     try:
@@ -1684,6 +1692,7 @@ def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
             + _doctor_stamps(root, cfg.lanes)
             + _doctor_artifact_litter(cfg)
             + _doctor_shared_coverage_data(cfg)
+            + _doctor_trace_replaced(root, cfg, named)
             + _doctor_hook_modes(root)
             + _doctor_hook_encoding(root)
             + _doctor_commit_graph(root)

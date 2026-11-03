@@ -984,6 +984,41 @@ takes the key, and it writes the `start_line` crapkit
 more. A path-based source measures nothing there while still reporting a confident 0%.
 crapkit's own lane uses the module form because of it.
 
+### A test that replaces the trace function
+
+Before CPython 3.14, coverage.py measures by default through a trace function: its C tracer
+is installed with `sys.settrace`, and with `threading.settrace` for each new thread. A test
+that calls `sys.settrace(...)` with its own function, or with `None`, and never hands the old
+one back removes that tracer. Every later test in the process, a whole xdist worker under
+`pytest -n`, then runs unmeasured: a function only those tests reach reads as uncovered, and
+the gate fires on code that has tests. `threading.settrace(...)` does the same to each thread
+a later test starts. coverage.py warns about it only from its Python tracer, not from the C
+tracer it runs by default, so nothing says so.
+
+`crapkit doctor` WARNs on it, and its exit code does not change. For each coverage.py lane
+it reads every tracked test `.py` file under the lane's `cwd` once, parses only a file whose
+text holds `settrace`, and names the file and line of its first call to `sys.settrace`,
+`threading.settrace` or `threading.settrace_all_threads`. The rule: a file that also calls
+`sys.gettrace()` or `threading.gettrace()` is taken to save the old function and restore it,
+and is not named. A call written inside a string is no call, and a file that does not parse
+on doctor's Python is skipped.
+
+The fix is to save the old function and pass it back, in a `finally` or a fixture's teardown:
+
+```python
+def test_tracer():
+    old = sys.gettrace()
+    try:
+        sys.settrace(my_tracer)
+        run_the_traced_code()
+    finally:
+        sys.settrace(old)
+```
+
+On CPython 3.14 and later coverage.py measures through `sys.monitoring` by default, which
+`settrace` does not touch, so the rest of the worker stays measured. doctor reads the test,
+not the interpreter, and WARNs there too.
+
 ### The full-suite rule
 
 A lane refuses a positional argument in each segment of its command that names pytest,
