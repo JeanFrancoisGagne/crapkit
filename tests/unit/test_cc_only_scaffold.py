@@ -45,7 +45,7 @@ def test_every_language_no_parser_reads_is_cc_only():
     The set is the code's answer to that table, so the two cannot drift."""
     assert SUPPORTED_LANGUAGES - COVERABLE_LANGUAGES == frozenset({
         "swift", "go", "rust", "shell", "powershell", "cpp", "objectivec", "java", "zig",
-        "csharp", "php"})
+        "csharp", "php", "kotlin"})
 
 
 def test_every_coverable_language_is_a_language_crapkit_supports():

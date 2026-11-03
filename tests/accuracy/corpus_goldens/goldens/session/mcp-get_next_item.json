@@ -4,7 +4,7 @@
   "commands": {
    "refresh": "crapkit coverage --reuse-unchanged"
   },
-  "commit": "9704ff4631f5c8418d9cab08a1694ed94f026129",
+  "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
   "empty": false,
   "items": [
    {
@@ -102,7 +102,7 @@
   "commands": {
    "refresh": "crapkit coverage --reuse-unchanged"
   },
-  "commit": "9704ff4631f5c8418d9cab08a1694ed94f026129",
+  "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
   "empty": false,
   "items": [
    {

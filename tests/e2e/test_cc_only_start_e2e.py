@@ -416,3 +416,127 @@ def test_the_printed_start_runs_clean_on_a_php_only_repo(php_repo: Path):
     assert (verify.returncode, next_item.returncode) == (0, 0), verify.stdout + verify.stderr
     marks = (php_repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
     assert "Router::route" in marks and "Router::classify" not in marks
+
+
+# --- the start on a Kotlin plus C# repo, and on a.ts beside b.mts ------------
+
+# The Go pair once more, in Kotlin: classify is 1 + 5 ifs = 6, route 1 + 6 ifs + && + || = 9.
+ROUTER_KT = """package com.example
+
+class Router {
+    fun classify(n: Int, m: Int): String {
+        if (n > 0) { return "pos" }
+        if (m > 0) { return "m" }
+        if (n == m) { return "eq" }
+        if (n < m) { return "lt" }
+        if (n + m == 0) { return "zero" }
+        return "none"
+    }
+
+    fun route(code: Int, force: Boolean): String {
+        if (code == 1) { return "one" }
+        if (code == 2) { return "two" }
+        if (code == 3) { return "three" }
+        if (code == 4 && force) { return "four" }
+        if (code == 5 || force) { return "five" }
+        if (code == 6) { return "six" }
+        return ""
+    }
+}
+"""
+INVOICE_CS = """public class Invoice
+{
+    public int Total(int a)
+    {
+        if (a > 0)
+        {
+            return a;
+        }
+        return 0;
+    }
+}
+"""
+
+
+def _printed_start(repo: Path, commands: list[list[str]]) -> dict[str, str]:
+    """Run each printed command in order, each exit 0; their output by command."""
+    printed = {}
+    for command in commands:
+        res = run_cli(repo, *command[1:])
+        assert res.returncode == 0, f"`{' '.join(command)}` exited {res.returncode}: " + res.stderr
+        printed[" ".join(command[1:])] = res.stdout + res.stderr
+    run_git(repo, "add", "crapkit.toml", "crapkit-ratchet.tsv", ".gitignore")
+    return printed
+
+
+def test_the_printed_start_runs_clean_on_a_kotlin_plus_csharp_repo(tmp_path: Path):
+    """init writes one cc-only scope per language directory, coverage scores all
+    three functions cc-only, and the seed signs the one over the ceiling."""
+    repo = tmp_path / "jvmnet"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    write(repo, "app/src/main/kotlin/Router.kt", ROUTER_KT)
+    write(repo, "app/build.gradle.kts", 'plugins {\n    kotlin("jvm")\n}\n')
+    write(repo, "svc/Billing/Invoice.cs", INVOICE_CS)
+    commit_all(repo, "init")
+
+    printed = _printed_start(repo, start_commands())
+    verify = run_cli(repo, "verify")
+    config = load_config_text((repo / "crapkit.toml").read_text(encoding="utf-8"))
+
+    assert {scope.name: scope.languages for scope in config.scopes} == {
+        "app": ("kotlin",), "svc": ("csharp",)}
+    assert config.coverage_optional_scopes == frozenset({"app", "svc"})
+    assert "3 functions scored: 3 cc-only" in printed["coverage"]
+    assert verify.returncode == 0, verify.stdout + verify.stderr
+    marks = (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
+    assert "\troute " in marks and "classify" not in marks and "Total" not in marks
+
+
+MAKE_TS_COV = """import json
+import os
+
+path = os.path.join(os.getcwd(), "src", "a.ts")
+artifact = {path: {
+    "path": path,
+    "fnMap": {"0": {"name": "f", "decl": {"start": {"line": 1}},
+                    "loc": {"start": {"line": 1}, "end": {"line": 1}}}},
+    "f": {"0": 3},
+    "branchMap": {"0": {"loc": {"start": {"line": 1}},
+                        "locations": [{"start": {"line": 1}}, {"start": {"line": 1}}]}},
+    "b": {"0": [1, 1]},
+}}
+os.makedirs(os.path.join(".crapkit", "cov", "js"), exist_ok=True)
+with open(os.path.join(".crapkit", "cov", "js", "coverage-final.json"), "w", encoding="utf-8") as fh:
+    json.dump(artifact, fh)
+"""
+PACKAGE_JSON = ('{"name": "esm", "type": "module", "scripts": {"test": "vitest run"}, '
+                '"devDependencies": {"vitest": "^2.0.0", "@vitest/coverage-istanbul": "^2.0.0"}}\n')
+
+
+def test_the_printed_start_runs_clean_on_a_repo_holding_a_ts_and_b_mts(tmp_path: Path):
+    """The js lane init detects runs a generator in place of vitest, as the mixed
+    repo swaps its pytest lane; every printed command exits 0 either way b.mts
+    is read."""
+    repo = tmp_path / "esm"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    write(repo, "package.json", PACKAGE_JSON)
+    write(repo, "src/a.ts", "export function f(a: number) { return a ? 1 : 2; }\n")
+    write(repo, "src/b.mts", "export function g(b: number) { return b ? 1 : 2; }\n")
+    commit_all(repo, "init")
+    write(repo, "make_cov.py", MAKE_TS_COV)
+    init, *rest = start_commands()
+    _printed_start(repo, [init])
+    path = repo / "crapkit.toml"
+    text = path.read_text(encoding="utf-8")
+    swapped = re.sub(r'^command = "npm run test .*"$', 'command = "python make_cov.py"', text,
+                     count=1, flags=re.M)
+    assert swapped != text, "init stopped writing a vitest lane for a package.json repo"
+    path.write_text(re.sub(r'^results_artifact = .*\n', "", swapped, count=1, flags=re.M),
+                    encoding="utf-8", newline="\n")
+
+    printed = _printed_start(repo, rest)
+
+    assert "1 measured" in printed["coverage"], printed["coverage"]
+    assert run_cli(repo, "verify").returncode == 0

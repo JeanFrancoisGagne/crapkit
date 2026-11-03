@@ -1,0 +1,94 @@
+id	file	function	metric	expected	source	ruling
+Equivalence-straight	Equivalence.kt	straight	start	4	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Equivalence-straight	Equivalence.kt	straight	end	7	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Equivalence-straight	Equivalence.kt	straight	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-straight	Equivalence.kt	straight	ccn_mod	1	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-straight	Equivalence.kt	straight	ccn	1	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Equivalence-straight	Equivalence.kt	straight	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-straight	Equivalence.kt	straight	nesting	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-fourDeep	Equivalence.kt	fourDeep	start	9	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Equivalence-fourDeep	Equivalence.kt	fourDeep	end	20	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Equivalence-fourDeep	Equivalence.kt	fourDeep	ccn_std	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-fourDeep	Equivalence.kt	fourDeep	ccn_mod	5	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-fourDeep	Equivalence.kt	fourDeep	ccn	5	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Equivalence-fourDeep	Equivalence.kt	fourDeep	cognitive	10	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-fourDeep	Equivalence.kt	fourDeep	nesting	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-nestedLoops	Equivalence.kt	nestedLoops	start	22	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Equivalence-nestedLoops	Equivalence.kt	nestedLoops	end	32	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Equivalence-nestedLoops	Equivalence.kt	nestedLoops	ccn_std	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-nestedLoops	Equivalence.kt	nestedLoops	ccn_mod	4	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-nestedLoops	Equivalence.kt	nestedLoops	ccn	4	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Equivalence-nestedLoops	Equivalence.kt	nestedLoops	cognitive	6	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-nestedLoops	Equivalence.kt	nestedLoops	nesting	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-flatSeven	Equivalence.kt	flatSeven	start	34	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Equivalence-flatSeven	Equivalence.kt	flatSeven	end	44	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Equivalence-flatSeven	Equivalence.kt	flatSeven	ccn_std	8	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-flatSeven	Equivalence.kt	flatSeven	ccn_mod	8	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-flatSeven	Equivalence.kt	flatSeven	ccn	8	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Equivalence-flatSeven	Equivalence.kt	flatSeven	cognitive	7	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-flatSeven	Equivalence.kt	flatSeven	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-ifOnly	Kinds.kt	ifOnly	start	5	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Kinds-ifOnly	Kinds.kt	ifOnly	end	10	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Kinds-ifOnly	Kinds.kt	ifOnly	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-ifOnly	Kinds.kt	ifOnly	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-ifOnly	Kinds.kt	ifOnly	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-ifOnly	Kinds.kt	ifOnly	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-ifOnly	Kinds.kt	ifOnly	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-elseIf	Kinds.kt	elseIf	start	12	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Kinds-elseIf	Kinds.kt	elseIf	end	20	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Kinds-elseIf	Kinds.kt	elseIf	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-elseIf	Kinds.kt	elseIf	ccn_mod	3	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-elseIf	Kinds.kt	elseIf	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-elseIf	Kinds.kt	elseIf	cognitive	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-elseIf	Kinds.kt	elseIf	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-loops	Kinds.kt	loops	start	22	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Kinds-loops	Kinds.kt	loops	end	34	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Kinds-loops	Kinds.kt	loops	ccn_std	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-loops	Kinds.kt	loops	ccn_mod	4	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-loops	Kinds.kt	loops	ccn	4	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-loops	Kinds.kt	loops	cognitive	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-loops	Kinds.kt	loops	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-cases	Kinds.kt	cases	start	36	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Kinds-cases	Kinds.kt	cases	end	42	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Kinds-cases	Kinds.kt	cases	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-cases	Kinds.kt	cases	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	AO-KT-WHEN-PER-ARM
+Kinds-cases	Kinds.kt	cases	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	AO-KT-WHEN-PER-ARM-CCN
+Kinds-cases	Kinds.kt	cases	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-cases	Kinds.kt	cases	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	AO-KT-WHEN-NESTING
+Kinds-logic	Kinds.kt	logic	start	44	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Kinds-logic	Kinds.kt	logic	end	46	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Kinds-logic	Kinds.kt	logic	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-logic	Kinds.kt	logic	ccn_mod	3	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-logic	Kinds.kt	logic	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-logic	Kinds.kt	logic	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-logic	Kinds.kt	logic	nesting	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-elvis	Kinds.kt	elvis	start	48	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Kinds-elvis	Kinds.kt	elvis	end	50	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Kinds-elvis	Kinds.kt	elvis	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-elvis	Kinds.kt	elvis	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-elvis	Kinds.kt	elvis	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-elvis	Kinds.kt	elvis	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-elvis	Kinds.kt	elvis	nesting	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-catches	Kinds.kt	catches	start	52	Kotlin language specification, Declarations: a function starts on the line holding its name	
+Kinds-catches	Kinds.kt	catches	end	60	Kotlin language specification, Declarations: a function ends on the last line of its body	
+Kinds-catches	Kinds.kt	catches	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-catches	Kinds.kt	catches	ccn_mod	3	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-catches	Kinds.kt	catches	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-catches	Kinds.kt	catches	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-catches	Kinds.kt	catches	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapExpressionFun-sign	GapExpressionFun.kt	sign	rows	1	Kotlin language specification, Declarations: one function per declaration	AO-KT-EXPRESSION-FUN
+GapExpressionFun-pick	GapExpressionFun.kt	pick	rows	1	Kotlin language specification, Declarations: one function per declaration	AO-KT-EXPRESSION-FUN
+GapExpressionFun-signOf	GapExpressionFun.kt	signOf	rows	1	Kotlin language specification, Declarations: one function per declaration	AO-KT-EXPRESSION-FUN
+GapGetters-first	GapGetters.kt	first	rows	1	Kotlin language specification, Declarations, Getters and setters: a getter is named after its property	AO-KT-GETTER-NAME
+GapGetters-second	GapGetters.kt	second	rows	1	Kotlin language specification, Declarations, Getters and setters: a getter is named after its property	AO-KT-GETTER-NAME
+GapGetters-get	GapGetters.kt	get	rows	0	Kotlin language specification, Declarations, Getters and setters: a getter is named after its property	AO-KT-GETTER-ROWS
+GapGetters-get-first	GapGetters.kt	get@6	end	6	Kotlin language specification, Declarations: a function ends on the last line of its body	AO-KT-GETTER-SPAN
+GapGetters-get-first	GapGetters.kt	get@6	start	6	Kotlin language specification, Declarations: a function starts on the line holding its name	
+GapGetters-get-first	GapGetters.kt	get@6	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapGetters-get-first	GapGetters.kt	get@6	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapGetters-get-first	GapGetters.kt	get@6	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapGetters-get-second	GapGetters.kt	get@9	start	9	Kotlin language specification, Declarations: a function starts on the line holding its name	
+GapGetters-get-second	GapGetters.kt	get@9	end	14	Kotlin language specification, Declarations: a function ends on the last line of its body	
+GapGetters-get-second	GapGetters.kt	get@9	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapGetters-get-second	GapGetters.kt	get@9	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapGetters-get-second	GapGetters.kt	get@9	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	

@@ -28,4 +28,5 @@ LANGUAGE_EXTENSIONS = {
     "powershell": (".ps1", ".psm1"),
     "csharp": (".cs",),
     "php": (".php",),
+    "kotlin": (".kt", ".kts"),
 }

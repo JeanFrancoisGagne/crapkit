@@ -152,7 +152,8 @@
                 "zig",
                 "powershell",
                 "csharp",
-                "php"
+                "php",
+                "kotlin"
               ]
             },
             "minItems": 1

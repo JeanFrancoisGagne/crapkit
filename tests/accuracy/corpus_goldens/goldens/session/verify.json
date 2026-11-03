@@ -1,5 +1,5 @@
 {
- "baseline_commit": "9704ff4631f5c8418d9cab08a1694ed94f026129",
+ "baseline_commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
  "baseline_run": 3,
  "changed_files": 3,
  "changed_paths": [
@@ -7,7 +7,7 @@
   "src/py/fresh.py",
   "src/py/grades.py"
  ],
- "commit": "9704ff4631f5c8418d9cab08a1694ed94f026129",
+ "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
  "committed_findings": 0,
  "counts": {
   "diff_uncovered_count": 13,
@@ -184,10 +184,10 @@
  "lanes_without_results": [],
  "ok": false,
  "ratchet_changes": null,
- "ratchet_sha256": "d52c7db9639c57c5cacaadd18706be8070c5ec0fec1889573d2d67d12785d780",
+ "ratchet_sha256": "7682b33d0eb94e5775e3abcaa3a5249b59f9f829fdcd3c1705797c74b16e519e",
  "ratchet_source": "tree",
  "ratchet_source_commit": null,
- "ratchet_source_sha256": "d52c7db9639c57c5cacaadd18706be8070c5ec0fec1889573d2d67d12785d780",
+ "ratchet_source_sha256": "7682b33d0eb94e5775e3abcaa3a5249b59f9f829fdcd3c1705797c74b16e519e",
  "retried_passes": [],
  "run_id": 4,
  "schema": 1,

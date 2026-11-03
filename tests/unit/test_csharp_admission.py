@@ -52,8 +52,8 @@ def test_csharp_claims_the_cs_suffix_and_no_other():
 
 
 def test_a_language_crapkit_does_not_read_still_stops_the_load():
-    with pytest.raises(ConfigError, match="kotlin"):
-        load_config_text('[[scope]]\nname = "app"\npaths = ["src"]\nlanguages = ["kotlin"]\n')
+    with pytest.raises(ConfigError, match="no-such-language"):
+        load_config_text('[[scope]]\nname = "app"\npaths = ["src"]\nlanguages = ["no-such-language"]\n')
 
 
 # --- the file universe --------------------------------------------------------

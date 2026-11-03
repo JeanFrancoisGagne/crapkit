@@ -273,12 +273,12 @@ still apply.
 |---|---|---|---|---|
 | `name` | string | yes | | The scope's id. Lanes reference it, `--scope` filters on it (exact, not substring; a name no scope declares is a configuration error, exit 3, naming the declared scopes). |
 | `paths` | array of string, min 1 | yes | | Repo-relative path prefixes the scope claims. A bare path also matches that exact file, so `paths = ["core/hot.py"]` claims one file and editing it marks that scope's lane changed. The **deepest** declared path wins when two claim the same file; see [Scope matching](#scope-matching). Written the way git writes one: a leading `./`, a leading or trailing `/` and a `\` separator are all normalized away, so `./src`, `src\` and `src` are one path. A path holding `..` or a drive letter is refused, because no tracked file can match it. |
-| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`, `php`. A file joins the scope only when both its path prefix and its extension match. |
+| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`, `php`, `kotlin`. A file joins the scope only when both its path prefix and its extension match. |
 | `target` | int >= 1 | no | the repo `target` | This scope's ceiling. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
 | `coverage_optional` | bool | no | `false` | Code no test can reach, or code no parser can measure. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
 
-Sixteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
+Seventeen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
 nothing else, so a lane can measure a scope only when its runner writes coverage.py's JSON
 report or istanbul's `coverage-final.json`. In practice that means Python and the
 JavaScript/TypeScript family. A scope whose runner writes neither scores complexity alone and
@@ -305,6 +305,7 @@ Extensions per language:
 | `zig` | `.zig` |
 | `csharp` | `.cs` |
 | `php` | `.php` |
+| `kotlin` | `.kt`, `.kts` |
 
 ### Per-language gotchas
 
@@ -499,6 +500,32 @@ operator table has no checked rows for `<=>`, `===`, `!==` or `.` concatenation.
 `languages = ["php"]` is opt-in per scope; a config that lists no php scores no `.php`
 file, and `crapkit doctor` names those files with the fix.
 
+**`kotlin` runs on lizard's KotlinReader, and three shapes read wrong until crapkit
+corrects the reader.** Block-bodied functions, extension and generic functions with a
+block body, `for`, `while`, `do`, `catch`, `&&`, `||` and the elvis operator `?:` read
+their McCabe count, in `.kt` files and `.kts` scripts alike. A `when` counts each arm in
+`ccn`, its `else` excluded, where a Java `switch` counts once: `when (a) { 1 -> ...;
+2 -> ...; else -> ... }` reads ccn 3, and +1 in `cognitive`. Code at the top level of a
+`.kts` script lands in no row, the module-level limit Python has. These three do not read
+right; check for them before you point a scope at Kotlin code:
+
+- An expression-bodied function, `fun sign(x: Int) = if (x > 0) 1 else if (x < 0) -1
+  else 0`, gives no row, and its decisions land nowhere (lizard #493). So does an
+  extension function such as `fun Int.sign(): Int = when { ... }`, and a generic one.
+  Write the function with a block body to have it scored.
+- Every property getter is named `get`. Two getters in one class are keyed `get` and
+  `get#2`, and crapkit prints the twin note for the file.
+- An expression-bodied getter, `val p: Int get() = if (x > 0) 1 else 0`, spans past its
+  own line: through the next getter to the closing brace of the class.
+
+The `nesting` column, which the gate does not read, takes a `when` as opening no level,
+where a Java `switch` opens one. Kotlin takes no coverage lane yet (cc-only), and
+`crapkit mutate` refuses it by name: a generic argument list such as `List<Int>` would
+read as a comparison.
+`languages = ["kotlin"]` is opt-in per scope; a config that lists no kotlin scores no
+`.kt` or `.kts` file, and `crapkit doctor` names those files with the fix. `crapkit init`
+excludes `**/*.gradle.kts`, so Gradle build scripts stay out of a kotlin scope.
+
 ### Scope matching
 
 **The deepest declared path wins.** Paths are tried longest first, and the first whose path
@@ -687,13 +714,15 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.gradle.kts",
 ]
 ```
 
 The three `generated` entries keep generated clients and schemas out of the queue: a
 generated tree scores like anyone else's debt, and on one monorepo a generated client at
 CRAP 90 was the first `next-item`. The three `*.config.*` entries keep runner config files
-(`vitest.config.ts` and friends) out of the unclaimed-file doctor check. `hook-precommit`
+(`vitest.config.ts` and friends) out of the unclaimed-file doctor check, and `**/*.gradle.kts` keeps Gradle build scripts
+out of a kotlin scope: `app/build.gradle.kts` is build configuration. `hook-precommit`
 and `claude-hook` apply the same globs the scored corpus does, so a file the list excludes
 is gated by neither.
 
