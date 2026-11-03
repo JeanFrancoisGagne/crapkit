@@ -1387,19 +1387,19 @@ artifact by design; run fresh coverage when those inputs change. `--reuse-artifa
 remains an explicit request to read saved artifacts and keeps its warning about stale
 source coverage.
 
-Commands running as the same user on the same host cannot own the same
-measurement outputs. Ownership covers
-execution, coverage/JUnit parsing and artifact stamps, including absolute artifact
-paths shared by different checkouts. A conflicting command refuses before it
-runs. Independent output paths can run in parallel. Coordination files live under
-`~/.cache/crapkit/measurements/<host-id>`, outside report directories that runners
-may delete and recreate. The key uses the full resolved artifact path. `TEMP`,
-`TMP` and `CRAPKIT_RESOURCE_DIR` do not select another measurement domain. A process
-started without `USERPROFILE` (Windows) or `HOME` (POSIX) still finds the same `~`
-through the operating system; [resources.md](resources.md#analysis-workers) says how.
-If the CLI dies, its helper stops registered test processes before releasing
-ownership. Small stable lease files remain as coordination state; do not delete
-them as idle evidence.
+Commands running as the same user on the same host cannot own the same measurement
+outputs. Ownership covers execution, coverage/JUnit parsing and artifact stamps,
+including absolute artifact paths shared by different checkouts. A conflicting command
+refuses before it runs. Independent output paths can run in parallel. crapkit keeps its
+lock files under `~/.cache/crapkit/measurements/<host-id>`, outside report directories
+that runners may delete and recreate. The key uses the full resolved artifact path.
+`TEMP`, `TMP` and `CRAPKIT_RESOURCE_DIR` do not select another measurement domain. A
+process started without `USERPROFILE` (Windows) or `HOME` (POSIX) still finds the same
+`~` through the operating system; [resources.md](resources.md#analysis-workers) says
+how. If the CLI dies, its helper stops registered test processes before releasing
+ownership. crapkit removes each lock file when the command holding it ends. A command
+killed before then leaves its file until the same output is measured again. Files an
+earlier version left there can be deleted while no crapkit command runs.
 
 Before 0.7.1, adjacent artifact locks could also coordinate different users or
 hosts when their shared filesystem supported those locks. The new per-user/host

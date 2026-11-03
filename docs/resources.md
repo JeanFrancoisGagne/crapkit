@@ -58,12 +58,15 @@ Mutation cancellation closes admission before joining workers, so interruption
 cannot start another mutant suite.
 
 Measurement locks coordinate commands for the same user and host, including
-different repositories that target one absolute artifact. Stable files under
-`~/.cache/crapkit/measurements/<host-id>` stay outside report directories that
-test runners delete and recreate. `~` is the home described under
-[Analysis workers](#analysis-workers), found the same way without `USERPROFILE` or `HOME`. `TEMP`, `TMP` and `CRAPKIT_RESOURCE_DIR` do not
-change this domain. Keep these small lease files as coordination state, not idle
-test evidence.
+different repositories that target one absolute artifact. crapkit keeps its lock
+files under `~/.cache/crapkit/measurements/<host-id>`, outside report
+directories that test runners delete and recreate. `~` is the home described
+under [Analysis workers](#analysis-workers), found the same way without
+`USERPROFILE` or `HOME`. `TEMP`, `TMP` and `CRAPKIT_RESOURCE_DIR` do not change
+this domain. crapkit removes each lock file when the command holding it ends. A
+command killed before then leaves its file until the same output is measured
+again. Files an earlier version left there can be deleted while no crapkit
+command runs.
 
 Before 0.7.1 the lock sat beside the artifact, so users or hosts sharing a
 filesystem could coordinate through it. Since 0.7.1 it is local to one user and
