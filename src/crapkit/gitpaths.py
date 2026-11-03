@@ -12,6 +12,8 @@ lane reuse counts one as a change, and churn skips it. Nothing here prints.
 """
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from .repotext import backslashed, escaped
 
 # The history caches key on this. "-lf": records split at LF alone, so a map,
@@ -63,6 +65,28 @@ def split_record(record: bytes, fields: int) -> tuple[str, str]:
     (`ls-files -s`, `diff --numstat`): those fields, then the path."""
     *meta, raw = record.split(b"\t", fields)
     return b"\t".join(meta).decode("ascii"), repo_path(raw)
+
+
+class StatusRecord(NamedTuple):
+    """One changed or untracked file: git's two status letters and its path."""
+
+    status: str
+    path: str
+
+
+def porcelain_records(out: bytes) -> list[StatusRecord]:
+    """The records of `git status --porcelain -z`, each `XY path`, the path as
+    git named it (repo_path). A rename or copy record, staged (`R `) or in the
+    worktree (` R`), carries the old path in a second field, consumed here so
+    it never reads as a record of its own. The letters and the space are
+    ASCII, so slicing the decoded record leaves the path's own decoding."""
+    fields = out.split(b"\0")
+    records, i = [], 0
+    while i < len(fields) and fields[i]:
+        record = repo_path(fields[i])
+        records.append(StatusRecord(record[:2], record[3:]))
+        i += 2 if {"R", "C"} & set(record[:2]) else 1
+    return records
 
 
 def header_path(target: str) -> str:

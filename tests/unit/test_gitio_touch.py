@@ -30,7 +30,8 @@ from pathlib import Path
 
 import pytest
 
-from crapkit.cli.claude_hook import _diff_proc, _porcelain
+from crapkit.cli.claude_hook import _diff_proc
+from crapkit.gitio import status_entries
 from crapkit.gitio import diff_since, status_names, unstaged_paths, worktree_changes
 from crapkit.lane_changes import ChangeReads
 from hang_guard import HANG_SECONDS
@@ -153,7 +154,7 @@ def test_the_advisory_hooks_status_read_leaves_the_index_alone(tmp_path):
     _touch(tmp_path / "src" / "a.ts")
     before = _index_state(tmp_path)
 
-    assert _porcelain(tmp_path) == ""
+    assert status_entries(tmp_path) == []
     assert _index_state(tmp_path) == before
 
 

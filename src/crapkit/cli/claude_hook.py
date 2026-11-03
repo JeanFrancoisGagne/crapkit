@@ -59,13 +59,9 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
 import time
-from collections.abc import Iterator
 from pathlib import Path
-
-from ..programs import require
 
 PROTOCOL = "1"
 
@@ -285,25 +281,26 @@ def _advise_command(payload: dict, memory: _Memory) -> list[str]:
     """
     if not _command_event(payload):
         return []
-    top = _repo_top(_native_path(payload.get("cwd")))
+    top = _worktree_top(_native_path(payload.get("cwd")))
     if top is None:
         return []
     return _judge_paths(_fresh_python(top, memory), memory)
 
 
-def _repo_top(cwd: Path) -> Path | None:
-    """The git working-tree top above the command's own cwd, or None outside any
-    repo. The event's `cwd` is where the command ran, and `status --porcelain`
-    names every file relative to this top whatever directory asks. A directory
-    named in bytes that are not UTF-8 keeps them, as every path git names does."""
-    from ..repotext import escaped
+def _worktree_top(cwd: Path) -> Path | None:
+    """The git working-tree top above the command's own cwd (gitio's
+    worktree_root), or None: a cwd gone from disk, or no repository git opens.
+    The event's `cwd` is where the command ran, and the status records name
+    every file from this top whatever directory asks."""
+    from ..errors import GitError
+    from ..gitio import worktree_root
 
     if not cwd.is_dir():
         return None
-    res = subprocess.run(["git", "rev-parse", "--show-toplevel"], executable=require("git"), cwd=cwd,
-                         capture_output=True)
-    top = escaped(res.stdout).strip()
-    return Path(top) if res.returncode == 0 and top else None
+    try:
+        return worktree_root(cwd)
+    except GitError:
+        return None
 
 
 def _fresh_python(top: Path, memory: _Memory) -> list[Path]:
@@ -311,7 +308,7 @@ def _fresh_python(top: Path, memory: _Memory) -> list[Path]:
     at most `_MAX_COMMAND_FILES` of them."""
     cutoff = time.time() - _FRESH_WINDOW_SECONDS
     fresh: list[Path] = []
-    for status, rel in _status_records(_porcelain(top)):
+    for status, rel in _status_entries(top):
         if _unheard(top / rel, status, rel, cutoff, memory):
             fresh.append(top / rel)
         if len(fresh) == _MAX_COMMAND_FILES:
@@ -325,36 +322,17 @@ def _unheard(path: Path, status: str, rel: str, cutoff: float, memory: _Memory) 
     return _judgeable(status, rel) and _fresh(path, cutoff) and not memory.judged(path)
 
 
-def _porcelain(top: Path) -> str:
-    """`git status --porcelain -z` over the whole tree, or "" when git cannot
-    answer. -uall, because a heredoc that creates a new DIRECTORY of source
-    would otherwise arrive as one collapsed `?? newdir/` row naming no file.
-    Each name keeps its bytes: read leniently, a Latin-1 name held U+FFFD,
-    named no file on disk, and a breach written under it passed in silence.
-    --no-optional-locks, because this read runs beside the agent's own git
-    commands: a plain status writes its refreshed index over .git/index, and
-    on Windows another git process that opens the index during that rename
-    fails with "index file open failed: Permission denied"."""
-    from ..repotext import escaped
+def _status_entries(top: Path) -> list:
+    """gitio's status records over the whole tree, each new file of a new
+    directory and each name in the bytes git gave it, or none when git cannot
+    answer: the fallback has no one file to name that failure against."""
+    from ..errors import GitError
+    from ..gitio import status_entries
 
-    res = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "-z", "-uall"],
-                         executable=require("git"), cwd=top, capture_output=True)
-    return escaped(res.stdout) if res.returncode == 0 else ""
-
-
-def _status_records(text: str) -> Iterator[tuple[str, str]]:
-    """(XY status, new-side path) per `--porcelain -z` record.
-
-    -z is NUL-separated and never quoted, so a non-ASCII path arrives as
-    itself. A rename or copy record carries the original name in a second
-    field, consumed here so it cannot be read as the next record's status.
-    """
-    fields = text.split("\0")
-    i = 0
-    while i < len(fields) and fields[i]:
-        status = fields[i][:2]
-        yield status, fields[i][3:]
-        i += 2 if status[:1] in ("R", "C") else 1
+    try:
+        return status_entries(top)
+    except GitError:
+        return []
 
 
 def _judgeable(status: str, rel: str) -> bool:
@@ -567,18 +545,21 @@ def _changed(root: Path, rel: str, diff):
         from ..diffparse import worktree_ranges
 
         return worktree_ranges(text, root).get(rel, [])
-    return _listed(root, rel)
+    return _empty_diff(root, rel)
 
 
 def _without_diff(root: Path, rel: str, exc) -> None | _Unknown:
-    """What a failed `git diff HEAD` leaves, read off HEAD itself.
+    """What a failed `git diff HEAD` leaves, read off HEAD itself (gitio's
+    head_resolves, which reads the refs before it asks git).
 
     When HEAD resolves, git failed at something else, so its error is named.
     When it does not, there is no commit to diff against: before the first
     commit, or in a measured directory no repository holds. Every function in
     the file is new there, so the file is judged whole, staged or not.
     """
-    if _head_resolves(root):
+    from ..gitio import head_resolves
+
+    if head_resolves(root):
         return _Unknown(f"git diff HEAD -- {rel}: {_git_said(exc, root)}")
     return None
 
@@ -590,25 +571,19 @@ def _git_said(exc, root: Path) -> str:
     return text.partition(f" failed in {root}: ")[2] or text
 
 
-def _head_resolves(root: Path) -> bool:
-    """Whether `git rev-parse --verify --quiet HEAD` names a commit. Asked only
-    after the diff failed, so it costs nothing on the ordinary path."""
-    return subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], executable=require("git"),
-                          cwd=root, capture_output=True).returncode == 0
-
-
-def _listed(root: Path, rel: str) -> list | None | _Unknown:
+def _empty_diff(root: Path, rel: str) -> list | None | _Unknown:
     """For a file with no diff against HEAD: [] when the index lists it (nothing
-    changed), None when it does not (untracked), git's error when ls-files fails.
-    Asked only when the diff came back empty, the one case that cannot tell
-    untracked from unchanged. Literal, so `[id].py` never matches `i.py`."""
-    from ..repotext import lenient
+    changed), None when it does not (untracked), git's error when the read
+    fails. Asked only when the diff came back empty, the one case that cannot
+    tell untracked from unchanged. gitio reads the name literally, so `[id].py`
+    never matches `i.py`."""
+    from ..errors import GitError
+    from ..gitio import is_tracked
 
-    listed = subprocess.run(["git", "--literal-pathspecs", "ls-files", "--", rel], executable=require("git"),
-                            cwd=root, capture_output=True)
-    if listed.returncode != 0:
-        return _Unknown(f"git ls-files -- {rel}: {lenient(listed.stderr).strip()}")
-    return [] if listed.stdout.strip() else None
+    try:
+        return [] if is_tracked(root, rel) else None
+    except GitError as exc:
+        return _Unknown(f"git ls-files -- {rel}: {_git_said(exc, root)}")
 
 
 def _answer(root: Path, cfg, in_scope: dict, rel: str, records: list, ranges) -> list[str]:
