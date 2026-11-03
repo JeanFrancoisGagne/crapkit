@@ -1,7 +1,6 @@
 ---
 name: crapkit-onboard
-description: Adopting crapkit in a repo for the first time.
-disable-model-invocation: true
+description: "Set up crapkit in a repo with no crapkit.toml. Use when asked to add a \"CRAP gate\" or \"CRAP threshold\", a complexity-times-coverage gate, crap4j's limit of 30, or a \"crap.py\" or \"check_crap\" script. Not for a repo crapkit already measures (the crapkit skill) or for lint or format gates."
 ---
 
 # Adopting crapkit
@@ -127,8 +126,10 @@ names the path and where to point instead:
 No install command in that one, because the path is what to correct. An empty directory and
 a path that does not exist both get it.
 
-Install it after the repo scores, not before. Earlier, `crapkit-onboard` points at a config
-that does not exist yet and `crapkit` points at a store with no run in it.
+The plugin can go in before the repo has a `crapkit.toml`. There the hook stays silent and
+the MCP tools answer `no crapkit.toml`; asked to add a CRAP gate, an agent loads this skill
+and runs `crapkit init`, `crapkit doctor` and `crapkit coverage` as The repo above says.
+The `crapkit` skill takes over once the repo scores.
 
 The hook already works in a repo with no commit yet: with no HEAD to diff against, it
 judges every function in the edited file, staged or not. When it cannot judge an edit it
@@ -140,11 +141,10 @@ Fallback for a runtime with no plugin marketplace: copy `plugin/skills/*` from a
 each skill's whole directory, into the one that runtime reads: `~/.claude/skills` for
 Claude Code, `$CODEX_HOME/skills` (`~/.codex/skills` by default) for Codex,
 `~/.gemini/skills` for Gemini CLI. A copy gets the skills alone, never the hook or the MCP
-server, and carries no version to compare against the CLI. Codex keeps `crapkit-onboard`
-out of the model's list through the skill's `agents/openai.yaml`, which the whole-directory
-copy carries. Gemini CLI reads no such file and lists all three skills to its model; once
-the repo is adopted, `gemini skills disable crapkit-onboard --scope user` takes the
-onboarding skill out. That runtime
+server, and carries no version to compare against the CLI. Each runtime lists all three
+skills to its model. Once the repo is adopted,
+`gemini skills disable crapkit-onboard --scope user` takes the onboarding skill out of
+Gemini CLI's list. That runtime
 starts the MCP server from its own config file, in its own key and fields:
 [the block for each agent](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md).
 

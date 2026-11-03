@@ -166,6 +166,9 @@ modules = ["tests/deploy/test_claimed_name_cells.py"]
 [packets.gate-group-04a]
 modules = ["tests/deploy/test_shallow_checkout_flow.py"]
 
+[packets.protocol-2-step-17]
+modules = ["tests/deploy/test_onboard_trigger_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -241,6 +244,8 @@ lin-plugin-floor-doctor-silent = { packet = "deploy-fixes", cadence = "push", os
 lin-plugin-validate-strict = { packet = "deploy-fixes", cadence = "push", os = "linux", image = "core" }
 lin-mcp-renamed-tools = { packet = "deploy-fixes", cadence = "push", os = "linux", image = "core", real_cli = false }
 lin-release-check-candidate = { packet = "deploy-fixes", cadence = "push", os = "linux", image = "core", real_cli = false }
+lin-onboard-trigger-claude = { packet = "protocol-2-step-17", cadence = "push", os = "linux", image = "core" }
+lin-onboard-trigger-codex = { packet = "protocol-2-step-17", cadence = "push", os = "linux", image = "core" }
 docs-pip-refused = { packet = "deploy-docs", cadence = "push", os = "linux", image = "core" }
 # push, Linux in crapkit-deploy:core and Windows natively
 docs-pip-fallback = { packet = "deploy-docs", cadence = "push", os = ["linux", "windows"], image = "core" }

@@ -381,9 +381,11 @@ claude plugin install crapkit@crapkit
 
 Two commands, installed once per user, and every repo on the machine gets it. The plugin
 ships three skills, the read-side MCP server, and one advisory PostToolUse hook that names
-any function an edit pushed over its ceiling. Claude reaches two of the skills by itself,
-`crapkit` and `crapkit-recover`; the third you type, as `/crapkit:crapkit-onboard`, because
-wiring a repo up happens once and its description has no business in every turn's window.
+any function an edit pushed over its ceiling. Claude reaches all three skills by itself.
+`crapkit-onboard` applies in a repo with no `crapkit.toml`: ask for a CRAP gate, a CRAP
+threshold or a crap.py script there, and the agent sets up crapkit instead of writing that
+script by hand. `/crapkit:crapkit-onboard` starts it by name. `crapkit` and
+`crapkit-recover` take over once crapkit measures the repo.
 It adds no files to your repo, and it needs the crapkit CLI on PATH.
 
 The hook is one shell command, `crapkit claude-hook --protocol 1`, so it runs as written in
@@ -477,9 +479,8 @@ codex plugin add crapkit@crapkit
 
 Use the three skills and MCP server in Codex. Codex loads no crapkit hook: the plugin's
 Codex manifest leaves hooks out, because Codex reports an edit as `apply_patch` patch text,
-which the advisory does not read. Codex offers `crapkit` and `crapkit-recover` to the model
-by itself; `crapkit-onboard` stays out of the model's list until you type
-`$crapkit:crapkit-onboard`, as Claude Code waits for `/crapkit:crapkit-onboard`. A plugin
+which the advisory does not read. Codex offers all three skills to the model by itself, as
+Claude Code does, and `$crapkit:crapkit-onboard` starts the onboarding one by name. A plugin
 from 0.8.0 or earlier ships no Codex manifest: Codex 0.156.1 lists its hooks as untrusted
 PostToolUse hooks that run a bare `crapkit`, and they should stay untrusted.
 
@@ -514,9 +515,9 @@ See [plugin upgrades](https://github.com/JeanFrancoisGagne/crapkit/blob/main/doc
 for choosing that path and starting a fresh MCP session. A runtime with a skills
 directory but no compatible marketplace can copy `plugin/skills/*` into it instead:
 `~/.claude/skills` for Claude Code, `$CODEX_HOME/skills` (`~/.codex/skills` by default)
-for Codex, `~/.gemini/skills` for Gemini CLI. Gemini CLI lists `crapkit-onboard` to its
-model with the other two; `gemini skills disable crapkit-onboard --scope user` takes it out
-once the repo is adopted.
+for Codex, `~/.gemini/skills` for Gemini CLI. Each runtime lists `crapkit-onboard` to its
+model with the other two; in Gemini CLI, `gemini skills disable crapkit-onboard --scope user`
+takes it out once the repo is adopted.
 
 ### Other agents
 

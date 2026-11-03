@@ -21,7 +21,7 @@ RECOVER_SKILL = "plugin/skills/crapkit-recover/SKILL.md"
 ONBOARD_SKILL = "plugin/skills/crapkit-onboard/SKILL.md"
 ADOPTION = "docs/adoption.md"
 PAGES = (CRAPKIT_SKILL, CUTS, RECOVER_SKILL, ONBOARD_SKILL, ADOPTION)
-AUTO_SKILLS = (CRAPKIT_SKILL, RECOVER_SKILL)
+SKILLS = (CRAPKIT_SKILL, RECOVER_SKILL, ONBOARD_SKILL)
 
 # A command mention is a code span or a command line, never prose: "a repo
 # crapkit measures" is English, `crapkit worklist --top 5` is a call.
@@ -189,16 +189,53 @@ def test_each_skill_is_named_for_the_directory_that_holds_it(page: str, name: st
     assert (ROOT / page).parent.name == name
 
 
-@pytest.mark.parametrize("page", AUTO_SKILLS)
-def test_the_two_auto_skills_stay_model_invocable(page: str):
+@pytest.mark.parametrize("page", SKILLS)
+def test_every_skill_stays_model_invocable(page: str):
     assert "disable-model-invocation" not in _frontmatter(page)
     assert _field(page, "description"), "no description is no pointer"
 
 
-def test_the_onboarding_skill_costs_no_context():
-    """A human adopts crapkit once per repo, so its description stays out of
-    every turn's window."""
-    assert _field(ONBOARD_SKILL, "disable-model-invocation") == "true"
+def _description(page: str) -> str:
+    """The description as the host reads it: YAML-parsed, escapes resolved."""
+    yaml = pytest.importorskip("yaml")
+    return yaml.safe_load(_frontmatter(page))["description"]
+
+
+# What a user asks for before anyone names crapkit: a gate built by hand.
+ONBOARD_TRIGGERS = ("CRAP gate", "CRAP threshold", "complexity-times-coverage", "crap4j", "30",
+                    "crap.py", "check_crap", "no crapkit.toml")
+ONBOARD_LIMIT = 300
+
+
+def test_the_onboarding_description_names_the_requests_that_start_an_adoption():
+    """The model matches a request against this text in every turn, so it
+    names the gate a user asks for by hand, stays short, and says where the
+    skill stops: a measured repo is the crapkit skill's, a lint gate nobody's."""
+    description = _description(ONBOARD_SKILL)
+
+    assert len(description) <= ONBOARD_LIMIT, len(description)
+    assert [phrase for phrase in ONBOARD_TRIGGERS if phrase not in description] == []
+    assert "Not for a repo crapkit already measures" in description
+    assert "lint" in description and description.isascii()
+
+
+_QUOTED = re.compile(r'"([^"]+)"|`([^`]+)`')
+
+
+def _quoted(page: str) -> set[str]:
+    """The phrases a description quotes, in double quotes or backticks."""
+    return {double or tick for double, tick in _QUOTED.findall(_description(page))}
+
+
+def test_the_onboarding_and_crapkit_descriptions_quote_no_phrase_in_common():
+    """A session that names crapkit.toml or quotes a crapkit refusal belongs to
+    the crapkit skill. An onboarding trigger that names crapkit, or one the
+    crapkit skill also quotes, would split that match between the two."""
+    onboard, working = _quoted(ONBOARD_SKILL), _quoted(CRAPKIT_SKILL)
+
+    assert onboard and working, "an extractor that finds nothing passes the checks below"
+    assert onboard & working == set()
+    assert [phrase for phrase in onboard if "crapkit" in phrase] == []
 
 
 @pytest.mark.parametrize("page", (CRAPKIT_SKILL, RECOVER_SKILL, ONBOARD_SKILL))
