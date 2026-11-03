@@ -147,9 +147,19 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # reached 3,943 once the marks history read one patch stream (mission-3-11),
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
-# The flip refusal's note (metric-stamp-07) added 1. doctor's warning on
-# tracked files in a language no scope lists (mission-2-05) added 5.
-SRC_DEFS = 4023
+# The flip refusal's note (metric-stamp-07) added 1.
+# The one whole-key rewrite for marks (mission-4-01) added 2.
+# `ratchet move --function` (mission-4-02) added 16.
+# The merge driver's move pairing (mission-4-05) added 10.
+# 090/integration reached 4,017 once no code could build a single-number stamp
+# (metric-stamp-11), and the sync met at 4,045.
+# ratchet report's move events (mission-4-06) added 5.
+# The gate's pardon through a carried mark (mission-4-03a) added 14.
+# Both hooks naming a carried mark and its refusal (mission-4-03b) added 5.
+# verify's re-key of a carried mark (mission-4-04) added 4.
+# 090/mission-2 reached 4,023 once doctor warned on tracked files in a
+# language no scope lists (mission-2-05), and the sync met at 4,078.
+SRC_DEFS = 4078
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
