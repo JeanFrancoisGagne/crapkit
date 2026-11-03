@@ -1534,9 +1534,11 @@ _INVENTORY = _run_summary("inventory --json")
 
 _COVERAGE = {
     **_run_summary("coverage --json"),
-    "kind": {"type": "string", "enum": ("coverage", "partial"),
+    "kind": {"type": "string", "enum": ("coverage", "partial", "held_out"),
              "description": ("coverage for a full run, partial when a lane was skipped (--lane) "
-                             "or failed; a partial run is never a baseline")},
+                             "or failed; a partial run is never a baseline; held_out when "
+                             "--lane named a held-out lane, failed or not, which no agent "
+                             "reader reads")},
     "measured": _count("functions flagged measured; the five flag counts sum to functions"),
     "untested": _count("functions flagged untested"),
     "excluded": _count("functions flagged excluded: a lane's artifact measured the file and was "

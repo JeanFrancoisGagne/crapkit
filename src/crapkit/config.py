@@ -32,6 +32,9 @@ from .repotext import lenient, plain_utf8
 # could assign to one of them.
 SUPPORTED_LANGUAGES = frozenset(enum_values("scope", "languages"))
 SUPPORTED_PARSERS = frozenset(enum_values("lane", "parser"))
+# The one lane role the schema admits: such a lane runs only by name, into a
+# run of kind held_out that no agent reader picks.
+HELD_OUT, = enum_values("lane", "role")
 DEFAULT_TARGET = 6
 
 
@@ -68,6 +71,7 @@ class Lane(NamedTuple):
     # Root-relative paths the command reads. Declared, they let --reuse-unchanged
     # reuse the lane while none of them changed; () keeps the whole-tree rule.
     inputs: tuple[str, ...] = ()
+    role: str = ""  # "" or HELD_OUT; it rides in the reuse proof's lane-table digest
 
 
 # Lane commands run under shell=True: sh on POSIX, cmd.exe on Windows. The one
@@ -234,6 +238,14 @@ class Config(NamedTuple):
         """
         covered = {s for lane in self.lanes for s in lane.scopes} | self.coverage_optional_scopes
         return tuple(s.name for s in self.scopes if s.name not in covered)
+
+    @property
+    def visible_lanes(self) -> tuple[Lane, ...]:
+        """The lanes agents may see, in declaration order: every lane without
+        role = "held_out". A bare `coverage` and every `verify` run these;
+        `lane_less_scopes` still counts every lane, so a scope only a held-out
+        lane measures loads and scores no-lane on a bare run."""
+        return tuple(lane for lane in self.lanes if lane.role != HELD_OUT)
 
     @property
     def scope_paths(self) -> dict[str, tuple[str, ...]]:
@@ -422,7 +434,8 @@ def _parse_lane(row: dict, scope_names: set, root: str | os.PathLike | None = No
                 no_progress_seconds=row.get("no_progress_seconds", 0),
                 retries=row.get("retries", 0),
                 retest_command=_expanded(row.get("retest_command", "")),
-                inputs=_lane_inputs(row, root))
+                inputs=_lane_inputs(row, root),
+                role=row.get("role", ""))
 
 
 def _refuse_lint(lane: Lane, root: str | os.PathLike | None) -> None:

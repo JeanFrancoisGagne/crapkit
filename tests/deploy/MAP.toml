@@ -166,6 +166,9 @@ modules = ["tests/deploy/test_claimed_name_cells.py"]
 [packets.gate-group-04a]
 modules = ["tests/deploy/test_shallow_checkout_flow.py"]
 
+[packets.lanes-visible-04]
+modules = ["tests/deploy/test_held_out_lane_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -599,6 +602,41 @@ lin-claimed-name-claude-hook = { packet = "gate-group-09", cadence = "nightly", 
 lin-up-claimed-name-claude-hook = { packet = "gate-group-09", cadence = "nightly", os = "linux", image = "core" }
 # gate-group-04a: a depth-1 clone reads one commit of the marks history, says so, and refuses --enforce
 lin-depth1-checkout = { packet = "gate-group-04a", cadence = "nightly", os = "linux", image = "cells" }
+# lanes-visible-04: a held-out lane stays out of a bare coverage and runs by name, one per pinned harness, fresh and upgrade
+lin-held-out-aider = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-amp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-claude-agent-sdk = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-claude-agent-sdk-py = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-claude-code = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
+lin-held-out-cline = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-codex = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
+lin-held-out-continue = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-copilot-cli = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-crush = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-cursor-agent = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
+lin-held-out-gemini-cli = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-goose = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-junie = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-opencode = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-vscode-test-electron = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-aider = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-amp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-claude-agent-sdk = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-claude-agent-sdk-py = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-claude-code = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
+lin-up-held-out-cline = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-codex = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
+lin-up-held-out-continue = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-copilot-cli = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-crush = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-cursor-agent = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
+lin-up-held-out-gemini-cli = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-goose = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-junie = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-opencode = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-vscode-test-electron = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a

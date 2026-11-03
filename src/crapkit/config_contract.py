@@ -226,6 +226,12 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                               'minimum': 0,
                                                               'description': 'reruns after a timeout or '
                                                                              'missing artifact'},
+                                                  'role': {'enum': ['held_out'],
+                                                           'description': 'held_out: a bare coverage '
+                                                                          'and verify skip the lane; '
+                                                                          'coverage --lane NAME runs it '
+                                                                          'into a run agents never '
+                                                                          'read'},
                                                   'retest_command': {'type': 'string',
                                                                      'description': 'rerun template for '
                                                                                     'newly failed tests '

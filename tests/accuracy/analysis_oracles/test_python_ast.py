@@ -150,8 +150,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 090/lanes-visible reached 3,750 with lanes-visible-02, -03 and -07, and
 # the sync met at 4,028. The flip refusal's note (metric-stamp-07) added 1,
 # and the next sync met at 4,029. The reuse verdict's results-failure cause
-# (lanes-visible-11) added one, and the landing met at 4,030.
-SRC_DEFS = 4030
+# (lanes-visible-11) added one, and the landing met at 4,030. The held-out
+# lane role (lanes-visible-04) added 3, and the landing met at 4,033.
+SRC_DEFS = 4033
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
