@@ -22,7 +22,7 @@ long_name):
 - A language no patch names excuses nothing.
 
 Push reads the probe files, less the pending grammar probes (oracles/
-grammar_probes.py): stock lizard reads .cs, .kt, .kts, .rb, .php, .scala and
+grammar_probes.py): stock lizard reads .kt, .kts, .rb, .php, .scala and
 .lua, which crapkit does not admit yet, so each of their functions would be a
 row only one side lists. The nightly stock-language corpus check went with the
 last stock reader (Swift).
@@ -106,7 +106,13 @@ PATCHES = (
           "README.md 'Expression arrows in arrays and argument lists are measured "
           "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "
           "bracket and ternary-colon states)"),
-    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs"), ("nesting",), None,
+    # C# runs on the stock CSharpReader, so its rows match stock lizard's except in a
+    # file crapkit refuses: lizard lists `*global*` there, and crapkit lists no row.
+    Patch("TRIP-CSHARP-REFUSED", (".cs",), ("row",), None,
+          "docs/configuration.md 'csharp runs on lizard's CSharpReader with no correction "
+          "yet': an expression-bodied switch member makes lizard list its *global* "
+          "pseudo-function, and crapkit refuses the whole file"),
+    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs"), ("nesting",), None,
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),

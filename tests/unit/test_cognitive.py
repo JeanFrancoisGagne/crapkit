@@ -144,7 +144,7 @@ def test_ts_block_comment_with_keywords_is_free(tmp_path):
 #
 # The score of a shape is a property of the shape, not of how the language spells
 # a block. Written per language these four ifs differ in punctuation and in
-# nothing else, so all fourteen must read the same 1 + 2 + 3 + 4 = 10. Shell read
+# nothing else, so all fifteen must read the same 1 + 2 + 3 + 4 = 10. Shell read
 # 4 until 0.4.5: `fi`, `done` and `esac` popped nothing, so its nesting never
 # rose, and every deeply nested script looked flat.
 
@@ -180,6 +180,7 @@ NESTED_IF4 = {
     "a.java": ("class K {\n"
                + _BRACED_IF4 % ("void", "boolean a, boolean b, boolean c, boolean d")
                + "}\n"),
+    "a.cs": ("class K {\n" + _BRACED_IF4 % ("void", "bool a, bool b, bool c, bool d") + "}\n"),
     "a.go": (
         "func f(a, b, c, d bool) {\n"
         "\tif a {\n\t\tif b {\n\t\t\tif c {\n\t\t\t\tif d {\n"

@@ -273,12 +273,12 @@ still apply.
 |---|---|---|---|---|
 | `name` | string | yes | | The scope's id. Lanes reference it, `--scope` filters on it (exact, not substring; a name no scope declares is a configuration error, exit 3, naming the declared scopes). |
 | `paths` | array of string, min 1 | yes | | Repo-relative path prefixes the scope claims. A bare path also matches that exact file, so `paths = ["core/hot.py"]` claims one file and editing it marks that scope's lane changed. The **deepest** declared path wins when two claim the same file; see [Scope matching](#scope-matching). Written the way git writes one: a leading `./`, a leading or trailing `/` and a `\` separator are all normalized away, so `./src`, `src\` and `src` are one path. A path holding `..` or a drive letter is refused, because no tracked file can match it. |
-| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`. A file joins the scope only when both its path prefix and its extension match. |
+| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`. A file joins the scope only when both its path prefix and its extension match. |
 | `target` | int >= 1 | no | the repo `target` | This scope's ceiling. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
 | `coverage_optional` | bool | no | `false` | Code no test can reach, or code no parser can measure. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
 
-Fourteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
+Fifteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
 nothing else, so a lane can measure a scope only when its runner writes coverage.py's JSON
 report or istanbul's `coverage-final.json`. In practice that means Python and the
 JavaScript/TypeScript family. A scope whose runner writes neither scores complexity alone and
@@ -303,6 +303,7 @@ Extensions per language:
 | `vue` | `.vue` |
 | `java` | `.java` |
 | `zig` | `.zig` |
+| `csharp` | `.cs` |
 
 ### Per-language gotchas
 
@@ -456,6 +457,30 @@ optional mark (`(any Error)?`, `[Int]?`, `Int?.self`, and `Empty?.none` or
 operator's `?`, which Swift writes with spaces on both sides, still counts. The
 expression in a string interpolation, `\( )`, is code and counts like any other; the text
 around it, a multi-line string's included, is not.
+
+**`csharp` runs on lizard's CSharpReader with no correction yet, and it loses branches in
+four shapes.** Methods, expression-bodied members (`int Sign(int x) => x > 0 ? 1 : 0;` is
+ccn 2), local functions (charged to the method that holds them), async methods, records,
+file-scoped and block namespaces and `switch` statements read right. These four do not;
+check for them before you point a scope at C# code:
+
+- An expression-bodied member whose body is a switch expression, `int Sign(int x) => x
+  switch { ... };`, makes lizard list its `*global*` pseudo-function among the functions.
+  crapkit refuses the whole file: zero rows, named on every run, and the commit gate
+  refuses every staged change to it (exit 6). Until crapkit corrects the reader, keep the
+  file out of the scope with an `[exclude]` glob naming it, such as
+  `globs = ["src/Shop/Pricing.cs"]`, or write the member with a block body.
+- A switch expression inside a block-bodied method counts no arm: `var name = n switch {
+  1 => "one", 2 => "two", 3 => "three", _ => "many" };` reads ccn 1. Write it as a
+  `switch` statement to have its arms counted.
+- A property getter's `if` comes back as a row named `C::if` at ccn 1, and the property
+  gets no row of its own. Move the decision into a method the getter calls.
+- A `foreach` is no decision: a method with a `for`, a `foreach`, a `while` and a `do`
+  reads ccn 4 where the McCabe count is 5. A `for` over an index counts.
+
+The `nesting` column, which the gate does not read, takes an `if` whose body has no
+braces, `if (a == 1) n++;`, as opening no level. C# takes no coverage lane yet (cc-only) and `crapkit mutate` refuses it by name: a generic
+argument list such as `List<int>` would read as a comparison.
 
 ### Scope matching
 
