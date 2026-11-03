@@ -824,3 +824,46 @@ def test_only_a_run_of_main_s_head_files_its_result_on_an_issue():
     filing = step(_jobs("accuracy.yml")["summary"], "name", "File the result")
 
     assert filing["if"] == "always() && github.ref == 'refs/heads/main' && !inputs.ref"
+
+
+def test_the_weekly_judges_the_floors_once_over_every_shard_s_receipt():
+    """The weekly shards split each module's functions, so no shard holds a whole
+    floors group: one job after all eight judges the floors over the receipts
+    each shard uploads, and the summary reads its result."""
+    jobs = _jobs("accuracy.yml")
+    full, floors = jobs["mutation-full"], jobs["mutation-floors"]
+    uploaded = step(full, "uses", "actions/upload-artifact@")["with"]
+    fetched = step(floors, "uses", "actions/download-artifact@")["with"]
+    words = shlex.split(step(floors, "run", "python3 tools/accuracy/mutation.py")["run"])
+
+    assert (floors["needs"], floors["if"]) == (["plan", "mutation-full"], full["if"])
+    assert fnmatch.fnmatchcase(uploaded["name"].replace("${{ matrix.shard }}", "8"), fetched["pattern"])
+    assert fetched["merge-multiple"] is True
+    assert words[2:] == ["floors", f"{fetched['path']}/weekly-*.json"]
+    assert Path(uploaded["path"]).name == "weekly-${{ matrix.shard }}.json"
+    assert "mutation-floors" in jobs["summary"]["needs"]
+
+
+def test_the_weekly_runs_twelve_shards_and_its_floors_wait_for_each_receipt():
+    """A cold weekly holds about 2,770 minutes of tests: twelve shards split by
+    measured cost each fit the 300-minute step. The floors over fewer receipts
+    would judge each group on part of its mutants."""
+    jobs = _jobs("accuracy.yml")
+    full, floors = jobs["mutation-full"], jobs["mutation-floors"]
+    weekly = step(full, "run", "docker run ")
+    words = shlex.split(weekly["run"].replace("\\\n", " "))
+    counted = step(floors, "name", "every shard's receipt is here")["run"]
+
+    assert full["strategy"]["matrix"]["shard"] == list(range(1, 13))
+    assert words[words.index("--of") + 1] == "12"
+    assert '[ "$found" = 12 ]' in counted
+    assert weekly["timeout-minutes"] == 300
+
+
+def test_each_weekly_shard_runs_under_a_reaper_at_pid_1():
+    """The image execs python at PID 1, which never waits for an orphaned test
+    process, so its zombie holds a process slot until os.fork fails with EAGAIN."""
+    (run,) = [item["run"] for item in _jobs("accuracy.yml")["mutation-full"]["steps"]
+              if "mutation.py weekly" in str(item.get("run", ""))]
+
+    assert "docker run --rm --init " in run

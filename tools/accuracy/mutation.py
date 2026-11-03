@@ -15,7 +15,8 @@ runs mutate the modules a floors.tsv group names among those a
 tests/accuracy/*/calcs.tsv row names, since the floors are the only reader of
 their verdicts (a cli module and the release tool only at the functions a row
 names, and never a module `tools` mutates; weekly_modules). `weekly` judges one
-shard of them, and `diff` all of them under a cap, reporting `incomplete`,
+shard of their functions, the shards balanced by the cost the newest receipt's
+stats pass measured (split), and `diff` all of them under a cap, reporting `incomplete`,
 never `pass`, when the cap stops it. Neither judges a function whose stored
 verdicts still hold (see "Carrying a verdict" below): a second run at an
 unchanged tree judges no mutant. Both run in a detached worktree of HEAD
@@ -99,7 +100,9 @@ mutmut never judged (`not checked` when its stats run failed, `suspicious`).
 A mutant no test reaches (`no tests`) counts as a survivor. floors.tsv gives
 each module group its kill-rate floor after equivalents, computed on the
 independent-only suite (golden, change_control and cross_surface tests
-deselected); a group below its floor fails the run as a new survivor does.
+deselected); a group below its floor fails the run as a new survivor does. A
+weekly shard holds part of each group, so `floors` judges the groups over
+every shard's receipt, each mutant once.
 Timeouts, and mutants whose test process a signal ended (mutmut's `segfault`),
 get one serial rerun and never count as kills.
 
@@ -119,7 +122,7 @@ from __future__ import annotations
 
 import argparse
 import ast
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import datetime
 import fnmatch
 import hashlib
@@ -387,12 +390,16 @@ def canary_problem(results: list[Result]) -> str:
     return f"canary mutants of score.crap survived: {', '.join(alive)}" if alive else ""
 
 
-def _mutated_modules(results: list[Result]) -> set[str]:
-    return {row.module for row in results}
+def _mutated_functions(results: list[Result]) -> set[tuple[str, str]]:
+    """(module, function) of each function the run judged. Rows are scoped by
+    function, not module: every weekly shard mutates the canary score.crap and
+    holds part of a split module, so a module-wide scope would read the rows of
+    another shard's functions as gone or orphaned."""
+    return {(row.module, row.function) for row in results}
 
 
-def _in_run(rows: list[dict], modules: set[str]) -> list[dict]:
-    return [row for row in rows if row["module"] in modules]
+def _in_run(rows: list[dict], functions: set[tuple[str, str]]) -> list[dict]:
+    return [row for row in rows if (row["module"], row["function"]) in functions]
 
 
 def _survived(results: list[Result]) -> set[tuple]:
@@ -440,9 +447,9 @@ def gate(results: list[Result], survivors: list[dict], equivalents: list[dict],
     new = tuple(sorted(alive - _idents(survivors) - _idents(equivalents)))
     if void:
         return Verdict(new=new, void=void)
-    every, modules = {row.ident for row in results}, _mutated_modules(results)
-    mine = _idents(_in_run(equivalents, modules))
-    return Verdict(new=new, gone=_gone(_idents(_in_run(survivors, modules)), alive),
+    every, functions = {row.ident for row in results}, _mutated_functions(results)
+    mine = _idents(_in_run(equivalents, functions))
+    return Verdict(new=new, gone=_gone(_idents(_in_run(survivors, functions)), alive),
                    killed_equivalents=_killed(mine, every, alive),
                    orphan_equivalents=tuple(sorted(mine - every)))
 
@@ -511,11 +518,21 @@ def _floor(group: dict, results: list[Result], proven: set) -> Floor:
     return Floor(group["group"], rate, float(group["floor"]), killed, counted)
 
 
+def _once(results: list[Result]) -> list[Result]:
+    """Each mutant once: every weekly shard judges the canary, so the merged
+    receipts hold it once per shard. A copy that lived outranks one that died."""
+    kept: dict[str, Result] = {}
+    for row in sorted(results, key=lambda row: row.status in KILLED):
+        kept.setdefault(row.name, row)
+    return list(kept.values())
+
+
 def floors(results: list[Result], equivalents: list[dict], groups: list[dict]) -> list[Floor]:
-    """Each group's kill rate after equivalents; a group this run did not mutate has
-    rate None. A timeout counts against the rate: it is not a kill."""
-    proven = _idents(equivalents)
-    return [_floor(group, results, proven) for group in groups]
+    """Each group's kill rate after equivalents, each mutant counted once; a group
+    this run did not mutate has rate None. A timeout counts against the rate: it
+    is not a kill."""
+    proven, once = _idents(equivalents), _once(results)
+    return [_floor(group, once, proven) for group in groups]
 
 
 # --- what changed since the last weekly run --------------------------------------------------
@@ -586,11 +603,34 @@ def changed_functions(repo: Path, base: str, modules: list[str]) -> list[tuple[s
 
 # --- shards and release coverage ------------------------------------------------------------------
 
-def shard(modules: list[str], number: int, of: int) -> list[str]:
-    """Shard `number` of `of` (1-based): round-robin over the sorted modules."""
+def _weights(functions: list, costs: dict[str, float]) -> dict:
+    """Each function's cost; one `costs` lacks weighs their median, or 1 when it
+    is empty."""
+    known = sorted(costs.values())
+    unknown = known[len(known) // 2] if known else 1.0
+    return {function: costs.get(_fid(function), unknown) for function in functions}
+
+
+def split(functions: list, costs: dict[str, float], of: int) -> list[tuple[list, float]]:
+    """`of` shards of `functions`, each its sorted functions and their cost: the
+    costliest first, each to the shard that costs least so far (the lowest number
+    on a tie), so no shard holds a slow module's bulk. With no cost measured the
+    split deals the sorted functions round-robin."""
+    weight = _weights(functions, costs)
+    held: list[list] = [[] for _ in range(of)]
+    load = [0.0] * of
+    for function in sorted(functions, key=lambda function: (-weight[function], function)):
+        lightest = load.index(min(load))
+        held[lightest].append(function)
+        load[lightest] += weight[function]
+    return [(sorted(part), cost) for part, cost in zip(held, load)]
+
+
+def shard(functions: list, costs: dict[str, float], number: int, of: int) -> tuple[list, float]:
+    """Shard `number` of `of` (1-based) of `split`."""
     if not 1 <= number <= of:
         raise MutationError(f"shard {number} of {of} does not exist")
-    return sorted(modules)[number - 1::of]
+    return split(functions, costs, of)[number - 1]
 
 
 def receipt_problem(receipt: dict) -> str:
@@ -1001,7 +1041,8 @@ TOOL_TARGETS = {
                               "tests/accuracy/kit/test_run_tool_commands.py",
                               "tests/accuracy/suite_strength/test_runner_targets.py"),
     "tools/accuracy/change_control.py": ("tests/accuracy/change_control",),
-    "tools/accuracy/wheel_diff.py": ("tests/accuracy/corpus_goldens/test_wheel_diff_tool.py",),
+    "tools/accuracy/wheel_diff.py": ("tests/accuracy/corpus_goldens/test_wheel_diff_tool.py",
+                                     "tests/unit/test_accuracy_wheel_cache.py"),
 }
 LAUNCHER = '''"""mutmut 3.8.0 for the accuracy tools, started in the stage by tools/accuracy/mutation.py.
 
@@ -2020,6 +2061,48 @@ def load_map(stage: Path) -> dict | None:
         return None
 
 
+def _mutant_counts(stage: Path) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for mutant in _meta_codes(stage):
+        function = mutant.rpartition("__mutmut_")[0]
+        counts[function] = counts.get(function, 0) + 1
+    return counts
+
+
+def measured_costs(stage: Path, names: dict[str, str]) -> dict[str, list]:
+    """[mutants, test seconds] of each function `names` maps (mangled name to
+    receipt name) after the stage's stats pass: judging one of its mutants runs
+    the tests mutmut mapped to it, which the pass timed. A function mutmut makes
+    no mutant of costs nothing. {} with no stats map or no timed test: costs all
+    0 would put every function on the first shard."""
+    try:
+        stats = json.loads(_read(stage / STATS_MAP))
+    except (OSError, ValueError):
+        return {}
+    timed = stats.get("duration_by_test")
+    if not timed:
+        return {}
+    return _costs(names, _mutant_counts(stage), timed, stats["tests_by_mangled_function_name"])
+
+
+def _costs(names: dict[str, str], counts: dict[str, int], timed: dict[str, float],
+           tests: dict[str, list]) -> dict[str, list]:
+    return {name: [counts.get(function, 0), round(sum(timed.get(test, 0.0)
+                                                      for test in tests.get(function, ())), 1)]
+            for function, name in sorted(names.items())}
+
+
+def stored_costs(receipts: list[dict]) -> dict[str, float]:
+    """Each function's cost to judge cold, in test seconds, from the newest receipt
+    that measured costs. Every weekly shard restores the same receipts, so every
+    shard splits alike; a run dispatched while the weekly runs can break that."""
+    measured = [receipt for receipt in receipts if receipt.get("costs")]
+    if not measured:
+        return {}
+    costs = max(measured, key=_created)["costs"]
+    return {function: mutants * seconds for function, (mutants, seconds) in costs.items()}
+
+
 def load_reach(stage: Path) -> dict | None:
     """The launcher's record of what each test read, listed and started; None when
     there is none or a recording failed, and then no verdict of the run is stored."""
@@ -2284,6 +2367,8 @@ class Outcome:
     mismatched: list
     env: str
     stats_done: bool  # the stage holds this tree's stats map and reach record
+    modules: list = field(default_factory=list)  # the modules of the run's own functions
+    costs: dict = field(default_factory=dict)  # measured_costs, for the next weekly's split
 
 
 def _now() -> datetime.datetime:
@@ -2354,18 +2439,43 @@ def _calc_stage(targets: dict) -> Path:
 
 
 def calc_run(modules: list[str], children: int, budget: float | None = None, cold: bool = False,
-             canary: bool = False) -> Outcome:
-    """Judge every function of `modules` (and the canary, with `canary`) whose stored
-    verdicts do not carry to HEAD, in the calc stage, and carry the rest."""
+             canary: bool = False, part: tuple[int, int] = (1, 1)) -> Outcome:
+    """Judge every function of `modules` in shard `part` (number, of; all of them by
+    default), and the canary with `canary`, whose stored verdicts do not carry to
+    HEAD, in the calc stage, and carry the rest."""
     targets = calc_targets(weekly_modules())
     stage = _calc_stage(targets)
     head = Head(head_tree(REPO), env_key(stage), _now())
-    functions = _with_canary(scope_functions(modules, head), canary)
-    found = plan(functions, stored_verdicts(loaded(REPO / RECEIPTS)), head)
+    receipts = loaded(REPO / RECEIPTS)
+    mine = _share(scope_functions(modules, head), stored_costs(receipts), part, canary, children)
+    functions = _with_canary(mine, canary)
+    found = plan(functions, stored_verdicts(receipts), head)
     todo = _todo(functions, found, cold)
     _say_plan(found, todo)
     rows, complete, new = _judge_todo(stage, head, todo, sorted(targets), children, budget)
-    return _run_outcome(found, todo, rows, complete, new, head, _stats_done(stage))
+    outcome = _run_outcome(found, todo, rows, complete, new, head, _stats_done(stage))
+    # A run that judged nothing ran no stats pass: the stage may hold another tree's map.
+    costs = measured_costs(stage, _names(sorted(targets), head)) if todo else {}
+    return replace(outcome, modules=sorted({module for module, _ in mine}), costs=costs)
+
+
+def _share(functions: list, costs: dict[str, float], part: tuple[int, int], canary: bool,
+           children: int) -> list:
+    """This run's shard of `functions`. Every weekly shard judges the canary, so
+    its cost weighs on each shard alike and it is split to none."""
+    pool = sorted(set(functions) - {CANARY}) if canary else functions
+    mine, cost = shard(pool, costs, *part)
+    if part[1] > 1:
+        _say_share(part, cost + costs.get(_fid(CANARY), 0.0), children, bool(costs))
+    return mine
+
+
+def _say_share(part: tuple[int, int], cost: float, children: int, measured: bool) -> None:
+    if not measured:
+        print("mutation: no receipt holds measured costs, so the shards deal the functions round-robin")
+        return
+    print(f"mutation: shard {part[0]} of {part[1]} holds about {cost / 60 / children:.0f} minutes "
+          f"of tests cold at {children} children, the canary included")
 
 
 def _with_canary(functions: list, canary: bool) -> list:
@@ -2419,15 +2529,28 @@ def _update(survivors: list[dict], equivalents: list[dict], verdict: Verdict) ->
                 updated_equivalents(equivalents, verdict))
 
 
-def _judge(results: list[Result], update: bool, canary: bool = True) -> int:
-    survivors, equivalents, groups = _tables()
+def _gated(results: list[Result], survivors: list[dict], equivalents: list[dict],
+           canary: bool) -> Verdict:
     verdict = gate(results, survivors, equivalents, canary=canary)
     for line in verdict_lines(verdict):
         print(f"mutation: {line}")
+    return verdict
+
+
+def _judge(results: list[Result], update: bool, canary: bool = True) -> int:
+    survivors, equivalents, groups = _tables()
+    verdict = _gated(results, survivors, equivalents, canary)
     held = _floors_hold(results, equivalents, groups)
     if update:
         _update(survivors, equivalents, verdict)
     return 0 if verdict.passed and held else 1
+
+
+def _shard_judge(results: list[Result]) -> int:
+    """A weekly shard's verdict: the gate alone. A shard holds part of each
+    group, so `floors` judges the groups over every shard's receipt."""
+    survivors, equivalents, _ = _tables()
+    return 0 if _gated(results, survivors, equivalents, canary=True).passed else 1
 
 
 def _print_floor(floor: Floor) -> None:
@@ -2443,12 +2566,13 @@ def _held(carry: dict) -> list[list[str]]:
 
 def _calc_fields(outcome: Outcome) -> dict:
     """What a weekly or diff receipt keeps of its run: the functions it judged, the
-    functions whose verdicts it stores, its rows and its store."""
+    functions whose verdicts it stores, its rows, its store and the costs its stats
+    pass measured."""
     return {"schema": 2, "env": outcome.env, "judged": [list(pair) for pair in outcome.judged],
             "functions": _held(outcome.carry), "deselected": stage_deselected(),
             "stats_failures": _run_stats_failures(outcome),
             "cold_mismatch": outcome.mismatched, "results": [asdict(row) for row in outcome.rows],
-            "carry": outcome.carry}
+            "carry": outcome.carry, "costs": outcome.costs}
 
 
 def _run_stats_failures(outcome: Outcome) -> list[str] | None:
@@ -2461,13 +2585,14 @@ def _run_stats_failures(outcome: Outcome) -> list[str] | None:
 
 
 def _weekly(args) -> int:
-    modules = shard(weekly_modules(), args.shard, args.of)
-    outcome = calc_run(modules, args.max_children, None, args.cold, canary=True)
-    receipt = _receipt("weekly", shard=args.shard, of=args.of, modules=modules,
+    """One shard of the floors' functions: the gate over its rows. `floors` judges
+    the groups over every shard's receipt (accuracy.yml's mutation-floors)."""
+    outcome = calc_run(weekly_modules(), args.max_children, None, args.cold, canary=True,
+                       part=(args.shard, args.of))
+    receipt = _receipt("weekly", shard=args.shard, of=args.of, modules=outcome.modules,
                        **_calc_fields(outcome))
     _write_receipt(receipt, f"weekly-{args.shard}.json")
-    rows = outcome.rows
-    return _judge(rows, update=False) | _say_mismatched(outcome.mismatched)
+    return _shard_judge(outcome.rows) | _say_mismatched(outcome.mismatched)
 
 
 def _split_rows(outcome: Outcome) -> tuple[list[Result], list[Result]]:

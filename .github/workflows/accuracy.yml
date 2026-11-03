@@ -731,8 +731,10 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 6
+      # A cold weekly holds about 2,770 minutes of tests at 4 children, so twelve
+      # shards split by measured cost each hold under 270 of the step's 300.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -750,12 +752,15 @@ jobs:
           path: .crapkit/accuracy/mutation/*.json
           key: mutation-receipts-${{ steps.env.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mutation-receipts-${{ steps.env.outputs.key }}-
+      # --init puts a reaper at PID 1: the image execs python there, which never
+      # waits for the test processes a killed mutant child leaves behind, and their
+      # zombies count against the user's process limit that os.fork hits (EAGAIN).
       - timeout-minutes: 300
         env:
           REF: ${{ needs.image.outputs.ref }}
         run: |
-          docker run --rm --network none --tmpfs /tmp:exec --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src "$REF" \
-            python tools/accuracy/mutation.py weekly --shard ${{ matrix.shard }} --of 8
+          docker run --rm --init --network none --tmpfs /tmp:exec --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src "$REF" \
+            python tools/accuracy/mutation.py weekly --shard ${{ matrix.shard }} --of 12
       # mutation-store merges the shards' receipts into one cache entry;
       # `mutation.py covered` names this pattern for `gh run download`.
       - uses: actions/upload-artifact@v4
@@ -789,8 +794,33 @@ jobs:
           path: .crapkit/accuracy/mutation/*.json
           key: mutation-receipts-${{ needs.mutation-full.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+  mutation-floors:
+    # Each shard judges part of each module's functions, so a floor holds only
+    # over every shard's receipt; mutation.py floors counts each mutant once.
+    needs: [plan, mutation-full]
+    if: needs.plan.outputs.mode == 'weekly'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutation-receipt-*
+          path: shard-receipts
+          merge-multiple: true
+      # A shard that died uploaded no receipt, and the floors over the rest would
+      # judge each group on part of its mutants.
+      - name: every shard's receipt is here
+        run: |
+          found=$(ls shard-receipts/weekly-*.json 2>/dev/null | wc -l)
+          [ "$found" = 12 ] || { echo "mutation-floors: $found of 12 shard receipts arrived"; exit 1; }
+      - run: python3 tools/accuracy/mutation.py floors shard-receipts/weekly-*.json
+
   summary:
-    needs: [plan, image, oracles, lizard-edge, windows, macos, xplat, mutation-diff, retro, mutation-full]
+    needs: [plan, image, oracles, lizard-edge, windows, macos, xplat, mutation-diff, retro, mutation-full,
+            mutation-floors]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
