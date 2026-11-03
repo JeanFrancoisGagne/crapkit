@@ -1308,6 +1308,13 @@ which is what [refuses that file on reuse](#the-artifact-a-failed-attempt-left-b
 | `--reuse-artifacts` | Skip every lane command, parse whatever is on disk, except the artifact a lane's last attempt failed to write: that one is refused (exit 5) while it holds the same bytes, so a touch, a copy that drops times or a same-bytes rewrite keeps it refused and a file with new bytes is read. Warns per lane when files under that lane's scopes changed since the stamp, or when git could not tell. A declared junit it cannot read is a warning under `coverage` and [exit 5 under `verify`](#under---reuse-artifacts-it-is-a-warning). |
 | `--reuse-unchanged` | Reuse a lane only when its stamp proves nothing it reads changed; otherwise run it again. A lane without `inputs` needs the same clean HEAD, unchanged lane settings, `crapkit.toml` bytes, inherited environment, crapkit version and coverage/JUnit bytes. A lane with `inputs` needs its artifact's commit in this clone, no change under those paths between that commit's tree and the working tree, its own lane table and `env` unchanged, the same crapkit version, and the same coverage/JUnit bytes. A failed attempt's leftover always reruns, whatever its modification time says, and so does a lane whose last results recorded a failing test. Each lane prints one line saying which it did: a rerun names the first condition that failed, and a reuse names what its proof leaves out. |
 
+The verdict behind the `--reuse-artifacts` warning is in the JSON too. `coverage --json`
+and `verify --json` give each lane they ran or reused `fresh`, `changed`, `git_error` and
+`state` under `lanes`, keyed by lane name, so a CI job or an agent reads
+`"fresh": false, "changed": ["pkg/core.py"]` there instead of parsing stderr. `changed`
+lists every moved path, where the warning names the first three
+([A lane's line verdict](agent-json.md#a-lanes-line-verdict)).
+
 Without `inputs`, automatic reuse covers the whole tracked tree, including tests and
 shared helpers: any tracked or untracked change, or a new commit, reruns the lane.
 A change means new bytes, as `git status` reads them: a `touch`, a file saved with the

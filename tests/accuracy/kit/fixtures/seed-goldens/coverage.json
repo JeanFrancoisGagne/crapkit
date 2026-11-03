@@ -31,23 +31,31 @@
  "lanes": {
   "py": {
    "artifact_sha256": "d0a6a7d0c50cd7953f1dab98bb857c1deab22072ccd5872973b11c27ee2bd886",
+   "changed": [],
    "exit_code": 0,
    "failures": [],
+   "fresh": true,
+   "git_error": null,
    "parser": "coveragepy",
    "results_artifact_sha256": "6a8e84fba8c217e0e65ccdf19ba9995d40fa8d7f12387426b8482328790bbae9",
    "scopes": [
     "py"
    ],
+   "state": "fresh",
    "tests_skipped": 0,
    "tests_total": 3
   },
   "ts": {
    "artifact_sha256": "17887e7a447a4a16982c8df110cc507b30efcce7666894e1c7f7ad515d4977a3",
+   "changed": [],
    "exit_code": 0,
+   "fresh": true,
+   "git_error": null,
    "parser": "istanbul",
    "scopes": [
     "ts"
-   ]
+   ],
+   "state": "fresh"
   }
  },
  "measured": 8,
