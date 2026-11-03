@@ -167,7 +167,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # It reached 4,090 on the lane once a measurement lock file went when its
 # holder released it (m6-step-coverage-17). On 090/integration the flip
 # refusal's note (metric-stamp-07) added 1, and the ninth sync met at 4,091.
-SRC_DEFS = 4091
+# It reached 4,091 on the lane once a rerun kept the previous run's lane log
+# (m6-step-coverage-15), and the landing met at 4,096.
+SRC_DEFS = 4096
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

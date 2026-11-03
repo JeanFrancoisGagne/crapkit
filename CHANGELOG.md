@@ -70,6 +70,7 @@
 - `crapkit step-coverage`, an advanced opt-in mode: runs the owning scope's tests with coverage on the files a step changed, in a pooled worktree, and prints ccn, CRAP, coverage, the changed lines no test ran and the remedy. It writes no run and never becomes a baseline. [Coverage lanes](docs/lanes.md#a-step-run-is-never-a-baseline)
 - On Windows, a long `{tests}`, `{files}` or `{names}` list runs in batches under cmd.exe's line limit instead of vanishing from the command. [A long list on Windows](docs/lanes.md#a-long-list-on-windows)
 - crapkit removes each measurement lock file when the command holding it ends, so `~/.cache/crapkit/measurements/` no longer grows with every checkout it measures. [Command lifetime](docs/resources.md#command-lifetime)
+- A rerun keeps the previous run's lane log as `lane-<name>.previous.log`, and a lane failure names it. [A rerun keeps the previous run's log](docs/lanes.md#a-rerun-keeps-the-previous-runs-log)
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
