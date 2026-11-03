@@ -1,6 +1,6 @@
 packet	tests
 analysis_oracles	284
-change_control	244
+change_control	248
 corpus_goldens	171
 coverage_oracles	100
 definitions	43

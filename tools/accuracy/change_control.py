@@ -91,7 +91,9 @@ before it only the in-tree rules do, since no change can be declared yet.
   nothing there.
 - B11 each fresh change's moved.tsv lists exactly the cells it moved, each
   oracle value is what the oracle says now, and each disagreement names a
-  ruling of that calc and oracle.
+  ruling of that calc and oracle. A moved cell is the change's whose moved.tsv
+  lists it, else the change its golden's lock row names, and no two fresh
+  changes list one moved cell.
 - B12 the analysis-bump rule, per number: each moved ccn, cognitive or nesting
   cell needs a rise of the number of a language whose suffixes claim its path
   (languages.LANGUAGE_EXTENSIONS), each moved cov cell a rise of the reader
@@ -132,8 +134,10 @@ except when the only scored
 cells that moved are rows that appear: a function crapkit starts to score, in a
 file of a known language it did not read before, moves no function that was
 there, so the digest takes a second row under the running version. A golden a fresh change already
-relocked belongs to that change, so a second declare in the same diff (a kind none
-for a refactor next to a fix) answers only for what is left.
+relocked belongs to that change, and so does a cell another fresh change's moved.tsv
+lists, so a second declare in the same diff (a kind none for a refactor next to a
+fix, or a merge that brings in a change that moved the same golden) answers only for
+what is left.
 
 
 Exit codes: 0 when every rule holds, or with one skip line when --measured
@@ -1909,19 +1913,65 @@ def rule_b10(diff: Diff) -> list[Problem]:
                       for calc in overdeclared(declared, diff.cells, diff.surfaces, more)]
 
 
+def _listings(head, fresh: set[str]) -> dict[str, list[dict]]:
+    """{fresh change id: its moved table's rows}, for each fresh change whose table lists any."""
+    found = {key: rows(head.read(f"{MOVED}/{key}.moved.tsv")) for key in sorted(fresh)}
+    return {key: listed for key, listed in found.items() if listed}
+
+
+def _listers(listings: dict[str, list[dict]]) -> dict[tuple, list[str]]:
+    """{a cell key: the fresh changes whose moved tables list it}."""
+    found: dict[tuple, list[str]] = {}
+    for key, listed in listings.items():
+        for row in listed:
+            found.setdefault(_moved_row_key(row), []).append(key)
+    return found
+
+
+def _owners(cell: Cell, listers: dict[tuple, list[str]], lock: dict,
+            fresh: set[str]) -> list[str]:
+    """The fresh changes a moved cell is credited to: those whose moved tables list it,
+    else the change its golden's lock row names."""
+    owners = listers.get(cell.key()) or [lock.get(cell.golden, ("", ""))[1]]
+    return [owner for owner in owners if owner in fresh]
+
+
 def _attributed(diff: Diff) -> dict[str, list[Cell]]:
-    """{fresh change id: the cells of the golden files its lock rows moved}."""
-    lock = lock_of(diff.head)
-    found: dict[str, list[Cell]] = {}
+    """{fresh change id: the moved cells it answers for}, with an entry for every fresh
+    change whose moved table lists a row, so a row that did not move is judged too."""
+    # A golden's lock row names only the last fresh change that relocked it. When fresh
+    # changes move and relock one golden in turn (tickets that each add their language's
+    # rows to the same inventory), crediting all its moved cells to that row's change
+    # charges it with the others' cells. A cell goes to the fresh changes whose moved
+    # tables list it, and to the lock row's change only when none does.
+    fresh = set(diff.fresh)
+    listings, lock = _listings(diff.head, fresh), lock_of(diff.head)
+    listers = _listers(listings)
+    found: dict[str, list[Cell]] = {key: [] for key in listings}
     for cell in diff.cells:
-        owner = lock.get(cell.golden, ("", ""))[1]
-        if owner in diff.fresh:
+        for owner in _owners(cell, listers, lock, fresh):
             found.setdefault(owner, []).append(cell)
     return found
 
 
 def _moved_row_key(row: dict) -> tuple:
     return tuple(row.get(name, "") for name in MOVED_COLUMNS[:6])
+
+
+def _listed_by(cell: Cell, keys: set[str]) -> Problem:
+    tables = " and ".join(f"changes/{key}.moved.tsv" for key in sorted(keys))
+    return Problem("B11", f"{cell.path}:{cell.handle} {cell.column} {cell.old} to {cell.new} in "
+                          f"{cell.golden} is listed by {tables}",
+                   "keep the row only in the moved table of the change that moved the cell")
+
+
+def _twice_listed(credited: dict[str, list[Cell]]) -> list[Problem]:
+    """Each moved cell that more than one fresh change lists: one change answers for a cell."""
+    holders: dict[Cell, set[str]] = {}
+    for key, cells in sorted(credited.items()):
+        for cell in cells:
+            holders.setdefault(cell, set()).add(key)
+    return [_listed_by(cell, keys) for cell, keys in holders.items() if len(keys) > 1]
 
 
 def _listing_problems(key: str, cells: list[Cell], listed: list[dict]) -> list[Problem]:
@@ -1978,12 +2028,12 @@ def _oracle_problem(diff: Diff, key: str, row: dict) -> Problem | None:
 
 
 def rule_b11(diff: Diff) -> list[Problem]:
-    found = []
-    for key, cells in sorted(_attributed(diff).items()):
+    found, credited = [], _attributed(diff)
+    for key, cells in sorted(credited.items()):
         listed = rows(diff.head.read(f"{MOVED}/{key}.moved.tsv"))
         found += _listing_problems(key, cells, listed)
         found += list(filter(None, (_oracle_problem(diff, key, row) for row in listed)))
-    return found
+    return found + _twice_listed(credited)
 
 
 def rule_b12(diff: Diff) -> list[Problem]:
@@ -2267,16 +2317,23 @@ def _owned(head, lock: dict, path: str, fresh: set[str]) -> bool:
     return owner in fresh and digest == hashlib.sha256(head.read(path) or b"").hexdigest()
 
 
+def _unclaimed_cells(base, head, lock: dict, fresh: set[str]) -> list[Cell]:
+    """The moved cells no fresh change answers for yet: a cell of a golden a fresh change
+    relocked and left unchanged since is that change's, and so is a cell a fresh change's
+    moved table lists, as B11 credits it, even when its golden moved again."""
+    listed = _listers(_listings(head, fresh))
+    return [cell for cell in moved_cells(base, head)
+            if not _owned(head, lock, cell.golden, fresh) and cell.key() not in listed]
+
+
 def moves_of(base, head, changed: frozenset[str]) -> Moves:
     """The moves a declaration of `head` against `base` answers for: a golden a
     fresh change already relocked belongs to that change, so a kind none change
     can follow a fix in the same diff."""
     fresh, lock = set(changes_of(head)) - set(changes_of(base)), lock_of(head)
-    cells = [cell for cell in moved_cells(base, head)
-             if not _owned(head, lock, cell.golden, fresh)]
     files = [path for path in moved_surfaces(base, head, _changed_goldens(base, head))
              if not _owned(head, lock, path, fresh)]
-    return Moves(cells, files, _more(base, head, changed))
+    return Moves(_unclaimed_cells(base, head, lock, fresh), files, _more(base, head, changed))
 
 
 def _more(base, head, changed: frozenset[str]) -> set[str]:
