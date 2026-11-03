@@ -74,6 +74,7 @@
 - On Windows, a tree with hundreds of modified files no longer stops verify, coverage and the hook with `git executable not found`.
 - doctor's lizard line names the lizard version this crapkit requires, and warns when another version is installed.
 - doctor warns when a coverage.py lane's tests replace the trace function without restoring it, which leaves the rest of the worker's tests unmeasured. [A test that replaces the trace function](docs/lanes.md#a-test-that-replaces-the-trace-function)
+- A damaged or read-only `.crapkit/crap.sqlite` stops coverage, verify, rescore and every other command at exit 5 with a line naming the store and the fix, instead of a Python traceback.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
