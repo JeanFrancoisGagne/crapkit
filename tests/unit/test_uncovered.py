@@ -81,8 +81,8 @@ def _unknown_parser_lane(tmp_path):
     from crapkit.config import Lane
 
     (tmp_path / "cov.xml").write_text("<coverage/>", encoding="utf-8")
-    return SimpleNamespace(lanes=[Lane(name="py", command="", artifact="cov.xml",
-                                       parser="no-such-format", scopes=("core",))])
+    lane = Lane(name="py", command="", artifact="cov.xml", parser="no-such-format", scopes=("core",))
+    return SimpleNamespace(lanes=[lane], visible_lanes=[lane])
 
 
 def test_an_unknown_parser_raises_instead_of_reading_it_as_coveragepy(tmp_path):

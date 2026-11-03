@@ -767,10 +767,14 @@ def _key_finding(unknown) -> Finding:
     return Finding("WARN", f"{unknown.path} is deprecated and ignored: {replacement}; delete the key")
 
 
-def _doctor_keys(raw: dict) -> list[Finding]:
+def _doctor_keys(raw: dict, shown) -> list[Finding]:
+    """Unknown and deprecated keys, linted over the [[lane]] tables of `shown`'s
+    lanes alone: under --visible-only a typo in a held-out lane names nothing."""
     from ..doctor import unknown_key_findings
 
-    problems = [_key_finding(u) for u in unknown_key_findings(raw)]
+    names = {lane.name for lane in shown.lanes}
+    linted = {**raw, "lane": [row for row in raw.get("lane", ()) if row.get("name") in names]}
+    problems = [_key_finding(u) for u in unknown_key_findings(linted)]
     return problems or [Finding("ok", "config keys all recognized")]
 
 
@@ -823,6 +827,16 @@ def _doctor_uncovered(cfg) -> list[Finding]:
                             "can only score no-lane (declare a lane, or "
                             "coverage_optional = true)")
             for name in _uncovered_scopes(cfg)]
+
+
+def _doctor_held_out_scopes(shown) -> list[Finding]:
+    """A note per scope that only held-out lanes in `shown` measure: allowed,
+    and agents read its functions as no-lane. A view of the visible lanes holds
+    no held-out lane, so it notes nothing."""
+    held = _covered_scope_names(shown) - _covered_scope_names(shown._replace(lanes=shown.visible_lanes))
+    return [Finding("note", f"scope {s.name!r} is measured only by held-out lanes, so agents "
+                            "read its functions as no-lane")
+            for s in shown.scopes if s.name in held]
 
 
 def _doctor_oversized(oversized: tuple[tuple[str, int], ...]) -> list[Finding]:
@@ -1673,28 +1687,32 @@ def _doctor_marks_stamp(root: Path, cfg) -> list[Finding]:
 
 
 def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
-                     show_files: bool, packages: PackageMap) -> list[Finding]:
+                     show_files: bool, packages: PackageMap, shown) -> list[Finding]:
+    """Every finding. `shown` is the config whose lanes doctor lints and lists,
+    key lint included, cfg itself unless --visible-only; scope coverage and the
+    declared outputs still read every lane of cfg."""
     named = [f for f in files if readable(f)]
-    return (_doctor_keys(raw)
+    return (_doctor_keys(raw, shown)
             + _doctor_scopes(root, cfg, files, show_files)
+            + _doctor_held_out_scopes(shown)
             + _doctor_path_names(cfg, raw, files)
-            + _doctor_lanes(root, cfg, packages)
-            + _doctor_runners(cfg, packages)
-            + _doctor_inputs(root, cfg.lanes)
-            + _doctor_stamps(root, cfg.lanes)
-            + _doctor_artifact_litter(cfg)
-            + _doctor_shared_coverage_data(cfg)
+            + _doctor_lanes(root, shown, packages)
+            + _doctor_runners(shown, packages)
+            + _doctor_inputs(root, shown.lanes)
+            + _doctor_stamps(root, shown.lanes, cfg.lanes)
+            + _doctor_artifact_litter(shown)
+            + _doctor_shared_coverage_data(shown)
             + _doctor_hook_modes(root)
             + _doctor_hook_encoding(root)
             + _doctor_commit_graph(root)
             + _doctor_commit_encoding(root)
-            + _doctor_container(cfg)
+            + _doctor_container(shown)
             + _doctor_silent_gates(root)
             + _doctor_merge_driver(root, cfg)
             + _doctor_marks_stamp(root, cfg)
             + _doctor_launchers()
             + _doctor_tools()
-            + _doctor_scoped_tests(cfg, named)
+            + _doctor_scoped_tests(shown, named)
             + _doctor_unmeasured(root, cfg, named)
             + _doctor_unread(root, cfg, named))
 
@@ -1755,8 +1773,8 @@ def _store_report(root: Path) -> dict:
             "size_bytes": path.stat().st_size if present else 0}
 
 
-def _newest_run_report(store: SnapshotStore | None) -> dict | None:
-    runs = store.list_runs() if store else []
+def _newest_run_report(store: SnapshotStore | None, held_out: bool = True) -> dict | None:
+    runs = store.list_runs(held_out=held_out) if store else []
     if not runs:
         return None
     return {"id": runs[-1]["id"], "kind": runs[-1]["kind"],
@@ -1810,18 +1828,21 @@ def _unreadable_stamp_note(key: str, writers: dict[str, str]) -> str:
             f"lane while it stands; {fix}")
 
 
-def _doctor_stamps(root: Path, lanes) -> list[Finding]:
+def _doctor_stamps(root: Path, lanes, declared=()) -> list[Finding]:
     """WARN, never FAIL: every reader already takes a mangled entry, or a file
     it cannot read, as no stamp. Named anyway, because the file is hand-edited
     and the reader has to find the line doctor skipped. A refused leftover is a
-    WARN too: the lane's next run clears it."""
+    WARN too: the lane's next run clears it. An entry a `declared` lane left
+    out of `lanes` writes is neither named nor called orphaned."""
     from ..lane_stamps import read
 
     stamps = read(root)
     if stamps.unreadable:
         return [Finding("WARN", _unreadable_stamps_file_note(stamps.unreadable))]
     writers = {lane.artifact: lane.name for lane in lanes}
-    mangled = [Finding("WARN", _unreadable_stamp_note(key, writers)) for key in stamps.mangled()]
+    unseen = {lane.artifact for lane in declared} - writers.keys()
+    mangled = [Finding("WARN", _unreadable_stamp_note(key, writers)) for key in stamps.mangled()
+               if key not in unseen]
     return mangled + _refusal_findings(lanes, stamps)
 
 
@@ -1841,14 +1862,15 @@ def _unreadable_stamps_file_note(fault: str) -> str:
             "writes the file again, or delete it")
 
 
-def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMap) -> dict:
+def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMap,
+                   held_out: bool = True) -> dict:
     """Everything a wrapper needs to tell lane rot from a stale artifact without
     parsing prose: versions, store, newest run, per-lane stamps, findings."""
     from ..analyze import ANALYSIS_VERSION
 
     return {"analysis_version": ANALYSIS_VERSION,
             "lanes": _lane_reports(root, cfg, packages),
-            "newest_run": _newest_run_report(_store_if_any(root)),
+            "newest_run": _newest_run_report(_store_if_any(root), held_out),
             "problems": _at_level(findings, "FAIL"),
             "resources": _resource_policy(cfg),
             "store": _store_report(root),
@@ -1884,9 +1906,9 @@ def _print_findings(findings: list[Finding]) -> None:
 
 
 def _emit_doctor(root: Path, cfg, findings: list[Finding], as_json: bool,
-                 packages: PackageMap) -> None:
+                 packages: PackageMap, held_out: bool = True) -> None:
     if as_json:
-        _print_json(_doctor_report(root, cfg, findings, packages))
+        _print_json(_doctor_report(root, cfg, findings, packages, held_out))
         return
     policy = _resource_policy(cfg)
     print(f"resources: up to {policy['pool_worker_limit']} analysis worker(s) per pool, "
@@ -2616,8 +2638,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return _doctor_tune(root, cfg)
     raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
     packages = _doctor_packages(root)  # read once, for the text lines and --json alike
-    findings = _doctor_findings(root, cfg, raw, ls_files(root), args.show_files, packages)
-    _emit_doctor(root, cfg, findings, args.json, packages)
+    # --visible-only lints and lists what agents read (check_config sends it);
+    # plain doctor keeps every lane and run, held-out ones included.
+    shown = cfg._replace(lanes=cfg.visible_lanes) if args.visible_only else cfg
+    findings = _doctor_findings(root, cfg, raw, ls_files(root), args.show_files, packages, shown)
+    _emit_doctor(root, shown, findings, args.json, packages, held_out=not args.visible_only)
     return 1 if _at_level(findings, "FAIL") else 0
 
 

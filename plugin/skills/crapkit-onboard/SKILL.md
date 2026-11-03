@@ -68,6 +68,13 @@ The fix is a Python install that puts `python` on that PATH, then `{python}` in 
 `py`. A config an older `init` wrote names one OS's venv launcher, `.venv/bin/python` or
 `.venv\\Scripts\\python.exe`; write `{python:.venv}` in its place.
 
+### A held-out lane
+
+A lane with `role = "held_out"` runs tests agents never see. Plain `crapkit doctor` lints
+and lists it like any other lane, so run it in your own shell to check that lane. The MCP
+tool `check_config` sends `doctor --visible-only` and leaves held-out lanes and runs out,
+and `list_runs` sends `runs --visible-only`.
+
 Then run [README: quickstart, Python](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-python)
 or [README: quickstart, TypeScript](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-typescript)
 for the mechanics, in order.

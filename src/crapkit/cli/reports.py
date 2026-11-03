@@ -216,16 +216,18 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def cmd_runs(args: argparse.Namespace) -> int:
-    """History without SQL: every run with kind, verdict, commit, lane set."""
+    """History without SQL: every run with kind, verdict, commit, lane set.
+    `--visible-only` leaves held-out runs out, as list_runs sends it."""
     root = _command_root(args.repo)
     store = _open_store(root)
     if args.action == "prune":
         return _runs_prune(store, keep=args.keep, as_json=args.json)
-    return _runs_list(store, root, as_json=args.json)
+    return _runs_list(store, root, as_json=args.json, held_out=not args.visible_only)
 
 
-def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool) -> int:
-    """Every run, with the one `verify` compares against today marked.
+def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool, held_out: bool) -> int:
+    """Every run, held-out runs only when `held_out`, with the one `verify`
+    compares against today marked.
 
     "Which run is my baseline" is the question the taint rule turns on, and this
     is the command a reader reaches for to answer it. Asked with verify's own
@@ -235,7 +237,7 @@ def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool) -> int:
     from ..gitio import GitFacts
     from ..store import pick_baseline
 
-    history = store.list_runs(held_out=True)
+    history = store.list_runs(held_out=held_out)
     picked = pick_baseline(history, behind_head(GitFacts(root))).run
     baseline_id = picked["id"] if picked else None
     runs = [{"id": r["id"], "kind": r["kind"], "verdict_ok": r["verdict_ok"],
@@ -581,7 +583,7 @@ def _tests_fields(contexts: dict, span, withheld: str = "") -> dict:
 
 
 def _contexts_for_path(root: Path, cfg, path: str) -> dict[int, set]:
-    """line -> test ids for ONE file, off every lane artifact, parsed once.
+    """line -> test ids for ONE file, off every visible lane's artifact, parsed once.
 
     Every matched function used to reparse every artifact to ask the same
     question about the same file. Each lane's format adapter answers; istanbul
@@ -590,7 +592,7 @@ def _contexts_for_path(root: Path, cfg, path: str) -> dict[int, set]:
     from ..coverage_format import lane_format
 
     by_line: dict[int, set] = {}
-    for lane in cfg.lanes:
+    for lane in cfg.visible_lanes:
         artifact = root / lane.artifact
         if not artifact.is_file():
             continue

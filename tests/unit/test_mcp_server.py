@@ -253,7 +253,7 @@ def test_explain_and_doctor_shell_to_json_like_the_other_tools():
 
     assert build_argv(explain, {"path": "a.py", "name": "f"}, "R") == [
         "explain", "--repo=R", "--json", "--", "a.py", "f"]
-    assert build_argv(doctor, {}, "R") == ["doctor", "--repo=R", "--json"]
+    assert build_argv(doctor, {}, "R") == ["doctor", "--visible-only", "--repo=R", "--json"]
 
 
 def test_explain_history_and_tests_are_bare_flags_only_when_true():

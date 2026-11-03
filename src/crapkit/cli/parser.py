@@ -317,6 +317,7 @@ _EXCLUDE_HELP = ("skip items whose path or function name contains this (repeatab
 # A file a writer flag writes or a flag opens is typed like any path
 # (repopath.typed_path): Git Bash and WSL spellings name their drive.
 _TYPED = "; on Windows /c/... and /mnt/c/... name the drive"
+_SENT_BY_MCP = "; the MCP tools check_config and list_runs send it"
 _REPO_FLAG = {"default": None,
               "help": "crapkit root (default: the nearest crapkit.toml at or above cwd); a "
                       "leading ~ is your home directory"}
@@ -423,6 +424,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="prune: newest trusted runs to keep (default 5). A floor, not "
                              "a cap - the digest pair, passing verify baselines, runs an "
                              "override names and the newest non-hook run are kept too")
+    runs_p.add_argument("--visible-only", action="store_true",
+                        help="list: leave out held-out runs, the runs of lanes with "
+                             'role = "held_out"' + _SENT_BY_MCP)
     runs_p.add_argument("--repo", **_REPO_FLAG)
     runs_p.add_argument("--json", action="store_true", help="machine output")
     runs_p.set_defaults(func=_Handler("reports", "cmd_runs"))
@@ -575,6 +579,10 @@ def build_parser() -> argparse.ArgumentParser:
     doc.add_argument("--json", action="store_true",
                      help="one machine-readable report instead of lines: versions, store, "
                           "newest run, per-lane artifact stamps, problems, warnings")
+    doc.add_argument("--visible-only", action="store_true",
+                     help='leave out lanes with role = "held_out" and held-out runs: lint and '
+                          "list only the lanes agents read, with no note on a scope only "
+                          "held-out lanes measure" + _SENT_BY_MCP)
     doc.add_argument("--tune", action="store_true",
                      help="print suggested [crapkit] parallelism knobs for this machine from "
                           "cpu count and recorded lane durations; writes nothing")

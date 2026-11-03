@@ -19,7 +19,7 @@ def _artifact(tmp_path):
     path = tmp_path / 'coverage.json'
     path.write_text('{"files":{"src/f.py":{"missing_lines":[7]}}}', encoding='utf-8')
     lane = Lane(name='py', command='', artifact='coverage.json', parser='coveragepy', scopes=('src',))
-    return path, SimpleNamespace(lanes=[lane])
+    return path, SimpleNamespace(visible_lanes=[lane])
 
 
 def test_two_runs_own_independent_missing_line_folds(tmp_path):

@@ -159,7 +159,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # verify's re-key of a carried mark (mission-4-04) added 4.
 # 090/lanes-visible reached 4,033 with lanes-visible-02, -03, -07, -11 and
 # -04, and the sync met at 4,088.
-SRC_DEFS = 4095
+SRC_DEFS = 4096
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

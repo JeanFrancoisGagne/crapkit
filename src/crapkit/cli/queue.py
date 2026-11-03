@@ -844,7 +844,7 @@ def _packet_context(loader, row, rows: list) -> dict:
         "file_functions": packet.file_functions(rows),
         "file_totals": packet.file_totals(rows, cfg.scope_targets, cfg.target),
         "gate_rule": _packet_gate(loader, row),
-        "lane": packet.lane_record(packet.lane_for(scope, cfg.lanes)),
+        "lane": packet.lane_record(packet.lane_for(scope, cfg.visible_lanes)),
         **loader.freshness().fields(),
         "shallow": loader.shallow,
         "versions": loader.versions(),

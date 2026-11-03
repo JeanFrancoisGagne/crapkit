@@ -7,7 +7,7 @@ compare what crapkit prints with what these functions say it should print.
 
 doc: README.md:1384-1476 sha256=1c2801ea923ab793b72240c35aa05bdf750c63fa0b596aacfd8e862acadfae30
 doc: README.md:1478-1505 sha256=8af4e3b3751be55d997f94c254fd66be0d9699f32c13d7c98d2c87f1a445ddb2
-doc: README.md:1290-1290 sha256=b468eff446265c0eeee5557ec042e40db30799e459c6011f389a9ce89ac9e1fc
+doc: README.md:1290-1290 sha256=9e02ee9733ea6b76ca211a2acb02e6a6bee1861d4e1af8af93135b4812b87c75
 doc: CONTEXT.md:34-41 sha256=f7baa578e3f82045a5588991a9c2a408ee7995faa7f12e682342b60295ef2987
 doc: CONTEXT.md:91-181 sha256=176ab6f0fb43601c7ab3ded43b6ba5d22e3da3ed526430b59601626dc7543b6d
 doc: docs/ratchet.md:20-108 sha256=b50337b753f366cc9e423944f1f96f687ee1c235d4f63f6753844adf78a820b4
