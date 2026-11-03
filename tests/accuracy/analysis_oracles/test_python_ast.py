@@ -148,8 +148,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
 # The flip refusal's note (metric-stamp-07) added 1.
-# gitio's bounded path-list reads (protocol-2-step-22) added 3.
-SRC_DEFS = 4021
+# gitio's bounded path-list reads (protocol-2-step-22) added 3. doctor's lizard
+# requirement read (protocol-2-step-23) added 2.
+SRC_DEFS = 4023
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
