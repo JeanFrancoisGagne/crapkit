@@ -147,12 +147,19 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # reached 3,943 once the marks history read one patch stream (mission-3-11),
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
-# 090/lanes-visible reached 3,750 with lanes-visible-02, -03 and -07, and
-# the sync met at 4,028. The flip refusal's note (metric-stamp-07) added 1,
-# and the next sync met at 4,029. The reuse verdict's results-failure cause
-# (lanes-visible-11) added one, and the landing met at 4,030. The held-out
-# lane role (lanes-visible-04) added 3, and the landing met at 4,033.
-SRC_DEFS = 4033
+# The flip refusal's note (metric-stamp-07) added 1.
+# The one whole-key rewrite for marks (mission-4-01) added 2.
+# `ratchet move --function` (mission-4-02) added 16.
+# The merge driver's move pairing (mission-4-05) added 10.
+# 090/integration reached 4,017 once no code could build a single-number stamp
+# (metric-stamp-11), and the sync met at 4,045.
+# ratchet report's move events (mission-4-06) added 5.
+# The gate's pardon through a carried mark (mission-4-03a) added 14.
+# Both hooks naming a carried mark and its refusal (mission-4-03b) added 5.
+# verify's re-key of a carried mark (mission-4-04) added 4.
+# 090/lanes-visible reached 4,033 with lanes-visible-02, -03, -07, -11 and
+# -04, and the sync met at 4,088.
+SRC_DEFS = 4088
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
