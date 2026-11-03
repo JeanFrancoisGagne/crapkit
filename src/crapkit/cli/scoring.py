@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Mapping
 from functools import cache, partial
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from .. import __version__
@@ -380,7 +382,15 @@ def _run_owned_lanes(root, lanes, reuse_artifacts, scope_paths, reuse_unchanged,
         owner.check()
     collected = _collect_lanes(root, lanes, outcomes)
     _record_rerun_reasons(collected[1], verdicts)
-    return collected
+    return (*collected, _line_verdicts(fresh, collected[3], reuse, outcomes))
+
+
+def _line_verdicts(fresh, succeeded, reuse: dict, outcomes: dict) -> dict:
+    """Each lane that ran or reused, by name, to its line verdict, taken once
+    the stamps are written: a lane that ran answers from its new stamp, and a
+    reused lane keeps the verdict its stderr warning printed."""
+    fresh.restamp({lane.artifact: outcomes[lane][0].stamp for lane in succeeded if not reuse[lane]})
+    return {lane.name: fresh.line_verdict(lane) for lane in succeeded}
 
 
 class _ScoredRun(NamedTuple):
@@ -393,7 +403,9 @@ class _ScoredRun(NamedTuple):
     failure; verify refuses to conclude on a lane error and weighs each test
     failure against its baseline. `corpus` and `cache_hits` are coverage's report
     line, which is why verify names neither. `sources` is the run's content
-    record for the store (store.write_run), None when git could not give it."""
+    record for the store (store.write_run), None when git could not give it.
+    `freshness` is each succeeded lane's LineVerdict by name, the one verdict
+    both payloads print and the reuse warning read."""
     commit: str
     scored: list
     provenance: dict
@@ -404,6 +416,7 @@ class _ScoredRun(NamedTuple):
     cache_hits: int
     dead_lines: DeadLineFold | None = None
     sources: dict | None = None
+    freshness: Mapping = MappingProxyType({})
 
 
 def _scored_run(root: Path, cfg, lanes, *, reuse_artifacts: bool, reuse_unchanged: bool = False,
@@ -421,7 +434,7 @@ def _scored_run(root: Path, cfg, lanes, *, reuse_artifacts: bool, reuse_unchange
     sources = _content_record(root, rows)
     dead_lines = DeadLineFold()
 
-    coverage_by_path, provenance, lane_errors, succeeded, evidence_by_path = _run_lanes(
+    coverage_by_path, provenance, lane_errors, succeeded, evidence_by_path, freshness = _run_lanes(
         root, lanes, reuse_artifacts, cfg.scope_paths, reuse_unchanged,
         cfg.max_parallel_lanes, git, dead_lines)
 
@@ -435,7 +448,7 @@ def _scored_run(root: Path, cfg, lanes, *, reuse_artifacts: bool, reuse_unchange
                         shared_spans=shared_spans, evidence_by_path=evidence_by_path)
     _note_shared_spans(shared_spans, cfg)
     return _ScoredRun(commit, scored, provenance, lane_errors, set(failure_ids(provenance)),
-                      tool_versions, corpus, cache_hits, dead_lines, sources)
+                      tool_versions, corpus, cache_hits, dead_lines, sources, freshness)
 
 
 def _content_record(root: Path, rows) -> dict | None:
@@ -591,6 +604,12 @@ def _judged_rows(scored, unmeasured: list[str]) -> list:
     return [r for r in scored if r.scope not in left_out]
 
 
+def _lane_entries(run: _ScoredRun) -> dict:
+    """coverage --json's `lanes`: each succeeded lane's provenance beside the
+    fields of its line verdict."""
+    return {name: {**prov, **run.freshness[name].fields()} for name, prov in run.provenance.items()}
+
+
 def _coverage_summary(run_id: int, run: _ScoredRun, cfg, shape: _RunShape, db_path) -> dict:
     """The run's summary, its counts and grade checked against their bounds
     before anything prints it (`invariants.check_summary`)."""
@@ -609,7 +628,7 @@ def _coverage_summary(run_id: int, run: _ScoredRun, cfg, shape: _RunShape, db_pa
         "unreadable_names": _unreadable_json(run.corpus.unreadable),
         "over_target": over, "grade": grade(over, len(judged)),
         "by_scope": _by_scope(run.scored, cfg),
-        "crap_load": round(crap_load(r.crap for r in judged), 2), "lanes": run.provenance,
+        "crap_load": round(crap_load(r.crap for r in judged), 2), "lanes": _lane_entries(run),
         "lane_failures": run.lane_errors, "db": str(db_path),
         "kind": shape.kind, "unmeasured_scopes": shape.unmeasured, "ceilings": cfg.ceilings,
     }

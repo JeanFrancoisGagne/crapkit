@@ -57,25 +57,33 @@
  "lanes": {
   "js": {
    "artifact_sha256": "5ed1fd5c5ce5cadb3d9895f9ea0f316e94b5a88fb8e07d17cd29a18e5a01eb46",
+   "changed": [],
    "exit_code": null,
    "failures": [],
+   "fresh": true,
+   "git_error": null,
    "parser": "istanbul",
    "results_artifact_sha256": "6eaaba393a8bb1e97273dc725495d62dea8d5b9e7eef33c6b6d48660422ff04f",
    "scopes": [
     "web"
    ],
+   "state": "fresh",
    "tests_skipped": 0,
    "tests_total": 9
   },
   "py": {
    "artifact_sha256": "0846e3a3751f54562e7c0a4204aeb37631b3d3237a95010ba4eec58613e27775",
+   "changed": [],
    "exit_code": null,
    "failures": [],
+   "fresh": true,
+   "git_error": null,
    "parser": "coveragepy",
    "results_artifact_sha256": "d8f8fe7ed25e68f14ff16b900582ab8296c321b35c2c0f4387d4ccbc5cab0f42",
    "scopes": [
     "py"
    ],
+   "state": "fresh",
    "tests_skipped": 0,
    "tests_total": 10
   }

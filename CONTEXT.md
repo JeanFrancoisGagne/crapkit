@@ -107,6 +107,10 @@ _Avoid_: out of date (say whether the commit or the content moved)
 **Scored changes**:
 How many files a run scored hold other content now than the run recorded, deleted files included; null when crapkit cannot compare. `0` is the only value that says the run's numbers describe the files on disk.
 
+**Lane freshness verdict**:
+Whether one lane's line numbers still hold: `fresh`, every file under its scopes that moved since its artifact measured them (`changed`), git's message when it could not say (`git_error`), and a `state` naming which answer it is. crapkit judges it once per command, after the run writes its stamps, and the `--reuse-artifacts` warning, `coverage --json` and `verify --json` print that one record. It asks about one lane's measured bytes, where Stale asks about the run's commit and Scored changes about the run's scored files; it is not a Verdict, which is verify's outcome.
+_Avoid_: lane staleness (say which files moved)
+
 **Baseline**:
 The trusted earlier run a verdict compares against.
 

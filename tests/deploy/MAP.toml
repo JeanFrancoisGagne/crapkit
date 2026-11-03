@@ -169,6 +169,9 @@ modules = ["tests/deploy/test_shallow_checkout_flow.py"]
 [packets.lanes-visible-04]
 modules = ["tests/deploy/test_held_out_lane_cells.py"]
 
+[packets.lanes-visible-08]
+modules = ["tests/deploy/test_lane_freshness_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -644,6 +647,41 @@ lin-up-held-out-junie = { packet = "lanes-visible-04", cadence = "nightly", os =
 lin-up-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-opencode = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-vscode-test-electron = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+# lanes-visible-08: after an edit, coverage --reuse-artifacts --json names the edited file under the lane, one per pinned harness, fresh and upgrade
+lin-lane-fresh-aider = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-amp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-claude-agent-sdk = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-claude-agent-sdk-py = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-claude-code = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
+lin-lane-fresh-cline = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-codex = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
+lin-lane-fresh-continue = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-copilot-cli = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-crush = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-cursor-agent = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
+lin-lane-fresh-gemini-cli = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-goose = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-junie = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-omp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-opencode = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-vscode-test-electron = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-aider = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-amp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-claude-agent-sdk = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-claude-agent-sdk-py = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-claude-code = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
+lin-up-lane-fresh-cline = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-codex = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
+lin-up-lane-fresh-continue = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-copilot-cli = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-crush = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-cursor-agent = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
+lin-up-lane-fresh-gemini-cli = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-goose = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-junie = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-omp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-opencode = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-vscode-test-electron = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a

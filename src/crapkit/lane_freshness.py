@@ -244,6 +244,13 @@ class LineVerdict(NamedTuple):
     state: str
     commit: str
 
+    def fields(self) -> dict:
+        """The verdict as `coverage --json` and `verify --json` print it for a
+        lane: `changed` as a list, every path, or null like the record's."""
+        changed = None if self.changed is None else list(self.changed)
+        return {"fresh": self.fresh, "changed": changed, "git_error": self.git_error,
+                "state": self.state}
+
 
 def _listed(state: str, changed, commit: str) -> LineVerdict:
     """An answer git gave as a complete list: fresh when it is empty."""
@@ -382,6 +389,15 @@ class Freshness:
 
     def _of(self, lane) -> _Lane:
         return self._memo.setdefault(lane, _Lane())
+
+    def restamp(self, written: dict) -> None:
+        """Take the stamps the command just wrote, artifact to entry, as the
+        file now holds them without reading it again, and forget the answers
+        for the lanes they stamp. A reused lane keeps its warning's verdict."""
+        self.stamps = Stamps(self.root, {**self.stamps.raw, **{a: e for a, e in written.items() if e}})
+        for lane in self.lanes:
+            if lane.artifact in written:
+                self._memo.pop(lane, None)
 
     # --- what the stamp can vouch for ------------------------------------------
 

@@ -1044,7 +1044,7 @@ def _stop_payload(verdict, cfg, stop: _Stop) -> dict:
     item in `findings`."""
     return {**_verify_result(verdict, None, stop.baseline, stop.commit, {}, [], cfg.diff_uncovered_max, 0),
             **_receipt(_tool_versions(), stop.saved, stop.judged, None),
-            "lanes_without_results": [], "lanes_without_baseline_results": [],
+            "lanes": {}, "lanes_without_results": [], "lanes_without_baseline_results": [],
             "unreadable_names": [], "untracked_in_scope": stop.untracked}
 
 
@@ -1055,6 +1055,12 @@ def _tool_versions() -> dict:
 
     lizard, *_ = _analysis_tools()
     return {"crapkit": __version__, "lizard": lizard.version, "analysis_version": str(ANALYSIS_VERSION)}
+
+
+def _lane_verdicts(freshness) -> dict:
+    """verify --json's `lanes`: each visible lane the run ran or reused, by
+    name, to the fields of the line verdict its reuse warning read."""
+    return {name: line.fields() for name, line in freshness.items()}
 
 
 def _refuse_failed_lanes(run) -> None:
@@ -1147,6 +1153,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                    {**_verify_result(verdict, run_id, baseline, commit, ranges,
                                      uncovered, cfg.diff_uncovered_max, len(unmarked), dirty),
                     **_receipt(tool_versions, saved, judged, changes),
+                    "lanes": _lane_verdicts(run.freshness),
                     "lanes_without_results": lane_results.without_results(provenance),
                     "lanes_without_baseline_results": unjudged,
                     "unreadable_names": _unreadable_json(run.corpus.unreadable),

@@ -22,6 +22,7 @@ from crapkit.cli.scoring import _Corpus
 CORPUS = _Corpus(files=7, skipped_max_bytes=1)
 PROVENANCE = {"unit": {"failures": ["tests/test_a.py::test_a"]}}
 RECORD = {"src/a.py": "b" * 40}
+FRESHNESS = {"unit": "the unit lane's line verdict"}
 
 
 @pytest.fixture
@@ -33,7 +34,7 @@ def run(monkeypatch) -> _ScoredRun:
                         lambda root, cfg, git: ("cafe123", ["raw row"], CORPUS, 3,
                                                 {"crapkit": "0.4.5"}))
     monkeypatch.setattr(scoring, "_run_lanes",
-                        lambda *a, **k: ({}, PROVENANCE, {"ui": "exit 2"}, [], {}))
+                        lambda *a, **k: ({}, PROVENANCE, {"ui": "exit 2"}, [], {}, FRESHNESS))
     monkeypatch.setattr(crapkit.score, "score_rows", lambda rows, cov, **k: ["scored row"])
     monkeypatch.setattr(scoring, "_content_record",
                         lambda root, rows: RECORD if rows == ["raw row"] else None)
@@ -42,7 +43,8 @@ def run(monkeypatch) -> _ScoredRun:
 
 def test_a_scored_run_names_its_fields(run):
     assert run._fields == ("commit", "scored", "provenance", "lane_errors", "test_failures",
-                           "tool_versions", "corpus", "cache_hits", "dead_lines", "sources")
+                           "tool_versions", "corpus", "cache_hits", "dead_lines", "sources",
+                           "freshness")
 
 
 def test_each_field_holds_what_its_name_says(run):
@@ -55,6 +57,7 @@ def test_each_field_holds_what_its_name_says(run):
     assert run.corpus == CORPUS
     assert run.cache_hits == 3
     assert run.sources == RECORD, "the content record of the rows the inventory read"
+    assert run.freshness == FRESHNESS, "the lane run's one line verdict per lane"
 
 
 def test_a_failed_lane_and_a_failed_test_are_separate_fields(run):
@@ -64,9 +67,11 @@ def test_a_failed_lane_and_a_failed_test_are_separate_fields(run):
 
 
 def test_the_positions_still_unpack_in_the_order_callers_read_them(run):
-    commit, scored, provenance, lane_errors, tests, versions, corpus, hits, dead_lines, sources = run
+    (commit, scored, provenance, lane_errors, tests, versions, corpus, hits, dead_lines, sources,
+     freshness) = run
 
     assert (commit, scored, provenance) == (run.commit, run.scored, run.provenance)
     assert (lane_errors, tests, versions) == (run.lane_errors, run.test_failures,
                                               run.tool_versions)
     assert (corpus, hits) == (run.corpus, run.cache_hits)
+    assert (sources, freshness) == (run.sources, run.freshness)

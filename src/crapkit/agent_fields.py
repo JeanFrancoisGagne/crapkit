@@ -10,8 +10,8 @@ declarations one row per field: dots into objects, `[]` into the items of an
 array, `*` for any key of a map.
 
 JSON schema 1 keeps every existing field's meaning, and a release may add
-fields. ADDED names each field 0.8.1 adds, and a payload takes such a field's
-entry from there (schema_of). tests/unit/test_agent_fields.py prints every
+fields. ADDED names each field a release added since 0.8.0, and a payload takes
+such a field's entry from there (schema_of). tests/unit/test_agent_fields.py prints every
 payload over a real repo and fails on a key no declaration names, on a value
 whose type its declaration does not allow, a null included, and on an added
 field docs/agent-json.md does not name.
@@ -253,9 +253,43 @@ def _copied(payload: str, keys: tuple[str, ...], to: str, prefix: str = "") -> t
                  if f.payload == payload and f.key in keys)
 
 
+# A lane's line verdict (lane_freshness.LineVerdict.fields), as coverage --json
+# and verify --json print it for each lane the command ran or reused.
+_LANE_VERDICT = (
+    ("fresh", ("boolean", "null"),
+     "true when every file under the lane's scopes holds the bytes its artifact measured; false "
+     "when one moved or no stamp vouches for the artifact; null when git could not say"),
+    ("changed", ("array", "null"),
+     "every path under the lane's scopes that moved since its artifact measured them, sorted, "
+     "root-relative and uncapped; [] when fresh; null when no complete list is known: no stamp, "
+     "a stamp commit git cannot diff, or git failing"),
+    ("git_error", ("string", "null"),
+     "git's message when it could not say which files moved, the text the stderr reuse warning "
+     "quotes; null otherwise"),
+    ("state", ("string",),
+     "which answer this is: fresh, changed (a file's blob id moved), legacy_changed (a stamp "
+     "from crapkit 0.8.0 or older, judged by git's diff since its commit), not_behind (that "
+     "commit is not behind HEAD), commit_absent (this clone does not hold it), no_artifact, "
+     "refused (a failed attempt's leftover), unstamped (no stamp records the artifact) or "
+     "git_error"),
+)
+_LANE_STATES = ("fresh", "changed", "legacy_changed", "not_behind", "commit_absent", "no_artifact",
+               "refused", "unstamped", "git_error")
+
+
+def _lane_verdict_fields(payload: str) -> tuple:
+    return tuple(AgentField(payload, f"lanes.*.{key}", types, description)
+                 for key, types, description in _LANE_VERDICT)
+
+
 _RANKED = ("shallow", "scored_changes", "commands.refresh")
 ADDED = (
     *_ADDED,
+    *_lane_verdict_fields("coverage --json"),
+    AgentField("verify --json", "lanes", ("object",),
+               "each visible lane the run ran or reused, by name, to its line verdict: the one "
+               "the stderr reuse warning reads"),
+    *_lane_verdict_fields("verify --json"),
     AgentField("next-item", "items[].unmeasured", ("boolean",), _UNMEASURED),
     *_copied("worklist --json", _RANKED, "worklist --batches --json"),
     *_copied("brief --json", ("shallow", "scored_changes"), "brief --batch"),
@@ -1546,6 +1580,14 @@ def _strings(description: str) -> dict:
     return {"type": "array", "description": description, "items": {"type": "string"}}
 
 
+def _lane_verdict_schema(payload: str) -> dict:
+    """The four line-verdict keys of a payload's lane object, each from its one
+    declaration in ADDED."""
+    schema = {key: schema_of(payload, f"lanes.*.{key}") for key, _, _ in _LANE_VERDICT}
+    return {**schema, "changed": {**schema["changed"], "items": {"type": "string"}},
+            "state": {**schema["state"], "enum": _LANE_STATES}}
+
+
 def _added_strings(payload: str, key: str) -> dict:
     """An added field whose value is a list of strings."""
     return {**schema_of(payload, key), "items": {"type": "string"}}
@@ -1631,7 +1673,8 @@ _COVERAGE = {
                 "rerun_reason": {"type": "string",
                                  "description": ("under --reuse-unchanged: empty when the "
                                                  "artifact was reused, else why the lane "
-                                                 "reran")}}}},
+                                                 "reran")},
+                **_lane_verdict_schema("coverage --json")}}},
     "lane_failures": {
         "type": "object",
         "description": ("lane name to failure text for each lane that produced no artifact or "
@@ -1735,6 +1778,9 @@ _VERIFY = {
         "properties": {"dropped": _count("marks whose function is now at or under its ceiling"),
                        "tightened": _count("marks that fell"),
                        "rekeyed": schema_of("verify --json", "ratchet_changes.rekeyed")}},
+    "lanes": {**schema_of("verify --json", "lanes"), "additionalProperties": {
+        "type": "object", "description": "one lane's line verdict",
+        "properties": _lane_verdict_schema("verify --json")}},
     "lanes_without_results": _added_strings("verify --json", "lanes_without_results"),
     "lanes_without_baseline_results": _added_strings("verify --json",
                                                      "lanes_without_baseline_results"),
