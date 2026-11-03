@@ -29,7 +29,7 @@ from accuracy.verdict_model import model_verdict as model
 from crapkit import universe, verify
 from crapkit.agent_fields import FIELDS
 from crapkit.cli import main, verifying
-from crapkit.verify import (FINDING_KINDS, Carried, GateViolation, RatchetRegression,
+from crapkit.verify import (FINDING_KINDS, Carried, Crossing, GateViolation, RatchetRegression,
                             UncoveredViolation, UnreadableName, Unread, Verdict)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +41,7 @@ FAILURE = "tests/t.py::test_a"
 LINE = UncoveredViolation("src/a.py", 7)
 NAME = UnreadableName("src/caf\udce9.py", "src")
 CARRIED = Carried("src/g.py", "h( x , y = None )", "h( x , y = None )", "h( x )", 7.0)
+CROSSED = Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4, 0.25, 3, "py")
 
 # One entry per kind, a second one its file's uncommitted edits make dirty,
 # and the Verdict field it lives in.
@@ -49,6 +50,7 @@ KINDS = {
     "gate_violation": ("gate_violations", GATE, GATE._replace(start=30, dirty=True)),
     "unread_file": ("unread_files", UNREAD, UNREAD._replace(path="src/c.ts", dirty=True)),
     "ratchet_regression": ("ratchet_regressions", ROSE, ROSE._replace(path="lib/n.py", dirty=True)),
+    "crossing": ("crossings", CROSSED, CROSSED._replace(path="pkg/edge.py", dirty=True)),
     "new_failure": ("new_failures", FAILURE, "tests/u.py::test_b"),
     "diff_uncovered": ("uncovered_violations", LINE, LINE._replace(path="src/e.py", dirty=True)),
     "overridden": ("overridden", GATE, GATE._replace(start=30, dirty=True)),
@@ -59,7 +61,7 @@ ORDER = list(KINDS)
 COMMON = ("kind", "fails", "exit_code", "overridable", "dirty", "rule")
 RULES = {"unreadable_name": "unreadable name", "gate_violation": "complexity gate",
          "unread_file": "complexity gate", "ratchet_regression": "ratchet regressions",
-         "new_failure": "new test failures", "diff_uncovered": "diff-coverage ceiling",
+         "crossing": "ceiling crossings", "new_failure": "new test failures", "diff_uncovered": "diff-coverage ceiling",
          "overridden": "override", "carried": "carried mark"}
 SENTENCE = ("src/caf\\xe9.py is in scope 'src', but git names it in bytes that are not UTF-8 and crapkit "
             "reads every path as UTF-8; a file a scope takes is refused, not left out, so no gate passes "
@@ -73,6 +75,8 @@ OWN = {
     "unread_file": {"path": "src/b.ts", "reason": "src/b.ts:12: arrow refused"},
     "ratchet_regression": {"path": "lib/m.py", "long_name": "g( y )", "recorded": 4.0, "fresh_crap": 9.0,
                            "carried_from": None},
+    "crossing": {"path": "pkg/core.py", "long_name": "band( x )", "key_name": "band( x )", "start": 3,
+                 "baseline_crap": 4.0, "crap": 13.2593, "ccn": 4, "cov": 0.25, "tests_dropped": 3},
     "new_failure": {"test": "tests/t.py::test_a"},
     "diff_uncovered": {"path": "src/a.py", "line": 7},
     "overridden": GATE_FIELDS,
@@ -160,10 +164,19 @@ def test_an_overridden_violation_fails_nothing_and_names_no_exit():
     assert (item["fails"], item["exit_code"], item["overridable"]) == (False, None, False)
 
 
-def test_only_a_gate_violation_is_overridable():
+def test_only_a_gate_violation_and_a_crossing_are_overridable():
     listed = items(holding(*ORDER))
 
-    assert {item["kind"] for item in listed if item["overridable"]} == {"gate_violation"}
+    assert {item["kind"] for item in listed if item["overridable"]} == {"gate_violation", "crossing"}
+
+
+def test_an_overridden_crossing_lists_the_crossing_s_own_fields():
+    """An override moves the crossing to `overridden`, and its item carries the
+    fields the crossing's own item declares, no more."""
+    (item,) = items(verify.grant(holding("crossing")))
+
+    assert item == {"kind": "overridden", "fails": False, "exit_code": None, "overridable": False,
+                    "dirty": False, "rule": "override", **OWN["crossing"]}
 
 
 # --- order -------------------------------------------------------------------------
@@ -302,7 +315,8 @@ def test_a_payload_with_every_kind_prints_no_old_key_and_findings_and_counts_car
 # --- the hand exit table and the model (acc-verdict-model) -------------------------
 
 HAND = {"unreadable_name": "unreadable_name", "unread": "unread_file", "gate": "gate_violation",
-        "ratchet": "ratchet_regression", "failures": "new_failure", "diff_uncovered": "diff_uncovered"}
+        "ratchet": "ratchet_regression", "crossing": "crossing", "failures": "new_failure",
+        "diff_uncovered": "diff_uncovered"}
 
 
 def _hand_rows() -> list[dict]:

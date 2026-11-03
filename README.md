@@ -614,7 +614,7 @@ full verdict. The preview and hooks differ in what their available evidence can 
 | `crapkit claude-hook` | after an agent's edit lands | **advisory.** Names the breach to the agent, and a marked function whose ccn passed its mark or rose: on stderr in Claude Code, as added context in Cursor, Copilot CLI and VS Code. Blocks nothing, because PostToolUse runs after the write |
 | `crapkit rescore FILE --gate` | when you ask, after the first coverage run | **preview.** A stricter preview of the commit gate, sub-second, before you stage: a ratchet mark pardons a function only while its CRAP is at or under the mark. With no run behind it, exit 1 and `no snapshot` |
 | `crapkit hook-precommit` | `git commit`, or by hand | **blocks.** The hook exits 6; git reports 1. Inside a commit it judges the staged blobs only, so it costs the size of the commit and needs no coverage. A marked function passes while its ccn sits at or under its mark and is refused once its ccn passes it; when that ccn rose since the diff base, it still passes, named in a warn on stderr. Run outside a commit with nothing staged, as `pre-commit run --all-files` does, it judges every tracked file and fails on committed debt no ratchet mark covers; `crapkit coverage`, then `crapkit ratchet seed`, records that debt |
-| `crapkit verify` | before you push, and in CI | **the verdict.** Gate, ratchet, new test failures, diff coverage, against the trusted baseline |
+| `crapkit verify` | before you push, and in CI | **the verdict.** Gate, ratchet, ceiling crossings, new test failures, diff coverage, against the trusted baseline |
 
 Both hooks read the marks file in the working tree, whether or not a mark is staged or
 committed. The pre-commit hook pardons a marked function while its ccn sits at or under the
@@ -1091,7 +1091,7 @@ finding: each file a scope takes whose name is not UTF-8, as `` - unreadable nam
 changed file no reader could read, as `` - unread: `src/a.ts`, so the gate judged none of
 its functions: `` and the reader's reason; each ratchet regression as recorded -> fresh;
 each new test failure by id; the first twenty uncovered changed lines, one bullet per
-file, with a count of the rest; and each function an `--override` passed, as `- overridden:` with the fields of its gate bullet, under a failing verdict or after the pass line. Each kind prints fifty bullets at most, then `- and 1450
+file, with a count of the rest; and each function an `--override` passed, as `- overridden:` with the fields of a gate bullet (a crossing has no remedy), under a failing verdict or after the pass line. Each kind prints fifty bullets at most, then `- and 1450
 more new test failures; `crapkit verify` lists them all`. The counts line closes it,
 naming up to three of the files verify judged and counting the rest:
 ``1 changed file (`app/calc.py`)``. An unread file fails the gate as a function over the ceiling does, so the counts line counts
@@ -1489,7 +1489,7 @@ crapkit: run 3 is an inventory run (no coverage was measured) and cannot serve a
 | 4 | Git error: not a repository, a repository with no commit yet, one git refuses to open (the refusal quotes git's own fix, such as a `safe.directory` exception), a baseline commit rewritten out of the history, made on a branch HEAD does not contain or missing from this clone, a baseline commit or fork point a shallow clone does not hold, `ratchet report --enforce` with a debt key set in a shallow clone (mark ages and repayments need the whole history), a `ratchet prune` that cannot tell whether a marked file was renamed because this clone lacks the commit its renames start from. The shallow refusals end with `set fetch-depth: 0 on the checkout or run git fetch --unshallow`. |
 | 5 | Tool error: lizard not importable, a lane that produced no artifact, one that measured a different tree, one that measured this tree and reported it in absolute paths (the join is root-relative, so those match nothing either; the refusal names the runner's own switch, `relative_files = true` under `[tool.coverage.run]` for a coveragepy lane, the reporter's `cwd`/`root` option for an istanbul one), a lane that timed out past its retries, `verify --reuse-artifacts` over a lane whose declared `results_artifact` is missing or unreadable (it stores no run), an override alert command that failed, a process with no home directory (`USERPROFILE` on Windows or `HOME` on POSIX unset, and the operating system names none; the message names the variable to set). A `timeout_seconds` kills the whole process tree, so no orphan suite keeps running behind the failure. |
 | 6 | Gate violation. A function the diff touched is over its ceiling and past any ratchet mark it carries: an edit that leaves a marked function at or under its mark is the debt the repo signed for and is pardoned. A function whose signature changed carries the one mark its file recorded under its bare name, and that carried mark pardons it like an exact one; twins, or several marks or unmarked functions sharing the name, refuse, and the GATE line prints the `ratchet move --function` command that ends it. Also `rescore --gate`, which applies the same rule, and `hook-precommit`, which holds a marked function's ccn against the mark instead, since a staged blob has no coverage: it refuses once the ccn alone passes the mark. All three also refuse a changed file no reader could read (`UNREAD` lines), since they judged none of its functions. |
-| 7 | Ratchet regression the diff never touched. A marked function scores worse than its recorded high-water mark; a touched one past its mark reports 6. |
+| 7 | Ratchet regression the diff never touched, or a crossing. A marked function scores worse than its recorded high-water mark; a touched one past its mark reports 6. A crossing is an unmarked function the diff never touched that sat at or under its ceiling in the baseline run and is over it now, most often because tests that ran it were deleted; `verify` prints one `CROSSED` line, and `ratchet seed` or `verify --override` accepts it. |
 | 8 | New test failures against the baseline run. Failures the baseline already had do not count, against a `--baseline-tsv` file too: its stamp line lists each lane's failures ([portable records](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/portable-records.md#the-portable-baselines-stamp-line)). |
 | 9 | Diff-coverage ceiling breached: `diff_uncovered_max` is set and more changed lines than that never ran. A changed file no lane artifact mentions counts every line of its functions. |
 
@@ -1962,8 +1962,9 @@ A verify may also print `warning: N changed line(s) have no coverage` above its 
 that block is advisory unless `diff_uncovered_max` is set
 ([docs/configuration.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md)).
 It prints `warning: N function(s) over the ceiling carry no ratchet mark` and names the
-first three when the tree holds debt `ratchet seed` never signed: the gate judges touched functions only and the
-ratchet check compares marks only, so coverage loss on such a function would pass unseen.
+first three when the tree holds debt `ratchet seed` never signed: that function was over its ceiling at the
+baseline already, so the warning is all it gets. A function that sat at or under its ceiling and crosses it
+with no edit to its lines, because the tests that ran it were deleted, fails verify at exit 7 as a crossing.
 The count is `unmarked_over_target` in `--json`, fires no exit code, and is zero on a repo
 with no debt.
 

@@ -161,32 +161,32 @@ _ADDED = (
                "digest of the marks verify judged against; null when there were no marks"),
     AgentField("verify --json", "findings", ("array",),
                "every finding once: the kinds in exit order (unreadable_name, gate_violation, "
-               "unread_file, ratchet_regression, new_failure, diff_uncovered, overridden, "
-               "carried), each kind's items in the order its own list gives them; diff_uncovered "
+               "unread_file, ratchet_regression, crossing, new_failure, diff_uncovered, "
+               "overridden, carried), each kind's items in the order its own list gives them; diff_uncovered "
                "lists at most 50, and counts.diff_uncovered_count counts them all"),
     AgentField("verify --json", "findings[].kind", ("string",),
-               "unreadable_name, gate_violation, unread_file, ratchet_regression, new_failure, "
-               "diff_uncovered, overridden or carried; the fields beside the common six are the "
-               "kind's own"),
+               "unreadable_name, gate_violation, unread_file, ratchet_regression, crossing, "
+               "new_failure, diff_uncovered, overridden or carried; the fields beside the common "
+               "six are the kind's own"),
     AgentField("verify --json", "findings[].fails", ("boolean",),
                "true when this item fails the verdict: its kind fires an exit code and the "
                "verdict holds it; a diff_uncovered item fails only past diff_uncovered_max, and "
                "an overridden or carried one never does"),
     AgentField("verify --json", "findings[].exit_code", ("integer", "null"),
                "the exit code the item fires when it fails: 3 unreadable_name, 6 gate_violation "
-               "and unread_file, 7 ratchet_regression, 8 new_failure, 9 diff_uncovered; null when "
+               "and unread_file, 7 ratchet_regression and crossing, 8 new_failure, 9 diff_uncovered; null when "
                "fails is false. The first failing item's exit_code is verify's exit"),
     AgentField("verify --json", "findings[].overridable", ("boolean",),
-               "true for a gate_violation, the one kind an --override can grant; an override "
-               "still grants nothing while an item of a kind that refuses one is present "
+               "true for a gate_violation and a crossing, the kinds an --override can grant; an "
+               "override still grants nothing while an item of a kind that refuses one is present "
                "(unreadable_name, unread_file, ratchet_regression, new_failure)"),
     AgentField("verify --json", "findings[].dirty", ("boolean",),
                "true when the item's file has uncommitted edits or git does not track it; for a "
                "new_failure, when its test id names such a file"),
     AgentField("verify --json", "findings[].rule", ("string",),
                "the label of the item's rule: complexity gate (gate_violation, unread_file), "
-               "ratchet regressions, new test failures, diff-coverage ceiling, unreadable name, "
-               "override or carried mark"),
+               "ratchet regressions, ceiling crossings, new test failures, diff-coverage ceiling, "
+               "unreadable name, override or carried mark"),
     AgentField("verify --json", "findings[].mark_ambiguity", ("string", "null"), _AMBIGUITY),
     AgentField("verify --json", "findings[].carried_from", ("string", "null"),
                f"{_CARRIED_DESCRIPTIONS['carried_from']}; ratchet_regression: the key the mark "
@@ -1653,7 +1653,8 @@ _COVERAGE = {
         "additionalProperties": {"type": "integer", "description": "the ceiling"}}}
 
 _FINDING_PATH = {"type": "string", "description": "repo-relative path"}
-# A gate_violation's own fields, which an overridden item carries too.
+# A gate_violation's own fields, which an overridden gate violation carries
+# too; an overridden crossing carries the crossing's.
 _GATE_FIELDS = {
     "long_name": {"type": "string", "description": "the function's long name"},
     "start": {"type": "integer", "description": "first line"},
@@ -1680,6 +1681,11 @@ _FINDING_FIELDS = {
     "recorded": {"type": "number", "description": "ratchet_regression: the mark"},
     "fresh_crap": {"type": "number",
                    "description": "ratchet_regression: the score this run measured"},
+    "baseline_crap": {"type": "number",
+                      "description": "crossing: the score in the baseline run, at or under the ceiling"},
+    "tests_dropped": {"type": ["integer", "null"],
+                      "description": ("crossing: the baseline's test count for the function's "
+                                      "lane minus this run's; null when either run counted none")},
     "test": {"type": "string",
              "description": "new_failure: the test id that fails now and passed in the baseline"},
     "line": {"type": "integer", "description": "diff_uncovered: the changed line no test ran"},
@@ -1688,10 +1694,13 @@ _FINDING_FIELDS = {
 _FINDING = {
     "type": "object",
     "description": ("one finding: kind, fails, exit_code, overridable, dirty and rule, then its "
-                    "kind's own fields (gate_violation and overridden: path, long_name, start, "
-                    "ccn, cov, crap, remedy, key_name, mark_ambiguity; unread_file: path, reason; "
-                    "ratchet_regression: path, long_name, recorded, fresh_crap, carried_from; new_failure: "
+                    "kind's own fields (gate_violation: path, long_name, start, ccn, cov, crap, "
+                    "remedy, key_name, mark_ambiguity; unread_file: path, reason; "
+                    "ratchet_regression: path, long_name, recorded, fresh_crap, carried_from; "
+                    "crossing: path, long_name, key_name, start, baseline_crap, crap, ccn, cov, "
+                    "tests_dropped; new_failure: "
                     "test; diff_uncovered: path, line; unreadable_name: path, scope, reason; "
+                    "overridden: the fields of the gate_violation or crossing it granted; "
                     "carried: path, long_name, key_name, carried_from, mark)"),
     "properties": {
         **{key: schema_of("verify --json", f"findings[].{key}")

@@ -936,10 +936,10 @@ maps each one to its place in `findings` or `counts`.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `kind` | string | `unreadable_name`, `gate_violation`, `unread_file`, `ratchet_regression`, `new_failure`, `diff_uncovered`, `overridden` or `carried`. |
+| `kind` | string | `unreadable_name`, `gate_violation`, `unread_file`, `ratchet_regression`, `crossing`, `new_failure`, `diff_uncovered`, `overridden` or `carried`. |
 | `fails` | bool | `true` when the item fails the verdict: its kind fires an exit code and the verdict holds it. A `diff_uncovered` item fails only past `diff_uncovered_max`, and an `overridden` or `carried` one never does. |
 | `exit_code` | int or null | The exit code the item fires when it fails; `null` when `fails` is `false`. The first item whose `fails` is `true` names verify's exit, and no item fails at exit 0. |
-| `overridable` | bool | `true` for a `gate_violation`, the one kind an `--override` can grant. An override still grants nothing while an item of a kind that refuses one is present (`unreadable_name`, `unread_file`, `ratchet_regression`, `new_failure`), and stderr says why. |
+| `overridable` | bool | `true` for a `gate_violation` and a `crossing`, the kinds an `--override` can grant. An override still grants nothing while an item of a kind that refuses one is present (`unreadable_name`, `unread_file`, `ratchet_regression`, `new_failure`), and stderr says why. |
 | `dirty` | bool | `true` when the item's file has uncommitted edits or git does not track it; for a `new_failure`, when its test id names such a file. |
 | `rule` | string | The label of the item's rule, the words the pull-request comment prints for it. |
 
@@ -949,9 +949,10 @@ maps each one to its place in `findings` or `counts`.
 | `gate_violation` | `path`, `long_name`, `start`, `ccn`, `cov`, `crap`, `remedy`, `key_name`, `mark_ambiguity` | 6 | `complexity gate` |
 | `unread_file` | `path`, `reason`: the reader's refusal, naming the line and what to change | 6 | `complexity gate` |
 | `ratchet_regression` | `path`, `long_name` (the ratchet key), `recorded`, `fresh_crap`, `carried_from` (the key the mark was recorded under when a signature edit carried it to this function, null for a mark under its own key) | 7 | `ratchet regressions` |
+| `crossing` | `path`, `long_name`, `key_name` (the function's ratchet key, a twin's ordinal included), `start`, `baseline_crap` (its CRAP in the baseline run, at or under its ceiling), `crap` (this run's, over it), `ccn`, `cov`, `tests_dropped` (the baseline's test count for the function's lane minus this run's; null when either run counted none) | 7 | `ceiling crossings` |
 | `new_failure` | `test`: the `classname::name` test id | 8 | `new test failures` |
 | `diff_uncovered` | `path`, `line`: a changed line no test ran | 9, only past `diff_uncovered_max` | `diff-coverage ceiling` |
-| `overridden` | the `gate_violation` fields | none: `fails` is `false` and `exit_code` is `null` | `override` |
+| `overridden` | the fields of the item the override granted: the `gate_violation` fields, or the `crossing` fields | none: `fails` is `false` and `exit_code` is `null` | `override` |
 | `carried` | `path`, `long_name`, `key_name` (the function's key now), `carried_from` (the key the mark was recorded under), `mark` | none: `fails` is `false` and `exit_code` is `null` | `carried mark` |
 
 Items come in this table's order, which is the exit order, and inside a kind in the order

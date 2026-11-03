@@ -268,7 +268,57 @@ def _verify_basis(root: Path, store: SnapshotStore, args, git) -> tuple[dict, st
     return baseline, basis or baseline["commit"]
 
 
-def _emit_baseline(root: Path, store: SnapshotStore, baseline: dict, rel: str | None) -> None:
+def _baseline_rows(store: SnapshotStore, baseline: dict) -> list:
+    """The baseline's scored rows, read once: the `--baseline-tsv` file's own,
+    or the stored run's. The portable file and the crossing check share them."""
+    rows = baseline.get("rows")
+    return store.read_scored(baseline["id"]) if rows is None else rows
+
+
+def _lane_drops(lanes, baseline: dict, provenance: dict) -> dict[str, tuple[str, int | None]]:
+    """Each scope's (lane, tests dropped): the first lane covering the scope,
+    and the baseline's test count for it minus this run's, None when either
+    run counted none."""
+    drops: dict[str, tuple[str, int | None]] = {}
+    for lane in lanes:
+        then = lane_results.results_of(baseline, lane.name).tests
+        now = lane_results.read_results(provenance.get(lane.name, {})).tests
+        dropped = None if then is None or now is None else then - now
+        for scope in lane.scopes:
+            drops.setdefault(scope, (lane.name, dropped))
+    return drops
+
+
+def _damped(store: SnapshotStore, cfg, verdict, commits: tuple[str, ...]):
+    """The verdict once each crossing an earlier trusted run of the fresh or
+    the baseline's commit measured over its ceiling is damped, each named on
+    stderr. stderr, because `--json` prints one object on stdout."""
+    from ..verify import damp_crossings
+
+    if not verdict.crossings:
+        return verdict
+    verdict, lines = damp_crossings(verdict, _over_before(store, cfg, commits))
+    for line in lines:
+        print(line, file=sys.stderr)
+    return verdict
+
+
+def _over_before(store: SnapshotStore, cfg, commits: tuple[str, ...]) -> dict[tuple[str, str], str]:
+    """Each (path, key name) a trusted run of one of COMMITS measured over its
+    ceiling, mapped to the newest such run."""
+    from ..score import over_ceiling
+    from ..store import trusted_runs
+    from ..verify import keyed_rows
+
+    found: dict[tuple[str, str], str] = {}
+    for run in (r for r in trusted_runs(store) if r["commit"] in commits):
+        found.update((key, f"run {run['id']} @ {run['commit'][:11]}")
+                     for key, row in keyed_rows(store.read_scored(run["id"])).items()
+                     if over_ceiling(row.crap, cfg.ceiling_of(row.scope)))
+    return found
+
+
+def _emit_baseline(root: Path, baseline: dict, rows: list, rel: str | None) -> None:
     """Write the baseline this run used as a portable file, before the verdict:
     a run that ends in a failure still owes the operator its basis. The file
     names the tests that run failed, so a verify against it forgives the same
@@ -280,10 +330,6 @@ def _emit_baseline(root: Path, store: SnapshotStore, baseline: dict, rel: str | 
 
     if not rel:
         return
-
-    rows = baseline.get("rows")
-    if rows is None:
-        rows = store.read_scored(baseline["id"])
     _write_tsv(_repo_out_path(root, rel, "--emit-baseline"),
                baseline_tsv_lines(baseline["commit"], baseline["kind"], rows,
                                   lane_results.portable_results(baseline)))
@@ -1124,7 +1170,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     baseline, basis = _verify_basis(root, store, args, git)
     judged = _judged_marks(root, saved, baseline, cfg.ratchet_file)
     _guard_ratchet_stamp(judged.marks, cfg, *_seed_hint(store, args, baseline, git))
-    _emit_baseline(root, store, baseline, args.emit_baseline)
+    baseline_rows = _baseline_rows(store, baseline)
+    _emit_baseline(root, baseline, baseline_rows, args.emit_baseline)
     claimed = _claimed_names(root, cfg, dirty, git)
     if claimed:
         return _stopped(args, root, cfg, claimed, _Stop(baseline, git.head_commit(), saved, judged, untracked))
@@ -1148,7 +1195,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     verdict = evaluate(fresh=scored, changed_ranges=ranges, ratchet=ratchet,
                        baseline_failures=set(found.carried), fresh_failures=fresh_failures,
                        target=cfg.target, scope_targets=cfg.scope_targets, dirty_paths=dirty,
-                       test_files=_test_files(root, fresh_failures), unread=run.corpus.unread)
+                       test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
+                       baseline_rows=baseline_rows,
+                       lane_drops=_lane_drops(cfg.lanes, baseline, provenance))
+    verdict = _damped(store, cfg, verdict, (commit, baseline["commit"]))
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)
     _warn_suite_shrink(baseline, provenance, behind)

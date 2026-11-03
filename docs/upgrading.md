@@ -350,6 +350,12 @@ instead: commit first and run `coverage` again, or name the run on purpose with 
 ID`. Uncommitted files no scope scores, such as a fresh crapkit.toml, leave a run clean, and
 every run in a store an older crapkit wrote reads clean
 ([docs/ratchet.md](ratchet.md#seed-and-prune-pick-the-run-verify-picks)).
+
+A pull request that deleted tests and passed `verify` on 0.8.0 with a `runs N fewer tests`
+warning now exits 7 when the drop pushed an unmarked function from at or under its ceiling
+to over it: a crossing, one `CROSSED` line per function. Restore the tests, or, when the
+drop is on purpose, accept it with `verify --override REASON` or `ratchet seed` on a passing
+run ([docs/ratchet.md](ratchet.md#a-function-that-crosses-its-ceiling-untouched)).
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->

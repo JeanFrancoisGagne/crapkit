@@ -383,10 +383,12 @@ def _crap(value) -> str:
 
 
 def _function(item: dict) -> str:
-    """A function as the gate judged it: where, which, its numbers, the remedy."""
+    """A function as the gate judged it: where, which, its numbers, then the
+    remedy when the item carries one (an overridden crossing does not)."""
+    remedy = f" -> {item['remedy']}" if "remedy" in item else ""
     return (f"`{item.get('path')}:{item.get('start')}` `{item.get('long_name')}` "
-            f"ccn {item.get('ccn')}, cov {_percent(item.get('cov'))}, crap {_crap(item.get('crap'))} "
-            f"-> {item.get('remedy')}")
+            f"ccn {item.get('ccn')}, cov {_percent(item.get('cov'))}, crap {_crap(item.get('crap'))}"
+            f"{remedy}")
 
 
 def _gate_bullets(verify: dict) -> list[str]:
@@ -452,6 +454,54 @@ def _uncovered_bullets(verify: dict) -> list[str]:
     return bullets
 
 
+# The kinds with a bullet builder of their own above; every other kind's items
+# go through `_generic_bullets`, so a kind verify adds needs no comment change.
+_OWN_BULLETS = frozenset({"unreadable_name", "gate_violation", "unread_file", "ratchet_regression",
+                          "new_failure", "diff_uncovered", "overridden", "carried"})
+# The fields every findings item carries; a generic bullet prints the rest.
+_COMMON = ("kind", "fails", "exit_code", "overridable", "dirty", "rule")
+_PLACE = ("path", "long_name", "line")
+_SHOWN_GENERIC = 20
+
+
+def _generic_bullets(verify: dict) -> list[str]:
+    """One bullet per item of each kind with no builder of its own, kind by
+    kind in the order verify lists them, the first twenty of a kind and then
+    how many the cut hid."""
+    others = (item for item in _items(verify) if item.get("kind") not in _OWN_BULLETS)
+    return [bullet for _, group in itertools.groupby(others, key=lambda item: item.get("kind"))
+            for bullet in _kind_bullets(list(group))]
+
+
+def _kind_bullets(items: list[dict]) -> list[str]:
+    hidden = len(items) - _SHOWN_GENERIC
+    more = [f"- and {hidden} more {_cell_text(items[0].get('rule'))}"] if hidden > 0 else []
+    return [_generic_bullet(item) for item in items[:_SHOWN_GENERIC]] + more
+
+
+def _generic_bullet(item: dict) -> str:
+    """`- RULE: PLACE: field value, ...`: the item's rule label, where it is,
+    then its other fields in the order the item declares them."""
+    rest = ", ".join(f"{key} {_shown(value)}" for key, value in item.items()
+                     if key not in _COMMON and key not in _PLACE)
+    return f"- {_cell_text(item.get('rule'))}: {_place(item)}" + (f": {rest}" if rest else "")
+
+
+def _place(item: dict) -> str:
+    """The item's file with its function, or with its line."""
+    path = _cell_text(item.get("path"))
+    if "long_name" in item:
+        return f"`{path}` `{_cell_text(item['long_name'])}`"
+    if "line" in item:
+        return f"`{path}:{item['line']}`"
+    return f"`{path}`"
+
+
+def _shown(value) -> str:
+    """A text value in a code span made safe for one line; any other as JSON spells it."""
+    return f"`{_cell_text(value)}`" if isinstance(value, str) else json.dumps(value)
+
+
 def _capped(bullets: list[str], noun: str) -> list[str]:
     """The first fifty bullets of one finding kind, then how many the cut hid.
     Every one was a bullet, and 1,500 new failures made a body GitHub refused
@@ -472,6 +522,7 @@ def _failed(verify: dict, exit_code: int) -> str:
                + _capped(_gate_bullets(verify), "gate violation")
                + _unread_bullets(verify)
                + _capped(_ratchet_bullets(verify), "ratchet regression")
+               + _generic_bullets(verify)
                + _capped(_failure_bullets(verify), "new test failure")
                + _uncovered_bullets(verify)
                + _overridden_bullets(verify)

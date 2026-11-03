@@ -18,8 +18,8 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 import shlex
 from typing import Any, NamedTuple
 
-from .gate import WHOLE, ChangedFile, CrapBound, Function, GateResult, Unread, UnreadableName, judge
-from .keys import MarkIndex, carried_keys, mark_key, rows_by_key
+from .gate import WHOLE, ChangedFile, CrapBound, Function, GateResult, Unread, UnreadableName, judge, touches
+from .keys import MarkIndex, ambiguous_groups, carried_keys, mark_key, rows_by_key
 from .merge import UNREAD_ADVICE
 from .ratchet import RatchetEntry
 from .repopath import file_separators
@@ -196,6 +196,25 @@ class RatchetRegression(NamedTuple):
     carried_from: str | None = None
 
 
+class Crossing(NamedTuple):
+    """An unmarked function no diff span touched that sat at or under its
+    ceiling in the baseline and is over it now. The fields an override grant
+    reads from a gate violation come first. `tests_dropped` is the baseline's
+    test count for the function's lane minus this run's, None when either
+    count is absent; `lane` names that lane, "" when none covers the scope."""
+    path: str
+    long_name: str
+    key_name: str
+    start: int
+    baseline_crap: float
+    crap: float
+    ccn: int
+    cov: float
+    tests_dropped: int | None = None
+    lane: str = ""
+    dirty: bool = False
+
+
 class UncoveredViolation(NamedTuple):
     path: str
     line: int
@@ -211,10 +230,10 @@ class Verdict(NamedTuple):
     uncovered_violations: tuple[UncoveredViolation, ...] = ()
     # What the verdict settled without failing on it: fresh failures the
     # baseline carries too, new failures that passed their flake retry, and
-    # gate violations an --override granted.
+    # the gate violations and crossings an --override granted.
     forgiven_failures: tuple[str, ...] = ()
     retried_passes: tuple[str, ...] = ()
-    overridden: tuple[GateViolation, ...] = ()
+    overridden: tuple[GateViolation | Crossing, ...] = ()
     # Changed files no reader could read: the run scores each as zero
     # functions, and the gate judged none of them, so it refuses the file.
     unread_files: tuple[Unread, ...] = ()
@@ -225,6 +244,8 @@ class Verdict(NamedTuple):
     claimed_names: tuple[UnreadableName, ...] = ()
     # Functions a carried mark pardons: reported, never failed on.
     carried: tuple[Carried, ...] = ()
+    # Untouched, unmarked functions that crossed their ceiling since the baseline.
+    crossings: tuple[Crossing, ...] = ()
 
     @classmethod
     def passing(cls) -> Verdict:
@@ -317,9 +338,11 @@ class Refusal(NamedTuple):
 
 
 class Sarif(NamedTuple):
-    """A kind's SARIF form: its rule, its level, where a result anchors and what
+    """A kind's SARIF form: its rule, the rule's short description in the
+    document's tool.driver.rules, its level, where a result anchors and what
     it says."""
     rule: str
+    description: str
     level: str
     place: Callable[[Any], tuple[str, int]]
     message: Callable[[Any], str]
@@ -388,6 +411,18 @@ def _ratchet_line(r: RatchetRegression, dirty: bool) -> str:
     return f"  RATCHET  {r.path}  {r.long_name}: {r.recorded} -> {r.fresh_crap}{carried}{_dirty_tag(dirty)}"
 
 
+def _crossing_line(c: Crossing, dirty: bool) -> str:
+    return (f"  CROSSED crap {c.baseline_crap:.1f} -> {c.crap:.1f} ccn {c.ccn} cov {c.cov:.0%} "
+            f"{c.path}:{c.start} {c.long_name} ({_crossing_cause(c)}){_dirty_tag(dirty)}")
+
+
+def _crossing_cause(c: Crossing) -> str:
+    """`untouched`, then the lane's test drop when the lane counted one."""
+    if (c.tests_dropped or 0) > 0:
+        return f"untouched; lane {c.lane!r} runs {c.tests_dropped} fewer tests"
+    return "untouched"
+
+
 def _failure_line(test_id: str, dirty: bool) -> str:
     return f"  NEW FAILURE  {test_id}{_dirty_tag(dirty)}"
 
@@ -443,10 +478,15 @@ def _line_item(line) -> dict:
     return {"path": path, "line": number}
 
 
+# Entry fields no findings item lists as its own: `dirty` is among the fields
+# every item carries, and a crossing names its `lane` on its text line only.
+_NOT_OWN = frozenset({"dirty", "lane"})
+
+
 def _own_fields(entry) -> dict:
-    """An entry's fields as its findings item carries them: `dirty` is among
-    the fields every item carries."""
-    return {name: value for name, value in entry._asdict().items() if name != "dirty"}
+    """An entry's fields as its findings item carries them, whichever list
+    holds it: an overridden crossing lists the crossing's own fields."""
+    return {name: value for name, value in entry._asdict().items() if name not in _NOT_OWN}
 
 
 def _name_item(name: UnreadableName) -> dict:
@@ -477,6 +517,11 @@ def _unread_message(u: Unread) -> str:
 
 def _rise(r: RatchetRegression) -> str:
     return f"{r.long_name}: recorded {r.recorded} -> fresh {r.fresh_crap}"
+
+
+def _crossing_message(c: Crossing) -> str:
+    return (f"{c.long_name}: CRAP {c.baseline_crap:.1f} -> {c.crap:.1f} over its ceiling "
+            f"with no change to its lines ({_crossing_cause(c)})")
 
 
 def _uncovered_message(line) -> str:
@@ -510,23 +555,37 @@ FINDING_KINDS: tuple[FindingKind, ...] = (
                 refusal=Refusal(3, "unreadable name", _shown_path,
                                 "rename it (git mv) to a UTF-8 name"),
                 dirty=_own_flags, text=_claimed_lines, stream="stderr",
-                sarif=Sarif("crapkit/unreadable-name", "error", _file_start, _claimed_message),
+                sarif=Sarif("crapkit/unreadable-name",
+                            "a file a scope takes whose name is not UTF-8, so no gate can judge it",
+                            "error", _file_start, _claimed_message),
                 rule="unreadable name", item=_name_item),
     FindingKind(kind="gate_violation", field="gate_violations", exit=6, granted=True,
                 refusal=None, dirty=_own_flags, text=each(gate_line), stream="stdout",
-                sarif=Sarif("crapkit/gate", "error", _gate_start, _gate_message),
+                sarif=Sarif("crapkit/gate", "touched function over the complexity gate",
+                            "error", _gate_start, _gate_message),
                 rule="complexity gate", item=_own_fields),
     FindingKind(kind="unread_file", field="unread_files", exit=6, granted=False,
                 refusal=Refusal(2, "unread file", _unread_cause, UNREAD_ADVICE),
                 dirty=_own_flags, text=each(_unread_file_line), stream="stdout",
-                sarif=Sarif("crapkit/unread", "error", _file_start, _unread_message),
+                sarif=Sarif("crapkit/unread",
+                            "a changed file no reader could read, so the gate judged none of it",
+                            "error", _file_start, _unread_message),
                 rule="complexity gate", item=_own_fields),
     FindingKind(kind="ratchet_regression", field="ratchet_regressions", exit=7, granted=False,
                 refusal=Refusal(0, "ratchet regression", _regression_cause,
                                 "raise the mark by hand and commit it"),
                 dirty=_own_flags, text=each(_ratchet_line), stream="stdout",
-                sarif=Sarif("crapkit/ratchet-regression", "error", _file_start, _rise),
+                sarif=Sarif("crapkit/ratchet-regression", "a recorded CRAP mark got worse",
+                            "error", _file_start, _rise),
                 rule="ratchet regressions", item=_own_fields),
+    # Granted like a gate violation: the override marks the function at its
+    # fresh CRAP, the debt a reviewer signs when the test drop is on purpose.
+    FindingKind(kind="crossing", field="crossings", exit=7, granted=True, refusal=None,
+                dirty=_own_flags, text=each(_crossing_line), stream="stdout",
+                sarif=Sarif("crapkit/crossing",
+                            "an untouched function's CRAP rose over its ceiling since the baseline",
+                            "error", _gate_start, _crossing_message),
+                rule="ceiling crossings", item=_own_fields),
     FindingKind(kind="new_failure", field="new_failures", exit=8, granted=False,
                 refusal=Refusal(1, "new test failure", str, "fix the failing test first"),
                 dirty=_failure_flags, text=each(_failure_line), stream="stdout", sarif=None,
@@ -536,7 +595,8 @@ FINDING_KINDS: tuple[FindingKind, ...] = (
     # breach or not.
     FindingKind(kind="diff_uncovered", field="uncovered_violations", exit=9, granted=False,
                 refusal=None, dirty=_own_flags, text=each(_uncovered_line), stream="stderr",
-                sarif=Sarif("crapkit/diff-uncovered", "warning", _spot, _uncovered_message),
+                sarif=Sarif("crapkit/diff-uncovered", "a changed line no lane ever ran",
+                            "warning", _spot, _uncovered_message),
                 rule="diff-coverage ceiling", item=_line_item, cap=LISTED_LINES),
     FindingKind(kind="overridden", field="overridden", exit=None, granted=False, refusal=None,
                 dirty=_own_flags, text=each(_overridden_line), stream="stdout", sarif=None,
@@ -737,16 +797,41 @@ def _worst_first(row: ScoredRow | GateViolation) -> tuple:
     return -round(row.crap, CRAP_PLACES), row.path, row.start
 
 
-def _ratchet_regressions(fresh, ratchet, dirty) -> list[RatchetRegression]:
+class _Fresh(NamedTuple):
+    """What the ratchet check reads: the fresh rows by key, the marks, the key
+    carrying each mark that left its file, and each function's ceiling."""
+    worst: dict[tuple[str, str], ScoredRow]
+    marks: MarkIndex
+    carried: dict[tuple[str, str], tuple[str, str]]
+    ceiling: Callable[[ScoredRow], int]
+
+
+class _Scope(NamedTuple):
+    """Where a crossing is judged: the diff's spans, the dirty paths, and each
+    scope's (lane, tests dropped)."""
+    spans: Mapping[str, Sequence[tuple[int, int]]]
+    dirty: Collection[str]
+    drops: Mapping[str, tuple[str, int | None]]
+
+
+def _ratchet_check(judged: _Fresh, baseline_rows: Sequence[ScoredRow],
+                   where: _Scope) -> tuple[list[RatchetRegression], list[Crossing]]:
+    """The ratchet regressions and the crossings: each mark the function it
+    judges rose past, and each baseline row paired by `keys` rules with a
+    fresh function that crossed its ceiling unmarked and untouched."""
+    crossings = [c for key, base in _paired(judged.worst, baseline_rows)
+                 if (c := _crossing(judged, where, key, base))]
+    crossings.sort(key=_worst_first)
+    return _regressions(judged, where.dirty), crossings
+
+
+def _regressions(judged: _Fresh, dirty: Collection[str]) -> list[RatchetRegression]:
     """Each mark the function it judges rose past: the function under the
     mark's own key, or the one `keys.carriers` says carries it."""
-    worst_by_key = rows_by_key(fresh)
-    marks = MarkIndex(ratchet)
-    carried = carried_keys(worst_by_key, marks.keys())
     regressions = []
-    for entry in marks.entries():
-        key = carried.get(mark_key(entry), mark_key(entry))
-        row = worst_by_key.get(key)
+    for entry in judged.marks.entries():
+        key = judged.carried.get(mark_key(entry), mark_key(entry))
+        row = judged.worst.get(key)
         # Compare at the precision the mark is STORED at: marks live as 4dp
         # strings, and cov = covered/total makes longer decimals routine — an
         # unrounded compare wedges an unchanged tree against its own mark.
@@ -754,6 +839,47 @@ def _ratchet_regressions(fresh, ratchet, dirty) -> list[RatchetRegression]:
             regressions.append(_regression(entry, key, round(row.crap, 4), dirty))
     regressions.sort(key=_largest_rise_first)
     return regressions
+
+
+def _paired(worst: dict[tuple[str, str], ScoredRow],
+            baseline_rows: Sequence[ScoredRow]) -> list[tuple[tuple[str, str], ScoredRow]]:
+    """(fresh key, baseline row) for each baseline row a fresh function answers
+    to: its own key (a twin's ordinal included), or the key a signature edit
+    carried it to, by the rule `keys.resolve` applies to marks."""
+    before = keyed_rows(baseline_rows)
+    moved = carried_keys(worst, before.keys())
+    pairs = ((moved.get(key, key), row) for key, row in before.items())
+    return [(key, row) for key, row in pairs if key in worst]
+
+
+def keyed_rows(rows: Sequence[ScoredRow]) -> dict[tuple[str, str], ScoredRow]:
+    """An earlier run's rows by ratchet key. A run a crapkit before within-line
+    positions wrote can hold same-line twins no key tells apart: their rows are
+    left out, so they never cross or damp, where keying them refuses the verify."""
+    unkeyed = ambiguous_groups(rows, legacy_only=True)
+    return rows_by_key([row for row in rows if (row.path, row.long_name) not in unkeyed])
+
+
+def _crossing(judged: _Fresh, where: _Scope, key: tuple[str, str],
+              base: ScoredRow) -> Crossing | None:
+    """The crossing of the fresh function under KEY, or None when it is marked,
+    sat over its ceiling at the baseline, is at or under it now, or the diff
+    touched it."""
+    row = judged.worst[key]
+    ceiling = judged.ceiling(row)
+    if _guarded(judged, key) or over_ceiling(round(base.crap, CRAP_PLACES), ceiling):
+        return None
+    if not over_ceiling(row.crap, ceiling) or touches(row, where.spans.get(row.path, ())):
+        return None
+    lane, dropped = where.drops.get(row.scope, ("", None))
+    return Crossing(row.path, row.long_name, key[1], row.start, round(base.crap, CRAP_PLACES),
+                    round(row.crap, CRAP_PLACES), row.ccn, row.cov, dropped, lane,
+                    row.path in where.dirty)
+
+
+def _guarded(judged: _Fresh, key: tuple[str, str]) -> bool:
+    """Is the function's debt the ratchet's: a mark under its key, or one it carries?"""
+    return key in judged.marks or key in judged.carried.values()
 
 
 def _regression(entry: RatchetEntry, key: tuple[str, str], fresh: float, dirty) -> RatchetRegression:
@@ -802,12 +928,19 @@ def evaluate(
     dirty_paths: set[str] | None = None,
     test_files: Mapping[str, str] | None = None,
     unread: Mapping[str, str] | None = None,
+    baseline_rows: Sequence[ScoredRow] = (),
+    lane_drops: Mapping[str, tuple[str, int | None]] | None = None,
 ) -> Verdict:
     """`unread` is {path: why} for each file no reader could read; the gate
-    refuses the ones the change or an uncommitted edit touched."""
+    refuses the ones the change or an uncommitted edit touched.
+    `baseline_rows` are the baseline run's scored rows, which crossings are
+    judged against, and `lane_drops` gives each scope its (lane, tests
+    dropped since the baseline)."""
     dirty = dirty_paths or set()
     judged = _judged(fresh, changed_ranges, unread or {}, dirty, ratchet, target, scope_targets)
-    regressions = _ratchet_regressions(fresh, ratchet, dirty)
+    regressions, crossings = _ratchet_check(
+        _check_input(fresh, ratchet, target, scope_targets), baseline_rows,
+        _Scope(changed_ranges, dirty, lane_drops or {}))
     new_failures = sorted(fresh_failures - baseline_failures)
 
     return settle_verdict(Verdict(
@@ -819,4 +952,37 @@ def evaluate(
         forgiven_failures=tuple(sorted(fresh_failures & baseline_failures)),
         unread_files=judged.unread,
         carried=tuple(carried_of(breach, breach.path in dirty) for breach in judged.carried),
+        crossings=tuple(crossings),
     ))
+
+
+def _check_input(fresh, ratchet, target: int, scope_targets: dict[str, int] | None) -> _Fresh:
+    worst = rows_by_key(fresh)
+    marks = MarkIndex(ratchet)
+    return _Fresh(worst, marks, carried_keys(worst, marks.keys()),
+                   lambda row: _ceiling(row, target, scope_targets))
+
+
+def damp_crossings(verdict: Verdict, over_before: Mapping[tuple[str, str], str]) -> tuple[Verdict, list[str]]:
+    """The verdict without the crossings of functions an earlier trusted run of
+    the fresh or the baseline's commit measured over their ceiling, and one
+    stderr line for each: such a function's score bounces between measurements
+    of one commit, so its crossing is not evidence (docs/ratchet.md).
+    `over_before` maps each such (path, key name) to the run that measured it."""
+    kept, held = _split_damped(verdict.crossings, over_before)
+    if not held:
+        return verdict, []
+    lines = [_damped_line(c, over_before[(c.path, c.key_name)]) for c in held]
+    return settle_verdict(verdict._replace(crossings=kept)), lines
+
+
+def _split_damped(crossings: Sequence[Crossing], over_before: Mapping[tuple[str, str], str]
+                  ) -> tuple[tuple[Crossing, ...], list[Crossing]]:
+    """The crossings verify keeps, then the ones an earlier over-ceiling run holds back."""
+    held = [c for c in crossings if (c.path, c.key_name) in over_before]
+    return tuple(c for c in crossings if c not in held), held
+
+
+def _damped_line(c: Crossing, earlier: str) -> str:
+    return (f"  NO CROSSING  {c.path}  {c.long_name}: crap {c.baseline_crap} -> {c.crap}, but "
+            f"{earlier} measured it over its ceiling; a score that bounces is not a crossing")
