@@ -1051,12 +1051,12 @@
    "weight": 0.0008
   }
  ],
- "active_total": 100,
+ "active_total": 101,
  "churn_window_months": 12,
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "901b727247a28c5d34a593db89a0b9065772919e",
+ "commit": "f0f16ecc4c3b99746cbd95d703dabcf8821b048c",
  "dormant_count": 0,
  "dormant_top": [],
  "floor": 5,

@@ -51,6 +51,7 @@
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+- ruby joins as a cc-only language; list it in a scope's languages to score .rb files. The cognitive and `nesting` columns read Ruby blocks the way they close, with `end`, so four nested `if`s score 10 as in every other language, and a `case` counts each `when` in `ccn`. `crapkit mutate` refuses Ruby files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C89)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

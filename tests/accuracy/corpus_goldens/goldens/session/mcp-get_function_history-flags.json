@@ -7,14 +7,14 @@
      {
       "body": "",
       "date": "2025-06-15",
-      "sha": "fd39664",
+      "sha": "47c63c8",
       "subject": "seed"
      }
     ],
     "history": [
      {
       "ccn": 8,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "47c63c8deffad180b38b8a61221b71021a46a253",
       "cov": null,
       "crap": null,
       "created_at": "<created_at>",
@@ -24,7 +24,7 @@
      },
      {
       "ccn": 8,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "47c63c8deffad180b38b8a61221b71021a46a253",
       "cov": 0.6666666666666666,
       "crap": 10.37037037037037,
       "created_at": "<created_at>",
@@ -56,14 +56,14 @@
      {
       "body": "",
       "date": "2025-06-15",
-      "sha": "fd39664",
+      "sha": "47c63c8",
       "subject": "seed"
      }
     ],
     "history": [
      {
       "ccn": 8,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "47c63c8deffad180b38b8a61221b71021a46a253",
       "cov": null,
       "crap": null,
       "created_at": "<created_at>",
@@ -73,7 +73,7 @@
      },
      {
       "ccn": 8,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "47c63c8deffad180b38b8a61221b71021a46a253",
       "cov": 0.6666666666666666,
       "crap": 10.37037037037037,
       "created_at": "<created_at>",

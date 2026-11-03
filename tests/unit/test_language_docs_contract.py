@@ -25,7 +25,7 @@ DISPLAY_NAMES = {"typescript": ("TypeScript",), "tsx": ("TSX",), "javascript": (
                  "python": ("Python",), "swift": ("Swift",), "go": ("Go",), "rust": ("Rust",),
                  "shell": ("shell",), "cpp": ("C", "C++"), "objectivec": ("Objective-C",),
                  "vue": ("Vue",), "java": ("Java",), "zig": ("Zig",),
-                 "powershell": ("PowerShell",)}
+                 "powershell": ("PowerShell",), "ruby": ("Ruby",)}
 LANGUAGE_OF_NAME = {name: language for language, names in DISPLAY_NAMES.items() for name in names}
 
 _ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "

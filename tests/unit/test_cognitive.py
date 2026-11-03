@@ -144,7 +144,7 @@ def test_ts_block_comment_with_keywords_is_free(tmp_path):
 #
 # The score of a shape is a property of the shape, not of how the language spells
 # a block. Written per language these four ifs differ in punctuation and in
-# nothing else, so all fourteen must read the same 1 + 2 + 3 + 4 = 10. Shell read
+# nothing else, so all fifteen must read the same 1 + 2 + 3 + 4 = 10. Shell read
 # 4 until 0.4.5: `fi`, `done` and `esac` popped nothing, so its nesting never
 # rose, and every deeply nested script looked flat.
 
@@ -211,6 +211,11 @@ NESTED_IF4 = {
         '        if [ -n "$4" ]; then\n'
         "          return\n"
         "        fi\n      fi\n    fi\n  fi\n}\n"),
+    "a.rb": (
+        "def f(a, b, c, d)\n"
+        "  if a\n    if b\n      if c\n        if d\n"
+        "          return\n"
+        "        end\n      end\n    end\n  end\nend\n"),
 }
 
 
@@ -234,7 +239,8 @@ def test_four_deep_nesting_reads_ten_in_every_language(tmp_path, name):
 
 
 # Nested loops across the three block models crapkit reads: indent (python),
-# brace (typescript, powershell) and word (shell). 1 + 2 + 3. Shell read 5 until
+# brace (typescript, powershell) and word (shell, ruby). 1 + 2 + 3. Ruby's first
+# loop spells its body word `do`, which opens no block of its own. Shell read 5 until
 # 0.4.5, because `do` was charged as a structure of its own on top of the loop
 # keyword that opened it, and that over-count masked half of the flat nesting.
 NESTED_LOOPS = {
@@ -265,6 +271,13 @@ NESTED_LOOPS = {
         '      if [ "$x" = "$y" ]; then\n'
         "        return 0\n"
         "      fi\n    done\n  done\n}\n"),
+    "b.rb": (
+        "def g(xs, ys)\n"
+        "  for x in xs do\n"
+        "    for y in ys\n"
+        "      if x == y\n"
+        "        return x\n"
+        "      end\n    end\n  end\nend\n"),
 }
 
 

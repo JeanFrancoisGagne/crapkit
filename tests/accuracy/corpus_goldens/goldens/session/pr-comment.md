@@ -2,7 +2,7 @@
 
 ## crapkit
 
-416 functions in 65 files, 33 over their ceilings (6; scripts 8, vendor 15), CRAP load 1708.21, grade C.
+419 functions in 66 files, 33 over their ceilings (6; scripts 8, vendor 15), CRAP load 1720.21, grade C.
 
 **verify failed, exit 6: complexity gate.**
 

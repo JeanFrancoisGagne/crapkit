@@ -162,7 +162,7 @@
 <header class="hero">
   <p class="kicker">The Handbook · self-contained · reads offline from a clone</p>
   <h1>crapkit</h1>
-  <p class="standfirst">A deterministic <strong>change-risk gate</strong> for Python, TypeScript, TSX, JavaScript, Vue, Go, Rust, shell, PowerShell, Swift, C and C++, Objective-C, Java and Zig. It combines function complexity with coverage, ranks risk using file churn, and gives a coding agent a packet for one function. A configured commit gate blocks newly introduced complexity debt.</p>
+  <p class="standfirst">A deterministic <strong>change-risk gate</strong> for Python, TypeScript, TSX, JavaScript, Vue, Go, Rust, shell, PowerShell, Swift, C and C++, Objective-C, Java, Zig and Ruby. It combines function complexity with coverage, ranks risk using file churn, and gives a coding agent a packet for one function. A configured commit gate blocks newly introduced complexity debt.</p>
   <div class="formula mono">CRAP&nbsp;=&nbsp;ccn<sup>2</sup>&nbsp;×&nbsp;(1&nbsp;−&nbsp;cov)<sup>3</sup>&nbsp;+&nbsp;ccn</div>
   <figure class="demo">
     <img src="demo.gif" alt="A terminal session: crapkit init writes a config, crapkit coverage scores eight functions, crapkit worklist --top 5 ranks them, a shell heredoc appends a function at ccn 7, the per-edit advisory reports it and exits 2, and the commit gate refuses the staged file with exit 6.">
@@ -316,7 +316,7 @@
 <!-- ============================ 03 LANGUAGES ============================ -->
 <h2 id="language-support"><span class="sn">03</span>What it reads</h2>
 <p class="lede">Two questions before you install: can crapkit score my repo, and will coverage ever join the score.</p>
-<p>Fourteen languages, two coverage parsers. The left column is the label a <code>crapkit.toml</code> spells in <code>languages = [...]</code>. A file joins a scope only when its path prefix <em>and</em> its extension both match.</p>
+<p>Fifteen languages, two coverage parsers. The left column is the label a <code>crapkit.toml</code> spells in <code>languages = [...]</code>. A file joins a scope only when its path prefix <em>and</em> its extension both match.</p>
 <div class="tw" role="region" aria-label="Language support" tabindex="0"><table id="languages">
   <tr><th scope="col">Language</th><th scope="col">Extensions</th><th scope="col">Coverage</th></tr>
   <tr><td class="mono">python</td><td class="mono">.py</td><td><code>coveragepy</code></td></tr>
@@ -333,6 +333,7 @@
   <tr><td class="mono">objectivec</td><td class="mono">.m .mm</td><td>cc-only</td></tr>
   <tr><td class="mono">java</td><td class="mono">.java</td><td>cc-only</td></tr>
   <tr><td class="mono">zig</td><td class="mono">.zig</td><td>cc-only</td></tr>
+  <tr><td class="mono">ruby</td><td class="mono">.rb</td><td>cc-only</td></tr>
   <tr><td class="mono">kotlin</td><td class="mono">.kt .kts</td><td><strong>not admitted</strong>, blocked upstream</td></tr>
 </table></div>
 
@@ -347,6 +348,7 @@
   <li><strong>Rust</strong> runs on a corrected reader. lizard 1.24.0 lists <code>match</code> as a keyword and counts no arm (<a href="https://github.com/terryyin/lizard/issues/494">lizard #494</a>), so a dispatch table reads as trivial: a five-arm match that crapkit scores ccn 5 scores 2 upstream. crapkit counts one point per non-wildcard arm, exactly like a C <code>case</code>. A test pins the stock reader's wrong answer, so the module retires itself the day upstream lands the fix. The cognitive column charges the same block once, +1 plus the nesting it sits in with the arms free, the way Sonar charges a <code>switch</code>: seven ways through, one decision to read.</li>
   <li><strong>shell</strong> gets a reader lizard ships none of, counting <code>case</code> per arm rather than once per block. It reports functions only: top-level script code belongs to lizard's <code>*global*</code> pseudo-function, exactly like Python module level, so a script that is one long top-level sequence reports nothing. That is the answer, not a parse failure. It reads a keyword only where a command starts, as the shell does, so <code>echo done</code>, <code>state=done</code>, <code>arr=(if done)</code> and a case pattern <code>done)</code> cost nothing.</li>
   <li><strong>PowerShell</strong> gets a reader too: one point per non-default arm of a <code>switch</code>, because a twelve-arm dispatcher should not score the same 2 as a one-arm one. <code>default</code> is free, the same rule the Rust reader applies to a wildcard, so the same switch with and without one scores alike: it is the fall-through, not a decision. Keywords count in any case where a statement starts (<code>IF</code>, <code>Default</code>, <code>Function</code>) and in none where the word is a hashtable key, a command, an argument or a member (<code>@{ if = 1 }</code>, <code>$xs | foreach { }</code>, <code>git switch main</code>). <code>-and</code> and <code>-or</code> in a command's arguments are its parameters, so <code>if (Test-Path $a -or $b)</code> costs only its <code>if</code>. A class's methods get no row, so logic you want gated belongs in a function. Source bytes decode utf-8 first and cp1252 second, by content rather than by the machine's locale. Windows PowerShell writes cp1252 by default, and left to <code>io.open</code> the same file scored one way on Windows and another on Linux.</li>
+  <li><strong>Ruby</strong> reads on lizard's reader, and the cognitive and <code>nesting</code> columns read its blocks the way they close, with <code>end</code>: four nested <code>if</code>s score 10, as in every other language. A <code>do ... end</code> block raises the nesting; a modifier, <code>return 0 unless ok</code>, pays and opens nothing. A <code>case</code> counts each <code>when</code> in <code>ccn</code>, as a Rust <code>match</code> counts each arm. The Ruby shapes lizard 1.24.0 still reads another way, an endless <code>def</code> among them, are listed under <a href="https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas">per-language gotchas</a>.</li>
 </ul>
 <p><strong>Kotlin is measured correctly and still refused.</strong> lizard's KotlinReader records only brace-bodied functions, so <code>fun sign(x: Int) = if (x &gt; 0) 1 else if (x &lt; 0) -1 else 0</code> yields no function at all and its two decisions land nowhere. A language that can hide arbitrary branching from the gate is worse than one crapkit declines, so the label waits on upstream.</p>
 
