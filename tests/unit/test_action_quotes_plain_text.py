@@ -15,6 +15,7 @@ colours a usage error in a pipe once the job sets FORCE_COLOR or PYTHON_COLORS;
 """
 import json
 import os
+import sqlite3
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -166,17 +167,19 @@ def test_the_builders_usage_error_and_help_are_plain_in_a_pipe(tmp_path, argv, c
 def test_the_first_stderr_line_of_a_crash_is_plain(tmp_path, colour):
     """action.yml keeps `head -n 1` of the base run's stderr. From 3.13 the
     interpreter colours an uncaught traceback under FORCE_COLOR or
-    PYTHON_COLORS, and a store that is not a database is one way to get one;
-    the header line it starts with carries no colour, so the reason stays
-    plain whatever crapkit prints first."""
+    PYTHON_COLORS. A store whose `runs` table has none of crapkit's columns
+    fails its upgrade with an SQLite error crapkit does not catch; the header
+    line the traceback starts with carries no colour, so the reason stays plain."""
     (tmp_path / "crapkit.toml").write_text('[crapkit]\ntarget = 6\n', encoding="utf-8")
     (tmp_path / ".crapkit").mkdir()
-    (tmp_path / ".crapkit" / "crap.sqlite").write_bytes(b"not a sqlite database " * 8)
+    conn = sqlite3.connect(tmp_path / ".crapkit" / "crap.sqlite")
+    conn.execute("CREATE TABLE runs (x)")
+    conn.commit()
+    conn.close()
     env = {k: v for k, v in os.environ.items() if k not in _KNOBS}
     env.update(colour)
     result = hang_guard.run([sys.executable, "-m", "crapkit", "runs"], cwd=tmp_path, env=env)
 
     first = (result.stderr.splitlines() or [b""])[0]
-    assert result.returncode != 0, "a store that is not a database is refused"
-    assert first.strip(), result.stderr
-    assert ESC.encode() not in first, result.stderr
+    assert result.returncode == 1, result.stderr
+    assert first == b"Traceback (most recent call last):", result.stderr

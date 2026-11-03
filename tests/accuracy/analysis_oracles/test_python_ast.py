@@ -150,8 +150,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The flip refusal's note (metric-stamp-07) added 1.
 # gitio's bounded path-list reads (protocol-2-step-22) added 3.
 # The read-only store open (protocol-2-step-02) added 6. doctor's lizard
-# requirement read (protocol-2-step-23) added 2.
-SRC_DEFS = 4029
+# requirement read (protocol-2-step-23) added 2. The store's fault translation
+# (protocol-2-step-26) added 10.
+SRC_DEFS = 4039
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
