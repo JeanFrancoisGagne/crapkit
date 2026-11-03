@@ -1096,9 +1096,14 @@ more new test failures; `crapkit verify` lists them all`. The counts line closes
 naming up to three of the files verify judged and counting the rest:
 ``1 changed file (`app/calc.py`)``. An unread file fails the gate as a function over the ceiling does, so the counts line counts
 it among the gate violations and says how many were files:
-`1 gate violation (1 unread file)`. A verify that passed is one line: `**verify passed.**
+`1 gate violation (1 unread file)`. A verify that passed opens with one line: `**verify passed.**
 Run 2 against baseline 1, 7 changed files (`a.py`, `b.py`, `c.py` and 4 more).` A verify
-older than 0.8.1 lists no `changed_paths`, and its line gives the count alone. A lane that recorded no test results (it declares no `results_artifact`)
+older than 0.8.1 lists no `changed_paths`, and its line gives the count alone. A passing
+verify and a failing one then list each function the diff touched as one `changed functions`
+bullet, highest `fresh_crap` first:
+``- changed functions: `app/calc.py` `route( a , b )`: baseline_crap 3.0, fresh_crap 5.8, key_name `route( a , b )`, start 40, status `worse` ``.
+A function the baseline never scored shows `baseline_crap null` and status `new`. The first
+20 get a bullet and `- and N more changed functions` counts the rest. A lane that recorded no test results (it declares no `results_artifact`)
 adds ``New test failures went unchecked in lane `py`: it recorded no test results.`` to
 that line, and a new failure in a lane whose baseline recorded no failure list gets a
 bullet of its own, ``- lane `py`: the baseline recorded no failure list, so its new failures
@@ -1731,11 +1736,20 @@ table of cases pushed into parametrized tests. Commit the fix, then:
 $ crapkit verify
 verify OK @ 8d10c13303d vs baseline fae4db93108 (5 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: calc/grade.py, .gitignore, crapkit-ratchet.tsv and 2 more
+  CHANGED  new      crap - -> 6.0  calc/grade.py:14  _adjusted( score , attempts , late , bonus )
+  CHANGED  new      crap - -> 6.0  calc/grade.py:23  _band( adjusted , attempts )
+  CHANGED  new      crap - -> 3.0  calc/grade.py:8  _validate( score )
+  CHANGED  improved crap 38.5 -> 2.0  calc/grade.py:33  classify( score , attempts , late , bonus )
 
 $ crapkit coverage
 run 3 @ 8d10c13303d: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load 19.0, grade A+
 -> next: crapkit worklist
 ```
+
+Each `CHANGED` line is a function the fix touched, highest score first: its CRAP in the
+baseline run, then now. `classify` went from 38.5 to 2.0, and the three pieces it calls
+read `new`, with `-` for the score they never had. The lines report; they never change
+the verdict.
 
 CRAP load 41.0 to 19.0, grade F to A+. `verify` reruns the lanes and checks three things
 against the trusted baseline: every function the diff touched sits at or under its
@@ -1943,11 +1957,19 @@ Commit the fix and its tests, then:
 $ crapkit verify
 verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (7 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: src/grade.ts, .gitignore, crapkit-ratchet.tsv and 4 more
+  CHANGED  new      crap - -> 5.0  src/grade.ts:22  band ( score )
+  CHANGED  new      crap - -> 5.0  src/grade.ts:38  demote ( letter , row Row )
+  CHANGED  new      crap - -> 4.0  src/grade.ts:8  penalty ( attempts , late )
+  CHANGED  improved crap 52.4344 -> 4.0  src/grade.ts:48  classify ( row Row )
 
 $ crapkit coverage
 run 3 @ 2af3433d979: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load 22.0, grade A+
 -> next: crapkit worklist
 ```
+
+The `CHANGED` lines show what the split did to each function it touched: `classify` went
+from run 1's 52.4344 to 4.0, and `penalty`, `band` and `demote` are `new`. A score prints
+to the 4 places a ratchet mark holds.
 
 CRAP load 56.68 to 22.0, grade F to A+, and the mark seeded in step 4 is gone: `verify`
 dropped it once `classify` scored under the ceiling, rewriting the tracked

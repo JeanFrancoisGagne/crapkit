@@ -169,7 +169,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # for 4,073, and its sync into 090/m5-comment-fixture at 4,088 met at 4,092.
 # The Crossing row, the one baseline pass and the SARIF rules it derives
 # (m5-comment-fixture-03) added 17.
-SRC_DEFS = 4109
+# The changed functions of each verify (m5-comment-fixture-04) added 4.
+SRC_DEFS = 4113
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -464,11 +464,13 @@ _PLACE = ("path", "long_name", "line")
 _SHOWN_GENERIC = 20
 
 
-def _generic_bullets(verify: dict) -> list[str]:
-    """One bullet per item of each kind with no builder of its own, kind by
-    kind in the order verify lists them, the first twenty of a kind and then
-    how many the cut hid."""
-    others = (item for item in _items(verify) if item.get("kind") not in _OWN_BULLETS)
+def _generic_bullets(verify: dict, fails: bool = True) -> list[str]:
+    """One bullet per item of each kind with no builder of its own that fails
+    the verdict, or with `fails` false each report-only one, kind by kind in
+    the order verify lists them, the first twenty of a kind and then how many
+    the cut hid."""
+    others = (item for item in _items(verify)
+              if item.get("kind") not in _OWN_BULLETS and bool(item.get("fails")) is fails)
     return [bullet for _, group in itertools.groupby(others, key=lambda item: item.get("kind"))
             for bullet in _kind_bullets(list(group))]
 
@@ -526,7 +528,8 @@ def _failed(verify: dict, exit_code: int) -> str:
                + _capped(_failure_bullets(verify), "new test failure")
                + _uncovered_bullets(verify)
                + _overridden_bullets(verify)
-               + _carried_bullets(verify))
+               + _carried_bullets(verify)
+               + _generic_bullets(verify, fails=False))
     if not bullets:
         return f"{head} {counts}"
     return "\n".join([head, "", *bullets, "", counts])
@@ -560,7 +563,8 @@ def verdict_line(verify: dict, exit_code: int, base_reason: str | None = None) -
         return (f"**verify judged no changed function:** the base run was not made "
                 f"({base_reason}). {_against(verify)}.")
     return _listed(f"**verify passed.** {_against(verify)}.{_unchecked(verify)}",
-                   _overridden_bullets(verify) + _carried_bullets(verify))
+                   _overridden_bullets(verify) + _carried_bullets(verify)
+                   + _generic_bullets(verify, fails=False))
 
 
 def _in_diff(active: list[dict], changed: list[str]) -> list[dict]:

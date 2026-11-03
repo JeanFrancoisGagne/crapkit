@@ -23,9 +23,9 @@ from accuracy.verdict_model import model_verdict as model
 from crapkit import invocation, sarif, universe, verify
 from crapkit.cli import _shared, verifying
 from crapkit.merge import UNREAD_ADVICE
-from crapkit.verify import (FINDING_KINDS, Carried, Crossing, FindingKind, GateViolation,
-                            RatchetRegression, Refusal, Sarif, UncoveredViolation, UnreadableName,
-                            Unread, Verdict)
+from crapkit.verify import (FINDING_KINDS, Carried, ChangedFunction, Crossing, FindingKind,
+                            GateViolation, RatchetRegression, Refusal, Sarif, UncoveredViolation,
+                            UnreadableName, Unread, Verdict)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,6 +38,7 @@ NAME = UnreadableName("src/caf\udce9.py", "src")
 NEW_KEY = "classify( a , b , c = None )"
 CARRIED = Carried("calc/grade.py", NEW_KEY, NEW_KEY, "classify( a , b )", 7.0)
 CROSSED = Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4, 1 / 6, 3, "py")
+CHANGED = ChangedFunction("app/calc.py", "route( a , b )", "route( a , b )", 40, 3.0, 5.8, "worse")
 
 # One entry per kind, a second one its file's uncommitted edits make dirty,
 # and the Verdict field it lives in.
@@ -51,6 +52,7 @@ KINDS = {
     "diff_uncovered": ("uncovered_violations", LINE, LINE._replace(line=8, dirty=True)),
     "overridden": ("overridden", GATE, GATE._replace(start=30, dirty=True)),
     "carried": ("carried", CARRIED, CARRIED._replace(path="calc/rank.py", dirty=True)),
+    "changed_function": ("changed_functions", CHANGED, CHANGED._replace(path="app/edge.py", dirty=True)),
 }
 ORDER = list(KINDS)
 
@@ -81,11 +83,11 @@ def row(kind: str) -> FindingKind:
 
 def test_the_table_lists_every_kind_in_exit_order():
     """3 first, then 6, 7, 8, 9; gate_violation before unread_file, both exit 6;
-    ratchet_regression before crossing, both exit 7; overridden and carried
-    fail nothing and come last."""
+    ratchet_regression before crossing, both exit 7; overridden, carried and
+    changed_function fail nothing and come last."""
     assert [r.kind for r in FINDING_KINDS] == ORDER
-    assert [r.exit for r in FINDING_KINDS] == [3, 6, 6, 7, 7, 8, 9, None, None]
-    assert [r.fails for r in FINDING_KINDS] == [True] * 7 + [False, False]
+    assert [r.exit for r in FINDING_KINDS] == [3, 6, 6, 7, 7, 8, 9, None, None, None]
+    assert [r.fails for r in FINDING_KINDS] == [True] * 7 + [False] * 3
     assert [r.field for r in FINDING_KINDS] == [KINDS[k][0] for k in ORDER]
 
 
@@ -95,8 +97,9 @@ def test_each_row_labels_its_findings_items_with_its_rule():
     assert [r.rule for r in FINDING_KINDS] == [
         "unreadable name", "complexity gate", "complexity gate", "ratchet regressions",
         "ceiling crossings", "new test failures", "diff-coverage ceiling", "override",
-        "carried mark"]
-    assert [r.cap for r in FINDING_KINDS] == [None] * 6 + [50, None, None]
+        "carried mark", "changed functions"]
+    assert [r.cap for r in FINDING_KINDS] == [None] * 6 + [50, None, None, None]
+    assert [r.text_cap for r in FINDING_KINDS] == [None] * 9 + [verify.CHANGED_LINES]
 
 
 def test_every_row_names_a_verdict_field_and_the_verdict_names_no_kind_twice():
@@ -107,7 +110,8 @@ def test_every_row_names_a_verdict_field_and_the_verdict_names_no_kind_twice():
 # --- the exit code --------------------------------------------------------------
 
 EXITS = {"unreadable_name": 3, "gate_violation": 6, "unread_file": 6, "ratchet_regression": 7,
-         "crossing": 7, "new_failure": 8, "diff_uncovered": 9, "overridden": 0, "carried": 0}
+         "crossing": 7, "new_failure": 8, "diff_uncovered": 9, "overridden": 0, "carried": 0,
+         "changed_function": 0}
 
 
 @pytest.mark.parametrize("kind", ORDER)
@@ -238,6 +242,7 @@ LINES = {
     "carried": [f"crapkit gate: calc/grade.py {NEW_KEY} carries the mark 7.0000 recorded for "
                 f"classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move "
                 f'--function calc/grade.py "classify( a , b )" "{NEW_KEY}"'],
+    "changed_function": ["  CHANGED  worse    crap 3.0 -> 5.8  app/calc.py:40  route( a , b )"],
 }
 
 
@@ -263,6 +268,8 @@ DIRTY_LINES = {
     "diff_uncovered": [*_clean("diff_uncovered"), "  uncovered src/a.py:8"],
     "overridden": [*_clean("overridden"), "  OVERRIDDEN  src/a.py:30  f( x )"],
     "carried": [*_clean("carried"), _clean("carried")[0].replace("calc/grade.py", "calc/rank.py")],
+    "changed_function": [LINES["changed_function"][0],
+                         LINES["changed_function"][0].replace("app/calc.py", "app/edge.py") + "  [dirty]"],
 }
 
 
@@ -485,3 +492,22 @@ def test_a_carried_item_is_a_report_that_no_override_grants_and_sarif_never_name
               "carried_from": "classify( a , b )", "mark": 7.0}
     assert payload["findings"] == [{**common, "dirty": False, "path": "calc/grade.py"},
                                    {**common, "dirty": True, "path": "calc/rank.py"}]
+
+
+def test_a_changed_function_item_is_a_report_that_no_override_grants_and_sarif_never_names():
+    """The changed_function row: no exit code, never fails, never overridable,
+    dirty from its own file, its line on stdout, its rule label and no SARIF
+    result; its item gives both scores and the status."""
+    verdict = holding("changed_function", dirty=True)
+    payload = verifying._verify_result(verdict, 1, {"id": 1, "commit": "a" * 40}, "a" * 40,
+                                       {}, [], None, 0)
+
+    assert (row("changed_function").exit, row("changed_function").granted) == (None, False)
+    assert (verify.exit_code(verdict), verdict.ok, verify.dirty_counts(verdict)) == (0, True, (0, 0))
+    assert verify.override_refusal(verdict) is None and verify.override_grants(verdict) == ()
+    assert verify.sarif_results(verdict) == []
+    common = {"kind": "changed_function", "fails": False, "exit_code": None, "overridable": False,
+              "rule": "changed functions", "long_name": "route( a , b )", "key_name": "route( a , b )",
+              "start": 40, "baseline_crap": 3.0, "fresh_crap": 5.8, "status": "worse"}
+    assert payload["findings"] == [{**common, "dirty": False, "path": "app/calc.py"},
+                                   {**common, "dirty": True, "path": "app/edge.py"}]
