@@ -22,8 +22,8 @@ long_name):
 - A language no patch names excuses nothing.
 
 Push reads the probe files, less the pending grammar probes (oracles/
-grammar_probes.py): stock lizard reads .cs, .kt, .kts, .rb, .php, .scala and
-.lua, which crapkit does not admit yet, so each of their functions would be a
+grammar_probes.py): stock lizard reads .cs, .kt, .kts, .rb, .scala and .lua,
+which crapkit does not admit yet, so each of their functions would be a
 row only one side lists. The nightly stock-language corpus check went with the
 last stock reader (Swift).
 """
@@ -106,7 +106,9 @@ PATCHES = (
           "README.md 'Expression arrows in arrays and argument lists are measured "
           "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "
           "bracket and ternary-colon states)"),
-    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs"), ("nesting",), None,
+    # PHP runs on the stock PHPReader, so only the nesting column, which crapkit reads
+    # off its cognitive pass, can differ from stock lizard's.
+    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".php"), ("nesting",), None,
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),

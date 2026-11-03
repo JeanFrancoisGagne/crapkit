@@ -144,7 +144,7 @@ def test_ts_block_comment_with_keywords_is_free(tmp_path):
 #
 # The score of a shape is a property of the shape, not of how the language spells
 # a block. Written per language these four ifs differ in punctuation and in
-# nothing else, so all fourteen must read the same 1 + 2 + 3 + 4 = 10. Shell read
+# nothing else, so every language must read the same 1 + 2 + 3 + 4 = 10. Shell read
 # 4 until 0.4.5: `fi`, `done` and `esac` popped nothing, so its nesting never
 # rose, and every deeply nested script looked flat.
 
@@ -199,6 +199,8 @@ NESTED_IF4 = {
         "    if (a) {\n        if (b) {\n            if (c) {\n                if (d) {\n"
         "                    return;\n"
         "                }\n            }\n        }\n    }\n}\n"),
+    "a.php": "<?php\n" + _BRACED_IF4.replace("(a)", "($a)").replace("(b)", "($b)").replace(
+        "(c)", "($c)").replace("(d)", "($d)") % ("function", "$a, $b, $c, $d"),
     "a.ps1": (
         "function f($a, $b, $c, $d) {\n"
         "  if ($a) {\n    if ($b) {\n      if ($c) {\n        if ($d) {\n"

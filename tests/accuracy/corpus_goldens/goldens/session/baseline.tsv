@@ -1,4 +1,4 @@
-# commit=fd39664600a49bbb2c85fee100ae7eb2dd1e190d run_kind=coverage results={"js":{"failures":[],"tests_skipped":0,"tests_total":9},"py":{"failures":[],"tests_skipped":0,"tests_total":10}}
+# commit=501298c3ee4abea8ddb401eecd8f31df361652e0 run_kind=coverage results={"js":{"failures":[],"tests_skipped":0,"tests_total":9},"py":{"failures":[],"tests_skipped":0,"tests_total":10}}
 scope	path	long_name	start	end	ccn_std	ccn_mod	ccn	nloc	params	nesting	cov	flag	crap	remedy	cognitive	occurrence
 legacy	src/legacy/old.py	migrate( rows , version )	4	12	5	5	5	9	2	2	0.0	cc-only	5.0	ok	6	1
 legacy	src/legacy/old.py	noop( )	15	16	1	1	1	2	0	0	0.0	cc-only	1.0	ok	0	1
@@ -7,6 +7,9 @@ native	src/native/Bridge.mm	longestOf:( NSArray < NSNumber * > * )	21	28	3	3	3	8
 native	src/native/Json.java	Json::quote( String text)	7	16	4	4	4	10	1	2	0.0	cc-only	4.0	ok	4	1
 native	src/native/Json.java	Json::parseOr( String text , int fallback)	18	24	2	2	2	7	2	1	0.0	cc-only	2.0	ok	1	1
 native	src/native/Json.java	Json::kind( List<Object> values)	26	35	3	2	2	10	1	1	0.0	cc-only	2.0	ok	1	1
+native	src/native/Ledger.php	Ledger::balance $entries $entries	7	16	4	4	4	10	1	2	0.0	cc-only	4.0	ok	4	1
+native	src/native/Ledger.php	Ledger::band $amount $amount	18	25	2	2	2	8	1	1	0.0	cc-only	2.0	ok	1	1
+native	src/native/Ledger.php	label $code $code	28	38	3	2	2	11	1	1	0.0	cc-only	2.0	ok	1	1
 native	src/native/Legacy.m	sum:( NSArray < NSNumber * > * ) skipNegative:( BOOL )	9	19	4	4	4	11	2	2	0.0	cc-only	4.0	ok	4	1
 native	src/native/Parser.swift	classify _ token : Token?	7	21	5	3	3	15	1	1	0.0	cc-only	3.0	ok	2	1
 native	src/native/Parser.swift	longWords _ words : [ String ] , min : Int	23	25	2	2	2	3	2	0	0.0	cc-only	2.0	ok	1	1

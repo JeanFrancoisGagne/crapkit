@@ -273,12 +273,12 @@ still apply.
 |---|---|---|---|---|
 | `name` | string | yes | | The scope's id. Lanes reference it, `--scope` filters on it (exact, not substring; a name no scope declares is a configuration error, exit 3, naming the declared scopes). |
 | `paths` | array of string, min 1 | yes | | Repo-relative path prefixes the scope claims. A bare path also matches that exact file, so `paths = ["core/hot.py"]` claims one file and editing it marks that scope's lane changed. The **deepest** declared path wins when two claim the same file; see [Scope matching](#scope-matching). Written the way git writes one: a leading `./`, a leading or trailing `/` and a `\` separator are all normalized away, so `./src`, `src\` and `src` are one path. A path holding `..` or a drive letter is refused, because no tracked file can match it. |
-| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`. A file joins the scope only when both its path prefix and its extension match. |
+| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `php`. A file joins the scope only when both its path prefix and its extension match. |
 | `target` | int >= 1 | no | the repo `target` | This scope's ceiling. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
 | `coverage_optional` | bool | no | `false` | Code no test can reach, or code no parser can measure. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
 
-Fourteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
+Fifteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
 nothing else, so a lane can measure a scope only when its runner writes coverage.py's JSON
 report or istanbul's `coverage-final.json`. In practice that means Python and the
 JavaScript/TypeScript family. A scope whose runner writes neither scores complexity alone and
@@ -303,6 +303,7 @@ Extensions per language:
 | `vue` | `.vue` |
 | `java` | `.java` |
 | `zig` | `.zig` |
+| `php` | `.php` |
 
 ### Per-language gotchas
 
@@ -456,6 +457,22 @@ optional mark (`(any Error)?`, `[Int]?`, `Int?.self`, and `Empty?.none` or
 operator's `?`, which Swift writes with spaces on both sides, still counts. The
 expression in a string interpolation, `\( )`, is code and counts like any other; the text
 around it, a multi-line string's included, is not.
+
+**`php` runs on lizard's PHPReader, and three things read short.** Methods (`A::m`),
+static methods, functions, `switch` (counted once in `ccn`, as in Java) and a PHP 8
+`match` (once in `ccn`, and +1 in `cognitive` as a switch) read right, and a closure or
+an arrow function inside a method is charged to that method. These three do not:
+
+- Code outside any function lands in no row, a top-level `$f = fn($x) => ...` included:
+  the module-level limit Python has. Put logic you want scored in a function or a method.
+- `and`, `or` and `??` add nothing to `ccn`, where `&&` and `||` add one each. Write
+  `&&` and `||` where the count matters.
+- `params` reads 1 for any non-empty parameter list. The gate does not read `params`.
+
+PHP takes no coverage lane yet (cc-only), and `crapkit mutate` refuses it by name: its
+operator table has no checked rows for `<=>`, `===`, `!==` or `.` concatenation.
+`languages = ["php"]` is opt-in per scope; a config that lists no php scores no `.php`
+file, and `crapkit doctor` names those files with the fix.
 
 ### Scope matching
 

@@ -183,6 +183,7 @@ ANALYSIS_VERSIONS = {
     "java": 13,
     "zig": 13,
     "powershell": 13,
+    "php": 13,
 }
 
 # The tokens the modified rule reacts to: lizard's three, Go's `select`, and the

@@ -44,7 +44,8 @@ def test_every_language_no_parser_reads_is_cc_only():
     """The README's language table has one `none: cc-only` row per language here.
     The set is the code's answer to that table, so the two cannot drift."""
     assert SUPPORTED_LANGUAGES - COVERABLE_LANGUAGES == frozenset({
-        "swift", "go", "rust", "shell", "powershell", "cpp", "objectivec", "java", "zig"})
+        "swift", "go", "rust", "shell", "powershell", "cpp", "objectivec", "java", "zig",
+        "php"})
 
 
 def test_every_coverable_language_is_a_language_crapkit_supports():

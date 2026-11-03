@@ -52,6 +52,7 @@
 
 <!-- 0.9.0:mission-2 -->
 - doctor warns about tracked files in a language no scope lists, naming them by extension; check_config returns the warning. The WARN gives each extension's count and first five paths and the languages to add to a scope's `languages`, the exit code stays 0, and `every tracked source file belongs to a scope` prints only when no such file is left. Through 0.8.1 doctor printed that line while those files went unscored. [Scope matching](docs/configuration.md#scope-matching)
+- php joins as a cc-only language; list it in a scope's languages to score .php files. It reads on lizard's PHPReader: a PHP 8 `match` counts once in `ccn` and costs +1 in `cognitive` as a switch, and a closure or arrow function is charged to the method that holds it. Three named limits: code outside a function lands in no row, `and`, `or` and `??` add no `ccn`, and `params` reads 1. `crapkit mutate` refuses php by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C90)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

@@ -354,3 +354,65 @@ def test_next_item_skips_nothing_for_want_of_a_lane(mixed_repo: Path):
 
     assert res.returncode == 0, res.stdout + res.stderr
     assert json.loads(res.stdout)["skipped_no_lane"] == 0
+
+
+# --- the php-only repo: a language a scope opts into -------------------------
+
+# The Go pair again, in PHP: classify is base 1 + 5 ifs = 6, route 1 + 6 ifs + && + || = 9.
+ROUTER_PHP = """<?php
+class Router
+{
+    public function classify($n, $m)
+    {
+        if ($n > 0) { return "pos"; }
+        if ($m > 0) { return "m"; }
+        if ($n == $m) { return "eq"; }
+        if ($n < $m) { return "lt"; }
+        if ($n + $m == 0) { return "zero"; }
+        return "none";
+    }
+
+    public function route($code, $force)
+    {
+        if ($code == 1) { return "one"; }
+        if ($code == 2) { return "two"; }
+        if ($code == 3) { return "three"; }
+        if ($code == 4 && $force) { return "four"; }
+        if ($code == 5 || $force) { return "five"; }
+        if ($code == 6) { return "six"; }
+        return "";
+    }
+}
+"""
+
+
+@pytest.fixture()
+def php_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "phprepo"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    write(repo, "app/Http/Router.php", ROUTER_PHP)
+    commit_all(repo, "init")
+    return repo
+
+
+def test_the_printed_start_runs_clean_on_a_php_only_repo(php_repo: Path):
+    """init writes a php scope that needs no lane, coverage scores both methods
+    cc-only, and the seed signs the one over the ceiling."""
+    printed = {}
+    for command in start_commands():
+        res = run_cli(php_repo, *command[1:])
+        assert res.returncode == 0, f"`{' '.join(command)}` exited {res.returncode}: " + res.stderr
+        printed[" ".join(command[1:])] = res.stdout + res.stderr
+    run_git(php_repo, "add", "crapkit.toml", "crapkit-ratchet.tsv", ".gitignore")
+
+    verify = run_cli(php_repo, "verify")
+    next_item = run_cli(php_repo, "next-item")
+    config = load_config_text((php_repo / "crapkit.toml").read_text(encoding="utf-8"))
+
+    assert [scope.languages for scope in config.scopes] == [("php",)]
+    assert "coverage_optional = true" in (php_repo / "crapkit.toml").read_text(encoding="utf-8")
+    assert "2 functions scored: 2 cc-only" in printed["coverage"]
+    assert (verify.returncode, next_item.returncode) == (0, 0), verify.stdout + verify.stderr
+    marks = (php_repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
+    assert "Router::route" in marks and "Router::classify" not in marks

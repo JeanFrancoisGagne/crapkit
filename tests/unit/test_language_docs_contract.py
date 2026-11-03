@@ -25,7 +25,7 @@ DISPLAY_NAMES = {"typescript": ("TypeScript",), "tsx": ("TSX",), "javascript": (
                  "python": ("Python",), "swift": ("Swift",), "go": ("Go",), "rust": ("Rust",),
                  "shell": ("shell",), "cpp": ("C", "C++"), "objectivec": ("Objective-C",),
                  "vue": ("Vue",), "java": ("Java",), "zig": ("Zig",),
-                 "powershell": ("PowerShell",)}
+                 "powershell": ("PowerShell",), "php": ("PHP",)}
 LANGUAGE_OF_NAME = {name: language for language, names in DISPLAY_NAMES.items() for name in names}
 
 _ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
@@ -253,7 +253,7 @@ def test_a_suffix_dropped_from_the_readme_table_is_named():
 
 
 def test_a_language_added_to_the_template_list_alone_is_named():
-    text = _doc(TEMPLATE).replace("java, zig.\n", "java, zig, kotlin.\n")
+    text = _doc(TEMPLATE).replace("php.\n", "php, kotlin.\n")
 
     assert template_problems(text) == [f"{TEMPLATE} list: remove kotlin"]
 
@@ -268,17 +268,17 @@ def test_a_wrong_count_in_the_marketplace_description_is_named():
 
 
 def test_a_language_dropped_from_the_pygdefer_docstring_is_named():
-    text = _doc(PYGDEFER).replace(", zig)", ")")
+    text = _doc(PYGDEFER).replace(", zig, php)", ", php)")
 
     assert pygdefer_problems(text) == [f"{PYGDEFER} docstring list: add zig"]
 
 
 def test_a_language_added_to_the_schema_enum_alone_is_named():
     schema = json.loads(_doc("crapkit.schema.json"))
-    schema["properties"]["scope"]["items"]["properties"]["languages"]["items"]["enum"].append("php")
+    schema["properties"]["scope"]["items"]["properties"]["languages"]["items"]["enum"].append("kotlin")
 
     assert schema_problems(json.dumps(schema)) == [
-        "crapkit.schema.json scope languages enum: remove php"]
+        "crapkit.schema.json scope languages enum: remove kotlin"]
 
 
 def test_a_spelled_count_is_read_as_the_word_and_a_wrong_word_is_named():

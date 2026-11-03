@@ -26,4 +26,5 @@ LANGUAGE_EXTENSIONS = {
     "java": (".java",),
     "zig": (".zig",),
     "powershell": (".ps1", ".psm1"),
+    "php": (".php",),
 }

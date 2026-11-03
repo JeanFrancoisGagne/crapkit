@@ -5,8 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        crapkit reads 14 languages today: typescript, tsx, javascript, python,
-        swift, go, rust, shell, powershell, cpp, objectivec, vue, java, zig.
+        crapkit reads 15 languages today: typescript, tsx, javascript, python,
+        swift, go, rust, shell, powershell, cpp, objectivec, vue, java, zig,
+        php.
 
         Complexity comes from lizard, except where lizard is wrong or silent:
         crapkit ships its own readers for Rust match arms, shell and
@@ -22,7 +23,7 @@ body:
     id: language
     attributes:
       label: The language
-      placeholder: kotlin
+      placeholder: fortran
     validations:
       required: true
 
@@ -30,7 +31,7 @@ body:
     id: extensions
     attributes:
       label: Extensions crapkit should claim for it
-      placeholder: .kt, .kts
+      placeholder: .f90
     validations:
       required: true
 
@@ -56,7 +57,7 @@ body:
       description: >
         Name the tool and the report format it writes. Put "none" if the
         ecosystem has no per-line or per-branch coverage worth joining.
-      placeholder: kover, writes an XML report
+      placeholder: gcov, writes a .gcov text report per source file
     validations:
       required: true
 
