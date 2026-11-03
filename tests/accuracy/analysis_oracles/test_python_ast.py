@@ -165,7 +165,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The gate's pardon through a carried mark (mission-4-03a) added 14.
 # Both hooks naming a carried mark and its refusal (mission-4-03b) added 5,
 # for 4,069, and its sync into 090/m5-comment-fixture at 4,036 met at 4,088.
-SRC_DEFS = 4088
+# On 090/integration verify's re-key of a carried mark (mission-4-04) added 4,
+# for 4,073, and its sync into 090/m5-comment-fixture at 4,088 met at 4,092.
+SRC_DEFS = 4092
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
