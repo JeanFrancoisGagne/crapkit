@@ -22,6 +22,8 @@ FORMAT_NAMES = frozenset({"coveragepy", "istanbul"})
 
 # Each read of a `.parser` attribute outside coverage_format.py: none compares it.
 ALLOWED_READS = {
+    ("cli/scoring.py", "_reader"): "rescore --coverage's refusal names the parser of each lane "
+                                   "that reads the artifact another way",
     ("lanes.py", "_run_owned_lane"): "provenance: the run records the parser the lane declared",
     ("packet.py", "lane_record"): "the brief packet echoes the lane as crapkit.toml declares it",
     ("ratchet.py", "_coverage_mode"): "a run's scope stamp records each measuring lane's parser "

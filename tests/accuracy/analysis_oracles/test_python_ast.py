@@ -154,7 +154,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # gitio answering claude-hook's git questions (protocol-2-step-01) added 4.
 # doctor's scan for a test that replaces the trace function (protocol-2-step-24) added 8.
 # The store's fault translation (protocol-2-step-26) added 10.
-SRC_DEFS = 4051
+# rescore --coverage and lanes.read_artifact (protocol-2-step-25) added 10.
+SRC_DEFS = 4061
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

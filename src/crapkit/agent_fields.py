@@ -1343,14 +1343,19 @@ _RESCORE_GATE = {
         "description": "payload schema version, 1"},
     "baseline_run": {
         "type": "integer",
-        "description": "id of the run whose coverage was reused"},
+        "description": "id of the run whose coverage was reused; absent under --coverage"},
     "baseline_commit": {
         "type": "string",
-        "description": "that run's commit, full sha"},
+        "description": "that run's commit, full sha; absent under --coverage"},
+    "coverage_artifact": {
+        "type": "string",
+        "description": ("the coverage artifact rescore --coverage PATH read, as a path; present "
+        "only under --coverage, in place of baseline_run and baseline_commit")},
     "note": {
         "type": "string",
-        "description": ("fixed reminder that coverage is the baseline run's and complexity "
-        "the working tree's; crapkit verify gives the real verdict")},
+        "description": ("fixed reminder of where coverage came from (the baseline run, or the "
+        "--coverage artifact, whose crap sits at or above verify's) and that complexity is the "
+        "working tree's")},
     "functions": {
         "type": "array",
         "description": "every function in the file, rescored",
@@ -1378,7 +1383,8 @@ _RESCORE_GATE = {
                     "description": "complexity measured fresh from the working tree"},
                 "cov": {
                     "type": "number",
-                    "description": "from the baseline run: " + _COV_DESCRIPTION},
+                    "description": ("from the baseline run, or the --coverage artifact: "
+                                    + _COV_DESCRIPTION)},
                 "flag": {
                     "type": "string",
                     "description": ("measured, untested, excluded, no-lane or cc-only: whether a "
@@ -1386,14 +1392,15 @@ _RESCORE_GATE = {
                     "enum": ("measured", "untested", "excluded", "no-lane", "cc-only")},
                 "crap": {
                     "type": "number",
-                    "description": ("score from fresh ccn and baseline cov: "
+                    "description": ("score from fresh ccn and that cov: "
                                     + _CRAP_DESCRIPTION)},
                 "remedy": _REMEDY,
                 "occurrence": _OCCURRENCE,
                 "stale_coverage": {
                     "type": "boolean",
-                    "description": ("always true: complexity is the working tree's, coverage "
-                    "is the baseline run's")},
+                    "description": ("true when the coverage is the baseline run's and the "
+                    "complexity the working tree's; false under --coverage, whose artifact "
+                    "measured this tree")},
                 "unmeasured": schema_of("rescore --gate --json",
                                         "functions[].unmeasured")}}},
     "gate": {
@@ -1413,8 +1420,8 @@ _RESCORE_GATE = {
                 "type": "object",
                 "properties": {},
                 "additionalProperties": {"type": "integer"},
-                "description": ("map of repo-relative path to the ccn ceiling it was "
-                "judged against")},
+                "description": ("map of repo-relative path to the ceiling it was judged "
+                "against: ccn's, or CRAP's under --coverage")},
             "breaches": {
                 "type": "array",
                 "description": "the failing functions; empty when ok",
@@ -1437,7 +1444,8 @@ _RESCORE_GATE = {
                             "description": "fresh complexity"},
                         "cov": {
                             "type": "number",
-                            "description": "from the baseline run: " + _COV_DESCRIPTION},
+                            "description": ("from the baseline run, or the --coverage "
+                                            "artifact: " + _COV_DESCRIPTION)},
                         "crap": {
                             "type": "number",
                             "description": "score: " + _CRAP_DESCRIPTION},

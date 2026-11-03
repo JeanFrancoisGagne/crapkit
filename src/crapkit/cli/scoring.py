@@ -1,12 +1,14 @@
 """The scoring pipeline and the commands built on it: `inventory` (complexity
 snapshot), `coverage` (lanes run, coverage joined onto a fresh inventory, scored
 run written) and `rescore` (fresh complexity for named files over the latest
-run's coverage, plus its --gate policy). The lane runner lives here because
-scoring is what lanes exist to feed; `verify` borrows _scored_run from it."""
+run's coverage or a coverage artifact the caller names, plus its --gate
+policy). The lane runner lives here because scoring is what lanes exist to
+feed; `verify` borrows _scored_run from it."""
 from __future__ import annotations
 
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -22,7 +24,7 @@ from ..invocation import _self
 from ..repopath import typed_path
 from ..snapshot import build_inventory_rows, tsv_lines
 from ..store import SnapshotStore
-from ..universe import assign_files
+from ..universe import assign_files, claiming_scope
 from ..uncovered import DeadLineFold
 from ._shared import (_analysis_tools, _command_root, _emit_findings, _file_sizer, _gate_line,
                       _latest_scored, _load_repo_config, _load_sources, _print_json,
@@ -864,25 +866,120 @@ def _unmeasured(row, unjoined: set) -> bool:
     return row in unjoined or unjoined_flag(row.flag)
 
 
-# What every rescore payload says about its two sources, check_gate's verdict
-# on a name that is not UTF-8 included.
+# What every rescore payload over the latest run says about its two sources,
+# check_gate's verdict on a name that is not UTF-8 included.
 RESCORE_NOTE = ("coverage is the baseline run's; complexity is the working tree's. "
                 "Run verify for the real verdict.")
+ARTIFACT_NOTE = ("coverage is the named artifact's; complexity is the working tree's. A run of "
+                 "part of the suite covers no more than the whole, so crap here is at or above "
+                 "verify's.")
 
 
-def _rescore_json(overlay, latest: dict, gate: dict | None = None,
+class _Source(NamedTuple):
+    """Where a rescore's coverage came from: the payload keys and the table
+    line that name it, the payload's note, and whether this tree measured it.
+    The latest run holds nothing of a function the branch wrote, so its gate
+    reads ccn alone; an artifact the caller measured on this tree gives the
+    CRAP, which the gate holds to the ceiling, as verify does."""
+    header: dict
+    heading: str
+    note: str
+    measured: bool
+
+
+def _latest_source(latest: dict) -> _Source:
+    return _Source({"baseline_run": latest["id"], "baseline_commit": latest["commit"]},
+                   f"rescore vs run {latest['id']} @ {latest['commit'][:11]} "
+                   "(coverage STALE, complexity fresh)", RESCORE_NOTE, False)
+
+
+def _artifact_source(artifact: Path) -> _Source:
+    return _Source({"coverage_artifact": str(artifact)},
+                   f"rescore vs {artifact} (coverage from the artifact, complexity fresh)",
+                   ARTIFACT_NOTE, True)
+
+
+def _coverage_path(root: Path, raw: str, stand: Path | None) -> Path:
+    """The --coverage artifact, read from where FILE arguments are read. A path
+    that names no file exits 3, as a FILE that does not exist does."""
+    path = typed_path(raw, stand or root)
+    if not path.is_file():
+        raise ConfigError(f"--coverage {raw}: no such file ({path})")
+    return path
+
+
+def _coverage_source(root: Path, args: argparse.Namespace):
+    """The source and the join that goes with it, called as
+    join(rows, flat, cfg, unjoined). Settled before any analysis, so a
+    refusal (no run, no artifact) costs nothing."""
+    if args.coverage is None:
+        store, latest = _rescore_baseline(root)
+        return _latest_source(latest), partial(_rescore_overlay, store, latest)
+    artifact = _coverage_path(root, args.coverage, _stand(args.repo))
+    return (_artifact_source(artifact),
+            lambda rows, flat, cfg, _unjoined: _rescore_on_artifact(root, cfg, rows, flat, artifact))
+
+
+def _artifact_lanes(cfg, scopes: set) -> list:
+    """The lanes that measure these scopes, which must all read an artifact
+    one way: an artifact has one format, and a coverage.py reader rebases its
+    keys by the lane's path_prefix. Files whose lanes read two ways need one
+    --coverage each."""
+    from ..coverage_format import lane_format
+
+    lanes = [lane for lane in cfg.lanes if scopes.intersection(lane.scopes)]
+    if len({(lane_format(lane), lane.path_prefix) for lane in lanes}) != 1:
+        raise ConfigError(_artifact_lanes_refusal(scopes, lanes))
+    return lanes
+
+
+def _artifact_lanes_refusal(scopes: set, lanes: list) -> str:
+    named = ", ".join(sorted(scopes)) or "the named files"
+    if not lanes:
+        return (f"--coverage: no lane measures {named}, so no lane parser can read the "
+                "artifact; rescore without --coverage, or declare a [[lane]] for it")
+    return (f"--coverage: {named} are measured by lanes that read an artifact differently "
+            f"({', '.join(map(_reader, lanes))}); rescore one lane's files per --coverage")
+
+
+def _reader(lane) -> str:
+    """A lane as the two-readers refusal names it: its parser, and its
+    path_prefix when it sets one."""
+    prefix = f", path_prefix {lane.path_prefix!r}" if lane.path_prefix else ""
+    return f"{lane.name} ({lane.parser}{prefix})"
+
+
+def _rescore_on_artifact(root: Path, cfg, rows: list, flat: list, artifact: Path) -> list:
+    """Fresh complexity for the scored files `flat` joined onto a coverage
+    artifact the caller names, read as a run of the lane that measures their
+    scopes reads its own, and scored by the join `coverage` uses: by span, not
+    by name. The scopes come from the files, not the rows: a file with no
+    function, or one no reader could read, still names its lane."""
+    from ..lanes import read_artifact
+    from ..score import score_rows
+
+    lanes = _artifact_lanes(cfg, {claiming_scope(path, cfg) for path in flat})
+    coverage, evidence = read_artifact(lanes[0], root, artifact, cfg.scope_paths)
+    return score_rows(rows, coverage, lane_scopes={s for lane in lanes for s in lane.scopes},
+                      target=cfg.target, scope_targets=cfg.scope_targets,
+                      cc_only_scopes=cfg.coverage_optional_scopes,
+                      evidence_by_path={path: [found] for path, found in evidence.items()})
+
+
+def _rescore_json(overlay, source: _Source, gate: dict | None = None,
                   unjoined: set = frozenset()) -> None:
     """The functions, and under --gate the verdict beside them: one object,
     so an agent reading the payload never has to read stderr for the finding."""
     payload = {
-        "baseline_run": latest["id"], "baseline_commit": latest["commit"],
+        **source.header,
         "functions": [{
             "scope": r.scope, "path": r.path, "function": r.long_name, "start": r.start,
             "occurrence": r.occurrence,
             "end": r.end, "ccn": r.ccn, "cov": r.cov, "flag": r.flag, "crap": r.crap,
-            "remedy": r.remedy, "stale_coverage": True, "unmeasured": _unmeasured(r, unjoined),
+            "remedy": r.remedy, "stale_coverage": not source.measured,
+            "unmeasured": _unmeasured(r, unjoined),
         } for r in overlay],
-        "note": RESCORE_NOTE,
+        "note": source.note,
     }
     if gate is not None:
         payload["gate"] = gate
@@ -914,11 +1011,14 @@ def gate_exit(result: GateResult) -> int:
     return next((code for kind, code in _GATE_EXITS if getattr(result, kind)), 0)
 
 
-def _gate_function(row) -> Function:
-    """A rescored row as the gate judges it. rescore knows the fresh ccn, which
-    no CRAP sits under, and the CRAP over the baseline's stale coverage: the
-    ceiling reads the ccn, and a mark pardons only at or above that CRAP."""
-    return Function(row.long_name, row.start, row.end, CrapBound(row.ccn, row.crap), row.scope,
+def _gate_function(row, measured: bool = False) -> Function:
+    """A rescored row as the gate judges it. Over the latest run, rescore knows
+    the fresh ccn, which no CRAP sits under, and the CRAP over the baseline's
+    stale coverage: the ceiling reads the ccn, and a mark pardons only at or
+    above that CRAP. Over an artifact this tree `measured`, the CRAP is known,
+    and the ceiling and the mark both read it."""
+    low = row.crap if measured else row.ccn
+    return Function(row.long_name, row.start, row.end, CrapBound(low, row.crap), row.scope,
                     row.occurrence, row)
 
 
@@ -939,12 +1039,13 @@ def _unread_changes(unread: dict[str, str], ranges: dict, untracked: set[str]) -
             for path, why in sorted(unread.items())]
 
 
-def _gate_changes(overlay, ranges: dict, untracked: set[str], unread: dict[str, str]) -> list[ChangedFile]:
+def _gate_changes(overlay, ranges: dict, untracked: set[str], unread: dict[str, str],
+                  measured: bool = False) -> list[ChangedFile]:
     """The rescored files as the gate reads the change since HEAD, each with
     every rescored function in it, so the gate keys a twin over its whole file."""
     functions: dict[str, list[Function]] = {}
     for row in overlay:
-        functions.setdefault(row.path, []).append(_gate_function(row))
+        functions.setdefault(row.path, []).append(_gate_function(row, measured))
     read = [ChangedFile(path, _gate_spans(path, ranges, untracked), tuple(found))
             for path, found in functions.items()]
     return read + _unread_changes(unread, ranges, untracked)
@@ -958,13 +1059,20 @@ def _violation(breach) -> GateViolation:
                          breach.key_name)
 
 
-def _gate_breaches(result: GateResult, overlay) -> list[GateViolation]:
+def _worst_ccn_first(v: GateViolation) -> tuple:
+    return -v.ccn, v.path, v.start
+
+
+def _gate_breaches(result: GateResult, overlay, measured: bool = False) -> list[GateViolation]:
     """The breaches the gate fails on as verify's printer reads them: worst ccn
-    first, then path and start, twins on one line in the overlay's order."""
+    first, or worst CRAP first as verify lists them when the CRAP was
+    `measured`, then path and start, twins on one line in the overlay's order."""
+    from ..verify import _worst_first
+
     place = {id(row): n for n, row in enumerate(overlay)}
     found = sorted((*result.over_ceiling, *result.marked_rise, *result.unproven),
                    key=lambda breach: place[id(breach.function.record)])
-    return sorted(map(_violation, found), key=lambda v: (-v.ccn, v.path, v.start))
+    return sorted(map(_violation, found), key=_worst_first if measured else _worst_ccn_first)
 
 
 def _unreadable_item(name: UnreadableName) -> dict:
@@ -1006,9 +1114,12 @@ class _RescoreGate(NamedTuple):
 
 
 def _gate_verdict(root: Path, cfg, overlay, ceilings: dict[str, int],
-                  unread: dict[str, str], unjoined: set = frozenset()) -> _RescoreGate:
+                  unread: dict[str, str], unjoined: set = frozenset(),
+                  measured: bool = False) -> _RescoreGate:
     """The verdict, once the rescored rows and the breaches meet their bounds
-    against the parsed config (`invariants.check_gate`).
+    against the parsed config (`invariants.check_gate`). check_gate holds a
+    breach to ccn over its ceiling; a breach on a `measured` CRAP need not be
+    one, so only the rows meet it then.
 
     The gate reads the marks only when a touched function is over its ceiling,
     as hook-precommit does. On a large consumer repo the read cost a clean gate
@@ -1018,10 +1129,10 @@ def _gate_verdict(root: Path, cfg, overlay, ceilings: dict[str, int],
     from ..invariants import check_gate
 
     untracked = _untracked_of(root, {r.path for r in overlay} | set(unread))
-    changes = _gate_changes(overlay, _changed_since_head(root), untracked, unread)
+    changes = _gate_changes(overlay, _changed_since_head(root), untracked, unread, measured)
     result = judge(changes, cfg.ceiling_of, lambda: MarkIndex(_ratchet_entries(root, cfg, overlay) or []))
-    breaches = _gate_breaches(result, overlay)
-    check_gate(overlay, breaches, cfg.ceiling_of)
+    breaches = _gate_breaches(result, overlay, measured)
+    check_gate(overlay, () if measured else breaches, cfg.ceiling_of)
     return _RescoreGate(result, breaches, ceilings, sorted(untracked), _unmeasured_keys(overlay, unjoined))
 
 
@@ -1098,16 +1209,17 @@ def _rescore_baseline(root: Path) -> tuple[SnapshotStore, dict]:
 def cmd_rescore(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
-    store, latest = _rescore_baseline(root)
+    source, join = _coverage_source(root, args)
 
     rows, flat, ceilings, unread = _rescore_analyze(root, cfg, args.files, cwd=_stand(args.repo))
     unjoined: set = set()
-    overlay = _rescore_overlay(store, latest, rows, flat, cfg, unjoined)
-    verdict = _gate_verdict(root, cfg, overlay, ceilings, unread, unjoined) if args.gate else None
+    overlay = join(rows, flat, cfg, unjoined)
+    verdict = (_gate_verdict(root, cfg, overlay, ceilings, unread, unjoined, source.measured)
+               if args.gate else None)
     if args.json:
-        _rescore_json(overlay, latest, None if verdict is None else _gate_json(verdict), unjoined)
+        _rescore_json(overlay, source, None if verdict is None else _gate_json(verdict), unjoined)
     else:
-        _print_rescore_table(overlay, latest, unjoined)
+        _print_rescore_table(overlay, source, unjoined)
     return 0 if verdict is None else _report_gate(verdict, args.json)
 
 
@@ -1119,9 +1231,9 @@ def _rescore_cov(r, unjoined: set) -> tuple[str, str]:
     return f"{r.cov:>5.0%}", ""
 
 
-def _print_rescore_table(overlay, latest: dict, unjoined: set = frozenset()) -> None:
-    """The refactor loop's view: fresh ccn, worst first, stale cov labeled."""
-    print(f"rescore vs run {latest['id']} @ {latest['commit'][:11]} (coverage STALE, complexity fresh)")
+def _print_rescore_table(overlay, source: _Source, unjoined: set = frozenset()) -> None:
+    """The refactor loop's view: fresh ccn, worst first, the coverage's source named."""
+    print(source.heading)
     print(f"  {'ccn':>4} {'cov':>5} {'crap':>8}  {'remedy':11} function")
     for r in sorted(overlay, key=lambda x: (-x.ccn, x.path, x.start)):
         cov, tail = _rescore_cov(r, unjoined)

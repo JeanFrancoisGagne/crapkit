@@ -456,14 +456,22 @@ def build_parser() -> argparse.ArgumentParser:
     brf.set_defaults(func=_Handler("queue", "cmd_brief"))
 
     rsc = sub.add_parser("rescore", help="fresh complexity for named files overlaid on the newest "
-                                         "trusted run's coverage, from any branch")
+                                         "trusted run's coverage, from any branch, or on a "
+                                         "coverage artifact you name")
     rsc.add_argument("files", nargs="+", help="source files to re-analyze" + _WHERE)
     rsc.add_argument("--repo", **_REPO_FLAG)
     rsc.add_argument("--json", action="store_true", help="machine output (default: table)")
+    rsc.add_argument("--coverage", metavar="PATH", default=None,
+                     help="join the files' functions onto this coverage artifact (read from "
+                          "where the files are read), parsed by the lane that measures their "
+                          "scope, instead of the latest run's coverage; needs no run in the "
+                          "store. A run of part of the suite covers no more than the whole, so "
+                          "its CRAP is an upper bound on verify's")
     rsc.add_argument("--gate", action="store_true",
                      help="exit 6 when a function this tree changed since HEAD is over its "
-                          "scope ceiling: the pre-commit hook's ccn-only policy on the hook's "
-                          "own selection, minus functions at or under their ratchet mark")
+                          "scope ceiling: the pre-commit hook's ccn-only policy (CRAP, as "
+                          "verify judges it, under --coverage) on the hook's own selection, "
+                          "minus functions at or under their ratchet mark")
     rsc.set_defaults(func=_Handler("scoring", "cmd_rescore"))
 
     dig = sub.add_parser("digest", help="delta between the last two scored runs; silent when unchanged")
