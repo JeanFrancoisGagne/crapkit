@@ -164,7 +164,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # met at 4,038. On 090/integration verify's per-scope stamp check
 # (metric-stamp-05) added 25 and seed's per-scope stamps and `--scope`
 # (metric-stamp-06) added 23, and the eighth sync met at 4,086.
-SRC_DEFS = 4090
+# It reached 4,090 on the lane once a measurement lock file went when its
+# holder released it (m6-step-coverage-17). On 090/integration the flip
+# refusal's note (metric-stamp-07) added 1, and the ninth sync met at 4,091.
+SRC_DEFS = 4091
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
