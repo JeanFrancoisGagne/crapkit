@@ -1265,19 +1265,53 @@ def _lizard_version() -> str | None:
     return getattr(lizard, "version", "?")
 
 
+# A metadata requirement line naming lizard with no environment marker; group 1
+# is its version specifier, empty for bare `lizard`.
+_LIZARD_LINE = re.compile(r"^[ \t]*lizard[ \t]*((?:[<>=!~][^;\n]*)?)$",
+                          re.IGNORECASE | re.MULTILINE)
+
+
+def _lizard_requirement() -> str:
+    """The lizard requirement the running crapkit's metadata declares, such as
+    `lizard==1.24.0`. Bare `lizard` when no crapkit is installed (a source tree)
+    or its metadata names no lizard."""
+    from importlib.metadata import PackageNotFoundError, requires
+
+    try:
+        declared = "\n".join(requires("crapkit") or [])
+    except PackageNotFoundError:
+        declared = ""
+    match = _LIZARD_LINE.search(declared)
+    return "lizard" + match.group(1).replace(" ", "") if match else "lizard"
+
+
+def _lizard_install(requirement: str) -> str:
+    """The install line for `requirement` into the python running crapkit. A
+    specifier is quoted: unquoted, the shell reads `>` as a redirect."""
+    from ..launchers import pip_install
+
+    word = requirement if requirement == "lizard" else f'"{requirement}"'
+    return pip_install(sys.executable, word, _shell_quote(sys.executable))
+
+
 def _doctor_tools() -> list[Finding]:
     """lizard's version, or a FAIL naming the install for the python running
     crapkit. `pip install lizard` landed in whatever environment the shell's pip
     belongs to, and a `uv tool install` of crapkit runs in a venv uv made, which
-    holds no pip of its own."""
-    from ..launchers import pip_install
-
+    holds no pip of its own. Both install the requirement crapkit declares, and an
+    exact pin another installed lizard breaks is a WARN: counts move between
+    lizard releases. Any other specifier is printed, not judged."""
+    requirement = _lizard_requirement()
     version = _lizard_version()
     if version is None:
-        install = pip_install(sys.executable, "lizard", _shell_quote(sys.executable))
         return [Finding("FAIL", f"lizard is not importable by the python running crapkit "
-                                f"({sys.executable}) - run `{install}`, or reinstall crapkit")]
-    return [Finding("ok", f"lizard {version}")]
+                                f"({sys.executable}) - run `{_lizard_install(requirement)}`, "
+                                "or reinstall crapkit")]
+    pin = re.fullmatch(r"lizard==([^=*,]+)", requirement)
+    if pin is None or pin.group(1) == version:
+        return [Finding("ok", f"lizard {version}")]
+    return [Finding("WARN", f"lizard {version} is installed; this crapkit requires {requirement} "
+                            f"- run `{_lizard_install(requirement)}`")]
 
 
 def _store_path(root: Path) -> Path:
