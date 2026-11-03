@@ -118,6 +118,29 @@ def test_the_unlisted_language_warning_rides_the_json_report(tmp_path: Path):
         "the scope checks run before the lane checks"
 
 
+_UNLISTED_KT_CS = ("2 tracked file(s) are in a language no scope lists, so nothing scores them: "
+                   ".cs 1 (src/e.cs), .kt 1 (src/d.kt); add csharp, kotlin to a scope's "
+                   "languages = [...] (docs/configuration.md#scope)")
+
+
+def test_doctor_names_the_kotlin_and_csharp_files_of_the_probe_shape_and_nothing_else(tmp_path):
+    """src/a.ts, b.mts, d.kt and e.cs under a typescript scope: the WARN names
+    d.kt and e.cs, and the two files add no other warning."""
+    repo = _repo(tmp_path, _config(), {"src/b.mts": _APP_TS})
+    before = json.loads(run_cli(repo, "doctor", "--json").stdout)
+    (repo / "src" / "d.kt").write_text("fun d(a: Int) = a\n", encoding="utf-8")
+    (repo / "src" / "e.cs").write_text("public class E\n{\n}\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+    res = run_cli(repo, "doctor", "--json")
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    report = json.loads(res.stdout)
+    assert report["problems"] == before["problems"]
+    assert report["warnings"] == [_UNLISTED_KT_CS, *before["warnings"]]
+    assert not any("b.mts" in warning for warning in report["warnings"])
+
+
 def test_doctor_reports_files_over_max_file_bytes_without_failing(tmp_path: Path):
     repo = _repo(tmp_path, _config(max_bytes="max_file_bytes = 500\n"),
                  {"src/blob.ts": "// " + "x" * 900 + "\n"})

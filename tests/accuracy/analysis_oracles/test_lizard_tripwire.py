@@ -22,9 +22,9 @@ long_name):
 - A language no patch names excuses nothing.
 
 Push reads the probe files, less the pending grammar probes (oracles/
-grammar_probes.py): stock lizard reads .kt, .kts, .rb, .scala and .lua,
-which crapkit does not admit yet, so each of their functions would be a
-row only one side lists. The nightly stock-language corpus check went with the
+grammar_probes.py): stock lizard reads .rb, .scala and .lua, which crapkit
+does not admit yet, so each of their functions would be a row only one side
+lists. The nightly stock-language corpus check went with the
 last stock reader (Swift).
 """
 from __future__ import annotations
@@ -112,9 +112,9 @@ PATCHES = (
           "docs/configuration.md 'csharp runs on lizard's CSharpReader with no correction "
           "yet': an expression-bodied switch member makes lizard list its *global* "
           "pseudo-function, and crapkit refuses the whole file"),
-    # PHP runs on the stock PHPReader, so only the nesting column, which crapkit reads
-    # off its cognitive pass, can differ from stock lizard's.
-    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs", ".php"), ("nesting",), None,
+    # PHP and Kotlin run on the stock PHPReader and KotlinReader, so only the nesting
+    # column, which crapkit reads off its cognitive pass, can differ from stock lizard's.
+    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs", ".php", ".kt", ".kts"), ("nesting",), None,
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),
@@ -232,10 +232,10 @@ def test_a_rust_let_else_is_excused_as_rust_syntax_and_a_plain_moved_end_is_not(
 
 
 def test_a_stock_language_excuses_nothing():
-    """Kotlin, which lizard reads and crapkit does not admit, is named by no patch."""
-    source = "fun f(k: Int): Int {\n    return if (k > 0) 1 else 0\n}\n"
-    found = differences([_hand_row("a.kt", 1, 3)], [_hand_row("a.kt", 1, 3, ccn_std=3)],
-                        {"a.kt": source})
+    """Erlang, which lizard reads and crapkit does not admit, is named by no patch."""
+    source = "f(K) when K > 0 -> 1;\nf(_) -> 0.\n"
+    found = differences([_hand_row("a.erl", 1, 2)], [_hand_row("a.erl", 1, 2, ccn_std=3)],
+                        {"a.erl": source})
     assert [(d.column, excused_by(d)) for d in found] == [("ccn_std", None)]
 
 

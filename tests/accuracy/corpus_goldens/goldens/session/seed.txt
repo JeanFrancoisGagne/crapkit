@@ -1,2 +1,2 @@
-crapkit-ratchet.tsv: added 32, tightened 0 - 32 mark(s) vs run 3 (9704ff4631f)
+crapkit-ratchet.tsv: added 32, tightened 0 - 32 mark(s) vs run 3 (f59ef6c14e9)
 -> next: commit crapkit-ratchet.tsv, then run `crapkit verify`

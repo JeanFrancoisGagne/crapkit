@@ -181,6 +181,7 @@ NESTED_IF4 = {
                + _BRACED_IF4 % ("void", "boolean a, boolean b, boolean c, boolean d")
                + "}\n"),
     "a.cs": ("class K {\n" + _BRACED_IF4 % ("void", "bool a, bool b, bool c, bool d") + "}\n"),
+    "a.kt": _BRACED_IF4 % ("fun", "a: Boolean, b: Boolean, c: Boolean, d: Boolean"),
     "a.go": (
         "func f(a, b, c, d bool) {\n"
         "\tif a {\n\t\tif b {\n\t\t\tif c {\n\t\t\t\tif d {\n"

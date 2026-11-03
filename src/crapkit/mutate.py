@@ -125,6 +125,9 @@ UNMUTABLE = {
     # PHP's own operators.
     "php": "crapkit's operator table has no checked rows for PHP's '<=>', '===', '!==' "
            "or '.' concatenation, and no accuracy check covers a PHP mutant yet",
+    # Kotlin is not in _ANGLE_LANGUAGES, and no accuracy check covers a Kotlin mutant yet.
+    "kotlin": "a generic argument list such as 'List<Int>' would be mutated as a "
+              "comparison, and no accuracy check covers a Kotlin mutant yet",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

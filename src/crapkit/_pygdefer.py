@@ -6,8 +6,9 @@ importlib.metadata, email, zipfile and socket. Measured on this box: 42ms with
 pygments, 16ms without, paid by every process that touches the analysis stack,
 the pre-commit hook included.
 
-crapkit analyzes sixteen languages (typescript, tsx, javascript, python, swift,
-go, rust, shell, powershell, cpp, objectivec, vue, java, zig, csharp, php).
+crapkit analyzes seventeen languages (typescript, tsx, javascript, python, swift,
+go, rust, shell, powershell, cpp, objectivec, vue, java, zig, csharp, php,
+kotlin).
 Erlang is not one of them and no scope can name it, which is the whole argument
 for stubbing its reader, so a test pins this list to `config.SUPPORTED_LANGUAGES`. The readers
 that need pygments are still SHIPPED, not removed: `deferred_pygments()` puts
