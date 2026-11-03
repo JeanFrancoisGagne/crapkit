@@ -165,7 +165,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # rescore --coverage and lanes.read_artifact (protocol-2-step-25) added 10.
 # 090/protocol-2-step at 4,061 and 090/integration at 4,069 met at 4,113 in the
 # sync, the artifact overlay in rescore's coverage source adding 1.
-SRC_DEFS = 4113
+# verify's re-key of a carried mark (mission-4-04) added 4 on 090/integration,
+# 4,073 there, and the next sync met at 4,117.
+SRC_DEFS = 4117
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
