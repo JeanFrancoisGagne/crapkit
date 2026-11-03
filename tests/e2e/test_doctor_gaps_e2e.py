@@ -85,6 +85,39 @@ def test_a_coverage_optional_scope_needs_no_lane(tmp_path: Path):
     assert res.returncode == 0, res.stdout + res.stderr
 
 
+_UNLISTED_GO = ("1 tracked file(s) are in a language no scope lists, so nothing scores them: "
+                ".go 1 (tools/g.go); add go to a scope's languages = [...] "
+                "(docs/configuration.md#scope)")
+
+
+def test_doctor_warns_on_a_tracked_file_in_a_language_no_scope_lists(tmp_path: Path):
+    """The config lists typescript only, so a Go file is scored by nothing. The
+    ok line used to say every tracked source file belongs to a scope."""
+    repo = _repo(tmp_path, _config(), {"tools/g.go": "package g\n"})
+
+    res = run_cli(repo, "doctor")
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"WARN {_UNLISTED_GO}\n" in res.stdout
+    assert "every tracked source file belongs to a scope" not in res.stdout
+
+
+def test_the_unlisted_language_warning_rides_the_json_report(tmp_path: Path):
+    repo = _repo(tmp_path, _config())
+    before = json.loads(run_cli(repo, "doctor", "--json").stdout)
+    (repo / "tools").mkdir()
+    (repo / "tools" / "g.go").write_text("package g\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+    res = run_cli(repo, "doctor", "--json")
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    report = json.loads(res.stdout)
+    assert report["problems"] == before["problems"]
+    assert report["warnings"] == [_UNLISTED_GO, *before["warnings"]], \
+        "the scope checks run before the lane checks"
+
+
 def test_doctor_reports_files_over_max_file_bytes_without_failing(tmp_path: Path):
     repo = _repo(tmp_path, _config(max_bytes="max_file_bytes = 500\n"),
                  {"src/blob.ts": "// " + "x" * 900 + "\n"})

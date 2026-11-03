@@ -508,6 +508,21 @@ The scored corpus, `test-scoped`, lane reuse and `brief` share this ownership ru
 After changing nested scopes, run `crapkit doctor --show-files` and check the
 per-scope file lists before measuring them.
 
+A scope claims only the extensions of the languages it lists, so a tracked file in a
+language no scope lists is scored by nothing. `doctor` names those files in one WARN, by
+extension with a count and the first five paths, and says which languages to add. It
+leaves out what the scan leaves out: test and dot-directories, `[exclude]` globs, the
+trees `init` excludes by default and names that are not UTF-8. The exit code stays 0,
+and the `every tracked source file belongs to a scope` line prints only when no such
+file is left:
+
+```
+WARN 2 tracked file(s) are in a language no scope lists, so nothing scores them: .ts 1 (web/a.ts), .go 1 (tools/g.go); add typescript, go to a scope's languages = [...] (docs/configuration.md#scope)
+```
+
+A file in a listed language that no scope path owns stays the FAIL above it,
+`tracked file(s) match a scope language but no scope path`.
+
 ### `coverage_optional = true`
 
 Two reasons to set it. Either no test can reach the code (entry points, deploy scripts,

@@ -53,6 +53,7 @@
 
 <!-- 0.9.0:mission-2 -->
 - csharp joins as a cc-only language; list it in a scope's languages to score .cs files. It reads on lizard's CSharpReader, with four named limits until crapkit corrects the reader: a file holding an expression-bodied switch member is refused, a switch expression in a block counts no arm, a property getter's `if` comes back as a row named `C::if`, and a `foreach` adds no decision. `crapkit mutate` refuses csharp by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C90)
+- doctor warns about tracked files in a language no scope lists, naming them by extension; check_config returns the warning. The WARN gives each extension's count and first five paths and the languages to add to a scope's `languages`, the exit code stays 0, and `every tracked source file belongs to a scope` prints only when no such file is left. Through 0.8.1 doctor printed that line while those files went unscored. [Scope matching](docs/configuration.md#scope-matching)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

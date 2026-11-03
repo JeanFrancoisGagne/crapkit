@@ -72,6 +72,28 @@ def test_initialize_list_and_call(repo: Path):
     assert report["schema"] == 1
 
 
+def test_check_config_returns_the_unlisted_language_warning(repo: Path):
+    """The fixture lists typescript and python; a tracked Go file is scored by
+    nothing, and check_config says so without calling it an error."""
+    (repo / "tools").mkdir()
+    (repo / "tools" / "g.go").write_text("package g\n", encoding="utf-8")
+    git_commit_all(repo, "go")
+
+    replies = _serve(repo, [
+        _rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}),
+        _rpc(2, "tools/list"),
+        _call(3, "check_config"),
+    ])
+
+    schema = {t["name"]: t for t in replies[2]["result"]["tools"]}["check_config"]["outputSchema"]
+    assert "language no scope lists" in schema["properties"]["warnings"]["description"]
+    call = replies[3]["result"]
+    assert call["isError"] is False, call
+    assert ("1 tracked file(s) are in a language no scope lists, so nothing scores them: .go 1 "
+            "(tools/g.go); add go to a scope's languages = [...] (docs/configuration.md#scope)"
+            in call["structuredContent"]["warnings"])
+
+
 def test_a_bad_call_is_a_tool_error_and_the_server_keeps_answering(repo: Path):
     """Five mistakes a coding agent makes, then a good call. Each mistake is a
     tool result in the tool's words (ADR 0001); the good call still answers."""

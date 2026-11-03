@@ -1651,7 +1651,10 @@ doctor: no problems found
 
 `doctor` prints one line per check and exits 1 only on a `FAIL`. `WARN` and `note` report
 and exit 0, and the closing line counts the WARNs above it (`doctor: no problems found, 1
-warning above`).
+warning above`). In a mixed repo, say one with a `web/` TypeScript folder beside the Python,
+a WARN takes the place of `every tracked source file belongs to a scope`: it names the
+files in a language no scope lists, by extension, and the languages to add to a scope's
+`languages`.
 
 ### 3. Score the repo, and read the queue
 
