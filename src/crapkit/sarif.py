@@ -14,19 +14,12 @@ from . import __version__
 from .repotext import backslashed
 from .score import over_ceiling
 
+# The rule this module writes results for on its own. Each finding kind's rule
+# comes from its row in verify.FINDING_KINDS, so a kind's results never name a
+# rule the document leaves undeclared.
 _RULES = (
     {"id": "crapkit/over-target",
      "shortDescription": {"text": "CRAP score above the scope ceiling"}},
-    {"id": "crapkit/gate",
-     "shortDescription": {"text": "touched function over the complexity gate"}},
-    {"id": "crapkit/ratchet-regression",
-     "shortDescription": {"text": "a recorded CRAP mark got worse"}},
-    {"id": "crapkit/diff-uncovered",
-     "shortDescription": {"text": "a changed line no lane ever ran"}},
-    {"id": "crapkit/unread",
-     "shortDescription": {"text": "a changed file no reader could read, so the gate judged none of it"}},
-    {"id": "crapkit/unreadable-name",
-     "shortDescription": {"text": "a file a scope takes whose name is not UTF-8, so no gate can judge it"}},
 )
 
 
@@ -78,6 +71,15 @@ SCHEMA_URI = ("https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schema
               "sarif-schema-2.1.0.json")
 
 
+def _rules() -> list[dict]:
+    """over-target, then one rule per finding kind with a SARIF form, in exit order."""
+    from .verify import FINDING_KINDS
+
+    kinds = [{"id": row.sarif.rule, "shortDescription": {"text": row.sarif.description}}
+             for row in FINDING_KINDS if row.sarif]
+    return [dict(rule) for rule in _RULES] + kinds
+
+
 def sarif_document(results: list[dict]) -> dict:
     return {
         "$schema": SCHEMA_URI,
@@ -87,7 +89,7 @@ def sarif_document(results: list[dict]) -> dict:
                 "name": "crapkit",
                 "version": __version__,
                 "informationUri": "https://github.com/JeanFrancoisGagne/crapkit",
-                "rules": [dict(r) for r in _RULES],
+                "rules": _rules(),
             }},
             "results": results,
         }],

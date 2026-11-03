@@ -15,21 +15,15 @@
        }
       },
       {
+       "id": "crapkit/unreadable-name",
+       "shortDescription": {
+        "text": "a file a scope takes whose name is not UTF-8, so no gate can judge it"
+       }
+      },
+      {
        "id": "crapkit/gate",
        "shortDescription": {
         "text": "touched function over the complexity gate"
-       }
-      },
-      {
-       "id": "crapkit/ratchet-regression",
-       "shortDescription": {
-        "text": "a recorded CRAP mark got worse"
-       }
-      },
-      {
-       "id": "crapkit/diff-uncovered",
-       "shortDescription": {
-        "text": "a changed line no lane ever ran"
        }
       },
       {
@@ -39,9 +33,21 @@
        }
       },
       {
-       "id": "crapkit/unreadable-name",
+       "id": "crapkit/ratchet-regression",
        "shortDescription": {
-        "text": "a file a scope takes whose name is not UTF-8, so no gate can judge it"
+        "text": "a recorded CRAP mark got worse"
+       }
+      },
+      {
+       "id": "crapkit/crossing",
+       "shortDescription": {
+        "text": "an untouched function's CRAP rose over its ceiling since the baseline"
+       }
+      },
+      {
+       "id": "crapkit/diff-uncovered",
+       "shortDescription": {
+        "text": "a changed line no lane ever ran"
        }
       }
      ],

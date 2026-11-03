@@ -256,6 +256,8 @@ ENTRY = {
     "gate_violation": GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose"),
     "unread_file": Unread("src/b.ts", "src/b.ts:12: arrow refused"),
     "ratchet_regression": RatchetRegression("lib/m.py", "g( y )", 4.0, 9.0),
+    "crossing": verify.Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4,
+                                1 / 6, 3, "py"),
     "new_failure": "tests/t.py::test_a",
     "diff_uncovered": UncoveredViolation("src/a.py", 7),
     "overridden": GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose"),
@@ -279,25 +281,37 @@ def _kind_table() -> list[list[str]]:
 
 
 def _documented(rows: list[list[str]]) -> dict[str, tuple]:
-    """kind: (its own fields, its exit code, its rule) as the table gives them.
-    A fields cell naming another kind (`the gate_violation fields`) means that
-    kind's fields; `none` in the exit column means no exit code."""
-    named = {row[0].strip("`"): set(re.findall(r"`(\w+)`", row[1])) for row in rows}
+    """kind: (the field sets its items carry, its exit code, its rule) as the
+    table gives them. A fields cell naming other kinds (`the gate_violation
+    fields`) means the fields of any one of them; `none` in the exit column
+    means no exit code."""
+    named = {row[0].strip("`"): frozenset(re.findall(r"`(\w+)`", row[1])) for row in rows}
     documented = {}
     for row in rows:
         kind = row[0].strip("`")
-        fields = set().union(*(named.get(name, {name}) for name in named[kind]))
+        shapes = {named[name] for name in named[kind] if name in named} or {named[kind]}
         code = re.match(r"\d+", row[2])
-        documented[kind] = (fields, int(code.group()) if code else None, row[3].strip("`"))
+        documented[kind] = (shapes, int(code.group()) if code else None, row[3].strip("`"))
     return documented
 
 
+def _listed(verdict: Verdict) -> dict[str, tuple]:
+    """kind: (the field sets of its items, its exit code, its rule) as verify lists them."""
+    product: dict[str, tuple] = {}
+    for item in verify.finding_items(verdict):
+        shapes = product.get(item["kind"], (set(),))[0]
+        product[item["kind"]] = (shapes | {frozenset(item) - COMMON}, item["exit_code"], item["rule"])
+    return product
+
+
 def test_the_agent_page_s_kind_table_lists_verify_s_kinds_fields_exits_and_rules():
-    """Each row against the item verify lists for one entry of that kind, in
-    the order verify lists the kinds, which is the exit order."""
+    """Each row against the items verify lists for one entry of that kind, in
+    the order verify lists the kinds, which is the exit order. `overridden`
+    holds one entry of each kind an override grants."""
     rows = _kind_table()
-    items = verify.finding_items(_holding(*ENTRY))
-    product = {item["kind"]: (set(item) - COMMON, item["exit_code"], item["rule"]) for item in items}
+    granted = tuple(ENTRY[row.kind] for row in FINDING_KINDS if row.granted)
+
+    product = _listed(_holding(*ENTRY)._replace(overridden=granted))
 
     assert [row[0].strip("`") for row in rows] == [row.kind for row in FINDING_KINDS]
     assert _documented(rows) == product

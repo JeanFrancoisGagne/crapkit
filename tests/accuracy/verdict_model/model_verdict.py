@@ -6,10 +6,10 @@ this model is read against the new text again. No crapkit import: the tests
 compare what crapkit prints with what these functions say it should print.
 
 doc: README.md:1384-1479 sha256=ff4244c9396ed6248d171119eb377bb7f63168b707756a3cd72f2b187d0b21a8
-doc: README.md:1481-1508 sha256=8af4e3b3751be55d997f94c254fd66be0d9699f32c13d7c98d2c87f1a445ddb2
+doc: README.md:1481-1508 sha256=61f1cabb9e22f826fb968aa46d96b71b38b594a0740d6e66ac036d222572d384
 doc: README.md:1290-1290 sha256=b468eff446265c0eeee5557ec042e40db30799e459c6011f389a9ce89ac9e1fc
 doc: CONTEXT.md:34-41 sha256=f7baa578e3f82045a5588991a9c2a408ee7995faa7f12e682342b60295ef2987
-doc: CONTEXT.md:91-177 sha256=097d44791f4734d8431e7d438fca29f6166b506109c0d4afb8c01791f94505ce
+doc: CONTEXT.md:91-181 sha256=f0a73013ed57fb9fefcb12ae2dfe3d4e40df9eed0b8680a84ae7defc365d735a
 doc: docs/ratchet.md:20-108 sha256=b50337b753f366cc9e423944f1f96f687ee1c235d4f63f6753844adf78a820b4
 doc: docs/ratchet.md:184-280 sha256=d5cf4828c9bde2e5ad519564b8b38b1c5bf1156e6dc15df24ca93f5d5b1bf104
 doc: docs/ratchet.md:323-354 sha256=e11d2a10f5d1497be94c3ddf6173d8798228d7c951868817c3176745c4ffb5cb
@@ -18,20 +18,20 @@ doc: docs/ratchet.md:504-530 sha256=4ca2f094991eca7d4aae2496f42dcf5346b54343a2a0
 doc: docs/ratchet.md:579-658 sha256=7f8caa84d5ba024c807e5d71fa8fc9285de787b9470d2c610d032ac65c3ed7ec
 doc: docs/ratchet.md:748-767 sha256=8962538fcb9660a65b4db6bbabf4066b59d1dca7806438a783db076fc1a7df9b
 doc: docs/ratchet.md:897-988 sha256=074d297059bb6c6e6c119f145582140aca9252b9f9119c9112b31d2131e2bcd8
-doc: docs/ratchet.md:1218-1374 sha256=a7ccf4ee798a316d92a2ee46e879ebd8bff80eb50069e5ac4ca2b3eccb79b27f
-doc: docs/ratchet.md:1376-1454 sha256=6320ef299e20d824d65626afe13746328b0bb5fefde690a6c327dbf9eedcac79
-doc: docs/ratchet.md:1543-1545 sha256=0b0353f91de49806c816e6fbb56a8ce38494cd5d093a357a4feb9420e0c9250e
+doc: docs/ratchet.md:1218-1416 sha256=50d578addfc45f1f42d12a535971c0341e5c779ffea69ca3655b48342401d71e
+doc: docs/ratchet.md:1418-1496 sha256=6320ef299e20d824d65626afe13746328b0bb5fefde690a6c327dbf9eedcac79
+doc: docs/ratchet.md:1585-1587 sha256=0b0353f91de49806c816e6fbb56a8ce38494cd5d093a357a4feb9420e0c9250e
 doc: docs/agent-json.md:306-330 sha256=46e36bc36e895f6379112955a0182505cc361f45c214960ea48d2ee35003f40e
-doc: docs/agent-json.md:993-1017 sha256=e5c79f43e796c61f8dd836356daa58c057b41e4fc1a15534693386871ecb0f59
-doc: docs/agent-json.md:930-991 sha256=5fa9ac336d0483f10a5c4788707d6bb3badeefe68b95db89d41e5704b37beaff
+doc: docs/agent-json.md:994-1018 sha256=e5c79f43e796c61f8dd836356daa58c057b41e4fc1a15534693386871ecb0f59
+doc: docs/agent-json.md:930-992 sha256=1c6c6944871c1a93d83af2b9fa53007e449643493f09390b01c6429136f68ce3
 doc: docs/configuration.md:220-220 sha256=e6dc43339c7ab96208524957553d2995e11fc3bd1349d4f7d3b7aa6647f33d5f
 doc: docs/lanes.md:1622-1660 sha256=c3d344ab7101f3cc4a9e8bb17b1380fc491582dbc0237aa859faa2e29822694c
 doc: docs/lanes.md:1796-1809 sha256=c80c08b87c893b48a67c8dc8b92f1d37f947e41bee1efafb8670fe670064689c
-doc: docs/ratchet.md:1563-1567 sha256=d595fbb2cd6d8f4d0597fa6fab845041af6c1da7ddb2aaf38e4f7884ca2bf974
+doc: docs/ratchet.md:1605-1609 sha256=d595fbb2cd6d8f4d0597fa6fab845041af6c1da7ddb2aaf38e4f7884ca2bf974
 doc: docs/agent-json.md:593-613 sha256=64d6cb9b71322533826e0516f0eb3a3646b001c9636575730dc41313cfd76acf
 doc: docs/lanes.md:1297-1454 sha256=7d28889683d759dc2dc72783fd1428ceb32951db241a9b8735352e65a8fa1c9e
 doc: docs/lanes.md:1456-1517 sha256=9562d770e19872b412caf2ed5a4dbf8760c219d517f71ae90efa2d54b7f5c8a0
-doc: docs/lanes.md:2054-2155 sha256=6b2e585c08bcc87c7abc8d6bd58a0038fa702579d1bac4837b7de1698f70b532
+doc: docs/lanes.md:2058-2159 sha256=6b2e585c08bcc87c7abc8d6bd58a0038fa702579d1bac4837b7de1698f70b532
 doc: README.md:1326-1333 sha256=393f9980d5d30fba8ab60f9a2945e02babf0c495c8cd2f474a0c3a20c0eab943
 doc: docs/portable-records.md:9-24 sha256=e4e06a93b5a1fd4569a93b1673493be0fcdd6e7eb3b04c0d0bc507b5dd3867c9
 """
@@ -125,9 +125,10 @@ def named_baseline(runs: list[Run], wanted: int) -> tuple[Run | None, str | None
 
 # README.md:1480 and 1483: a file a scope takes whose name is not UTF-8 exits 3,
 # before any lane runs and so before every other finding; a changed file no reader
-# could read is refused at 6 beside the gate violation.
+# could read is refused at 6 beside the gate violation. An untouched, unmarked
+# function that crossed its ceiling shares 7 with the ratchet regression, after it.
 EXIT_ORDER = ((3, "unreadable_name"), (6, "gate"), (6, "unread"), (7, "ratchet"),
-              (8, "failures"), (9, "diff_uncovered"))
+              (7, "crossing"), (8, "failures"), (9, "diff_uncovered"))
 
 
 def exit_code(findings: frozenset) -> int:
@@ -142,7 +143,8 @@ def exit_code(findings: frozenset) -> int:
 # override's grant, which fires no exit, comes last.
 FINDING_KIND = {"unreadable_name": "unreadable_name", "gate": "gate_violation",
                 "unread": "unread_file", "ratchet": "ratchet_regression",
-                "failures": "new_failure", "diff_uncovered": "diff_uncovered"}
+                "crossing": "crossing", "failures": "new_failure",
+                "diff_uncovered": "diff_uncovered"}
 
 
 def findings(present: frozenset, *, uncovered_listed: bool = False,

@@ -5,7 +5,7 @@ with it rounded to 4 places, and equal scores at 4 places list by path.
 """
 from crapkit.ratchet import RatchetEntry
 from crapkit.score import ScoredRow
-from crapkit.verify import (UncoveredViolation, _ratchet_regressions, dirty_failure_ids,
+from crapkit.verify import (UncoveredViolation, dirty_failure_ids,
                             evaluate, parse_baseline_tsv, unmarked_over_ceiling, with_diff_coverage)
 
 
@@ -41,9 +41,14 @@ def test_a_score_is_within_its_mark_only_at_or_under_it_at_4_places():
             for crap in (12.00004, 12.3, 11.9)] == [True, False, True]
 
 
+def regressions_of(fresh, marks):
+    return evaluate(fresh=fresh, changed_ranges={}, ratchet=marks, baseline_failures=set(),
+                    fresh_failures=set(), target=6).ratchet_regressions
+
+
 def test_a_mark_that_rose_reports_the_fresh_score_at_4_places():
-    [regression] = _ratchet_regressions([row("src/a.py", 12.300049)],
-                                        [RatchetEntry("src/a.py", "f( )", 12.0)], set())
+    [regression] = regressions_of([row("src/a.py", 12.300049)],
+                                  [RatchetEntry("src/a.py", "f( )", 12.0)])
 
     assert (regression.recorded, regression.fresh_crap) == (12.0, 12.3)
 
@@ -52,7 +57,7 @@ def test_marks_that_rose_list_the_largest_rise_first_at_4_places():
     """b rose 1.4 and a 1.2: rounded to whole numbers both rose 1, and a would lead."""
     marks = [RatchetEntry("src/a.py", "f( )", 10.0), RatchetEntry("src/b.py", "f( )", 10.0)]
 
-    regressions = _ratchet_regressions([row("src/a.py", 11.2), row("src/b.py", 11.4)], marks, set())
+    regressions = regressions_of([row("src/a.py", 11.2), row("src/b.py", 11.4)], marks)
 
     assert [r.path for r in regressions] == ["src/b.py", "src/a.py"]
 

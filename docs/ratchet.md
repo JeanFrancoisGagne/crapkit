@@ -1371,6 +1371,48 @@ The comparison is per ratchet key, so a file's second
 `__post_init__` is compared against `__post_init__#2`'s earlier score and not against its
 twin's ([Twins: one name, several functions](#twins-one-name-several-functions)).
 
+### A function that crosses its ceiling untouched
+
+A ratchet regression needs a mark, and the gate needs a touched line. A commit that only
+deletes tests reaches neither: the function it uncovers holds no mark and no diff span
+touches it. `verify` closes that gap with one more check over the baseline run's rows. A
+function that sat at or under its ceiling in the baseline, is over it now, carries no mark
+and has no changed line is a **crossing**, and verify fails it at exit 7, after any
+ratchet regression:
+
+```
+$ crapkit verify
+verify FAILED @ 3a45b8a9b6c vs baseline 8c780bb18da (1 changed files)
+  changed files: tests/test_core.py
+  CROSSED crap 4.0 -> 13.3 ccn 4 cov 17% pkg/core.py:3 band( x ) (untouched; lane 'py' runs 3 fewer tests)
+  findings: 1 committed / 0 dirty (uncommitted edits and untracked files)
+EXIT=7
+```
+
+The baseline row pairs with the function by its ratchet key, a twin's ordinal included, or
+by the key a signature edit carried it to, so a renamed parameter never reads as a function
+that left. The test clause names the lane covering the function's scope and how many fewer
+tests it ran than the baseline; it is left out when either run counted none. A function
+already over its ceiling at the baseline is standing debt: it gets the
+`warning: N function(s) over the ceiling carry no ratchet mark` line and no crossing.
+
+Restore the deleted tests first. When the drop is on purpose, `verify --override REASON`
+grants the crossing like a gate violation and marks the function at its fresh CRAP, and
+`ratchet seed` on a passing run signs the same debt. A ratchet regression beside the
+crossing refuses the override, as it always does.
+
+A score that bounces is not a crossing. When any earlier **trusted** run of the fresh commit
+or of the baseline's commit measured the function over its ceiling, the would-be crossing
+becomes one stderr line and fails nothing, by the rule
+[NO TIGHTEN](#damping-a-measurement-that-bounces) applies to marks:
+
+```
+  NO CROSSING  pkg/core.py  band( x ): crap 5.9 -> 6.1, but run 4 @ 8c780bb18da measured it over its ceiling; a score that bounces is not a crossing
+```
+
+A function that measured 5.9 on the baseline's commit and 6.1 on the next, with no earlier
+run of either over 6, still fails: two commits are two measurements of different code.
+
 ---
 
 ## Overrides and the audit trail

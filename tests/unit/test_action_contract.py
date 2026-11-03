@@ -2543,3 +2543,64 @@ def test_the_changed_files_step_logs_the_builders_line():
 
     assert line.strip() == ('python "$GITHUB_ACTION_PATH/tools/action/comment.py" '
                             '--changed-z "$changed" --changed-line')
+
+
+# --- crossings: the generic bullet builder ------------------------------------------------
+
+def _crossing_item(n: int = 0) -> dict:
+    return {"kind": "crossing", "fails": True, "exit_code": 7, "overridable": True, "dirty": False,
+            "rule": "ceiling crossings", "path": "pkg/core.py", "long_name": f"band{n}( x )",
+            "key_name": f"band{n}( x )", "start": 3 + n, "baseline_crap": 4.0, "crap": 13.2593,
+            "ccn": 4, "cov": 0.25, "tests_dropped": 3}
+
+
+def _crossing_verify(*items: dict) -> dict:
+    return {"ok": False, "run_id": 3, "baseline_run": 1, "changed_files": 1,
+            "changed_paths": ["tests/test_core.py"], "findings": list(items),
+            "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None}}
+
+
+def test_a_crossing_only_exit_7_reads_ceiling_crossings_with_one_generic_bullet():
+    lines = _builder().verdict_line(_crossing_verify(_crossing_item()), 7).splitlines()
+
+    assert lines[0] == "**verify failed, exit 7: ceiling crossings.**"
+    assert [line for line in lines if line.startswith("- ")] == [
+        "- ceiling crossings: `pkg/core.py` `band0( x )`: key_name `band0( x )`, start 3, "
+        "baseline_crap 4.0, crap 13.2593, ccn 4, cov 0.25, tests_dropped 3"]
+
+
+def test_a_ratchet_regression_beside_a_crossing_still_names_the_regression():
+    regression = {"kind": "ratchet_regression", "fails": True, "exit_code": 7, "overridable": False,
+                  "dirty": False, "rule": "ratchet regressions", "path": "lib/m.py",
+                  "long_name": "g( y )", "recorded": 4.0, "fresh_crap": 9.0, "carried_from": None}
+
+    line = _builder().verdict_line(_crossing_verify(regression, _crossing_item()), 7)
+
+    assert line.startswith("**verify failed, exit 7: ratchet regressions.**")
+    assert "- ceiling crossings: `pkg/core.py` `band0( x )`" in line
+
+
+def test_25_crossings_show_20_bullets_and_the_rest_counted():
+    lines = _builder().verdict_line(_crossing_verify(*map(_crossing_item, range(25))), 7).splitlines()
+    bullets = [line for line in lines if line.startswith("- ")]
+
+    assert len(bullets) == 21 and bullets[-1] == "- and 5 more ceiling crossings"
+    assert bullets[19].startswith("- ceiling crossings: `pkg/core.py` `band19( x )`")
+
+
+def test_a_generic_bullet_quotes_text_and_places_a_line_or_a_bare_file():
+    builder = _builder()
+    odd = {"kind": "later", "rule": "later | rule", "path": "a`b.py", "line": 9, "why": "x|y"}
+
+    assert builder._generic_bullet(odd) == r"- later \| rule: `a\u0060b.py:9`: why `x\|y`"
+    assert builder._generic_bullet({"kind": "later", "rule": "r", "path": "a.py"}) == "- r: `a.py`"
+
+
+def test_crossing_functions_sort_first_in_the_table():
+    worklist = {"active": [{"path": "pkg/core.py", "function": "other( )", "start": 1},
+                           {"path": "pkg/core.py", "function": "band0( x )", "start": 3}]}
+    named = _builder().named_by_findings(_crossing_verify(_crossing_item()))
+
+    picked = _builder().rows(worklist, ["pkg/core.py"], 2, named)
+
+    assert [row["function"] for row in picked] == ["band0( x )", "other( )"]

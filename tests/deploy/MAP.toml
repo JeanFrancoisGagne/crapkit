@@ -169,6 +169,9 @@ modules = ["tests/deploy/test_shallow_checkout_flow.py"]
 [packets.m5-comment-fixture-07]
 modules = ["tests/deploy/test_mission5_gap_cells.py"]
 
+[packets.m5-comment-fixture-03]
+modules = ["tests/deploy/test_peers3_crossing_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -644,6 +647,41 @@ lin-up-dirty-run-junie = { packet = "m5-comment-fixture-07", cadence = "nightly"
 lin-up-dirty-run-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-dirty-run-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-dirty-run-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+# m5-comment-fixture-03: the peers-3 gap row, one probe cell per pinned harness, fresh and upgrade
+lin-crossing-aider = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-amp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-claude-agent-sdk = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-claude-agent-sdk-py = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-claude-code = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-crossing-cline = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-codex = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-crossing-continue = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-copilot-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-crush = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-cursor-agent = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-crossing-gemini-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-goose = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-junie = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-opencode = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-vscode-test-electron = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-aider = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-amp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-claude-agent-sdk = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-claude-agent-sdk-py = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-claude-code = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-up-crossing-cline = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-codex = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-up-crossing-continue = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-copilot-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-crush = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-cursor-agent = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-up-crossing-gemini-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-goose = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-junie = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-opencode = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-vscode-test-electron = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a
@@ -1350,6 +1388,11 @@ cells = ["lin-uvtool-ts-quickstart"]
 page = "docs/ratchet.md"
 headings = ["Seeding", "How `verify` uses the ratchet", "Adoption checklist"]
 cells = ["lin-pip-start-py311", "lin-follow-hints"]
+
+[[doc]]
+page = "docs/ratchet.md"
+headings = ["A function that crosses its ceiling untouched"]
+cells = ["lin-crossing-claude-code", "lin-up-crossing-claude-code"]
 
 [[doc]]
 page = "docs/ratchet.md"
