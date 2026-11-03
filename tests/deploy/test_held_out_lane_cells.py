@@ -15,16 +15,24 @@ Fresh: the candidate installed as the README's 60-second start installs it.
 Upgrade: crapkit N-1 measures the repo with no role, so its store and config
 are 0.8.1's, the guide's pip row upgrades it to the candidate, and the role is
 added after the upgrade.
+
+The lanes-visible-05 row holds the agent readers to the same rule: after
+`coverage --lane hidden`, get_function_brief and get_function_history name no
+hidden lane, test id or line only hidden ran, check_config and list_runs
+answer what they answered without hidden, and plain `crapkit doctor` in the
+harness shell still lists hidden.
 """
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
 from kit import profiles, state, wheels
 from kit.cells import cell
+from kit.mcp_client import McpClient
 
 PACKET = "lanes-visible-04"
 ROW = "lanes-visible-04"
@@ -92,12 +100,12 @@ def _harness_cells(prefix: str, scenario: str) -> list:
         for key, spec in sorted(HARNESSES.items())]
 
 
-def _repo(box, config: str) -> Path:
-    """The fixture repo with `config`, committed."""
+def _repo(box, config: str, *, cov: str = MAKE_COV, source: str = SOURCE) -> Path:
+    """The fixture repo with `config`, its lane script `cov` and src/app.py, committed."""
     repo = box.root / "repo"
     (repo / "src").mkdir(parents=True)
     state.write(repo, {"crapkit.toml": config, ".gitignore": ".crapkit/\ncov-*.json\nruns.log\n",
-                       "src/app.py": SOURCE, "make_cov.py": MAKE_COV})
+                       "src/app.py": source, "make_cov.py": cov})
     if profiles.in_container():
         profiles.allow_container_lane(repo)
     box.run(["git", "init", "-q", "-b", "main"], cwd=repo, expect=0)
@@ -174,3 +182,121 @@ def test_held_out_lane_fresh(box, templates, key):
                        "names no held-out lane and coverage --lane hidden --json measures it"))
 def test_held_out_lane_upgrade(box, candidate, record_property, key):
     assert_hidden_runs_only_by_name(box, _upgraded(box, candidate, record_property, key))
+
+
+# --- lanes-visible-05: the agent readers show nothing of hidden ---------------------
+#
+# hidden runs every line of g and records test_secret against line 7; unit leaves
+# g's body dark and records test_open against line 5. So brief's dark lines for g
+# are unit's [6, 7, 8], and any read of hidden's artifact would empty them.
+
+READERS = "lanes-visible-05"
+READERS_SOURCE = "def f(x):\n    return x\n\n\ndef g(y):\n    if y:\n        return 1\n    return 2\n"
+READERS_COV = (
+    "import json, sys\n"
+    "lane = sys.argv[1]\n"
+    "open('runs.log', 'a', encoding='ascii').write(lane + '\\n')\n"
+    "dark = [] if lane == 'hidden' else [6, 7, 8]\n"
+    "ran = [n for n in (1, 2, 5, 6, 7, 8) if n not in dark]\n"
+    "def fn(start, lines):\n"
+    "    hit = [n for n in lines if n in ran]\n"
+    "    return {'start_line': start, 'executed_lines': hit,\n"
+    "            'missing_lines': [n for n in lines if n not in hit],\n"
+    "            'summary': {'covered_lines': len(hit), 'num_statements': len(lines),\n"
+    "                        'num_branches': 0, 'covered_branches': 0}}\n"
+    "test = ('7', 'test_secret') if lane == 'hidden' else ('5', 'test_open')\n"
+    "report = {'meta': {'branch_coverage': True}, 'files': {'src/app.py': {\n"
+    "    'executed_lines': ran, 'missing_lines': dark,\n"
+    "    'contexts': {test[0]: ['tests/test_' + lane + '.py::' + test[1] + '|run']},\n"
+    "    'functions': {'f': fn(1, [1, 2]), 'g': fn(5, [5, 6, 7, 8])}}}}\n"
+    "open('cov-' + lane + '.json', 'w', encoding='utf-8').write(json.dumps(report))\n"
+)
+UNIT_ONLY = CONFIG.split('\n[[lane]]\nname = "hidden"')[0] + "\n"
+
+
+def _readers_cells(prefix: str, scenario: str) -> list:
+    """One parameter per pinned harness, each a cell of the lanes-visible-05 row."""
+    return [pytest.param(key, id=key, marks=_marks(cell(
+        f"{prefix}-{key}", channel="pip venv", harness=key, scenario=scenario,
+        use_cases="brief, explain, doctor, runs, held-out lane", os="linux", image=spec["image"],
+        cadence="nightly", row=READERS, packet=READERS)))
+        for key, spec in sorted(HARNESSES.items())]
+
+
+def _operator_answers(box, repo: Path) -> dict[str, str]:
+    """check_config's and list_runs's answers over MCP stdio, as JSON text with
+    the store's byte size zeroed: a held-out run adds rows."""
+    with McpClient.in_box(box, ["crapkit", "mcp"], cwd=repo) as client:
+        client.initialize()
+        answers = {name: json.dumps(client.call(name, {}), sort_keys=True)
+                   for name in ("check_config", "list_runs")}
+    return {name: re.sub(r'size_bytes(\\*)": \d+', r'size_bytes\1": 0', text) for name, text in answers.items()}
+
+
+def _reader_answers(box, repo: Path) -> tuple[dict, dict]:
+    """get_function_brief and get_function_history on g, over MCP stdio."""
+    with McpClient.in_box(box, ["crapkit", "mcp"], cwd=repo) as client:
+        client.initialize()
+        brief = client.call("get_function_brief", {"path": "src/app.py", "name": "g"})
+        history = client.call("get_function_history",
+                              {"path": "src/app.py", "name": "g", "tests": True, "history": True})
+    return brief, history
+
+
+def assert_agents_read_nothing_of_hidden(box, repo: Path) -> None:
+    """Plain doctor in the harness shell lists hidden. After hidden measures g,
+    check_config and list_runs answer what they answered with hidden dropped,
+    and brief and history name no hidden lane, test id or line only it ran."""
+    doctor = box.script("crapkit doctor", shell="sh", cwd=repo)
+    box.script("crapkit coverage", shell="sh", cwd=repo, expect=0)
+    declared = (repo / "crapkit.toml").read_text(encoding="utf-8")
+    (repo / "crapkit.toml").write_text(UNIT_ONLY, encoding="utf-8")
+    without = _operator_answers(box, repo)
+    (repo / "crapkit.toml").write_text(declared, encoding="utf-8")
+    box.script("crapkit coverage --lane hidden --json", shell="sh", cwd=repo, expect=0)
+
+    operator = _operator_answers(box, repo)
+    brief, history = _reader_answers(box, repo)
+
+    assert "lane 'hidden'" in doctor.stdout, box.transcript.text()
+    assert operator == without, box.transcript.text()
+    shown = json.dumps([brief, history])
+    assert "hidden" not in shown and "test_secret" not in shown, shown
+    assert brief["structuredContent"]["uncovered_lines"] == [6, 7, 8], brief
+
+
+def _readers_fresh(box, templates, key) -> Path:
+    profiles.session_crapkit(box, templates)
+    repo = _repo(box, CONFIG + ROLE, cov=READERS_COV, source=READERS_SOURCE)
+    _in_the_harness_shell(box, key)
+    return repo
+
+
+def _readers_upgraded(box, candidate, record_property, key) -> Path:
+    """N-1 measures the repo with unit alone, the guide's pip row upgrades it,
+    then hidden is declared held out and the harness's shell set up."""
+    n1 = wheels.n_minus_1()
+    record_property("n_minus_1", n1)
+    state.pip_venv(box, "3.12")
+    state.pip_install(box, f"crapkit=={n1}")
+    repo = _repo(box, UNIT_ONLY, cov=READERS_COV, source=READERS_SOURCE)
+    box.run(["crapkit", "coverage"], cwd=repo, expect=0)
+    state.upgrade_to(box, repo, candidate, state.upgrade_line(PIP))
+    (repo / "crapkit.toml").write_text(CONFIG + ROLE, encoding="utf-8")
+    profiles.commit(box, repo, "declare the held-out lane")
+    _in_the_harness_shell(box, key)
+    return repo
+
+
+@pytest.mark.parametrize("key", _readers_cells(
+    "lin-held-out-readers", "fresh: README pip start; brief and history name nothing of the held-out lane, "
+                            "check_config and list_runs answer as without it, plain doctor lists it"))
+def test_held_out_lane_readers_fresh(box, templates, key):
+    assert_agents_read_nothing_of_hidden(box, _readers_fresh(box, templates, key))
+
+
+@pytest.mark.parametrize("key", _readers_cells(
+    "lin-up-held-out-readers", "upgrade from N-1 by the guide's pip row, then a held-out lane declared: brief "
+                               "and history name nothing of it, check_config and list_runs answer as without it"))
+def test_held_out_lane_readers_upgrade(box, candidate, record_property, key):
+    assert_agents_read_nothing_of_hidden(box, _readers_upgraded(box, candidate, record_property, key))

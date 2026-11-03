@@ -169,6 +169,9 @@ modules = ["tests/deploy/test_shallow_checkout_flow.py"]
 [packets.lanes-visible-04]
 modules = ["tests/deploy/test_held_out_lane_cells.py"]
 
+[packets.lanes-visible-05]
+modules = ["tests/deploy/test_held_out_lane_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -637,6 +640,41 @@ lin-up-held-out-junie = { packet = "lanes-visible-04", cadence = "nightly", os =
 lin-up-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-opencode = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-vscode-test-electron = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+# lanes-visible-05: brief and history name nothing of a held-out lane, check_config and list_runs answer as without it, one per pinned harness, fresh and upgrade
+lin-held-out-readers-aider = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-amp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-claude-agent-sdk = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-claude-agent-sdk-py = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-claude-code = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
+lin-held-out-readers-cline = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-codex = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
+lin-held-out-readers-continue = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-copilot-cli = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-crush = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-cursor-agent = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
+lin-held-out-readers-gemini-cli = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-goose = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-junie = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-omp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-opencode = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-vscode-test-electron = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-aider = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-amp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-claude-agent-sdk = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-claude-agent-sdk-py = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-claude-code = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
+lin-up-held-out-readers-cline = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-codex = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
+lin-up-held-out-readers-continue = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-copilot-cli = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-crush = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-cursor-agent = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
+lin-up-held-out-readers-gemini-cli = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-goose = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-junie = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-omp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-opencode = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-vscode-test-electron = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a

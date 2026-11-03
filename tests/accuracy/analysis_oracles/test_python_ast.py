@@ -149,7 +149,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
 # 090/lanes-visible reached 3,750 with lanes-visible-02, -03 and -07, and
 # the sync met at 4,028.
-SRC_DEFS = 4031
+SRC_DEFS = 4032
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

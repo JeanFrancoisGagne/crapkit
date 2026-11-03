@@ -121,11 +121,11 @@ TOOLS: tuple[dict, ...] = (
     {
         "name": "list_runs",
         "title": "Scored run history",
-        "argv": ("runs",),
+        "argv": ("runs", "--visible-only"),
         "json_flag": True,
         "positional": (),
         "flags": {},
-        "description": ("Lists every run in the store, oldest first by id. Use it to see which "
+        "description": ("Lists the runs agents read, oldest first by id. Use it to see which "
         "commit the other tools answer from, get_trend for totals and "
         "get_function_history for one function. Marking the baseline run costs one git "
         "ancestry check per trusted run's commit, newest first, down to it: one when it is "
@@ -213,11 +213,12 @@ TOOLS: tuple[dict, ...] = (
     {
         "name": "check_config",
         "title": "Config and repo health check",
-        "argv": ("doctor",),
+        "argv": ("doctor", "--visible-only"),
         "json_flag": True,
         "positional": (),
         "flags": {},
-        "description": ("Checks that crapkit.toml agrees with the repo: typo keys, empty scopes, "
+        "description": ("Checks that crapkit.toml agrees with the repo and that the lanes agents "
+        "read can run: typo keys, empty scopes, "
         "missing lane cwds, runners that fail to start. Run it first when any tool "
         "answers strangely or the ranking misses a file, and list_runs when only the "
         "history is in question. It needs no run, probes each runner once per lane "

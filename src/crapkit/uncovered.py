@@ -181,9 +181,10 @@ class DeadLineFold:
 
 
 def _lane_artifacts(root: Path, cfg) -> list[tuple]:
-    """(lane, artifact, key) for every lane whose artifact is on disk."""
+    """(lane, artifact, key) for every visible lane whose artifact is on disk.
+    A held-out lane's artifact is never read: agents never see its lines."""
     found = []
-    for lane in cfg.lanes:
+    for lane in cfg.visible_lanes:
         artifact = root / lane.artifact
         if artifact.is_file():
             found.append((lane, artifact, _artifact_key(artifact)))
@@ -220,7 +221,7 @@ def _artifact_state(root: Path, lane, fresh: Freshness) -> str:
 
 
 def lane_views(root: Path, cfg, git=None) -> list[dict]:
-    """{name, note, blackout} for every declared lane: why its line numbers are
+    """{name, note, blackout} for every visible lane: why its line numbers are
     unusable ("" when its artifact still describes the tree), and whether that
     withholds every file's lines or only the files the note names.
 
@@ -228,14 +229,14 @@ def lane_views(root: Path, cfg, git=None) -> list[dict]:
     moved. Any other stale lane still withholds every file, because nothing
     says which of its lines survived. The report's banner reads this list.
     """
-    with Freshness(root, cfg.lanes, cfg.scope_paths, git=git) as fresh:
+    with Freshness(root, cfg.visible_lanes, cfg.scope_paths, git=git) as fresh:
         return [{"name": lane.name, "note": _artifact_state(root, lane, fresh),
                  "blackout": fresh.blackout(lane)}
-                for lane in cfg.lanes]
+                for lane in cfg.visible_lanes]
 
 
 def lane_states(root: Path, cfg, git=None) -> list[tuple[str, str]]:
-    """(lane name, why its line numbers are unusable) for every declared lane,
+    """(lane name, why its line numbers are unusable) for every visible lane,
     "" for a lane whose artifact still describes the tree."""
     return [(view["name"], view["note"]) for view in lane_views(root, cfg, git)]
 
@@ -243,7 +244,7 @@ def lane_states(root: Path, cfg, git=None) -> list[tuple[str, str]]:
 def _blackout(root: Path, cfg, fresh: Freshness) -> str:
     """The note that withholds every file: from the stale lanes whose stamps
     do not answer per file."""
-    notes = [_artifact_state(root, lane, fresh) for lane in cfg.lanes if fresh.blackout(lane)]
+    notes = [_artifact_state(root, lane, fresh) for lane in cfg.visible_lanes if fresh.blackout(lane)]
     return "; ".join(note for note in notes if note)
 
 
@@ -256,9 +257,9 @@ def load_uncovered(root: Path, cfg, git=None) -> MissingLines:
     """
     from .errors import ToolError
 
-    if not cfg.lanes:
+    if not cfg.visible_lanes:
         return MissingLines({}, "no [[lane]] declared, so no artifact can say which lines are dark")
-    with Freshness(root, cfg.lanes, cfg.scope_paths, git=git) as fresh:
+    with Freshness(root, cfg.visible_lanes, cfg.scope_paths, git=git) as fresh:
         note = _blackout(root, cfg, fresh)
     if note:
         return MissingLines({}, note)

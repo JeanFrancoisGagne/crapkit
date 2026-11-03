@@ -255,7 +255,7 @@ def test_a_failing_doctor_report_is_cut_to_the_budget_and_stays_an_error(monkeyp
     answer = json.loads(result["content"][0]["text"])
     assert _assert_cut_to_prefixes(answer, report) == {
         "problems": {"kept": len(answer["problems"]), "of": 80}}
-    assert answer["truncated"]["full"].startswith('crapkit doctor "--repo=')
+    assert answer["truncated"]["full"].startswith('crapkit doctor --visible-only "--repo=')
 
 
 # --- fields below the top level ----------------------------------------------------

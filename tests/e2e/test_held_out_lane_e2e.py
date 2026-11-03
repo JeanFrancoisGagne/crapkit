@@ -10,10 +10,16 @@ The accuracy checks hold the role to measuring nothing differently: the rows of
 `--lane hidden` match those of the same run without the role, each row's cov
 matches the coverage reader's own read of hidden's artifact, and a bare run
 scores the same with or without hidden declared.
+
+The agent readers show nothing of hidden: brief's dark lines and verify's
+diff_uncovered match a fixture with no hidden lane and unit's own dark lines,
+explain lists none of hidden's test ids or runs, and check_config and
+list_runs answer what they answer without hidden. Plain doctor lists it.
 """
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -28,7 +34,8 @@ SOURCE = ("def f(x):\n    if x:\n        return 1\n    return 2\n\n\n"
 
 # Each lane's measurement of src/app.py, as coverage.py's JSON report gives it:
 # unit runs f whole and never g, hidden runs half of f and all of g. Only hidden
-# fails a test; spare measures what hidden does and passes.
+# fails a test; spare measures what hidden does and passes. hidden records its
+# test_secret against line 8 of g, each other lane its test_open against line 2.
 MEASURED = {
     "unit": {"f": ([1, 2, 3, 4], [], 2), "g": ([], [7, 8, 9, 10], 0)},
     "hidden": {"f": ([1, 2, 4], [3], 1), "g": ([7, 8, 9, 10], [], 2)},
@@ -44,7 +51,12 @@ functions = {name: {"start_line": hit[0][0] if hit[0] else hit[1][0], "executed_
                     "summary": {"covered_lines": len(hit[0]), "num_statements": len(hit[0]) + len(hit[1]),
                                 "num_branches": 2, "covered_branches": hit[2]}}
              for name, hit in measured.items()}
-report = {"meta": {"branch_coverage": True}, "files": {"src/app.py": {"functions": functions}}}
+contexts = ({"8": ["tests/test_%s.py::test_secret|run" % lane]} if lane == "hidden"
+            else {"2": ["tests/test_%s.py::test_open|run" % lane]})
+lines = {key: sorted({n for hit in measured.values() for n in hit[at]})
+         for at, key in ((0, "executed_lines"), (1, "missing_lines"))}
+report = {"meta": {"branch_coverage": True},
+          "files": {"src/app.py": {"functions": functions, "contexts": contexts, **lines}}}
 open(f"cov-{lane}.json", "w", encoding="utf-8").write(json.dumps(report))
 failed = '<failure message="hidden check"/>' if lane == "hidden" else ""
 open(f"junit-{lane}.xml", "w", encoding="utf-8").write(
@@ -263,3 +275,142 @@ def test_a_bare_run_scores_the_same_with_or_without_hidden_declared(repo):
     assert with_hidden == without
     assert (summary_with["crap_load"], summary_with["grade"]) == (summary_without["crap_load"],
                                                                   summary_without["grade"])
+
+
+# --- agent readers see nothing of the held-out lane --------------------------------
+
+def cli_json(repo: Path, *args: str) -> dict:
+    res = run_cli(repo, *args, "--json")
+    assert res.returncode == 0, (res.stdout, res.stderr)
+    return json.loads(res.stdout)
+
+
+def _drop_hidden(repo: Path) -> str:
+    """crapkit.toml without hidden, uncommitted; the text with it comes back."""
+    text = (repo / "crapkit.toml").read_text(encoding="utf-8")
+    (repo / "crapkit.toml").write_text(text.replace(lane("hidden", role=True), ""), encoding="utf-8")
+    return text
+
+
+def _mcp(repo: Path, name: str) -> str:
+    """What an MCP client gets from `name`, called in process through mcp_server,
+    as JSON text with the store's byte size zeroed (a held-out run adds rows)."""
+    from crapkit import mcp_server
+
+    answer = json.dumps(mcp_server._call_tool(repo, name, {}), sort_keys=True)
+    return re.sub(r'size_bytes(\\*)": \d+', r'size_bytes\1": 0', answer)
+
+
+def test_the_harness_authors_path_lints_and_measures_hidden_and_no_agent_reader_shows_it(repo):
+    doctor = run_cli(repo, "doctor")
+    held = coverage(repo, "--lane", "hidden")
+    coverage(repo)
+
+    brief = run_cli(repo, "brief", "src/app.py", "g", "--json")
+    explain = run_cli(repo, "explain", "src/app.py", "g", "--tests", "--history", "--json")
+    check = _mcp(repo, "check_config")
+
+    assert "lane 'hidden'" in doctor.stdout, doctor.stdout
+    assert held["kind"] == "held_out" and list(held["lanes"]) == ["hidden"]
+    assert brief.returncode == explain.returncode == 0, (brief.stderr, explain.stderr)
+    shown = brief.stdout + brief.stderr + explain.stdout + explain.stderr + check
+    assert "hidden" not in shown and "test_secret" not in shown
+
+
+def test_explain_lists_no_test_id_and_no_run_of_the_held_out_lane(repo):
+    coverage(repo)
+    held = coverage(repo, "--lane", "hidden")
+
+    explained = cli_json(repo, "explain", "src/app.py", "g", "--tests", "--history")
+
+    assert "test_secret" not in json.dumps(explained)
+    run_ids = {item["run_id"] for entry in explained["functions"] for item in entry["history"]}
+    assert run_ids and held["run_id"] not in run_ids
+
+
+def test_check_config_and_list_runs_answer_what_they_answer_without_hidden(repo):
+    coverage(repo)
+    text = _drop_hidden(repo)
+    without = _mcp(repo, "check_config"), _mcp(repo, "list_runs")
+    (repo / "crapkit.toml").write_text(text, encoding="utf-8")
+    coverage(repo, "--lane", "hidden")
+
+    with_hidden = _mcp(repo, "check_config"), _mcp(repo, "list_runs")
+
+    assert with_hidden == without
+    assert [run["kind"] for run in json.loads(with_hidden[1])["structuredContent"]["runs"]] == ["coverage"]
+
+
+def test_check_config_names_no_typo_key_only_the_held_out_lane_carries(repo):
+    text = _drop_hidden(repo)
+    without = _mcp(repo, "check_config")
+    hidden = lane("hidden", role=True)
+    write_config(repo, text.replace(hidden, hidden + 'comand_typo = "x"\n'), "typo in hidden")
+
+    doctor, check = run_cli(repo, "doctor"), _mcp(repo, "check_config")
+
+    assert doctor.returncode == 1 and "FAIL unknown key lane 'hidden'.comand_typo" in doctor.stdout
+    assert check == without
+
+
+# --- accuracy: the dark lines agents read --------------------------------------------
+
+def _dark(repo: Path, name: str) -> list[int]:
+    return cli_json(repo, "brief", "src/app.py", name)["uncovered_lines"]
+
+
+def _reader_dark(repo: Path) -> dict[str, list[int]]:
+    """unit's dark lines per function, from the coverage reader alone."""
+    from crapkit.coverage_py import missing
+
+    unit = next(lane for lane in load_config_text(HELD).lanes if lane.name == "unit")
+    dark = missing(unit, repo, repo / "cov-unit.json")["src/app.py"]
+    return {"f": sorted(n for n in dark if n <= 4), "g": sorted(n for n in dark if 7 <= n <= 10)}
+
+
+def test_brief_uncovered_lines_equal_the_no_hidden_fixture_and_unit_s_own_dark_lines(repo):
+    coverage(repo)
+    coverage(repo, "--lane", "hidden")
+    with_hidden = {name: _dark(repo, name) for name in ("f", "g")}
+    write_config(repo, SCOPE + lane("unit"), "drop hidden")
+    coverage(repo)
+
+    without = {name: _dark(repo, name) for name in ("f", "g")}
+
+    assert with_hidden == without == _reader_dark(repo)
+    assert with_hidden["g"] == [7, 8, 9, 10]
+
+
+def _uncovered_findings(repo: Path) -> tuple[list, int]:
+    res = run_cli(repo, "verify", "--json")
+    payload = json.loads(res.stdout)
+    found = [f for f in payload["findings"] if f["kind"] == "diff_uncovered"]
+    return found, payload["counts"]["diff_uncovered_count"]
+
+
+def _edit_g(repo: Path) -> None:
+    source = (repo / "src" / "app.py").read_text(encoding="utf-8")
+    (repo / "src" / "app.py").write_text(source.replace("return 3", "return 33"), encoding="utf-8")
+    git_commit_all(repo, "edit g")
+
+
+def test_verify_lists_an_edited_line_only_hidden_covers_as_the_no_hidden_fixture_does(repo, tmp_path):
+    coverage(repo)
+    coverage(repo, "--lane", "hidden")
+    _edit_g(repo)
+    with_hidden = _uncovered_findings(repo)
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    root = git_init_repo(plain)
+    for rel in ("src/app.py", "extra/side.py", "make_cov.py", "measured.json", ".gitignore"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text((repo / rel).read_text(encoding="utf-8").replace("return 33", "return 3"),
+                                encoding="utf-8")
+    write_config(root, SCOPE + lane("unit"), "init")
+    coverage(root)
+    _edit_g(root)
+    without = _uncovered_findings(root)
+
+    assert with_hidden == without
+    assert with_hidden[1] >= 1 and "9" in json.dumps(with_hidden[0])

@@ -235,8 +235,8 @@ def test_the_dark_line_fold_reads_each_lane_through_its_adapter(tmp_path, monkey
                                                                _r(lane, root, path))[1])
     (tmp_path / "ist.json").write_text(json.dumps(_istanbul("src/a.ts")), encoding="utf-8")
     (tmp_path / "py.json").write_text(json.dumps(_coveragepy("src/b.py")), encoding="utf-8")
-    cfg = SimpleNamespace(lanes=[_lane("istanbul", artifact="ist.json"),
-                                 _lane("coveragepy", artifact="py.json")])
+    cfg = SimpleNamespace(visible_lanes=[_lane("istanbul", artifact="ist.json"),
+                                         _lane("coveragepy", artifact="py.json")])
 
     missing = uncovered.missing_by_path(tmp_path, cfg)
 
@@ -257,7 +257,7 @@ def test_explain_asks_every_lane_for_contexts_and_istanbul_answers_none(tmp_path
     lanes = [_lane("istanbul", artifact="ist.json")._replace(name="js"),
              _lane("coveragepy", artifact="py.json")._replace(name="py")]
 
-    by_line = reports._contexts_for_path(tmp_path, SimpleNamespace(lanes=lanes), "src/b.py")
+    by_line = reports._contexts_for_path(tmp_path, SimpleNamespace(visible_lanes=lanes), "src/b.py")
 
     assert asked == ["py"]
     assert by_line == {2: {"t.py::test_a"}}

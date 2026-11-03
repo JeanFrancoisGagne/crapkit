@@ -345,7 +345,7 @@ def test_missing_by_path_streams_every_lane_artifact(tmp_path, monkeypatch):
 
     (tmp_path / "ist.json").write_text(json.dumps(COMPOSITE), encoding="utf-8")
     (tmp_path / "py.json").write_text(json.dumps(REPORT), encoding="utf-8")
-    cfg = SimpleNamespace(lanes=[_lane("istanbul", "ist.json"), _lane("coveragepy", "py.json")])
+    cfg = SimpleNamespace(visible_lanes=[_lane("istanbul", "ist.json"), _lane("coveragepy", "py.json")])
 
     missing = uncovered.missing_by_path(tmp_path, cfg)
 
@@ -373,8 +373,8 @@ def _dead_artifact(tmp_path, rel: str, dead: tuple, alive: tuple = ()) -> Path:
 
 def _istanbul_cfg(*names_and_artifacts):
     from types import SimpleNamespace
-    return SimpleNamespace(lanes=[_lane("istanbul", artifact, name=name)
-                                  for name, artifact in names_and_artifacts])
+    return SimpleNamespace(visible_lanes=[_lane("istanbul", artifact, name=name)
+                                          for name, artifact in names_and_artifacts])
 
 
 def _spy_on_the_missing_reader(monkeypatch) -> list:
