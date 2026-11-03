@@ -149,7 +149,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
 # The flip refusal's note (metric-stamp-07) added 1.
 # gitio's bounded path-list reads (protocol-2-step-22) added 3.
-SRC_DEFS = 4021
+# The read-only store open (protocol-2-step-02) added 6.
+SRC_DEFS = 4027
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

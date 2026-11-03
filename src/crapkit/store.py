@@ -20,11 +20,13 @@ from __future__ import annotations
 from itertools import groupby
 import json
 from operator import itemgetter
+import os
 import sqlite3
 import sys
 import zlib
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
+from urllib.parse import quote_from_bytes
 
 from .keys import (claim_holds, claim_in_run, claim_key, expression_group, expression_language,
                    expression_reader_current, key_names, position,
@@ -646,14 +648,91 @@ class _StoredTwins:
             (self._run_id,))]
 
 
+# How long a read-only open waits for another crapkit's write lock. A writer
+# shuts readers out only while it commits, so a short wait reads past most
+# commits, and a hook that reads the store never spends its budget on a lock.
+# On Windows each of SQLite's lock retries sleeps in whole timer ticks, so a
+# wait there costs several times its length: this one still ends within 1 s.
+_READ_ONLY_WAIT = 0.1
+
+_NEEDS_MIGRATION = "an older crapkit wrote it, and the next `crapkit coverage` upgrades it"
+
+
+class StoreUnavailable(Exception):
+    """`SnapshotStore.read_only` could not read the store at `path`.
+
+    `reason` is "missing" (no file there), "needs-migration" (a shape only a
+    read-write open sets up) or "unreadable" (locked past the wait, corrupt,
+    or not a database). The message is one sentence that names the path, for
+    the caller to print. It is no CrapkitError: it refuses no command, and
+    each caller decides what a store it cannot read means for its answer.
+    """
+
+    def __init__(self, reason: Literal["missing", "needs-migration", "unreadable"],
+                 path: Path, why: str):
+        super().__init__(f"crapkit cannot read the store at {path}: {why}.")
+        self.reason = reason
+
+
+def _read_only_connection(path: Path) -> sqlite3.Connection:
+    """A connection that can only read `path`; mode=ro never creates the file
+    or a journal.
+
+    The URI quotes every byte but `/` and `:`, so a space, `#`, `?`, `%` or a
+    non-ASCII letter names the file it spells. Its authority stays empty, as
+    SQLite requires: file:///tmp/..., file:///C:/... and file:////host/share/...
+    (Path.as_uri writes a UNC share as an authority, which SQLite refuses).
+    """
+    if not path.exists():
+        raise StoreUnavailable("missing", path, "no file is there")
+    spelled = quote_from_bytes(os.fsencode(path.absolute().as_posix().removeprefix("/")), safe="/:")
+    try:
+        return sqlite3.connect(f"file:///{spelled}?mode=ro", uri=True, timeout=_READ_ONLY_WAIT)
+    except sqlite3.Error as error:
+        raise StoreUnavailable("unreadable", path, str(error)) from error
+
+
 class SnapshotStore:
     def __init__(self, path: Path | str):
-        self._path = Path(path)
-        self._identities: dict[tuple[str, str, str], int] = {}
-        self._conn = sqlite3.connect(str(path))
+        self._attach(path, sqlite3.connect(str(path)))
         if not self._current():
             self._prepare()
+        self._load_codes()
+
+    @classmethod
+    def read_only(cls, path: Path | str) -> SnapshotStore:
+        """Open the store at `path` to read it, and for nothing else.
+
+        It never creates, seeds or migrates a store, and gives up on another
+        crapkit's write lock in under 1 s on every OS. Every read answers as on a
+        read-write open; a write raises sqlite3.OperationalError. A store it
+        cannot read as it stands raises StoreUnavailable, which says why.
+        """
+        store = cls.__new__(cls)  # __init__ would set the store up
+        store._attach(path, _read_only_connection(Path(path)))
+        try:
+            store._load_as_stored()
+        except StoreUnavailable:
+            store.close()
+            raise
+        return store
+
+    def _attach(self, path: Path | str, conn: sqlite3.Connection) -> None:
+        self._path = Path(path)
+        self._identities: dict[tuple[str, str, str], int] = {}
+        self._conn = conn
+
+    def _load_codes(self) -> None:
         self._codes = {table: _read_codes(self._conn, table) for table in _CODE_SEEDS}
+
+    def _load_as_stored(self) -> None:
+        """Load the codes of a store this crapkit reads as it stands, or say why it cannot."""
+        try:
+            if not self._current():
+                raise StoreUnavailable("needs-migration", self._path, _NEEDS_MIGRATION)
+            self._load_codes()
+        except sqlite3.DatabaseError as error:
+            raise StoreUnavailable("unreadable", self._path, str(error)) from error
 
     def close(self) -> None:
         """Release the database, so `contextlib.closing(store)` scopes one read."""
