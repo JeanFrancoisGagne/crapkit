@@ -12,16 +12,15 @@ bare name, the second answers to `name#2`, the third to `name#3`. Bare-is-first
 is what makes it free to adopt — every mark recorded before it already reads as
 twin #1, so no committed TSV needs rewriting.
 """
-import argparse
 import json
 from pathlib import Path
 
 import pytest
 
 from crapkit.analyze import analyze_source
+from crapkit.cli import main
 from crapkit.cli.queue import _BriefLoader, _pick_function
 from crapkit.cli.scoring import _gate_breaches, _gate_changes
-from crapkit.cli.reports import cmd_explain
 from crapkit.config import load_config_text
 from crapkit.errors import CrapkitError
 from crapkit.gate import judge
@@ -338,9 +337,7 @@ def marked_repo(tmp_path):
 
 
 def _explain_mark(repo, capsys, name: str) -> float:
-    args = argparse.Namespace(repo=str(repo), path="src/iso_cost.py", name=name,
-                              history=False, tests=False, json=True)
-    assert cmd_explain(args) == 0
+    assert main(["explain", "src/iso_cost.py", name, "--repo", str(repo), "--json"]) == 0
     (payload,) = json.loads(capsys.readouterr().out)["functions"]
     return payload["ratchet_mark"]
 

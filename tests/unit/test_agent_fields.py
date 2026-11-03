@@ -208,7 +208,7 @@ def _doctor_payloads(repo: Path, capsys) -> list[dict]:
 
 def _mutate_payload(capsys) -> dict:
     """mutate --json as it prints one mutant no test judged and one that survived."""
-    from crapkit.cli._shared import _print_json
+    from crapkit.cli._shared import _print_json, flush_json
     from crapkit.cli.analyses import _mutation_payload
     from crapkit.mutate import Mutant
     from crapkit.mutate_pool import MutantVerdict
@@ -217,6 +217,7 @@ def _mutate_payload(capsys) -> dict:
               Mutant(path="a.py", line=2, op="== -> !=", original="y == 1", mutated="y != 1")]
     _print_json(_mutation_payload(judged, [MutantVerdict.NO_VERDICT, MutantVerdict.SURVIVED],
                                   ["docs/notes.md"]))
+    flush_json(0, False)
     return json.loads(capsys.readouterr().out)
 
 
@@ -270,7 +271,7 @@ def _every_kind_payload(capsys) -> dict:
     """verify --json's verdict part holding one finding of every kind, past a
     diff-coverage ceiling, so each kind's findings item and the ceiling's
     integer print: a run over one repo reaches a few kinds at a time."""
-    from crapkit.cli._shared import _print_json
+    from crapkit.cli._shared import _print_json, flush_json
     from crapkit.cli.verifying import _verify_result
     from crapkit.gate import Unread, UnreadableName
     from crapkit.verify import GateViolation, RatchetRegression, Verdict, settle_verdict, with_diff_coverage
@@ -285,6 +286,7 @@ def _every_kind_payload(capsys) -> dict:
     verdict = with_diff_coverage(verdict, lines, 0, {"src/app.ts"})
     _print_json(_verify_result(verdict, 7, {"id": 1, "commit": "a" * 40}, "a" * 40, {"src/app.ts": [(21, 30)]},
                                lines, 0, 0, {"src/app.ts"}))
+    flush_json(0, False)
     return json.loads(capsys.readouterr().out)
 
 
