@@ -19,7 +19,7 @@ from typing import NamedTuple
 
 from .diffparse import changed_ranges, rendered_ranges, text_line_ranges, utf16_line_spans
 from .errors import GitError, ToolError
-from .gitpaths import nul_paths, readable, split_record
+from .gitpaths import StatusRecord, nul_paths, porcelain_records, readable, split_record
 from .programs import require
 from .repotext import escaped, lenient, lenient_lines, utf16_marked
 
@@ -452,6 +452,22 @@ def status_records(out: str, prefix: str) -> list[tuple[str, str]]:
     under that prefix."""
     cut = 3 + len(prefix.removesuffix("\n"))
     return [(record[:2], record[cut:]) for record in out.split("\0") if record]
+
+
+def status_entries(root: Path) -> list[StatusRecord]:
+    """Each changed or untracked file in the checkout around `root`: its two
+    status letters and its path from the worktree top, whatever directory
+    `root` is. -uall names each file of a new directory, and a rename or copy
+    is one record naming the new path (gitpaths.porcelain_records). A failed
+    read raises GitError rather than answering an empty list."""
+    return porcelain_records(_git_bytes(root, "--no-optional-locks", "status", "--porcelain", "-z", "-uall"))
+
+
+def is_tracked(root: Path, path: str) -> bool:
+    """Whether the index lists `path`, one literal name relative to `root`:
+    `src/[ab]/mod.py` never matches a tracked `src/a/mod.py`. A failed read
+    raises GitError rather than answering False."""
+    return bool(_git_bytes(root, "--literal-pathspecs", "ls-files", "-z", "--", path))
 
 
 def _status(root: Path, paths: tuple[str, ...] = ()) -> list[tuple[str, str]]:
@@ -1651,6 +1667,44 @@ def head_from_refs(root: Path) -> str | None:
     if not head.startswith("ref: "):
         return _sha_or_none(head)  # detached: HEAD holds the object name itself
     return _ref_sha(gitdir, head[len("ref: "):].strip())
+
+
+def head_resolves(root: Path) -> bool:
+    """Whether HEAD names a commit. The refs answer when they can: a commit name
+    (head_from_refs) or a branch with no commit yet (_unborn_branch). Otherwise
+    `rev-parse --verify --quiet HEAD` does, and any exit but 0 is no commit:
+    before the first commit, or where git opens no repository."""
+    if head_from_refs(root):
+        return True
+    if _unborn_branch(root):
+        return False
+    return _spawn(root, ("rev-parse", "--verify", "--quiet", "HEAD"), binary=True).returncode == 0
+
+
+def _unborn_branch(root: Path) -> bool:
+    """Whether HEAD names a branch no loose ref file and no packed-refs line
+    holds. Only a repository that keeps its refs in files can prove it: a
+    reftable one keeps them elsewhere, and a ref file that is there but holds
+    no commit name proves nothing either, nor does a packed-refs it cannot read."""
+    gitdir = _git_dir(root)
+    head = _file_text(gitdir / "HEAD") if gitdir else ""
+    if not head.startswith("ref: "):
+        return False
+    ref, shared = head[len("ref: "):].strip(), _common_dir(gitdir)
+    held = (gitdir / ref, shared / ref, shared / "reftable")
+    return not any(path.exists() for path in held) and not _packed_may_hold(shared / "packed-refs", ref)
+
+
+def _packed_may_hold(path: Path, ref: str) -> bool:
+    """Whether packed-refs may hold `ref`: its bytes name it, or the file is
+    there and cannot be read. Bytes, because one tag name that is not UTF-8
+    makes the whole file fail to decode while the branch's line is still in it."""
+    try:
+        return ref.encode() in path.read_bytes()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 def head_commit(root: Path) -> str:

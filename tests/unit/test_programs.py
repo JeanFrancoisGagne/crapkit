@@ -262,10 +262,9 @@ SITES = {
     "gitio._Started": lambda r: gitio._Started(r.root, ("rev-parse", "HEAD"), stdin=False).result()
     .decode().strip() == r.head,
     "gitio._worktree_git": lambda r: _owned_rev_parse(r.root) == r.head,
-    "claude_hook._repo_top": lambda r: os.path.samefile(claude_hook._repo_top(r.root), r.root),
-    "claude_hook._porcelain": lambda r: f"?? {r.planted}" in claude_hook._porcelain(r.root).split("\0"),
-    "claude_hook._head_resolves": lambda r: claude_hook._head_resolves(r.root),
-    "claude_hook._listed": lambda r: claude_hook._listed(r.root, "a.py") == [],
+    "claude_hook._worktree_top": lambda r: os.path.samefile(claude_hook._worktree_top(r.root), r.root),
+    "claude_hook._status_entries": lambda r: ("??", r.planted) in claude_hook._status_entries(r.root),
+    "claude_hook._empty_diff": lambda r: claude_hook._empty_diff(r.root, "a.py") == [],
 }
 
 

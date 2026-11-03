@@ -151,7 +151,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # gitio's bounded path-list reads (protocol-2-step-22) added 3.
 # The read-only store open (protocol-2-step-02) added 6. doctor's lizard
 # requirement read (protocol-2-step-23) added 2.
-SRC_DEFS = 4029
+# gitio answering claude-hook's git questions (protocol-2-step-01) added 4.
+SRC_DEFS = 4033
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

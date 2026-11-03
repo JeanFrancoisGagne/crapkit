@@ -15,13 +15,14 @@ from pathlib import Path
 
 import pytest
 
+from crapkit import gitio
 from crapkit.cli.parser import build_parser
 from crapkit.cli import main
 from crapkit.cli import claude_hook
 from crapkit.cli.claude_hook import (_advise, _advisory_lines, _command_event,
                                      _edited_files, _edited_path, _fresh, _fresh_python,
                                      _judgeable, _marks_for, _measured, _repo_root,
-                                     _sequencing, _status_records, cmd_claude_hook)
+                                     _sequencing, cmd_claude_hook)
 from crapkit.merge import FunctionRecord
 import claude_hook_repo as repo_kit
 from name_bytes import NOT_UTF8_NAMES
@@ -210,23 +211,6 @@ def test_an_event_carrying_no_command_string_takes_no_fallback(payload: dict):
     assert _command_event(payload) is False
 
 
-def test_status_records_read_one_status_and_one_path_per_record():
-    text = " M calc/grade.py\0?? calc/new.py\0"
-
-    assert list(_status_records(text)) == [(" M", "calc/grade.py"),
-                                           ("??", "calc/new.py")]
-
-
-def test_a_rename_records_second_field_is_consumed_not_reread():
-    """`--porcelain -z` gives a rename two fields: the new name, then the old.
-    Reading one per record would take the old name as the next record's status
-    and shift every entry after it."""
-    text = "R  calc/new.py\0calc/old.py\0 M calc/grade.py\0"
-
-    assert list(_status_records(text)) == [("R ", "calc/new.py"),
-                                           (" M", "calc/grade.py")]
-
-
 @pytest.mark.parametrize("status,rel,verdict", [
     (" M", "calc/grade.py", True),
     ("??", "calc/new.py", True),
@@ -258,8 +242,8 @@ def test_a_file_dirty_since_before_the_command_is_not_fresh(tmp_path, monkeypatc
         path.write_text("def f():\n    pass\n", encoding="utf-8")
     past = time.time() - 3600
     os.utime(stale, (past, past))
-    monkeypatch.setattr(claude_hook, "_porcelain",
-                        lambda top: "?? stale.py\0?? heard.py\0?? new.py\0")
+    monkeypatch.setattr(gitio, "status_entries",
+                        lambda top: [("??", "stale.py"), ("??", "heard.py"), ("??", "new.py")])
 
     assert _fresh(stale, time.time() - 12) is False
     assert _fresh_python(tmp_path, _HeardOnly(heard)) == [new]
@@ -290,7 +274,7 @@ def test_a_command_run_outside_any_git_repo_is_silent(tmp_path):
 def test_a_cwd_that_is_not_a_directory_names_no_top(tmp_path):
     """The event's cwd can be gone by the time the async hook runs (a command
     that removed its own directory). Silence, not a spawn error."""
-    assert claude_hook._repo_top(tmp_path / "gone") is None
+    assert claude_hook._worktree_top(tmp_path / "gone") is None
 
 
 def test_a_non_command_event_takes_no_fallback_judgement():
@@ -314,8 +298,8 @@ def test_a_command_string_under_another_tool_takes_no_fallback():
 def test_the_fallback_caps_the_files_it_judges(monkeypatch, tmp_path):
     """PostToolUse waits this process out, so a huge dirty tree is a stall, not
     a license to judge everything."""
-    text = "".join(f"?? f{i}.py\0" for i in range(40))
-    monkeypatch.setattr(claude_hook, "_porcelain", lambda top: text)
+    records = [("??", f"f{i}.py") for i in range(40)]
+    monkeypatch.setattr(gitio, "status_entries", lambda top: records)
     monkeypatch.setattr(claude_hook, "_fresh", lambda path, cutoff: True)
 
     assert len(_fresh_python(tmp_path, claude_hook._Memory(None))) == 25
