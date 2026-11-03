@@ -283,11 +283,14 @@ def _local_owner():
 
 
 @contextmanager
-def own_processes(paths, *, optional: bool = False, label: str = "measurement"):
-    """Keep leases until tree cleanup; lease-free Windows Jobs need no guardian."""
+def own_processes(paths, *, optional: bool = False, label: str = "measurement",
+                  remove_on_release=()):
+    """Keep leases until tree cleanup; lease-free Windows Jobs need no guardian.
+    The files of the leases also named in `remove_on_release` go on release."""
     paths = tuple(paths)
     context = (_local_owner() if os.name == "nt" and not paths else
-               _external_owner(paths, optional=optional, label=label))
+               _external_owner(paths, optional=optional, label=label,
+                               remove_on_release=remove_on_release))
     with context as owner:
         yield owner
 
@@ -334,9 +337,10 @@ def _guardian_command(options: dict, package_root: str) -> list[str]:
 
 
 @contextmanager
-def _external_owner(paths, *, optional: bool = False, label: str = "measurement"):
+def _external_owner(paths, *, optional: bool, label: str, remove_on_release):
     """Own measurement outputs across caller crashes and command cleanup."""
-    options = {"paths": list(map(str, paths)), "optional": optional, "label": label}
+    options = {"paths": list(map(str, paths)), "optional": optional, "label": label,
+               "remove_on_release": list(map(str, remove_on_release))}
     package_root = str(Path(__file__).resolve().parent.parent)
     log = _OwnerLog(paths)
     with _OWNER_INPUTS_LOCK:
@@ -483,12 +487,14 @@ def _serve() -> None:
 
 
 @contextmanager
-def _resources(paths, label, optional):
+def _resources(paths, label, optional, remove_on_release):
+    removable = set(remove_on_release)
     with ExitStack() as stack:
         held = True
         try:
             for path in paths:
-                stack.enter_context(exclusive_lock(Path(path), label=label))
+                stack.enter_context(exclusive_lock(Path(path), label=label,
+                                                   remove_on_release=path in removable))
         except ToolError:
             if not optional:
                 raise

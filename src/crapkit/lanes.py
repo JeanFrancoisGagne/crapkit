@@ -1133,14 +1133,14 @@ def measurement_owner(root: Path, lanes):
     under .crapkit/aside/ was left by an attempt that never finished (a kill, a
     CI timeout): it goes back before anything reads the lane's paths. Without
     that, --reuse-artifacts found no artifact and the next attempt's exit
-    removed the copy."""
+    removed the copy. The output locks go on release, so the per-user folder
+    holds no file per checkout ever measured; the checkout's own lock stays."""
     if not lanes:
         yield None
         return
-    outputs = {root / name for lane in lanes for name in declared_files(lane)}
-    paths = {_output_lock(path) for path in outputs}
-    paths.add(root / ".crapkit" / "measurement.lock")
-    with own_processes(sorted(paths)) as owner:
+    outputs = {_output_lock(root / name) for lane in lanes for name in declared_files(lane)}
+    paths = sorted({*outputs, root / ".crapkit" / "measurement.lock"})
+    with own_processes(paths, remove_on_release=outputs) as owner:
         _put_back_strays(root, lanes)
         yield owner
 

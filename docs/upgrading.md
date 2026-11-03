@@ -270,6 +270,11 @@ git rm -q crapkit-ratchet.tsv
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->
+crapkit now removes each measurement lock file under `~/.cache/crapkit/measurements/<host-id>`
+when the command holding it ends. Earlier versions kept one file there for every output they
+measured, so the folder grew with each checkout. Files an earlier version left in that folder
+can be deleted while no crapkit command runs. The checkout's `.crapkit/measurement.lock` stays
+([Command lifetime](resources.md#command-lifetime)).
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
