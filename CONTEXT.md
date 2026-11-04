@@ -48,6 +48,13 @@ A named set of path prefixes and languages that shares one ceiling and one set o
 **Lane**:
 One configured test command that writes one coverage artifact for the scopes it lists.
 
+**Visible lane**:
+A lane without `role = "held_out"`. A bare `coverage` and every `verify` run the visible lanes, and agent readers read only what they measured.
+
+**Held-out lane**:
+A lane with `role = "held_out"`. It runs only by name, `coverage --lane NAME`, and no agent payload names it, its tests, the lines only it ran or its runs. Plain `doctor` lints and lists it; `doctor --visible-only`, which `check_config` sends, leaves it out. Its artifact, results file and lane log stay on disk.
+_Avoid_: hidden lane, private lane (the key is `role`)
+
 **Toolchain**:
 The runner a lane's command runs, read from the command, else from the package.json script it runs, else from devDependencies. No config key names it. A runner named in the command or the script turns on runner-specific hints; only one named in the command turns on refusals. doctor prints all three, and "runner unknown" when none names one.
 _Avoid_: parser (that is how crapkit reads the lane's artifact)
@@ -95,6 +102,9 @@ One scored snapshot: an inventory joined with the artifacts of the lanes that ra
 
 **Partial run**:
 A run in which some declared lanes did not run; never a baseline.
+
+**Held-out run**:
+The run of kind `held_out` that `coverage --lane NAME` writes for a held-out lane: never a baseline, and no agent reader picks it. Plain `runs` lists it and `runs prune` deletes it; `runs --visible-only`, which `list_runs` sends, leaves it out. A run written before the lane had the role is a `coverage` run, and agents read it until a newer run replaces it and a prune deletes it.
 
 **Positionless run**:
 A stored run written before crapkit recorded where same-line functions sit. Its same-line twins cannot be told apart: a function's history leaves the run out, and a command that must read the twins from it, such as a seed, refuses and names the run.

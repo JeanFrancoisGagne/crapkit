@@ -21,6 +21,10 @@ The lanes-visible-05 row holds the agent readers to the same rule: after
 hidden lane, test id or line only hidden ran, check_config and list_runs
 answer what they answered without hidden, and plain `crapkit doctor` in the
 harness shell still lists hidden.
+
+The lanes-visible-06 row is the property: all twelve MCP tools and one
+claude-hook advisory answer the same with or without a held-out lane, under
+every harness, so a nightly run keeps all 17 (nightly = "all").
 """
 from __future__ import annotations
 
@@ -100,9 +104,9 @@ def _harness_cells(prefix: str, scenario: str) -> list:
         for key, spec in sorted(HARNESSES.items())]
 
 
-def _repo(box, config: str, *, cov: str = MAKE_COV, source: str = SOURCE) -> Path:
+def _repo(box, config: str, *, cov: str = MAKE_COV, source: str = SOURCE, name: str = "repo") -> Path:
     """The fixture repo with `config`, its lane script `cov` and src/app.py, committed."""
-    repo = box.root / "repo"
+    repo = box.root / name
     (repo / "src").mkdir(parents=True)
     state.write(repo, {"crapkit.toml": config, ".gitignore": ".crapkit/\ncov-*.json\nruns.log\n",
                        "src/app.py": source, "make_cov.py": cov})
@@ -300,3 +304,130 @@ def test_held_out_lane_readers_fresh(box, templates, key):
                                "and history name nothing of it, check_config and list_runs answer as without it"))
 def test_held_out_lane_readers_upgrade(box, candidate, record_property, key):
     assert_agents_read_nothing_of_hidden(box, _readers_upgraded(box, candidate, record_property, key))
+
+
+# --- lanes-visible-06: no agent answer changes when a held-out lane joins ------------
+#
+# Two repos from the readers template, one with hidden held out and one without
+# hidden. Both run a bare coverage, and the first runs the harness step. Then each
+# answers the twelve MCP tools over stdio and one claude-hook advisory, and the
+# answers match once the repo path, timestamps, run ids and commit shas are masked.
+
+PROPERTY = "lanes-visible-06"
+TOOL_CALLS = (
+    ("get_next_item", {}), ("list_worklist", {}), ("list_runs", {}), ("get_trend", {}),
+    ("get_function_brief", {"path": "src/app.py", "name": "g"}),
+    ("get_function_history", {"path": "src/app.py", "name": "g", "tests": True, "history": True}),
+    ("check_config", {}), ("list_coupled_files", {}), ("list_duplicate_functions", {}),
+    ("get_ratchet_report", {}), ("check_gate", {"path": "src/app.py"}), ("list_claims", {}),
+)
+# Eight decisions over the default ceiling, so the edit draws an advisory.
+KNOT = "\n\ndef knot(a):\n" + "".join(f"    if a == {n}:\n        return {n}\n" for n in range(8)) \
+    + "    return a\n"
+_TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?")
+_RUN_ID = re.compile(r'("(?:run_id|baseline_run|id)\\*": |\brun #?)(\d+)\b')
+_SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+
+
+def _property_cells(prefix: str, scenario: str) -> list:
+    """One parameter per pinned harness, each a cell of the lanes-visible-06 row."""
+    return [pytest.param(key, id=key, marks=_marks(cell(
+        f"{prefix}-{key}", channel="pip venv", harness=key, scenario=scenario,
+        use_cases="every MCP tool, claude-hook, coverage, held-out lane", os="linux", image=spec["image"],
+        cadence="nightly", row=PROPERTY, packet=PROPERTY)))
+        for key, spec in sorted(HARNESSES.items())]
+
+
+def _masked(box, repo: Path, text: str) -> str:
+    """`text` with the repo path and timestamps masked, run ids renumbered by
+    position among the runs agents read and shas by position in history."""
+    runs = json.loads(box.run(["crapkit", "runs", "--visible-only", "--json"], cwd=repo, expect=0).stdout)
+    positions = {run["id"]: n for n, run in enumerate(runs["runs"])}
+    commits = box.run(["git", "rev-list", "--all"], cwd=repo, expect=0).stdout.split()
+    for form in {str(repo), repo.as_posix(), json.dumps(str(repo))[1:-1]}:
+        text = text.replace(form, "<repo>")
+    text = re.sub(r'(size_bytes\\*"): \d+', r"\1: 0", _TIME.sub("<time>", text))
+    text = _RUN_ID.sub(lambda m: m[1] + (f"<id{positions[int(m[2])]}>" if int(m[2]) in positions else m[2]), text)
+    return _SHA.sub(lambda m: next((f"<commit {n}>" for n, sha in enumerate(commits) if sha.startswith(m[0])),
+                                   m[0]), text)
+
+
+def _advisory(box, repo: Path) -> str:
+    """The claude-hook's answer to one edit that adds `knot`; the file goes back after."""
+    path = repo / "src" / "app.py"
+    source = path.read_text(encoding="utf-8")
+    path.write_text(source + KNOT, encoding="utf-8")
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "cwd": str(repo),
+             "tool_input": {"file_path": str(path)}}
+    try:
+        hook = box.run(["crapkit", "claude-hook", "--protocol", "1"], cwd=repo, input=json.dumps(event))
+    finally:
+        path.write_text(source, encoding="utf-8")
+    return f"exit {hook.exit}\n{hook.stdout}\n--- stderr\n{hook.stderr}"
+
+
+def _agent_answers(box, repo: Path) -> dict[str, str]:
+    with McpClient.in_box(box, ["crapkit", "mcp"], cwd=repo) as client:
+        client.initialize()
+        answers = {name: json.dumps(client.call(name, dict(arguments)), sort_keys=True)
+                   for name, arguments in TOOL_CALLS}
+    answers["advisory"] = _advisory(box, repo)
+    return {name: _masked(box, repo, text) for name, text in answers.items()}
+
+
+def assert_no_agent_answer_changes(box, held: Path, plain: Path) -> None:
+    """The harness step measures hidden into a held-out run; then every tool and
+    the advisory answer in `held` what they answer in `plain`."""
+    for repo in (plain, held):
+        box.script("crapkit coverage", shell="sh", cwd=repo, expect=0)
+    step = box.script("crapkit coverage --lane hidden --json", shell="sh", cwd=held, expect=0)
+    printed = json.loads(step.stdout)
+
+    with_hidden, without = _agent_answers(box, held), _agent_answers(box, plain)
+
+    assert (printed["kind"], list(printed["lanes"])) == ("held_out", ["hidden"]), step.stdout
+    differ = {name: (with_hidden[name], without[name]) for name in with_hidden if with_hidden[name] != without[name]}
+    assert differ == {}, box.transcript.text()
+    assert "crapkit advisory:" in with_hidden["advisory"], with_hidden["advisory"]
+
+
+def _property_fresh(box, templates, key) -> tuple[Path, Path]:
+    profiles.session_crapkit(box, templates)
+    held = _repo(box, CONFIG + ROLE, cov=READERS_COV, source=READERS_SOURCE, name="held")
+    plain = _repo(box, UNIT_ONLY, cov=READERS_COV, source=READERS_SOURCE, name="plain")
+    _in_the_harness_shell(box, key)
+    return held, plain
+
+
+def _property_upgraded(box, candidate, record_property, key) -> tuple[Path, Path]:
+    """N-1 measures both repos with unit alone, the guide's pip row upgrades
+    them, then one repo declares hidden held out and the other commits an
+    edit of its own, so both histories hold the same number of commits."""
+    n1 = wheels.n_minus_1()
+    record_property("n_minus_1", n1)
+    state.pip_venv(box, "3.12")
+    state.pip_install(box, f"crapkit=={n1}")
+    held, plain = (_repo(box, UNIT_ONLY, cov=READERS_COV, source=READERS_SOURCE, name=name)
+                   for name in ("held", "plain"))
+    for repo in (held, plain):
+        box.run(["crapkit", "coverage"], cwd=repo, expect=0)
+    state.upgrade_to(box, held, candidate, state.upgrade_line(PIP))
+    for repo, config in ((held, CONFIG + ROLE), (plain, UNIT_ONLY + "# no held-out lane\n")):
+        (repo / "crapkit.toml").write_text(config, encoding="utf-8")
+        profiles.commit(box, repo, "after the upgrade")
+    _in_the_harness_shell(box, key)
+    return held, plain
+
+
+@pytest.mark.parametrize("key", _property_cells(
+    "lin-held-out-property", "fresh: README pip start; with a held-out lane measured by name, every MCP tool "
+                             "and the claude-hook advisory answer as in the same repo without the lane"))
+def test_held_out_lane_property_fresh(box, templates, key):
+    assert_no_agent_answer_changes(box, *_property_fresh(box, templates, key))
+
+
+@pytest.mark.parametrize("key", _property_cells(
+    "lin-up-held-out-property", "upgrade from N-1 by the guide's pip row, then a held-out lane declared: every "
+                                "MCP tool and the claude-hook advisory answer as in the same repo without it"))
+def test_held_out_lane_property_upgrade(box, candidate, record_property, key):
+    assert_no_agent_answer_changes(box, *_property_upgraded(box, candidate, record_property, key))
