@@ -28,9 +28,10 @@ from accuracy.kit import rulings, runlog
 
 pytestmark = pytest.mark.process
 # The first Python whose grammar holds each version-gated shape, from the
-# PEP's Python-Version header: 695 type parameters 3.12, 750 t-strings and
-# 758 unparenthesized except 3.14.
-SHAPE_NEEDS = {"pep695": (3, 12), "pep750_tstring": (3, 14), "pep758_except": (3, 14)}
+# PEP's Python-Version header: 695 type parameters and 701 same-quote nested
+# f-strings 3.12, 750 t-strings and 758 unparenthesized except 3.14.
+SHAPE_NEEDS = {"pep695": (3, 12), "pep750_tstring": (3, 14), "pep758_except": (3, 14),
+               **dict.fromkeys(analysis_shapes.PEP701_SHAPES, (3, 12))}
 
 
 def _shape_param(name: str):
@@ -169,8 +170,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
 # The unread-def net's record of the defs lizard ends and of those it never
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
-# 3, and the sync met at 4,243.
-SRC_DEFS = 4243
+# 3, and the sync met at 4,243. The Python reader ending an f-string where
+# PEP 701 ends it (hash-cost-07) added 16.
+SRC_DEFS = 4259
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
@@ -221,7 +223,8 @@ def test_shapes_the_running_python_rejects_are_counted():
 
 
 def test_the_shape_dates_follow_the_peps():
-    assert shapes_too_new((3, 11)) == ["pep695", "pep750_tstring", "pep758_except"]
+    assert shapes_too_new((3, 11)) == ["pep695", *sorted(analysis_shapes.PEP701_SHAPES),
+                                       "pep750_tstring", "pep758_except"]
     assert shapes_too_new((3, 13)) == ["pep750_tstring", "pep758_except"]
     assert shapes_too_new((3, 14)) == []
 

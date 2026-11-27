@@ -7,6 +7,7 @@ Parametrized by format, so each reader that lands adds its row to READERS.
 import pytest
 
 from crapkit import coverage_format
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.ratchet import ScopeStamp, stamp_conflict
 
 from stamps import MARKS, lane, running, scope
@@ -44,7 +45,8 @@ def test_raising_a_readers_number_moves_only_the_scopes_it_measures(fmt, monkeyp
 def test_a_python_only_repo_s_stamp_does_not_move_with_the_lcov_reader():
     scopes, lanes = [scope("api", "python")], [lane("api", "coveragepy", "api")]
 
-    assert running(scopes, lanes).scopes["api"] == ScopeStamp({"python": 13}, {"coveragepy": 1})
+    assert running(scopes, lanes).scopes["api"] == ScopeStamp(
+        {"python": ANALYSIS_VERSIONS["python"]}, {"coveragepy": 1})
 
 
 def test_a_js_scope_moving_from_istanbul_to_lcov_gets_a_coverage_conflict_naming_it():
