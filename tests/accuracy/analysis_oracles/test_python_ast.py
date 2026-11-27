@@ -170,7 +170,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The Crossing row, the one baseline pass and the SARIF rules it derives
 # (m5-comment-fixture-03) added 17.
 # The changed functions of each verify (m5-comment-fixture-04) added 4.
-SRC_DEFS = 4113
+# The suppression comments a change adds (m5-comment-fixture-05) added 9.
+SRC_DEFS = 4122
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

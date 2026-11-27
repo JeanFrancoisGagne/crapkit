@@ -273,8 +273,8 @@ def _every_kind_payload(capsys) -> dict:
     from crapkit.cli._shared import _print_json
     from crapkit.cli.verifying import _verify_result
     from crapkit.gate import Unread, UnreadableName
-    from crapkit.verify import (Carried, GateViolation, RatchetRegression, Verdict, settle_verdict,
-                                with_diff_coverage)
+    from crapkit.verify import (Carried, GateViolation, RatchetRegression, Suppression, Verdict,
+                                settle_verdict, with_diff_coverage)
 
     gate = GateViolation("src/app.ts", "knotty ( n )", 21, 8, 0.25, 34.75, "decompose", True, "knotty ( n )")
     refused = gate._replace(start=40, mark_ambiguity=TWIN_REFUSAL)
@@ -284,7 +284,9 @@ def _every_kind_payload(capsys) -> dict:
         ratchet_regressions=[RatchetRegression("src/app.ts", "dispatch ( kind )", 9.0, 12.5)],
         new_failures=["tests/t.py::test_a"], overridden=(refused,),
         carried=(Carried("src/app.ts", "knotty ( n , m )", "knotty ( n , m )", "knotty ( n )", 34.75,
-                         True),)))
+                         True),),
+        suppressions=(Suppression("src/app.ts", 23, "/* c8 ignore next */", "  /* c8 ignore next */",
+                                  None, True),)))
     lines = [("src/app.ts", 22)]
     verdict = with_diff_coverage(verdict, lines, 0, {"src/app.ts"})
     _print_json(_verify_result(verdict, 7, {"id": 1, "commit": "a" * 40}, "a" * 40, {"src/app.ts": [(21, 30)]},
@@ -488,7 +490,7 @@ def test_the_unread_finding_has_one_shape_in_every_payload(payloads):
 
 
 FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "new_failure",
-                 "diff_uncovered", "overridden", "carried", "changed_function")
+                 "diff_uncovered", "overridden", "carried", "suppression", "changed_function")
 
 
 @NOT_UTF8_NAMES

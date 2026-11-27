@@ -1139,6 +1139,17 @@ def _tool_versions() -> dict:
     return {"crapkit": __version__, "lizard": lizard.version, "analysis_version": str(ANALYSIS_VERSION)}
 
 
+def _added_suppressions(patch: str, cfg, dirty: set[str]) -> tuple:
+    """The coverage-suppression comments the patch adds in files a scope claims."""
+    from ..diffparse import added_lines
+    from ..universe import claiming_scope
+    from ..verify import added_suppressions
+
+    added = added_lines(patch)
+    claimed = {path for path in added if claiming_scope(path, cfg) is not None}
+    return tuple(added_suppressions(added, claimed, dirty))
+
+
 def _refuse_failed_lanes(run) -> None:
     if run.lane_errors:
         raise ToolError(f"verify cannot conclude with failed lanes: {'; '.join(run.lane_errors)}")
@@ -1184,7 +1195,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     _refuse_failed_lanes(run)
     _refuse_unreadable_junits(cfg.lanes, provenance)
 
-    ranges = worktree_ranges(diff_since(root, basis), root)
+    patch = diff_since(root, basis)
+    ranges = worktree_ranges(patch, root)
     _warn_untracked_in_scope(untracked)
     ratchet = judged.marks.entries
     key_version = _check_ratchet_identity(judged.marks.text or "", root, cfg.ratchet_file,
@@ -1198,6 +1210,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
                        baseline_rows=baseline_rows,
                        lane_drops=_lane_drops(cfg.lanes, baseline, provenance))
+    verdict = verdict._replace(suppressions=_added_suppressions(patch, cfg, dirty))
     verdict = _damped(store, cfg, verdict, (commit, baseline["commit"]))
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)

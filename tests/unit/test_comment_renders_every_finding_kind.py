@@ -33,8 +33,8 @@ SAMPLE = {"path": "src/m.py", "long_name": "late( v )", "start": 12, "ccn": 9, "
           "reason": "src/m.py:12: arrow refused", "recorded": 8.0, "fresh_crap": 9.5,
           "scope": "src", "line": 14, "dirty": False, "mark_ambiguity": None,
           "carried_from": "late( u )", "mark": 60.0, "baseline_crap": 5.5, "tests_dropped": 2,
-          "status": "worse",
-          "lane": "unit"}
+          "status": "worse", "marker": "# pragma: no cover", "text": "x = 1  # pragma: no cover",
+          "setting": None, "lane": "unit"}
 TEST_ID = "tests/test_m.py::test_late"
 # What names an item in the comment: its file, its test id, its line.
 NAMING = ("path", "test", "line")

@@ -175,6 +175,9 @@ modules = ["tests/deploy/test_peers3_crossing_cells.py"]
 [packets.m5-comment-fixture-04]
 modules = ["tests/deploy/test_peers4_changed_functions_cells.py"]
 
+[packets.m5-comment-fixture-05]
+modules = ["tests/deploy/test_fork9_suppression_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -720,6 +723,41 @@ lin-up-changed-junie = { packet = "m5-comment-fixture-04", cadence = "nightly", 
 lin-up-changed-omp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-up-changed-opencode = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-up-changed-vscode-test-electron = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+# m5-comment-fixture-05: the fork-9 gap row, one probe cell per pinned harness, fresh and upgrade
+lin-suppress-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-amp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-claude-agent-sdk = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-claude-agent-sdk-py = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-claude-code = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-cline = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-codex = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-continue = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-copilot-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-crush = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-amp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-claude-agent-sdk = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-claude-agent-sdk-py = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-claude-code = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-cline = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-codex = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-continue = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-copilot-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-crush = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a
