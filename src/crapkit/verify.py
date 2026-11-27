@@ -215,6 +215,30 @@ class Crossing(NamedTuple):
     dirty: bool = False
 
 
+class ChangedFunction(NamedTuple):
+    """A function the diff touched, with its CRAP in the baseline (None when no
+    baseline row pairs with it) and now, both at the 4 places a mark holds.
+    `status` compares the two: new, improved, worse or same."""
+    path: str
+    long_name: str
+    key_name: str
+    start: int
+    baseline_crap: float | None
+    fresh_crap: float
+    status: str
+    dirty: bool = False
+
+
+def change_status(baseline_crap: float | None, fresh_crap: float) -> str:
+    """new without a baseline score, else the direction the score moved; both
+    hold 4 places, so values equal at that precision read same."""
+    if baseline_crap is None:
+        return "new"
+    if fresh_crap == baseline_crap:
+        return "same"
+    return "improved" if fresh_crap < baseline_crap else "worse"
+
+
 class UncoveredViolation(NamedTuple):
     path: str
     line: int
@@ -246,6 +270,8 @@ class Verdict(NamedTuple):
     carried: tuple[Carried, ...] = ()
     # Untouched, unmarked functions that crossed their ceiling since the baseline.
     crossings: tuple[Crossing, ...] = ()
+    # Every function the diff touched, its CRAP before and after: reported only.
+    changed_functions: tuple[ChangedFunction, ...] = ()
 
     @classmethod
     def passing(cls) -> Verdict:
@@ -357,9 +383,10 @@ class FindingKind(NamedTuple):
     the dirty flag of each entry, `text` gives the lines verify prints on
     `stream`, and `sarif` its SARIF form (None: no result). `rule` labels the
     kind's items in `findings`, the label the Action's comment prints, `item`
-    gives an item's own fields, and `cap` how many items the kind lists at most
-    (None: every one). A kind has no key of its own in `verify --json`: its
-    items join `findings`."""
+    gives an item's own fields, `cap` how many items the kind lists at most
+    (None: every one), and `text_cap` how many text lines it prints before one
+    `and N more` line (None: every one). A kind has no key of its own in
+    `verify --json`: its items join `findings`."""
     kind: str
     field: str
     exit: int | None
@@ -372,6 +399,7 @@ class FindingKind(NamedTuple):
     rule: str
     item: Callable[[Any], dict]
     cap: int | None = None
+    text_cap: int | None = None
 
     @property
     def fails(self) -> bool:
@@ -423,6 +451,12 @@ def _crossing_cause(c: Crossing) -> str:
     return "untouched"
 
 
+def _changed_line(c: ChangedFunction, dirty: bool) -> str:
+    before = "-" if c.baseline_crap is None else c.baseline_crap
+    return (f"  CHANGED  {c.status:<8} crap {before} -> {c.fresh_crap}  "
+            f"{c.path}:{c.start}  {c.long_name}{_dirty_tag(dirty)}")
+
+
 def _failure_line(test_id: str, dirty: bool) -> str:
     return f"  NEW FAILURE  {test_id}{_dirty_tag(dirty)}"
 
@@ -471,6 +505,8 @@ def _failure_flags(verdict: Verdict, test_ids: Sequence[str]) -> list[bool]:
 
 # How many uncovered changed lines `findings` lists; `counts.diff_uncovered_count` counts them all.
 LISTED_LINES = 50
+# How many changed functions verify's text prints; `findings` lists every one.
+CHANGED_LINES = 20
 
 
 def _line_item(line) -> dict:
@@ -606,6 +642,11 @@ FINDING_KINDS: tuple[FindingKind, ...] = (
     FindingKind(kind="carried", field="carried", exit=None, granted=False, refusal=None,
                 dirty=_own_flags, text=each(carried_line), stream="stderr", sarif=None,
                 rule="carried mark", item=_own_fields),
+    # What the change did to each function it touched, on a pass and a failure
+    # alike: the JSON lists every one, the text the first CHANGED_LINES.
+    FindingKind(kind="changed_function", field="changed_functions", exit=None, granted=False,
+                refusal=None, dirty=_own_flags, text=each(_changed_line), stream="stdout",
+                sarif=None, rule="changed functions", item=_own_fields, text_cap=CHANGED_LINES),
 )
 
 
@@ -639,8 +680,13 @@ def text_lines(verdict: Verdict, stream: str = "stdout") -> list[str]:
 
 
 def _lines(verdict: Verdict, row: FindingKind) -> list[str]:
+    """The row's text lines, cut at its `text_cap` with one line counting the rest."""
     entries = _entries(verdict, row)
-    return row.text(entries, row.dirty(verdict, entries))
+    lines = row.text(entries, row.dirty(verdict, entries))
+    hidden = len(lines) - (row.text_cap or len(lines))
+    if hidden <= 0:
+        return lines
+    return lines[:row.text_cap] + [f"  and {hidden} more; --json lists them all"]
 
 
 def lines_of(name: str, entries: Sequence) -> list[str]:
@@ -814,15 +860,34 @@ class _Scope(NamedTuple):
     drops: Mapping[str, tuple[str, int | None]]
 
 
-def _ratchet_check(judged: _Fresh, baseline_rows: Sequence[ScoredRow],
-                   where: _Scope) -> tuple[list[RatchetRegression], list[Crossing]]:
-    """The ratchet regressions and the crossings: each mark the function it
-    judges rose past, and each baseline row paired by `keys` rules with a
-    fresh function that crossed its ceiling unmarked and untouched."""
-    crossings = [c for key, base in _paired(judged.worst, baseline_rows)
-                 if (c := _crossing(judged, where, key, base))]
+def _ratchet_check(judged: _Fresh, baseline_rows: Sequence[ScoredRow], where: _Scope
+                   ) -> tuple[list[RatchetRegression], list[Crossing], list[ChangedFunction]]:
+    """The ratchet regressions, the crossings and the changed functions: each
+    mark the function it judges rose past, each baseline row paired by `keys`
+    rules with a fresh function that crossed its ceiling unmarked and
+    untouched, and each function the diff touched beside its paired row."""
+    pairs = _paired(judged.worst, baseline_rows)
+    crossings = [c for key, base in pairs if (c := _crossing(judged, where, key, base))]
     crossings.sort(key=_worst_first)
-    return _regressions(judged, where.dirty), crossings
+    return _regressions(judged, where.dirty), crossings, _changed(judged, where, dict(pairs))
+
+
+def _changed(judged: _Fresh, where: _Scope,
+             before: Mapping[tuple[str, str], ScoredRow]) -> list[ChangedFunction]:
+    """Each fresh function a diff span touches, highest CRAP first; one no
+    baseline row pairs with is new."""
+    changed = [_change(key, row, before.get(key), where.dirty) for key, row in judged.worst.items()
+               if touches(row, where.spans.get(row.path, ()))]
+    changed.sort(key=lambda c: (-c.fresh_crap, c.path, c.start))
+    return changed
+
+
+def _change(key: tuple[str, str], row: ScoredRow, base: ScoredRow | None,
+            dirty: Collection[str]) -> ChangedFunction:
+    before = None if base is None else round(base.crap, CRAP_PLACES)
+    fresh = round(row.crap, CRAP_PLACES)
+    return ChangedFunction(row.path, row.long_name, key[1], row.start, before, fresh,
+                           change_status(before, fresh), row.path in dirty)
 
 
 def _regressions(judged: _Fresh, dirty: Collection[str]) -> list[RatchetRegression]:
@@ -938,7 +1003,7 @@ def evaluate(
     dropped since the baseline)."""
     dirty = dirty_paths or set()
     judged = _judged(fresh, changed_ranges, unread or {}, dirty, ratchet, target, scope_targets)
-    regressions, crossings = _ratchet_check(
+    regressions, crossings, changed = _ratchet_check(
         _check_input(fresh, ratchet, target, scope_targets), baseline_rows,
         _Scope(changed_ranges, dirty, lane_drops or {}))
     new_failures = sorted(fresh_failures - baseline_failures)
@@ -953,6 +1018,7 @@ def evaluate(
         unread_files=judged.unread,
         carried=tuple(carried_of(breach, breach.path in dirty) for breach in judged.carried),
         crossings=tuple(crossings),
+        changed_functions=tuple(changed),
     ))
 
 

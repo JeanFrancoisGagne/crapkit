@@ -159,11 +159,14 @@ $ crapkit verify
 crapkit gate: calc/grade.py classify( a , b , c = None ) carries the mark 7.0000 recorded for classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )"
 verify OK @ 627b1606b2b vs baseline b3f1678eeff (2 changed files) ratchet: 0 dropped, 0 tightened, 1 re-keyed -> git add crapkit-ratchet.tsv
   changed files: calc/grade.py, crapkit-ratchet.tsv
+  CHANGED  same     crap 7.0 -> 7.0  calc/grade.py:1  classify( a , b , c = None )  [dirty]
 ```
 
 The line goes to stderr, once per carried function, and `check_gate`, `rescore --gate
 --json` and `verify --json` list the function as a `carried` item
-([agent JSON](agent-json.md#the-findings-list)). A second edit to ccn 8 passes the mark,
+([agent JSON](agent-json.md#the-findings-list)). verify's `CHANGED` line pairs the edited
+function with its baseline score under the old key, so the edit reads as one function at
+7.0 before and after, not as one gone and one new. A second edit to ccn 8 passes the mark,
 and every gate refuses it with no carried line.
 
 **Twins never carry a mark, and neither does a name that several marks left or several

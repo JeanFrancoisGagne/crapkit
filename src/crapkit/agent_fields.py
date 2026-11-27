@@ -170,16 +170,16 @@ _ADDED = (
     AgentField("verify --json", "findings", ("array",),
                "every finding once: the kinds in exit order (unreadable_name, gate_violation, "
                "unread_file, ratchet_regression, crossing, new_failure, diff_uncovered, "
-               "overridden, carried), each kind's items in the order its own list gives them; diff_uncovered "
-               "lists at most 50, and counts.diff_uncovered_count counts them all"),
+               "overridden, carried, changed_function), each kind's items in the order its own list gives "
+               "them; diff_uncovered lists at most 50, and counts.diff_uncovered_count counts them all"),
     AgentField("verify --json", "findings[].kind", ("string",),
                "unreadable_name, gate_violation, unread_file, ratchet_regression, crossing, "
-               "new_failure, diff_uncovered, overridden or carried; the fields beside the common "
-               "six are the kind's own"),
+               "new_failure, diff_uncovered, overridden, carried or changed_function; the fields "
+               "beside the common six are the kind's own"),
     AgentField("verify --json", "findings[].fails", ("boolean",),
                "true when this item fails the verdict: its kind fires an exit code and the "
                "verdict holds it; a diff_uncovered item fails only past diff_uncovered_max, and "
-               "an overridden or carried one never does"),
+               "an overridden, carried or changed_function one never does"),
     AgentField("verify --json", "findings[].exit_code", ("integer", "null"),
                "the exit code the item fires when it fails: 3 unreadable_name, 6 gate_violation "
                "and unread_file, 7 ratchet_regression and crossing, 8 new_failure, 9 diff_uncovered; null when "
@@ -194,7 +194,7 @@ _ADDED = (
     AgentField("verify --json", "findings[].rule", ("string",),
                "the label of the item's rule: complexity gate (gate_violation, unread_file), "
                "ratchet regressions, ceiling crossings, new test failures, diff-coverage ceiling, "
-               "unreadable name, override or carried mark"),
+               "unreadable name, override, carried mark or changed functions"),
     AgentField("verify --json", "findings[].mark_ambiguity", ("string", "null"), _AMBIGUITY),
     AgentField("verify --json", "findings[].carried_from", ("string", "null"),
                f"{_CARRIED_DESCRIPTIONS['carried_from']}; ratchet_regression: the key the mark "
@@ -1698,9 +1698,14 @@ _FINDING_FIELDS = {
     **_GATE_FIELDS,
     "recorded": {"type": "number", "description": "ratchet_regression: the mark"},
     "fresh_crap": {"type": "number",
-                   "description": "ratchet_regression: the score this run measured"},
-    "baseline_crap": {"type": "number",
-                      "description": "crossing: the score in the baseline run, at or under the ceiling"},
+                   "description": "ratchet_regression and changed_function: the score this run measured"},
+    "baseline_crap": {"type": ["number", "null"],
+                      "description": ("crossing: the score in the baseline run, at or under the ceiling; "
+                                      "changed_function: the score in the baseline run, null for a "
+                                      "function no baseline row pairs with")},
+    "status": {"type": "string",
+               "description": ("changed_function: new, improved, worse or same, baseline_crap "
+                               "against fresh_crap at the 4 places a mark holds")},
     "tests_dropped": {"type": ["integer", "null"],
                       "description": ("crossing: the baseline's test count for the function's "
                                       "lane minus this run's; null when either run counted none")},
@@ -1719,7 +1724,8 @@ _FINDING = {
                     "tests_dropped; new_failure: "
                     "test; diff_uncovered: path, line; unreadable_name: path, scope, reason; "
                     "overridden: the fields of the gate_violation or crossing it granted; "
-                    "carried: path, long_name, key_name, carried_from, mark)"),
+                    "carried: path, long_name, key_name, carried_from, mark; changed_function: "
+                    "path, long_name, key_name, start, baseline_crap, fresh_crap, status)"),
     "properties": {
         **{key: schema_of("verify --json", f"findings[].{key}")
            for key in ("kind", "fails", "exit_code", "overridable", "dirty", "rule")},

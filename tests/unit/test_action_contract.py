@@ -2604,3 +2604,52 @@ def test_crossing_functions_sort_first_in_the_table():
     picked = _builder().rows(worklist, ["pkg/core.py"], 2, named)
 
     assert [row["function"] for row in picked] == ["band0( x )", "other( )"]
+
+
+# --- changed functions: report-only items through the generic builder ---------------------
+
+def _changed_item(n: int = 0, baseline: float | None = 3.0, status: str = "worse") -> dict:
+    return {"baseline_crap": baseline, "dirty": False, "exit_code": None, "fails": False,
+            "fresh_crap": 5.8, "key_name": f"route{n}( a )", "kind": "changed_function",
+            "long_name": f"route{n}( a )", "overridable": False, "path": "app/calc.py",
+            "rule": "changed functions", "start": 40 + n, "status": status}
+
+
+def _passed(*items: dict) -> dict:
+    return {**_crossing_verify(*items), "ok": True}
+
+
+def test_a_passing_verify_lists_each_changed_function_under_its_line():
+    lines = _builder().verdict_line(_passed(_changed_item(), _changed_item(1, None, "new")), 0)
+
+    assert lines.splitlines() == [
+        "**verify passed.** Run 3 against baseline 1, 1 changed file (`tests/test_core.py`).", "",
+        "- changed functions: `app/calc.py` `route0( a )`: baseline_crap 3.0, fresh_crap 5.8, "
+        "key_name `route0( a )`, start 40, status `worse`",
+        "- changed functions: `app/calc.py` `route1( a )`: baseline_crap null, fresh_crap 5.8, "
+        "key_name `route1( a )`, start 41, status `new`"]
+
+
+def test_a_failing_verify_lists_its_changed_functions_after_every_failing_bullet():
+    lines = _builder().verdict_line(_crossing_verify(_crossing_item(), _changed_item()), 7).splitlines()
+    bullets = [line for line in lines if line.startswith("- ")]
+
+    assert [bullet.split(":", 1)[0] for bullet in bullets] == ["- ceiling crossings", "- changed functions"]
+    assert lines[-1].startswith("Run 3 against baseline 1")
+
+
+def test_60_changed_functions_show_20_bullets_and_the_rest_counted():
+    lines = _builder().verdict_line(_passed(*map(_changed_item, range(60))), 0).splitlines()
+    bullets = [line for line in lines if line.startswith("- ")]
+
+    assert len(bullets) == 21 and bullets[-1] == "- and 40 more changed functions"
+
+
+def test_a_report_only_item_never_turns_a_failure_into_its_rule_phrase():
+    lines = _builder().verdict_line(_crossing_verify(_changed_item(), _crossing_item()), 7)
+
+    assert lines.startswith("**verify failed, exit 7: ceiling crossings.**")
+
+
+def test_no_function_in_the_builder_names_the_changed_function_kind():
+    assert "changed_function" not in (ROOT / "tools" / "action" / "comment.py").read_text(encoding="utf-8")

@@ -179,6 +179,36 @@
    "overridable": false,
    "path": "src/py/fresh.py",
    "rule": "diff-coverage ceiling"
+  },
+  {
+   "baseline_crap": null,
+   "dirty": true,
+   "exit_code": null,
+   "fails": false,
+   "fresh_crap": 90.0,
+   "key_name": "route( a , b , c , d )",
+   "kind": "changed_function",
+   "long_name": "route( a , b , c , d )",
+   "overridable": false,
+   "path": "src/py/fresh.py",
+   "rule": "changed functions",
+   "start": 4,
+   "status": "new"
+  },
+  {
+   "baseline_crap": 6.0,
+   "dirty": true,
+   "exit_code": null,
+   "fails": false,
+   "fresh_crap": 13.125,
+   "key_name": "letter( score )",
+   "kind": "changed_function",
+   "long_name": "letter( score )",
+   "overridable": false,
+   "path": "src/py/grades.py",
+   "rule": "changed functions",
+   "start": 8,
+   "status": "worse"
   }
  ],
  "forgiven_failures": [],

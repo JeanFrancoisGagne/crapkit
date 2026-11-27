@@ -501,7 +501,7 @@ def test_the_unread_finding_has_one_shape_in_every_payload(payloads):
 
 
 FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "new_failure",
-                 "diff_uncovered", "overridden", "carried")
+                 "diff_uncovered", "overridden", "carried", "changed_function")
 
 
 @NOT_UTF8_NAMES
