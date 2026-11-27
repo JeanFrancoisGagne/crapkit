@@ -254,8 +254,9 @@ entry in that test's `DISPLAY_NAMES`.
 Add the language to `analyze.ANALYSIS_VERSIONS` at `FIRST_ANALYSIS_VERSION`, the start
 value every language shares, and raise no number: a new language moves no existing
 function's score, and the analysis cache keys each file on its own language's number.
-Coverage joins only where a parser exists, so a new language's scopes declare
-`coverage_optional = true` until one does.
+A new language's scopes declare `coverage_optional = true` until a lane's runner writes one
+of the six coverage formats crapkit reads (`coverage_format._FORMATS`). Adding a seventh
+format follows the steps in `src/crapkit/coverage_format.py`'s module docstring.
 
 The new `ANALYSIS_VERSIONS` entry touches `analyze.py`, which `calcs.tsv` rows name, so declare
 the change: `python tools/accuracy/change_control.py declare <id> --kind feature --calcs
