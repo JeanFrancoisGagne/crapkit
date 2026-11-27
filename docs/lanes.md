@@ -2183,6 +2183,100 @@ directories is reached exactly and never reads as unmeasured.
 
 ---
 
+## Held-out lanes
+
+A lane with `role = "held_out"` measures a suite agents must never see, such as the private
+tests an agent-evaluation harness scores an agent's work against. A bare `crapkit coverage`
+and every `crapkit verify` run the visible lanes, every lane without the role, and skip it.
+It runs only by name, `crapkit coverage --lane NAME`, into a run of kind `held_out`.
+
+What agents never see: no agent payload names the lane, its tests, the lines only it ran,
+or its runs. That covers `brief`, `next-item`, `worklist`, `explain`, the claude-hook
+advisory, every MCP tool, verify's failure names and a bare coverage's lane lines. An agent
+reading those gets the bytes it would get from the same repo with the lane not declared.
+
+What the harness sees: `crapkit coverage --lane NAME --json` prints the held-out run on
+stdout, its `run_id` and its `lanes` provenance, with the lane's exit code and failing tests.
+A held-out lane whose tests fail still exits 0 there when it wrote its artifact: the run is
+the harness's to read, not a verdict.
+
+What the operator sees: plain `crapkit doctor` lints and lists every lane, the held-out one
+included, and plain `crapkit runs` lists every run, held-out runs included. The MCP tools
+`check_config` and `list_runs` send `doctor --visible-only` and `runs --visible-only`,
+which leave the lane and its runs out.
+
+The limit: the role hides the lane from crapkit's payloads, not from the file system. The
+lane's artifact, its results file and its lane log (`.crapkit/lane-<name>.log`) stay on
+disk where an agent with a shell can read them. A harness that must keep them secret runs
+the held-out lane after the agent's session ends, or in a checkout the agent cannot reach.
+
+### The harness author's walkthrough
+
+1. Declare the lane with its role, beside the lanes agents read:
+
+   ```toml
+   [[scope]]
+   name = "src"
+   paths = ["src"]
+   languages = ["python"]
+
+   [[lane]]
+   name = "unit"
+   command = "python -m pytest tests/unit --cov=src --cov-branch --cov-report=json:.crapkit/cov/unit.json"
+   artifact = ".crapkit/cov/unit.json"
+   parser = "coveragepy"
+   scopes = ["src"]
+
+   [[lane]]
+   name = "hidden"
+   command = "python -m pytest tests/hidden --cov=src --cov-branch --cov-report=json:.crapkit/cov/hidden.json"
+   artifact = ".crapkit/cov/hidden.json"
+   parser = "coveragepy"
+   scopes = ["src"]
+   role = "held_out"
+   ```
+
+2. Run plain doctor. It lints the held-out lane like any other, so a typo key in it fails
+   here as `FAIL unknown key lane 'hidden'.<key>`:
+
+   ```sh
+   crapkit doctor
+   ```
+
+   ```text
+   ok   config keys all recognized
+   ok   2 lane(s) declared
+   ```
+
+3. Run a bare coverage. This is the agent's view: it runs `unit` alone and its output names
+   no held-out lane.
+
+   ```sh
+   crapkit coverage
+   ```
+
+   ```text
+   run 1 @ 3f2a9c1d0b7: 1 functions scored: 1 measured, 0 over ceiling 6, CRAP load 2.5, grade A+
+   ```
+
+4. Run the held-out lane by name and read `run_id` and `lanes` from stdout (other keys
+   left out here):
+
+   ```sh
+   crapkit coverage --lane hidden --json
+   ```
+
+   ```json
+   {"kind": "held_out", "run_id": 2, "lanes": {"hidden": {"exit_code": 0, "parser": "coveragepy", "scopes": ["src"], "state": "fresh"}}}
+   ```
+
+A run recorded before the lane had the role is a `coverage` run, and agents keep reading
+it: set the role before the lane first runs, or see
+[Upgrading to 0.9.0](upgrading.md#set-the-role-before-the-lane-first-runs) for the bare
+coverage and prune that retire the old runs.
+
+---
+
 ## lcov
 
 `parser = "lcov"` reads an lcov tracefile: Rust, C, C++, Swift and Objective-C, and any

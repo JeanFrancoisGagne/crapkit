@@ -193,6 +193,9 @@ modules = ["tests/deploy/test_lane_freshness_cells.py"]
 [packets.lanes-visible-05]
 modules = ["tests/deploy/test_held_out_lane_cells.py"]
 
+[packets.lanes-visible-06]
+modules = ["tests/deploy/test_held_out_lane_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -905,6 +908,41 @@ lin-up-held-out-readers-junie = { packet = "lanes-visible-05", cadence = "nightl
 lin-up-held-out-readers-omp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-up-held-out-readers-opencode = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-up-held-out-readers-vscode-test-electron = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+# lanes-visible-06: every MCP tool and the claude-hook advisory answer the same with or without a held-out lane, one per pinned harness, fresh and upgrade
+lin-held-out-property-aider = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-amp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-claude-agent-sdk = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-claude-agent-sdk-py = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-claude-code = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
+lin-held-out-property-cline = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-codex = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
+lin-held-out-property-continue = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-copilot-cli = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-crush = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-cursor-agent = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
+lin-held-out-property-gemini-cli = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-goose = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-junie = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-omp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-opencode = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-vscode-test-electron = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-aider = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-amp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-claude-agent-sdk = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-claude-agent-sdk-py = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-claude-code = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
+lin-up-held-out-property-cline = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-codex = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
+lin-up-held-out-property-continue = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-copilot-cli = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-crush = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-cursor-agent = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
+lin-up-held-out-property-gemini-cli = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-goose = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-junie = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-omp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-opencode = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-vscode-test-electron = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a
@@ -1591,6 +1629,11 @@ cells = ["lin-monorepo"]
 page = "docs/lanes.md"
 headings = ["Reusing artifacts"]
 cells = ["lin-up-pip-0.7.6"]
+
+[[doc]]
+page = "docs/lanes.md"
+headings = ["The harness author's walkthrough"]
+cells = ["lin-held-out-claude-code", "lin-held-out-readers-claude-code", "lin-held-out-property-claude-code"]
 
 [[doc]]
 page = "docs/lanes.md"

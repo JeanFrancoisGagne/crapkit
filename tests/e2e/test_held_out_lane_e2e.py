@@ -14,13 +14,16 @@ scores the same with or without hidden declared.
 The agent readers show nothing of hidden: brief's dark lines and verify's
 diff_uncovered match a fixture with no hidden lane and unit's own dark lines,
 explain lists none of hidden's test ids or runs, and check_config and
-list_runs answer what they answer without hidden. Plain doctor lists it.
+list_runs answer what they answer without hidden. Plain doctor lists it. The
+property test runs every agent step of AGENT_STEPS in the template with and
+without hidden and compares the outputs byte for byte.
 """
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -88,10 +91,10 @@ def write_config(repo: Path, text: str, message: str = "config") -> None:
     git_commit_all(repo, message)
 
 
-@pytest.fixture()
-def repo(tmp_path: Path) -> Path:
-    (tmp_path / "repo").mkdir()
-    root = git_init_repo(tmp_path / "repo")
+def build(root: Path, config: str) -> Path:
+    """The template repo at `root` with `config`, committed."""
+    root.mkdir(parents=True)
+    git_init_repo(root)
     (root / "src").mkdir()
     (root / "extra").mkdir()
     (root / "src" / "app.py").write_text(SOURCE, encoding="utf-8")
@@ -100,8 +103,13 @@ def repo(tmp_path: Path) -> Path:
     (root / "measured.json").write_text(json.dumps(MEASURED), encoding="utf-8")
     (root / ".gitignore").write_text(".crapkit/\ncov-*.json\njunit-*.xml\nruns.log\n*.tsv\n",
                                      encoding="utf-8")
-    write_config(root, HELD, "init")
+    write_config(root, config, "init")
     return root
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> Path:
+    return build(tmp_path / "repo", HELD)
 
 
 def ran(repo: Path) -> list[str]:
@@ -414,3 +422,228 @@ def test_verify_lists_an_edited_line_only_hidden_covers_as_the_no_hidden_fixture
 
     assert with_hidden == without
     assert with_hidden[1] >= 1 and "9" in json.dumps(with_hidden[0])
+
+
+# --- the property: no agent payload changes when a held-out lane joins ---------------
+
+class AgentStep(NamedTuple):
+    """One thing an agent reads: `cli` runs `args` as argv, `mcp` calls tool
+    `args[0]` with arguments `args[1]` in process, `hook` hands the claude-hook
+    one edit of the file `args[0]`."""
+    id: str
+    kind: str
+    args: tuple
+
+
+# Run in this order in each fixture; the steps that write a run come last.
+# Another test may import this list and extend it with its own steps.
+AGENT_STEPS: list[AgentStep] = [
+    AgentStep("worklist", "cli", ("worklist", "--json")),
+    AgentStep("next-item", "cli", ("next-item",)),
+    AgentStep("brief", "cli", ("brief", "src/app.py", "g", "--json")),
+    AgentStep("brief --batch", "cli", ("brief", "--batch", "3", "--json")),
+    AgentStep("explain --tests", "cli", ("explain", "src/app.py", "g", "--tests", "--json")),
+    AgentStep("explain --history", "cli", ("explain", "src/app.py", "g", "--history", "--json")),
+    AgentStep("rescore --gate", "cli", ("rescore", "src/app.py", "--gate", "--json")),
+    AgentStep("trend", "cli", ("trend", "--json")),
+    AgentStep("ratchet report", "cli", ("ratchet", "report", "--json")),
+    AgentStep("duplication", "cli", ("duplication", "--json")),
+    AgentStep("coupling", "cli", ("coupling", "--json")),
+    AgentStep("claims list", "cli", ("claims", "list", "--json")),
+    AgentStep("doctor --visible-only", "cli", ("doctor", "--visible-only", "--json")),
+    AgentStep("runs --visible-only", "cli", ("runs", "--visible-only", "--json")),
+    AgentStep("get_next_item", "mcp", ("get_next_item", {})),
+    AgentStep("list_worklist", "mcp", ("list_worklist", {})),
+    AgentStep("list_runs", "mcp", ("list_runs", {})),
+    AgentStep("get_trend", "mcp", ("get_trend", {})),
+    AgentStep("get_function_brief", "mcp", ("get_function_brief", {"path": "src/app.py", "name": "g"})),
+    AgentStep("get_function_history", "mcp", ("get_function_history", {
+        "path": "src/app.py", "name": "g", "tests": True, "history": True})),
+    AgentStep("check_config", "mcp", ("check_config", {})),
+    AgentStep("list_coupled_files", "mcp", ("list_coupled_files", {})),
+    AgentStep("list_duplicate_functions", "mcp", ("list_duplicate_functions", {})),
+    AgentStep("get_ratchet_report", "mcp", ("get_ratchet_report", {})),
+    AgentStep("check_gate", "mcp", ("check_gate", {"path": "src/app.py"})),
+    AgentStep("list_claims", "mcp", ("list_claims", {})),
+    AgentStep("advisory", "hook", ("src/app.py",)),
+    AgentStep("verify", "cli", ("verify", "--json")),
+    AgentStep("bare coverage", "cli", ("coverage",)),
+]
+
+PLAIN = SCOPE + lane("unit")
+# Eight decisions over the default ceiling, so the edit draws an advisory.
+KNOT = "\n\ndef knot(a):\n" + "".join(f"    if a == {n}:\n        return {n}\n" for n in range(8)) \
+    + "    return a\n"
+
+
+def _cli_step(repo: Path, args: tuple, stdin: str | None = None) -> str:
+    res = run_cli(repo, *args, stdin=stdin)
+    return f"exit {res.returncode}\n{res.stdout}\n--- stderr\n{res.stderr}"
+
+
+def _mcp_step(repo: Path, args: tuple) -> str:
+    from crapkit import mcp_server
+
+    name, arguments = args
+    return json.dumps(mcp_server._call_tool(repo, name, dict(arguments)), sort_keys=True, indent=1)
+
+
+def _hook_step(repo: Path, args: tuple) -> str:
+    """The advisory for one edit that adds `knot` to the file, then the file back."""
+    path = repo / args[0]
+    source = path.read_text(encoding="utf-8")
+    path.write_text(source + KNOT, encoding="utf-8")
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "cwd": str(repo),
+             "tool_input": {"file_path": str(path)}}
+    try:
+        return _cli_step(repo, ("claude-hook", "--protocol", "1"), stdin=json.dumps(event))
+    finally:
+        path.write_text(source, encoding="utf-8")
+
+
+STEP_RUNNERS = {"cli": _cli_step, "mcp": _mcp_step, "hook": _hook_step}
+
+
+def run_steps(repo: Path, steps=None) -> dict[str, str]:
+    """Each step's raw output, by step id."""
+    return {step.id: STEP_RUNNERS[step.kind](repo, step.args) for step in steps or AGENT_STEPS}
+
+
+_TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?")
+_DURATION_KEY = re.compile(r'("[a-z_]*(?:seconds|duration|elapsed|_ms|_s)\\*"): -?\d+(?:\.\d+)?')
+_SIZE = re.compile(r'(size_bytes\\*"): \d+')
+_RUN_KEY = re.compile(r'("(?:run_id|baseline_run|id|run)\\*"): (\d+)')
+_RUN_WORD = re.compile(r"\b(run #?)(\d+)\b")
+_SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+
+
+def _run_ids(repo: Path) -> list[int]:
+    from crapkit.store import SnapshotStore
+
+    store = SnapshotStore(repo / ".crapkit" / "crap.sqlite")
+    try:
+        return [run["id"] for run in store.list_runs()]
+    finally:
+        store.close()
+
+
+def _commits(repo: Path) -> list[str]:
+    import subprocess
+
+    out = subprocess.run(["git", "rev-list", "--all"], cwd=repo, capture_output=True, text=True, check=True)
+    return out.stdout.split()
+
+
+def _renumbered(positions: dict[int, int], rid: str) -> str:
+    return f"<id{positions[int(rid)]}>" if int(rid) in positions else rid
+
+
+def masked(repo: Path, text: str) -> str:
+    """`text` with the repo path, timestamps and durations masked, each run id
+    renumbered by its position among list_runs(), and each commit sha by its
+    position in history. An id list_runs() leaves out stays as it is."""
+    positions = {rid: n for n, rid in enumerate(_run_ids(repo))}
+    commits = _commits(repo)
+    for form in {str(repo), repo.as_posix(), json.dumps(str(repo))[1:-1]}:
+        text = text.replace(form, "<repo>")
+    text = _TIME.sub("<time>", text)
+    text = _DURATION_KEY.sub(r"\1: 0", text)
+    text = _SIZE.sub(r"\1: 0", text)
+    for pattern, joint in ((_RUN_KEY, ": "), (_RUN_WORD, "")):
+        text = pattern.sub(lambda m: m[1] + joint + _renumbered(positions, m[2]), text)
+    return _SHA.sub(lambda m: next((f"<commit {n}>" for n, sha in enumerate(commits) if sha.startswith(m[0])),
+                                   m[0]), text)
+
+
+@pytest.fixture()
+def fixtures(tmp_path: Path) -> tuple[Path, Path, int]:
+    """One template twice, with and without hidden. Both run a bare coverage;
+    the first then runs `coverage --lane hidden`, whose run id comes back."""
+    held, plain = build(tmp_path / "held" / "repo", HELD), build(tmp_path / "plain" / "repo", PLAIN)
+    coverage(plain)
+    coverage(held)
+    return held, plain, coverage(held, "--lane", "hidden", expect=0)["run_id"]
+
+
+def test_no_agent_step_answers_differently_when_a_held_out_lane_joins(fixtures):
+    held, plain, _ = fixtures
+
+    with_hidden = {step: masked(held, out) for step, out in run_steps(held).items()}
+    without = {step: masked(plain, out) for step, out in run_steps(plain).items()}
+
+    differ = [step for step in with_hidden if with_hidden[step] != without[step]]
+    assert differ == [], "\n\n".join(f"{step}\n{with_hidden[step]}\n=== without\n{without[step]}"
+                                     for step in differ)
+    assert "crapkit advisory:" in with_hidden["advisory"], with_hidden["advisory"]
+    # Each tool ran its CLI; check_config answers isError for the template's
+    # unscoped files, the same with or without hidden.
+    answered = [step.id for step in AGENT_STEPS if step.kind == "mcp" and '"isError": false' in with_hidden[step.id]]
+    assert answered == [step.id for step in AGENT_STEPS if step.kind == "mcp" and step.id != "check_config"]
+    assert "newest_run" in with_hidden["check_config"], with_hidden["check_config"]
+    assert len(AGENT_STEPS) == 29 and sum(step.kind == "mcp" for step in AGENT_STEPS) == 12
+
+
+def test_no_run_id_in_an_agent_payload_names_the_held_out_run(fixtures):
+    held, _, held_out = fixtures
+
+    outputs = run_steps(held)
+
+    named = sorted({step for step, out in outputs.items() for pattern in (_RUN_KEY, _RUN_WORD)
+                    if held_out in {int(m[2]) for m in pattern.finditer(out)}})
+    assert named == []
+    assert held_out not in _run_ids(held)
+
+
+def test_a_payload_naming_hidden_turns_the_property_red(fixtures, monkeypatch):
+    """The comparison catches a leak: one payload that names the lane fails it."""
+    held, plain, _ = fixtures
+    from crapkit import mcp_server
+
+    real = mcp_server._call_tool
+    monkeypatch.setattr(mcp_server, "_call_tool", lambda root, name, arguments, run_cli=None: (
+        {**real(root, name, arguments, run_cli), "leak": "hidden"} if Path(root) == held
+        else real(root, name, arguments, run_cli)))
+    steps = [step for step in AGENT_STEPS if step.id == "list_runs"]
+
+    assert masked(held, run_steps(held, steps)["list_runs"]) != masked(plain, run_steps(plain, steps)["list_runs"])
+
+
+# --- the operator side stays whole -----------------------------------------------------
+
+def test_plain_doctor_and_runs_show_the_held_out_lane_and_its_run(fixtures):
+    held, _, held_out = fixtures
+
+    doctor = run_cli(held, "doctor", "--json")
+    runs = cli_json(held, "runs")
+
+    assert "hidden" in doctor.stdout, doctor.stdout
+    assert [(run["id"], run["kind"]) for run in runs["runs"] if run["kind"] == "held_out"] == [(held_out, "held_out")]
+
+
+# --- question 3: a run recorded before the role was set --------------------------------
+
+def _history_runs(repo: Path) -> set[int]:
+    explained = cli_json(repo, "explain", "src/app.py", "g", "--history")
+    return {item["run_id"] for entry in explained["functions"] for item in entry["history"]}
+
+
+def _scored_cov(repo: Path) -> float:
+    return cli_json(repo, "brief", "src/app.py", "g")["scored"]["cov"]
+
+
+# spare covers all of g and passes, so a run it measured scores g at cov 1.0;
+# unit alone scores it at 0.0.
+def test_a_run_from_before_the_role_stays_readable_until_a_bare_coverage_and_a_prune(repo):
+    write_config(repo, SCOPE + lane("unit") + lane("spare"), "spare runs as a visible lane")
+    old = coverage(repo)["run_id"]
+    write_config(repo, SCOPE + lane("unit") + lane("spare", role=True), "hold spare out")
+
+    before = _scored_cov(repo)
+    new = coverage(repo)["run_id"]
+    after_coverage = _scored_cov(repo), _history_runs(repo)
+    pruned = run_cli(repo, "runs", "prune", "--keep", "1")
+
+    assert before == 1.0
+    assert after_coverage == (0.0, {old, new})
+    assert pruned.returncode == 0, pruned.stderr
+    assert _history_runs(repo) == {new}

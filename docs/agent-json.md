@@ -1959,6 +1959,13 @@ is a JSON object also carries it parsed as `structuredContent`. Every tool shell
 view cannot drift from what the CLI reports, and nothing here writes a baseline, a
 ratchet, or a mutant.
 
+Held-out lanes and runs appear in no agent payload. A lane with `role = "held_out"`, its
+tests, the lines only it ran and its runs are named by none of `brief`, `next-item`,
+`worklist`, `explain`, `verify`, a bare `coverage`, the `claude-hook` advisory or the twelve
+tools, and no `run_id` they print names a held-out run ([Held-out lanes](lanes.md#held-out-lanes)).
+`check_config` sends `doctor --visible-only` and `list_runs` sends `runs --visible-only`,
+which leave both out; plain `doctor --json` and `runs --json` from a shell list both.
+
 The CLI child stream is UTF-8, including non-ASCII filenames and error messages,
 on Windows and POSIX. Tool calls can populate disposable caches, open or migrate
 the snapshot store, and fill best-effort rollups. Read-only annotations describe

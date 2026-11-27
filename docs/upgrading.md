@@ -379,6 +379,16 @@ image that writes held-out runs pins `crapkit>=0.9.0`.
 run. crapkit 0.8.x reads `role` as an unknown key, which `doctor` notes, and runs the lane
 like any other: a bare coverage measures it into the run agents read, and verify gates on
 it. A harness that declares a held-out lane pins `crapkit>=0.9.0`.
+
+### Set the role before the lane first runs
+
+The role decides how a run is written, not how an old run is read. A run recorded while
+the lane ran as a visible lane is a `coverage` run, and agent readers keep reading it after
+the role is set: brief and the worklist score from it until a newer run replaces it, and
+`explain --history` lists it until it is pruned. So set `role = "held_out"` before the lane
+first runs. When the lane already ran as a visible lane, set the role, run a bare
+`crapkit coverage`, then `crapkit runs prune --keep 1` to delete the runs older than it
+(`--keep` counts trusted runs to keep, newest first).
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
