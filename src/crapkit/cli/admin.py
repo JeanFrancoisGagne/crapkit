@@ -22,7 +22,8 @@ from ..errors import ConfigError, CrapkitError, GitError, ToolError
 from ..gitio import _common_dir, _git, _git_dir, ls_files
 from ..invocation import _self, quoted_path, shell_arg
 from ..lane_command import (LaunchSpec, expand_launchers, first_word, install_python, launch_spec,
-                            pytest_head, pytest_python, python_token, shell_segments)
+                            lint, pytest_head, pytest_python, python_token, refuse_lint,
+                            shell_segments)
 from ..named import first_few
 from ..programs import find, search_path
 from ..repopath import typed_path
@@ -749,9 +750,11 @@ def cmd_init(args: argparse.Namespace) -> int:
     text = starter_toml(scopes, lanes, interpreter=interpreter,
                         testpaths=pytest_testpaths(_marker_texts(root)),
                         tracked=files, package_json=packages, markers=markers)
-    # Self-check: never write a config crapkit cannot read back. The probe asks
-    # the lanes as they load, with the launcher token read for this OS.
+    # Self-check: never write a config crapkit cannot read back, nor a lane its
+    # own lint fails. The probe asks the lanes as they load, with the launcher
+    # token read for this OS.
     written = load_config_text(text)
+    refuse_lint(root, written.lanes)
     gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
     toml_path.write_text(text, encoding="utf-8", newline="\n")
     _print_init_summary(scopes, lanes, packages, markers)
@@ -1101,8 +1104,8 @@ def _lane_toolchain(lane, packages: PackageMap):
 _READ_FROM = {"command": "named in its command",
               "script": 'named in package.json script "{script}"',
               "package.json": "package.json devDependencies; the command names no runner"}
-# What "runner unknown" turns off. Config load and the container rule judge each
-# segment of the command by the runner that segment names, so a lane that names
+# What "runner unknown" turns off. The lane lint and the container rule judge
+# each segment of the command by the runner that segment names, so a lane that names
 # two runners keeps its refusals and loses only the hints that need one runner.
 _NONE_OFF = "runner-specific hints and refusals are off for it"
 _TWO_OFF = ("runner-specific hints are off for it; the refusals still read each segment of its "
@@ -1141,12 +1144,27 @@ def _doctor_lanes(root: Path, cfg, packages: PackageMap = NO_PACKAGES) -> list[F
     """The lane checks, then the probe of every lane that passed them. A lane
     with a problem of its own is not probed: the dead-interpreter FAIL already
     names the word, and init's note would say it again one line down."""
-    from ..doctor import unreadable_payloads
-
     by_lane = [(lane, _lane_problems_of(root, lane)) for lane in cfg.lanes]
     healthy = [lane for lane, problems in by_lane if not problems]
     return (_lane_findings(cfg, by_lane) + _doctor_results_artifacts(cfg, packages)
-            + list(unreadable_payloads(cfg.lanes)) + _doctor_lane_probes(root, healthy, packages))
+            + _lane_lint_findings(root, cfg.lanes)
+            + _doctor_lane_probes(root, healthy, packages))
+
+
+# The doctor level of each lane lint severity: a lane coverage and verify refuse
+# FAILs, and one they run though crapkit could not read all of it WARNs.
+_LINT_LEVELS = {"fail": "FAIL", "warn": "WARN"}
+
+
+def _lane_lint_findings(root: Path, lanes) -> list[Finding]:
+    """One row per lint finding of every lane doctor reads, in the sentence
+    coverage and verify refuse or warn with. A script's runner comes from the
+    package.json on disk, the file coverage reads, tracked or not, so the
+    pointer a refusal prints always finds its row here. A lane with a finding
+    is still probed: the lint judges what its command runs, the probe what
+    starts it."""
+    return [Finding(_LINT_LEVELS[finding.severity], finding.message) for lane in lanes
+            for finding in lint(lane, root)]
 
 
 # One probe answers three questions about the python a lane names: where the

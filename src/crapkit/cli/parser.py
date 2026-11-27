@@ -366,7 +366,11 @@ def build_parser() -> argparse.ArgumentParser:
     inv.add_argument("--json", action="store_true", help="print the run summary as JSON")
     inv.set_defaults(func=_Handler("scoring", "cmd_inventory"))
 
-    cov = sub.add_parser("coverage", help="run coverage lanes, join onto a fresh inventory, write a scored run")
+    cov = sub.add_parser("coverage", help="run coverage lanes, join onto a fresh inventory, write a scored run",
+                         description="Run coverage lanes, join onto a fresh inventory, write a scored "
+                                     "run. Before any lane runs it checks each selected lane's "
+                                     "command and exits 3 on one that narrows the run, naming the "
+                                     "lane, the token and the fix.")
     cov.add_argument("--repo", **_REPO_FLAG)
     cov.add_argument("--lane", default=None,
                      help="run only this lane, named among every lane (default: every lane "
@@ -539,7 +543,9 @@ def build_parser() -> argparse.ArgumentParser:
     ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",
                          description="Full verdict vs the baseline snapshot: gate, ratchet, new failures. "
                                      "It runs the visible lanes, every lane without role = \"held_out\"; "
-                                     "a held-out lane never gates it.")
+                                     "a held-out lane never gates it. Before any lane runs it checks "
+                                     "their commands and exits 3 on one that narrows the run, naming "
+                                     "the lane, the token and the fix.")
     ver.add_argument("--repo", **_REPO_FLAG)
     # one baseline, named one way: two of these would leave the losing flag
     # silently ignored, and which one lost would be argument order
@@ -613,7 +619,11 @@ def build_parser() -> argparse.ArgumentParser:
                           "init never walks up)")
     ini.set_defaults(func=_Handler("admin", "cmd_init"))
 
-    doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo")
+    doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo",
+                         description="Check that crapkit.toml still describes this repo. It checks "
+                                     "every lane's command: a FAIL row for each problem coverage "
+                                     "and verify refuse with exit 3, a WARN for a command it cannot "
+                                     "read whole.")
     doc.add_argument("--repo", **_REPO_FLAG)
     doc.add_argument("--show-files", action="store_true", help="list every file each scope matched")
     doc.add_argument("--json", action="store_true",

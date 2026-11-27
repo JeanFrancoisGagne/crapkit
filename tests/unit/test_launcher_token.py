@@ -156,8 +156,11 @@ def test_the_files_template_still_substitutes_after_the_expansion():
 def test_the_full_suite_guard_judges_the_expanded_command():
     """The guard reads what the shell will run. A positional that narrows the
     suite is refused behind the token as it is behind a bare `python`."""
+    from crapkit.lane_command import refuse_lint
+
     with pytest.raises(ConfigError) as refusal:
-        load_config_text(SCOPE + _lane("{python:.venv} -m pytest --cov --cov-branch pkg/unit"))
+        refuse_lint(None, load_config_text(
+            SCOPE + _lane("{python:.venv} -m pytest --cov --cov-branch pkg/unit")).lanes)
 
     assert "'pkg/unit' narrows a full-suite coverage run" in str(refusal.value)
     assert load_config_text(SCOPE + _lane("{python:.venv} -m pytest --cov --cov-branch")).lanes

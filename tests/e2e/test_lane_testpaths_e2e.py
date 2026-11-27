@@ -5,9 +5,9 @@ naming `testpaths = ["tests"]`. On 0.4.15 doctor, coverage, digest and ratchet
 seed all exited 3 with `positional argument 'tests' narrows a full-suite
 coverage run`, from a command that collects the whole suite.
 
-The CLI reaches the guard through `cli/_shared.py:_load_repo_config`, which
-hands the loader the root it found (`load_config_text(text, root=root)`); the
-loader then reads pytest's own configuration where the lane runs.
+coverage, verify and doctor reach the guard through `lane_command.lint`, handed
+the root `cli/_shared.py:_command_root` found; the lint then reads pytest's own
+configuration where the lane runs.
 """
 import json
 import subprocess
@@ -77,13 +77,17 @@ def test_the_positional_that_names_the_configured_testpaths_passes_every_command
 
 def test_the_same_positional_is_refused_when_no_testpaths_names_it(repo: Path):
     """The control: take the pyproject away and the guard reads the command
-    the way it always did."""
+    the way it always did. doctor reports it as a FAIL row, and coverage
+    refuses it before the lane runs."""
     (repo / "pyproject.toml").unlink()
 
-    res = run_cli(repo, "doctor")
+    doctor = run_cli(repo, "doctor")
+    coverage = run_cli(repo, "coverage", timeout=300)
 
-    assert res.returncode == 3, res.stderr
-    assert NARROWS in res.stderr, res.stderr
+    assert doctor.returncode == 1, doctor.stdout + doctor.stderr
+    assert NARROWS in doctor.stdout, doctor.stdout
+    assert coverage.returncode == 3, coverage.stderr
+    assert NARROWS in coverage.stderr, coverage.stderr
 
 
 def test_the_advisory_hook_reads_the_same_testpaths(repo: Path, tmp_path: Path):

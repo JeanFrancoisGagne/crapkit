@@ -353,6 +353,17 @@ def _load_repo_config(root: Path):
     return load_config_text(repo_text(config_path, "crapkit.toml"), root=root)
 
 
+def _lane_lint_pointer(root: Path, cfg) -> None:
+    """One stderr line when a visible lane's command has a problem coverage and
+    verify refuse, naming no lane, so a read answers as usual and still points
+    at the command that names it. stdout and the exit code stay the read's."""
+    from ..lane_command import lint
+
+    if any(finding.severity == "fail" for lane in cfg.visible_lanes for finding in lint(lane, root)):
+        print(f"crapkit: a lane command has a problem that stops coverage and verify; "
+              f"`{_self()} doctor` names it", file=sys.stderr)
+
+
 def no_config(root: Path) -> str:
     """The refusal for a directory with no crapkit.toml, with the way forward.
 

@@ -16,7 +16,7 @@ import pytest
 from crapkit import config as config_module
 from crapkit.config import load_config_text
 from crapkit.errors import ConfigError
-from crapkit.lane_command import command_steps, pytest_python, pytest_step
+from crapkit.lane_command import command_steps, pytest_python, pytest_step, refuse_lint
 from cli_inproc_repo import repo, template_repo  # noqa: F401
 
 PYPROJECT = '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
@@ -31,8 +31,11 @@ def _toml(command: str, parser: str = "coveragepy") -> str:
 
 
 def _load(root: Path, command: str, parser: str = "coveragepy"):
+    """Config load, then the lane lint coverage and verify run before any lane."""
     (root / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
-    return load_config_text(_toml(command, parser), root=root)
+    cfg = load_config_text(_toml(command, parser), root=root)
+    refuse_lint(root, cfg.lanes)
+    return cfg
 
 
 SHELLS = [pytest.param(True, id="cmd"), pytest.param(False, id="sh")]
@@ -124,7 +127,7 @@ def test_under_cmd_a_single_quote_outside_any_payload_still_earns_the_hint(monke
     the step cmd.exe reads, and only for it."""
     monkeypatch.setattr(config_module, "SHELL_IS_CMD", True)
     with pytest.raises(ConfigError, match="double quotes"):
-        load_config_text(_toml("python -m pytest -m 'not live and not perf' --cov=pkg"))
+        refuse_lint(None, load_config_text(_toml("python -m pytest -m 'not live and not perf' --cov=pkg")).lanes)
 
 
 def test_doctor_warns_that_nothing_inside_an_unsplittable_payload_was_read(repo, capsys):

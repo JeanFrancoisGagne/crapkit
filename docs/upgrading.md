@@ -379,6 +379,18 @@ image that writes held-out runs pins `crapkit>=0.9.0`.
 run. crapkit 0.8.x reads `role` as an unknown key, which `doctor` notes, and runs the lane
 like any other: a bare coverage measures it into the run agents read, and verify gates on
 it. A harness that declares a held-out lane pins `crapkit>=0.9.0`.
+
+### A lane command problem no longer stops the reads
+
+0.8.x refused a lane command that narrows its run (a pytest positional in a full-suite lane,
+a vitest file filter beside `--coverage`) at config load, so every command exited 3:
+`worklist`, `trend`, `next-item` and the MCP server too. 0.9.0 refuses it in `coverage` and
+`verify` alone, before any lane runs, and `doctor` shows it as a FAIL row; the reads exit 0
+with their usual output and one stderr line that points at `doctor`. A CI step that relied
+on `worklist` exiting 3 for a bad lane now runs `crapkit doctor` (exit 1 on the FAIL row) or
+`crapkit coverage` (exit 3). The check now also reads the runner a package.json script
+names, so `npm run test -- --coverage src/a.test.ts` under a `test` script that runs vitest
+is refused where 0.8.x let it run.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->

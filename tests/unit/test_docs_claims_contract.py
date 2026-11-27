@@ -504,15 +504,17 @@ def test_the_install_section_says_what_to_run_when_pip_refuses():
 # --- the full-suite rule -----------------------------------------------------
 
 def _full_suite_refusal(command: str) -> str:
-    """The guard's own words for one lane command, or "" when it allows it."""
+    """The guard's own words for one lane command, or "" when it allows it:
+    the lint coverage and verify run before any lane."""
     from crapkit.config import load_config_text
     from crapkit.errors import ConfigError
+    from crapkit.lane_command import refuse_lint
 
     toml = ('[[scope]]\nname = "py"\npaths = ["pylib"]\nlanguages = ["python"]\n'
             f'[[lane]]\nname = "py"\ncommand = "{command}"\n'
             'artifact = "cov.json"\nparser = "coveragepy"\nscopes = ["py"]\n')
     try:
-        load_config_text(toml)
+        refuse_lint(None, load_config_text(toml).lanes)
     except ConfigError as exc:
         return str(exc)
     return ""
@@ -547,6 +549,7 @@ def test_every_vitest_option_value_the_lanes_page_calls_allowed_is_allowed(flag_
     """Same claim on the istanbul side: a source path that is an option's value
     is not the file filter the coverage guard refuses."""
     from crapkit.config import load_config_text
+    from crapkit.lane_command import refuse_lint
 
     assert flag_and_value in _doc("docs/lanes.md")
     toml = ('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["javascript"]\n'
@@ -554,7 +557,52 @@ def test_every_vitest_option_value_the_lanes_page_calls_allowed_is_allowed(flag_
             f'command = "vitest run --coverage {flag_and_value}"\n'
             'artifact = "cov.json"\nparser = "istanbul"\nscopes = ["src"]\n')
 
-    assert load_config_text(toml).lanes[0].name == "unit"
+    refuse_lint(None, load_config_text(toml).lanes)
+
+
+# --- a lane command problem stops only coverage and verify -------------------
+#
+# Config load no longer reads a lane's command. Each page that lists exit 3 or
+# shows the refusal says which commands refuse, and that the reads answer.
+
+_LINT_CLAIMS = {
+    "README.md": ["(`coverage` and `verify` only, before any lane runs: `doctor` FAILs it, and "
+                  "every read answers with one stderr line that points at `doctor`)"],
+    "docs/lanes.md": ["`coverage` and `verify` refuse a lane command that narrows its run with "
+                      "exit 3 before any\nlane runs",
+                      "`crapkit: a lane command has a problem that stops coverage and verify; "
+                      "`crapkit doctor` names it`"],
+    "docs/agent-json.md": ["A lane command that narrows its run is this for `coverage` and "
+                           "`verify` alone, before any lane runs",
+                           "A lane command problem stops neither the server nor its reads"],
+    "plugin/skills/crapkit-recover/SKILL.md": [
+        "a lane command the guard refuses (`coverage` and `verify` only; reads answer with one "
+        "stderr line pointing at `crapkit doctor`, which FAILs the lane)",
+        "Exit 3 fires before any lane runs"],
+    "docs/handbook.html": ["for <code>coverage</code> and <code>verify</code> alone a lane "
+                           "command that narrows its run"],
+    "docs/upgrading.md": ["A CI step that relied\non `worklist` exiting 3 for a bad lane now runs "
+                          "`crapkit doctor`"],
+}
+
+
+@pytest.mark.parametrize("page", sorted(_LINT_CLAIMS))
+def test_each_page_says_a_lane_command_problem_stops_only_coverage_and_verify(page):
+    text = _doc(page)
+
+    assert [claim for claim in _LINT_CLAIMS[page] if claim not in text] == []
+
+
+def test_the_pages_pointer_is_the_line_a_read_prints(tmp_path, capsys):
+    from crapkit import config
+    from crapkit.cli._shared import _lane_lint_pointer
+
+    lane = config.Lane("py", "python -m pytest tests", "cov.json", "coveragepy", ("py",))
+    _lane_lint_pointer(tmp_path, config.Config(lanes=(lane,)))
+    printed = capsys.readouterr().err.strip()
+    spelled = printed.split("`")[1].removesuffix(" doctor")
+
+    assert printed.replace(f"`{spelled} doctor`", "`crapkit doctor`") in _doc("docs/lanes.md")
 
 
 # --- the trusted baseline ----------------------------------------------------

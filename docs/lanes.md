@@ -106,12 +106,22 @@ runs. Take the carets out of the block, or take the block out of the pipe.
 
 ### The refusals, as they print
 
+`coverage` and `verify` refuse a lane command that narrows its run with exit 3 before any
+lane runs, one line per finding: `coverage` reads the lanes it selected, `verify` the
+visible ones. `doctor` prints each finding as a FAIL row in the same words. Config load
+does not read a lane's command, so the MCP server starts and its tools answer, and
+`worklist`, `trend`, `next-item`, `brief`, `explain`, `runs` and `rescore` answer as usual
+and print one stderr line that names no lane: `crapkit: a lane command has a problem that stops coverage and verify; `crapkit doctor` names it`.
+
 Single quotes on Windows, the most common way to trip the guard:
 
 ```
 # command = "python -m pytest -m 'not live and not perf' --cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json"
-$ crapkit doctor
+$ crapkit coverage
 crapkit: lane 'py': positional argument 'live' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'and' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'not' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'perf'' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
 EXIT=3
 ```
 
@@ -127,7 +137,7 @@ too:
 
 ```
 # command = "python -m pytest --cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json && python -m pytest calc/hot.py"
-$ crapkit doctor
+$ crapkit coverage
 crapkit: lane 'py': positional argument 'calc/hot.py' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
 EXIT=3
 ```
@@ -138,8 +148,9 @@ On Windows a `;` starts nothing, so what follows it is pytest's:
 
 ```
 # command = "python -m pytest --cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json; echo done"
-$ crapkit doctor
+$ crapkit coverage
 crapkit: lane 'py': positional argument 'echo' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'done' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
 EXIT=3
 ```
 
@@ -238,7 +249,7 @@ judges it by the runner that segment names: the vitest file-filter refusal reads
 that names vitest, and the [full-suite rule](#the-full-suite-rule) and the
 [container guard](#containers) read one that names pytest. A lane whose command names no
 runner draws none of them. A lane that names two keeps every refusal its segments draw:
-lane 'both' is refused in a container, and refused at load once its pytest segment gets a
+lane 'both' is refused in a container, and by `coverage` and `verify` once its pytest segment gets a
 positional or its vitest segment a file filter. Naming the runner in the command turns the
 hints and refusals back on:
 `npx vitest run --coverage` in place of `npm run cov`. A package.json crapkit cannot read
@@ -639,22 +650,22 @@ runner. When the test script has another name that starts with `test`, the comma
 script. With no such script it writes `npx vitest run --coverage ...` with the same flags.
 
 Never put a file filter in a `--coverage` command. vitest silently narrows the coverage
-include set to the filtered files, so everything else reads as uncovered. crapkit refuses
-the config rather than letting that happen at runtime. It checks each segment of the
-command that names vitest, read by step 1 of
+include set to the filtered files, so everything else reads as uncovered. `coverage` and
+`verify` refuse the lane before it runs rather than letting that happen. They check each
+segment of the command that names vitest, read by steps 1 and 2 of
 [How crapkit reads a lane's runner](#how-crapkit-reads-a-lanes-runner), whatever the
-lane's `parser`: `npx vitest run`, `pnpm exec vitest` and, by the script-stem rule,
-`node scripts/run-vitest.mjs run`. Config load reads crapkit.toml and nothing else, so a
-vitest that a package.json script or a recipe runs is not checked:
-`npm run test -- --coverage src/a.test.ts` and `make cov` load. Write
-`npx vitest run --coverage` to keep the check. The scan starts after the word that names
-vitest, past a `run` right behind it:
+lane's `parser`: `npx vitest run`, `pnpm exec vitest`, by the script-stem rule
+`node scripts/run-vitest.mjs run`, and `npm run test -- --coverage src/a.test.ts` when the
+package.json script `test` runs vitest. A vitest that only devDependencies name, or that a
+recipe runs (`make cov`), is not checked. The scan starts after the word that names
+vitest, past a `run` right behind it, or after the script's name in the segment that
+runs the script:
 
 ```
 crapkit: lane 'js': file filter 'src/grade.ts' combined with --coverage silently narrows the coverage include set; drop the filter or use a dedicated config
 ```
 
-Exit 3.
+`coverage` and `verify` exit 3, and `doctor` FAILs the lane with the same sentence.
 
 A path after one of the 25 vitest options the guard knows is that option's value, not a
 filter: `--config vitest.ci.ts`, `--exclude src/legacy.cjs` and
@@ -998,12 +1009,12 @@ crapkit's own lane uses the module form because of it.
 ### The full-suite rule
 
 A lane refuses a positional argument in each segment of its command that names pytest,
-read by step 1 of [How crapkit reads a lane's runner](#how-crapkit-reads-a-lanes-runner),
-whatever its `parser`: `pytest`, `python -m pytest`, `uv run pytest`, `.venv/bin/pytest`
-and, by the script-stem rule, a script that node, bun or deno runs whose stem names pytest
-(`node scripts/run-pytest.mjs`). The command alone is read: a pytest that `make cov` or a
-package.json script runs is not checked, so write `python -m pytest` in the command to keep
-the check:
+read by steps 1 and 2 of [How crapkit reads a lane's runner](#how-crapkit-reads-a-lanes-runner),
+whatever its `parser`: `pytest`, `python -m pytest`, `uv run pytest`, `.venv/bin/pytest`,
+by the script-stem rule a script that node, bun or deno runs whose stem names pytest
+(`node scripts/run-pytest.mjs`), and `npm test -- tests/unit` when the package.json
+script `test` runs pytest. A pytest that `make cov` runs is not checked, so write
+`python -m pytest` in the command to keep the check:
 
 ```
 crapkit: lane 'api': positional argument 'api' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact

@@ -1,13 +1,11 @@
 """crapkit.toml parsing. Text in, Config out; every rejection is a ConfigError (exit 3).
 
-Pure, with two exceptions, both only given a `root`. The lane lint
-(lane_command.lint, whose first fail finding a lane's load raises) reads
-pytest's own configuration in a lane's working directory, and only when the
-lane's pytest command carries a positional to judge against `testpaths`. And
-every path-valued key is read by repopath's declared entry (_PATH_KEYS), which
-gives a declared directory the letter case the directory lists where the
-filesystem opens it in another case, because git and every reader after this
-compare the text."""
+Pure, with one exception, only given a `root`: every path-valued key is read
+by repopath's declared entry (_PATH_KEYS), which gives a declared directory
+the letter case the directory lists where the filesystem opens it in another
+case, because git and every reader after this compare the text. Loading never
+lints a lane's command: coverage, verify and doctor call lane_command's lint,
+so a lane lint problem leaves every read answering."""
 from __future__ import annotations
 
 import os
@@ -284,9 +282,8 @@ class Config(NamedTuple):
 
 
 def load_config_text(text: str, *, root: str | os.PathLike | None = None) -> Config:
-    """`root` is the directory crapkit.toml sits in. Given, it lets the
-    full-suite guard read pytest's `testpaths` where each lane runs; absent, a
-    positional in a pytest command is judged from the command alone."""
+    """`root` is the directory crapkit.toml sits in. Given, scope and lane
+    paths are read in the letter case the directories list there."""
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -418,12 +415,9 @@ def _parse_lane(row: dict, scope_names: set, root: str | os.PathLike | None = No
     unknown_scopes = set(lane_scopes) - scope_names
     if unknown_scopes:
         raise ConfigError(f"lane {row.get('name')!r} references undeclared scope(s) {sorted(unknown_scopes)}")
-    full_suite = row.get("full_suite", True)
-    cwd = _path("lane.cwd", row.get("cwd", ""))
-    lane = Lane(name=row["name"], command=_expanded(row["command"]), artifact="",
-                parser=parser, scopes=lane_scopes, cwd=cwd, full_suite=full_suite)
-    _refuse_lint(lane, root)
-    return lane._replace(
+    return Lane(name=row["name"], command=_expanded(row["command"]), parser=parser,
+                scopes=lane_scopes, cwd=_path("lane.cwd", row.get("cwd", "")),
+                full_suite=row.get("full_suite", True),
                 artifact=_lane_output(row.get("name"), "artifact", row["artifact"]),
                 path_prefix=_path("lane.path_prefix", row.get("path_prefix", ""), root),
                 env=tuple(sorted(row.get("env", {}).items())),
@@ -436,13 +430,6 @@ def _parse_lane(row: dict, scope_names: set, root: str | os.PathLike | None = No
                 retest_command=_expanded(row.get("retest_command", "")),
                 inputs=_lane_inputs(row, root),
                 role=row.get("role", ""))
-
-
-def _refuse_lint(lane: Lane, root: str | os.PathLike | None) -> None:
-    """Refuse the lane with the lint's first fail finding; a warn loads."""
-    for finding in lane_command.lint(lane, root):
-        if finding.severity == "fail":
-            raise ConfigError(finding.message)
 
 
 def _lane_output(name, key: str, raw: str) -> str:

@@ -1667,7 +1667,7 @@ the sentence that names the fix instead of an empty stream:
 | `exit` | `kind` | Raised when |
 |---|---|---|
 | 1 | `state` | The store or the tree lacks what the command needs: no run, no scored run, no function matching the name, no open claim. |
-| 3 | `config` | `crapkit.toml` is missing, does not parse, or refuses a value; an unknown `--lane` or `--scope` is this too, and so is a file whose name is not UTF-8. |
+| 3 | `config` | `crapkit.toml` is missing, does not parse, or refuses a value; an unknown `--lane` or `--scope` is this too, and so is a file whose name is not UTF-8. A lane command that narrows its run is this for `coverage` and `verify` alone, before any lane runs; every read answers as usual, its payload unchanged, with one stderr line that points at `doctor`. |
 | 4 | `git` | A git command failed or a commit is missing: no repository, a repository with no commit yet or one git refuses to open, a baseline that is not an ancestor (a rewrite, or a run made on another branch with none behind HEAD), a shallow clone, or `ratchet report --enforce` with a debt key set in a shallow clone, whose history cannot age a mark. |
 | 5 | `tool` | A lane or an external tool failed: every lane failed, an artifact the last attempt never wrote, lizard missing. Also a process with no home directory, whose message names the variable to set. |
 | 5 | `internal` | An internal check failed before anything was written: a number crapkit computed broke a bound its docs set, such as a CRAP outside `ccn` to `ccn^2 + ccn`. This is a crapkit bug, not a problem in your repo. No run was stored and no ratchet mark changed. Do not retry and do not edit the config: report the message and `crapkit --version` at https://github.com/JeanFrancoisGagne/crapkit/issues. |
@@ -1943,6 +1943,10 @@ Cancelling a request stops its owned CLI descendants. Closing stdin ends the
 session and stops active work, so clients must keep stdin open until they have
 read the replies they need. See [resource policies](resources.md) for process
 ownership, pool limits and cleanup scope.
+
+A lane command problem stops neither the server nor its reads: `crapkit mcp` starts, every
+read tool answers with its usual payload, and `check_config` lists the problem as a FAIL
+row. Only `crapkit coverage` and `crapkit verify` refuse such a lane, with exit 3.
 
 ```
 crapkit mcp

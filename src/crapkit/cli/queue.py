@@ -24,7 +24,8 @@ from ..store import SnapshotStore
 from ..uncovered import load_uncovered
 from ..worklist import (NO_RATCHET, Marks, RatchetMarks, Worklist, admission, build_worklist,
                         sql_floor)
-from ._shared import (_command_root, _latest_scored, _load_repo_config, _load_sources,
+from ._shared import (_command_root, _lane_lint_pointer, _latest_scored, _load_repo_config,
+                      _load_sources,
                       _open_store, _positive_top, _print_json, _ratchet_entries,
                       _ratchet_key_version, _repo_relative, _scope_names, _stand)
 
@@ -81,6 +82,7 @@ def cmd_next_item(args: argparse.Namespace) -> int:
     _positive_top("next-item", args.top)
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     scopes = _scope_names(cfg, args.scope)
     store, latest = _scored_store(root)
     scored = _judged_today(store.read_scored(latest["id"], min_ccn=_pushdown_floor(cfg),
@@ -1063,6 +1065,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
     """One call for everything a burn-down session opens a file already knowing."""
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     store, latest = _scored_store(root)
     loader = _BriefLoader(root, cfg, store, latest, shallow_checkout(root))
     _warn_shallow(loader.shallow, "churn counts and mark ages")
@@ -1260,6 +1263,7 @@ def _worklist_run(root: Path, store) -> dict:
 def cmd_worklist(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     scopes = _scope_names(cfg, args.scope)
     store = _open_store(root, first_command="coverage")
     latest = _worklist_run(root, store)
