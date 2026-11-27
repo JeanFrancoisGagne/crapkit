@@ -495,6 +495,74 @@ lin-signature-carry = { packet = "mission-4-09", cadence = "push", os = "linux",
 lin-up-signature-carry-n1 = { packet = "mission-4-09", cadence = "push", os = "linux", image = "cells" }
 win-m4-carry = { packet = "mission-4-09", cadence = "push", os = "windows" }
 win-up-m4-carry = { packet = "mission-4-09", cadence = "push", os = "windows" }
+lin-m4-carry-aider = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-amp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-claude-agent-sdk = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-claude-agent-sdk-py = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-claude-code = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
+lin-m4-carry-cline = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-codex = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
+lin-m4-carry-continue = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-copilot-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-crush = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-cursor-agent = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
+lin-m4-carry-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-aider = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-amp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-claude-agent-sdk = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-claude-agent-sdk-py = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-claude-code = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
+lin-up-m4-carry-cline = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-codex = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
+lin-up-m4-carry-continue = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-copilot-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-crush = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-cursor-agent = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
+lin-up-m4-carry-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-cli-aider = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-amp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-claude-agent-sdk = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-claude-agent-sdk-py = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-claude-code = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
+lin-m4-carry-cli-cline = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-codex = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
+lin-m4-carry-cli-continue = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-copilot-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-crush = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-cursor-agent = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
+lin-m4-carry-cli-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-aider = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-amp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-claude-agent-sdk = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-claude-agent-sdk-py = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-claude-code = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-cline = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-codex = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-continue = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-copilot-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-crush = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-cursor-agent = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 # mission-9-04 moves it into deploy-channels, whose test_fresh_start.py the tree holds
 lin-ts-provider-mismatch = { packet = "unowned", cadence = "push", os = "linux", image = "core" }
 # m6-step-coverage-06; -08 moves the JS cells into m6-step-coverage-06 once that module exists
