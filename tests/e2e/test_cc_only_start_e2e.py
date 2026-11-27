@@ -1,6 +1,6 @@
 """The README's 60-second start, run verbatim on a repo with no coverage parser.
 
-Nine of the fourteen languages score cc-only, and a repo made only of them was
+Ten of the fifteen languages score cc-only, and a repo made only of them was
 the one shape the printed start could not survive: `init` wrote a bare scope and
 said "declare a [[lane]]", `coverage` exited 3 on the empty lane list, and every
 command that needs a scored run then reported there was none. The README
@@ -548,3 +548,65 @@ def test_the_printed_start_runs_clean_on_a_repo_holding_a_ts_and_b_mts(tmp_path:
 
     assert "1 measured" in printed["coverage"], printed["coverage"]
     assert run_cli(repo, "verify").returncode == 0
+
+
+# --- a Rails-shaped repo: ruby, listed in the scope's languages -------------------
+
+# ccn 1 + if, if, &&, while, modifier if, if = 7, over the default ceiling of 6.
+# Cognitive (Sonar v1.7): if 1, nested if 2, && 1, while 1, the modifier in the
+# loop 2, the if in the loop 2 = 9. The deepest structure sits in one other: 2.
+ORDER_RB = """class Order
+  def status(paid, shipped, items, rush)
+    if paid
+      if shipped && rush
+        return :done
+      end
+    end
+    while items.any?
+      items.pop if items.last.nil?
+      if items.size > 9
+        break
+      end
+    end
+    :open
+  end
+end
+"""
+STATUS_COUNTS = {"ccn": 7, "cognitive": 9, "nesting": 2}
+
+
+@pytest.fixture()
+def ruby_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "rails"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    write(repo, "app/models/order.rb", ORDER_RB)
+    commit_all(repo, "init")
+    return repo
+
+
+def test_the_printed_start_runs_clean_on_a_ruby_only_repo(ruby_repo: Path):
+    for command in start_commands():
+        res = run_cli(ruby_repo, *command[1:])
+        assert res.returncode == 0, f"`{' '.join(command)}` exited {res.returncode}: " + res.stderr
+    run_git(ruby_repo, "add", "crapkit.toml", "crapkit-ratchet.tsv", ".gitignore")
+
+    verify = run_cli(ruby_repo, "verify")
+    gate = run_cli(ruby_repo, "rescore", "app/models/order.rb", "--gate")
+
+    assert 'languages = ["ruby"]' in (ruby_repo / "crapkit.toml").read_text(encoding="utf-8")
+    assert verify.returncode == 0, verify.stdout + verify.stderr
+    assert gate.returncode == 0, gate.stdout + gate.stderr
+
+
+def test_next_item_reads_the_hand_counted_ruby_method(ruby_repo: Path):
+    run_cli(ruby_repo, "init")
+    run_cli(ruby_repo, "coverage")
+
+    res = run_cli(ruby_repo, "next-item")
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    item = json.loads(res.stdout)["item"]
+    assert item["function"].startswith("status")
+    assert {key: item[key] for key in STATUS_COUNTS} == STATUS_COUNTS
+    assert item["flag"] == "cc-only"

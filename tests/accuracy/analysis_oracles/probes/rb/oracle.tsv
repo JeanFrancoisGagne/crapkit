@@ -138,3 +138,27 @@ kinds-build	kinds.rb	build	ccn_mod	1		lizard 1.24.0 README option -m: a switch w
 kinds-build	kinds.rb	build	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
 kinds-build	kinds.rb	build	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
 gap_endless_top-sign	gap_endless_top.rb	sign	rows	1	0	Ruby reference, doc/syntax/methods.rdoc: the functions the file declares under this name	LZ-RB-ENDLESS-TOP
+gap_block_modifier-braced	gap_block_modifier.rb	braced	start	5		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_block_modifier-braced	gap_block_modifier.rb	braced	end	7	12	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-BLOCK-MODIFIER
+gap_block_modifier-braced	gap_block_modifier.rb	braced	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_block_modifier-after_braced	gap_block_modifier.rb	after_braced	start	9		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_block_modifier-after_braced	gap_block_modifier.rb	after_braced	end	11	11	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_block_modifier-blocked	gap_block_modifier.rb	blocked	start	15		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_block_modifier-blocked	gap_block_modifier.rb	blocked	end	17	22	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-BLOCK-MODIFIER
+gap_block_modifier-blocked	gap_block_modifier.rb	blocked	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_block_modifier-after_blocked	gap_block_modifier.rb	after_blocked	start	19		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_block_modifier-after_blocked	gap_block_modifier.rb	after_blocked	end	21	21	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_block_modifier_top-braced	gap_block_modifier_top.rb	braced	start	3		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_block_modifier_top-braced	gap_block_modifier_top.rb	braced	end	5		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_block_modifier_top-braced	gap_block_modifier_top.rb	braced	ccn_std	2	missing	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-BLOCK-MODIFIER
+gap_block_modifier_top-braced	gap_block_modifier_top.rb	braced	rows	1	0	Ruby reference, doc/syntax/methods.rdoc: the functions the file declares under this name	LZ-RB-BLOCK-MODIFIER
+gap_block_modifier_top-blocked	gap_block_modifier_top.rb	blocked	start	7		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_block_modifier_top-blocked	gap_block_modifier_top.rb	blocked	end	9		Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_block_modifier_top-blocked	gap_block_modifier_top.rb	blocked	ccn_std	2	missing	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-BLOCK-MODIFIER
+gap_block_modifier_top-blocked	gap_block_modifier_top.rb	blocked	rows	1	0	Ruby reference, doc/syntax/methods.rdoc: the functions the file declares under this name	LZ-RB-BLOCK-MODIFIER
+gaps_spans-chosen	gaps_spans.rb	chosen	start	4		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gaps_spans-chosen	gaps_spans.rb	chosen	end	13	9	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-ASSIGN-IF
+gaps_spans-chosen	gaps_spans.rb	chosen	ccn_std	3	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-ASSIGN-IF
+gaps_spans-upper	gaps_spans.rb	upper	start	15		Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gaps_spans-upper	gaps_spans.rb	upper	end	20	16	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	LZ-RB-MEMBER-END
+gaps_spans-upper	gaps_spans.rb	upper	ccn_std	2	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-RB-MEMBER-END

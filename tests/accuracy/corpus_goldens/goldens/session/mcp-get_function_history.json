@@ -7,7 +7,7 @@
     "history": [
      {
       "ccn": 4,
-      "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+      "commit": "155b518b19b36c127d0772417174382bf9e7767a",
       "cov": null,
       "crap": null,
       "created_at": "<created_at>",
@@ -17,7 +17,7 @@
      },
      {
       "ccn": 4,
-      "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+      "commit": "155b518b19b36c127d0772417174382bf9e7767a",
       "cov": 0.5,
       "crap": 6.0,
       "created_at": "<created_at>",
@@ -47,7 +47,7 @@
     "history": [
      {
       "ccn": 4,
-      "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+      "commit": "155b518b19b36c127d0772417174382bf9e7767a",
       "cov": null,
       "crap": null,
       "created_at": "<created_at>",
@@ -57,7 +57,7 @@
      },
      {
       "ccn": 4,
-      "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+      "commit": "155b518b19b36c127d0772417174382bf9e7767a",
       "cov": 0.5,
       "crap": 6.0,
       "created_at": "<created_at>",

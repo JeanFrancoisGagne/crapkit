@@ -192,6 +192,7 @@ ANALYSIS_VERSIONS = {
     "csharp": 13,
     "php": 13,
     "kotlin": 13,
+    "ruby": 13,
 }
 
 # The tokens the modified rule reacts to: lizard's three, Go's `select`, and the

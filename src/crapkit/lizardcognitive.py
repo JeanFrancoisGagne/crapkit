@@ -47,6 +47,10 @@ Language-specific rules:
     and `case` open, `fi`, `done` and `esac` close, and `do`, `then` and `in`
     only introduce the body of a structure already charged. See
     `_shell_keywords`.
+  * in Ruby a block closes with `end`: `if`, `unless`, `while`, `until`,
+    `for`, `case` and a `do` block open a level, `begin` opens a block with
+    none, and the same `if` after an expression on its line is a modifier,
+    `return 0 unless a`, which pays and opens nothing. See `_ruby_keywords`.
   * in Zig `||` merges two error sets, a type, and boolean or is spelled `or`,
     so `||` costs nothing. See `_error_set_merge`.
 
@@ -246,6 +250,11 @@ def _shell_label(token: str) -> bool:
     return token.isdigit()
 
 
+def _ruby_label(_token: str) -> bool:
+    """Ruby has no labels: `break 2` and `next x` hand a value out of the block."""
+    return False
+
+
 class _Dialect(NamedTuple):
     """What one language's tokens mean to the rules below.
 
@@ -265,7 +274,7 @@ class _Dialect(NamedTuple):
     whether the token after a break or continue is a label.
     `declarator_and`: a `&&` before the body's brace declares an rvalue
     reference (C, C++, Objective-C++). `shell_blocks`: blocks are delimited
-    by words (shell).
+    by words (shell). `end_blocks`: blocks close with `end` (Ruby).
     `messages`: a call to a method is a message, `[self sel:arg]`
     (Objective-C). `command_leads`: a call is the function's name as a
     command, after one of these words (shell, PowerShell), and `fold_case`
@@ -315,6 +324,7 @@ class _Dialect(NamedTuple):
     labels: object = _any_label
     declarator_and: bool = False
     shell_blocks: bool = False
+    end_blocks: bool = False
     messages: bool = False
     command_leads: frozenset | None = None
     fold_case: bool = False
@@ -463,6 +473,8 @@ _DIALECTS = {
                                  word_ops=_POWERSHELL_OPS, bracket_lines=True),
     "PythonReader": _PYTHON,
     "PythonSignatureReader": _PYTHON,
+    "RubyReader": _Dialect(goto=False, labels=_ruby_label, end_blocks=True, word_ops=_AND_OR,
+                           openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS),
     "ZigReader": _Dialect(counting=_ZIG_COUNTING, do_loops=frozenset(), goto=False,
                           labels=_zig_label, word_ops=_AND_OR, braceless=True, types=_zig_type,
                           list_commas=True),
@@ -597,10 +609,40 @@ _SHELL_CLOSERS = frozenset({"fi", "done", "esac"})
 # shell loop twice.
 _SHELL_BODY_WORDS = frozenset({"do", "then", "in"})
 
-# What a shell block puts on the nesting stack. The brace rules read a stack
-# entry as a brace depth and the python rules as an indent; None is neither, so
-# a `}` inside a shell function cannot pop a block that `fi` owns.
+# What a shell or Ruby block puts on the nesting stack. The brace rules read a
+# stack entry as a brace depth and the python rules as an indent; None is
+# neither, so a `}` inside a shell function cannot pop a block that `fi` owns.
 _SHELL_BLOCK = None
+
+# The Ruby blocks that hold a nesting level until their `end`: the structures,
+# which pay too, and a `do` block, which pays nothing. `begin` is a try and
+# holds none; a `rescue` clause in it holds one (see _ruby_rescue).
+_RUBY_LEVELS = frozenset({"if", "unless", "while", "until", "for", "case", "do"})
+
+# The loops whose header a `do` on the same line ends, `while busy do`. That
+# `do` is a body word and opens no block.
+_RUBY_LOOPS = frozenset({"while", "until", "for"})
+
+# The words after which an `if` starts an expression of its own rather than
+# modifying the one before it: `then if a`, `x = y and if b`.
+_RUBY_LEADS = frozenset({"then", "do", "else", "elsif", "begin", "ensure", "and", "or", "not",
+                         "when", "in", "if", "unless", "while", "until"})
+
+# The last characters of a token that ends an expression, besides a letter or
+# a digit: a closing bracket or quote, and a method name's `?` or `!`.
+_RUBY_ENDS = frozenset("_)]}\"'`?!")
+
+
+class _RubyBlock(NamedTuple):
+    """A Ruby block open in a function, which `end` closes. `word` opened it,
+    "" for the method body itself; `rescue`: a rescue clause's body is open
+    in it, one level on the stack (see _ruby_rescue)."""
+
+    word: str
+    rescue: bool = False
+
+
+_METHOD_BODY = _RubyBlock("")
 
 
 # What a bracket does to a depth read in brackets: where a Python signature
@@ -641,7 +683,7 @@ class _FnState:
                  "guard_else", "match_indent", "else_payload", "bracket_depth", "bodies", "annotation",
                  "do_tail",
                  "ended", "questions", "arms", "next_rule", "brace_base", "scopes", "home", "bare_call",
-                 "shadowed", "importing",
+                 "shadowed", "importing", "ends", "loop_header",
                  "after_group", "own_calls", "closed_call", "signature")
 
     def __init__(self, fn=None, dialect: _Dialect = _DEFAULT_DIALECT, scopes: _Scopes | None = None):
@@ -694,6 +736,8 @@ class _FnState:
         self.do_tail = False      # a braceless `do`'s statement just ended; see _loop_tail
         self.guard_else = False   # Swift: a guard awaits its else; see _guard
         self.match_indent = None  # Python: a line starting with `match`; see _python_match
+        self.ends = [_METHOD_BODY]  # Ruby: the blocks `end` closes; see _ruby_keywords
+        self.loop_header = False  # Ruby: a loop's header is open on this line; see _ruby_do
 
 
 class LizardExtension:
@@ -1736,6 +1780,8 @@ def _first_in_groups(state: _FnState, op: str) -> None:
 def _keywords(state: _FnState, token: str, is_python: bool) -> None:
     if state.dialect.shell_blocks:
         _shell_keywords(state, token, is_python)
+    elif state.dialect.end_blocks:
+        _ruby_keywords(state, token)
     elif _names_a_member(state):
         _recursion(state, token)
     else:
@@ -1793,6 +1839,118 @@ def _shell_close(state: _FnState) -> None:
     (lizard attributes tokens by function, not by block), and pops nothing."""
     if state.stack:
         state.stack.pop()
+
+
+def _ruby_keywords(state: _FnState, token: str) -> None:
+    """Ruby's block structure, modelled on shell's: words open and close it.
+
+    A structure pays +1 and the nesting it sits in, and holds a level until
+    its `end`; a `do` block holds one and pays nothing; `elsif` pays a flat
+    +1; `then`, `when` and `in` are free. A word after a member access is a
+    method's name (`range.end`, `x.then`). A line break, a `;` or the loop's
+    `do` ends its header, so the `do` of a later block opens one.
+    """
+    if state.at_line_start or token == ";":
+        state.loop_header = False
+    step = None if _names_a_member(state) else _RUBY_STEPS.get(token)
+    if step is None:
+        _jumps_and_recursion(state, token, False)
+    else:
+        step(state, token)
+
+
+def _ruby_condition(state: _FnState, token: str) -> None:
+    """`if`, `unless`, `while`, `until`: +1 and the nesting. Where an
+    expression starts, the word opens a block; after one it is a modifier,
+    `x -= 1 while x > 9`, and the depth after it is the depth before it."""
+    state.total += 1 + _nesting(state, False)
+    if not _ruby_modifier(state):
+        _ruby_open(state, token)
+
+
+def _ruby_structure(state: _FnState, token: str) -> None:
+    """`for` and `case`, which have no modifier form: `return case kind`
+    opens a block where `return if a` modifies the return."""
+    state.total += 1 + _nesting(state, False)
+    _ruby_open(state, token)
+
+
+def _ruby_open(state: _FnState, token: str) -> None:
+    """A block opened inside a loop's header, `while if a then b end do`,
+    leaves the header open for the loop's `do`."""
+    state.ends.append(_RubyBlock(token))
+    state.loop_header = state.loop_header or token in _RUBY_LOOPS
+    if token in _RUBY_LEVELS:
+        _push(state, _SHELL_BLOCK)
+
+
+def _ruby_do(state: _FnState, token: str) -> None:
+    """A loop header's `do` is its body word; any other opens a block."""
+    if not state.loop_header:
+        _ruby_open(state, token)
+    state.loop_header = False
+
+
+def _ruby_end(state: _FnState, _token: str) -> None:
+    """Close the innermost block and the levels it holds. The method body's
+    own `end` closes the function, and nothing after it is the function's."""
+    if len(state.ends) > 1:
+        block = state.ends.pop()
+        levels = (block.word in _RUBY_LEVELS) + block.rescue
+        del state.stack[len(state.stack) - levels:]
+
+
+def _ruby_link(state: _FnState, _token: str) -> None:
+    """`elsif`: the flat +1 of an else-if link. The `if` holds the level."""
+    state.total += 1
+
+
+def _ruby_else(state: _FnState, token: str) -> None:
+    """`else` pays a flat +1, after an `if` or after a rescue, as Python's
+    `else` after `except` does, and ends a rescue clause's body. A `case`'s
+    `else` is its default arm, which is free."""
+    _ruby_clause(state, token)
+    state.total += state.ends[-1].word != "case"
+
+
+def _ruby_rescue(state: _FnState, token: str) -> None:
+    """A `rescue` clause pays like a catch, +1 and the nesting of the block
+    it belongs to, and its body sits one level deeper until the next clause
+    or the `end`. After an expression it is a modifier, `Integer(s) rescue
+    0`: +1 and the nesting, and no level."""
+    if _ruby_modifier(state):
+        state.total += 1 + _nesting(state, False)
+        return
+    _ruby_clause(state, token)
+    state.total += 1 + _nesting(state, False)
+    state.ends[-1] = state.ends[-1]._replace(rescue=True)
+    _push(state, _SHELL_BLOCK)
+
+
+def _ruby_clause(state: _FnState, _token: str) -> None:
+    """A next clause, `rescue`, `else` or `ensure`, ends the body of the
+    rescue clause open in the same block."""
+    block = state.ends[-1]
+    if block.rescue:
+        state.ends[-1] = block._replace(rescue=False)
+        state.stack.pop()
+
+
+def _ruby_modifier(state: _FnState) -> bool:
+    """A word after an expression on its line modifies that expression:
+    `return 1 if a`, `begin ... end while busy`. At a line's start, after a
+    `;`, an operator, a bracket or a word in _RUBY_LEADS it starts one."""
+    if state.at_line_start:
+        return False
+    prev = state.prev
+    return prev not in _RUBY_LEADS and (prev[-1:].isalnum() or prev[-1:] in _RUBY_ENDS)
+
+
+# The Ruby words the rules above read, each to the rule that reads it.
+_RUBY_STEPS = {"if": _ruby_condition, "unless": _ruby_condition, "while": _ruby_condition,
+               "until": _ruby_condition, "for": _ruby_structure, "case": _ruby_structure,
+               "begin": _ruby_open, "do": _ruby_do, "end": _ruby_end, "elsif": _ruby_link,
+               "else": _ruby_else, "rescue": _ruby_rescue, "ensure": _ruby_clause}
 
 
 def _structure_token(state: _FnState, token: str, is_python: bool) -> None:
@@ -1962,8 +2120,10 @@ def _recursion(state: _FnState, token: str) -> None:
 
 def _in_body(state: _FnState) -> bool:
     """Past the declaration. A shell function's state holds its body alone:
-    lizard hands the name and the brace to the enclosing scope."""
-    return state.body_started or state.brace_depth > 0 or state.dialect.shell_blocks
+    lizard hands the name and the brace to the enclosing scope. A Ruby
+    method's holds its parameters and its body; the name is the scope's."""
+    dialect = state.dialect
+    return state.body_started or state.brace_depth > 0 or dialect.shell_blocks or dialect.end_blocks
 
 
 def _binds(state: _FnState, token: str) -> bool:

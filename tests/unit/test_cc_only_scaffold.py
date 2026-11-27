@@ -72,7 +72,7 @@ def test_every_language_init_writes_no_live_lane_for_is_cc_only():
     assert LIVE_LANE_LANGUAGES == frozenset({"python", "javascript", "typescript", "tsx", "vue"})
     assert SUPPORTED_LANGUAGES - LIVE_LANE_LANGUAGES == frozenset({
         "swift", "go", "rust", "shell", "powershell", "cpp", "objectivec", "java", "zig",
-        "csharp", "php", "kotlin"})
+        "csharp", "php", "kotlin", "ruby"})
 
 
 def test_every_live_lane_language_is_a_language_crapkit_supports():

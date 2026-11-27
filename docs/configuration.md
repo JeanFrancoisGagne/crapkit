@@ -273,12 +273,12 @@ still apply.
 |---|---|---|---|---|
 | `name` | string | yes | | The scope's id. Lanes reference it, `--scope` filters on it (exact, not substring; a name no scope declares is a configuration error, exit 3, naming the declared scopes). |
 | `paths` | array of string, min 1 | yes | | Repo-relative path prefixes the scope claims. A bare path also matches that exact file, so `paths = ["core/hot.py"]` claims one file and editing it marks that scope's lane changed. The **deepest** declared path wins when two claim the same file; see [Scope matching](#scope-matching). Written the way git writes one: a leading `./`, a leading or trailing `/` and a `\` separator are all normalized away, so `./src`, `src\` and `src` are one path. A path holding `..` or a drive letter is refused, because no tracked file can match it. |
-| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`, `php`, `kotlin`. A file joins the scope only when both its path prefix and its extension match. |
+| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`, `php`, `kotlin`, `ruby`. A file joins the scope only when both its path prefix and its extension match. |
 | `target` | int >= 1 | no | the repo `target` | This scope's CRAP ceiling, with the same rule as the repo `target`. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
 | `coverage_optional` | bool | no | `false` | Code no test can reach, or a scope init writes no live lane for. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
 
-Seventeen languages, five coverage parsers. A lane's `parser` is `coveragepy`, `istanbul`,
+Eighteen languages, five coverage parsers. A lane's `parser` is `coveragepy`, `istanbul`,
 `lcov`, `cobertura`, `jacoco` or `coverprofile`, so a lane can measure a scope only when its runner writes coverage.py's JSON
 report, istanbul's `coverage-final.json`, an lcov tracefile, a Cobertura XML report or a JaCoCo XML report. That means Python, the
 JavaScript/TypeScript family, Rust, C, C++, Swift, Objective-C and Java. A scope whose runner writes none scores complexity alone and
@@ -306,6 +306,7 @@ Extensions per language:
 | `csharp` | `.cs` |
 | `php` | `.php` |
 | `kotlin` | `.kt`, `.kts` |
+| `ruby` | `.rb` |
 
 ### Per-language gotchas
 
@@ -380,6 +381,29 @@ reads the switch once, as it does a C `switch`. A Go `select` is Go's switch ove
 operations and reads once there too. `try`, the `?` of an optional and the `||` that merges
 error sets decide nothing and cost nothing in `cognitive`; `try` and `?` open no `nesting`
 level either.
+
+**`ruby` reads blocks that close with `end`.** `if`, `unless`, `while`, `until`, `for` and
+`case` cost one point and the nesting they sit in, and hold a level until their `end`. A
+`do ... end` block holds a level and costs nothing, and a `{ ... }` block reads at the level
+around it. `begin` holds no level; a `rescue` clause costs what a `catch` costs and nests its
+body. After an expression on its line, `if`, `unless`, `while`, `until` and `rescue` are
+modifiers, `return 0 unless ok`: one point and the nesting, and no level. `elsif` costs a
+flat point. `case` counts each `when` in `ccn` and `ccn_mod`, the way crapkit counts each
+Rust `match` arm, so a three-`when` `case` gates at 4; its `else` is free, and in
+`cognitive` the `case` costs one point. lizard 1.24.0 reads some Ruby another way today:
+
+- An endless method, `def f(x) = expr`, outside a class or last in a file gets no row, so
+  its decisions count nowhere. Inside a class and followed by another `def`, its span runs
+  to the class's `end`.
+- `define_method(:name) do ... end` gets no row: lizard reads a method only from `def`.
+- A method ends at the `end` of its first `case` or `until` block, of a `while` or `for`
+  whose next line opens a block, or of an `if` that gives a value, `x = if a ... end`. It
+  also ends on a line that calls a method named `end`, `s = r.end`. What follows counts
+  toward no row.
+- A modifier inside a one-line block, `xs.each { |x| puts x if x }` or its `do ... end`
+  form, leaves the method with no row outside a class. Inside a class, the method's span
+  runs to the class's `end`.
+- `unless` and the arms of a `case ... in` count nothing in `ccn`, and `ensure` counts one.
 
 **`rust`, `shell` and `powershell` run on crapkit's own readers.** lizard has neither a shell
 nor a PowerShell reader, and its Rust reader scores a 7-arm `match` as ccn 2 (filed upstream

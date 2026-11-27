@@ -2,7 +2,7 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+ "commit": "155b518b19b36c127d0772417174382bf9e7767a",
  "packets": [
   {
    "attempts": [],
@@ -20,7 +20,7 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+   "commit": "155b518b19b36c127d0772417174382bf9e7767a",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
@@ -240,7 +240,7 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+   "commit": "155b518b19b36c127d0772417174382bf9e7767a",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
@@ -688,7 +688,7 @@
     "scoped_tests": "crapkit test-scoped src/py/nested.py",
     "verify": "crapkit verify"
    },
-   "commit": "f59ef6c14e98c147518ea9b1b0b6b97c633f7a80",
+   "commit": "155b518b19b36c127d0772417174382bf9e7767a",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 0,

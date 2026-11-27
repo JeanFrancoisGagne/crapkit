@@ -29,4 +29,5 @@ LANGUAGE_EXTENSIONS = {
     "csharp": (".cs",),
     "php": (".php",),
     "kotlin": (".kt", ".kts"),
+    "ruby": (".rb",),
 }

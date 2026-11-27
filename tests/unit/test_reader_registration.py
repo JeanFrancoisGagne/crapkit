@@ -197,6 +197,7 @@ ANALYSIS_KEYS = {
     ".ps1":"crapkit.lizardpowershell.PowerShellReader:0:0:d",
     ".psm1": "crapkit.lizardpowershell.PowerShellReader:0:0:d",
     ".py": "crapkit.lizardpython.PythonSignatureReader:0:0:d",
+    ".rb": "lizard_languages.ruby.RubyReader:0:0:d",
     ".rs": "crapkit.lizardrust.CorrectedRustReader:0:0:d",
     ".sh": "crapkit.lizardshell.ShellReader:0:0:d",
     ".swift": "crapkit.lizardswift.CorrectedSwiftReader:1:0:d",

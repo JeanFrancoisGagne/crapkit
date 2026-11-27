@@ -51,7 +51,7 @@ coverage_optional = true
 [[scope]]
 name = "scripts"
 paths = ["src/scripts"]
-languages = ["shell", "powershell"]
+languages = ["shell", "powershell", "ruby"]
 coverage_optional = true
 target = 8
 

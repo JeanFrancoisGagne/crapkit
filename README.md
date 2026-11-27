@@ -13,7 +13,7 @@
 crapkit scores every function in your repo on complexity times uncovered risk, ranks the
 worst ones by how often the file changes, and blocks commits that add more. It reads
 Python, TypeScript, TSX, JavaScript, Swift, Go, Rust, shell, PowerShell, C and C++,
-Objective-C, Vue, Java, Zig, C#, PHP and Kotlin through [lizard](https://github.com/terryyin/lizard), and
+Objective-C, Vue, Java, Zig, C#, PHP, Kotlin and Ruby through [lizard](https://github.com/terryyin/lizard), and
 joins per-function branch coverage from the istanbul or coverage.py artifact your own test
 command already writes. JSON commands use sorted keys and a versioned schema for
 scripts, coding agents and the optional MCP server.
@@ -533,7 +533,7 @@ the file it goes in and where the agent starts the server.
 
 ## Languages
 
-17 languages, three coverage parsers. Coverage joins where a parser exists; everything else
+18 languages, three coverage parsers. Coverage joins where a parser exists; everything else
 scores on complexity alone.
 
 | Language | Files | Coverage |
@@ -555,6 +555,7 @@ scores on complexity alone.
 | csharp | `.cs` | none: cc-only, with four [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | PHP | `.php` | none: cc-only, with three [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | Kotlin | `.kt` `.kts` | none: cc-only |
+| Ruby | `.rb` | none: cc-only |
 
 A cc-only scope declares `coverage_optional = true`, scores `crap = ccn`, and needs no
 lane. Nothing about it is provisional: the ceiling still binds and the gate still refuses

@@ -26,7 +26,7 @@ DISPLAY_NAMES = {"typescript": ("TypeScript",), "tsx": ("TSX",), "javascript": (
                  "shell": ("shell",), "cpp": ("C", "C++"), "objectivec": ("Objective-C",),
                  "vue": ("Vue",), "java": ("Java",), "zig": ("Zig",),
                  "powershell": ("PowerShell",), "csharp": ("C#",), "php": ("PHP",),
-                 "kotlin": ("Kotlin",)}
+                 "kotlin": ("Kotlin",), "ruby": ("Ruby",)}
 LANGUAGE_OF_NAME = {name: language for language, names in DISPLAY_NAMES.items() for name in names}
 
 _ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
@@ -254,9 +254,9 @@ def test_a_suffix_dropped_from_the_readme_table_is_named():
 
 
 def test_a_language_added_to_the_template_list_alone_is_named():
-    text = _doc(TEMPLATE).replace("kotlin.\n", "kotlin, ruby.\n")
+    text = _doc(TEMPLATE).replace("ruby.\n", "ruby, scala.\n")
 
-    assert template_problems(text) == [f"{TEMPLATE} list: remove ruby"]
+    assert template_problems(text) == [f"{TEMPLATE} list: remove scala"]
 
 
 def test_a_wrong_count_in_the_marketplace_description_is_named():
@@ -276,10 +276,10 @@ def test_a_language_dropped_from_the_pygdefer_docstring_is_named():
 
 def test_a_language_added_to_the_schema_enum_alone_is_named():
     schema = json.loads(_doc("crapkit.schema.json"))
-    schema["properties"]["scope"]["items"]["properties"]["languages"]["items"]["enum"].append("ruby")
+    schema["properties"]["scope"]["items"]["properties"]["languages"]["items"]["enum"].append("scala")
 
     assert schema_problems(json.dumps(schema)) == [
-        "crapkit.schema.json scope languages enum: remove ruby"]
+        "crapkit.schema.json scope languages enum: remove scala"]
 
 
 def test_a_spelled_count_is_read_as_the_word_and_a_wrong_word_is_named():

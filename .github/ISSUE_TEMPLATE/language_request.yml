@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        crapkit reads 17 languages today: typescript, tsx, javascript, python,
+        crapkit reads 18 languages today: typescript, tsx, javascript, python,
         swift, go, rust, shell, powershell, cpp, objectivec, vue, java, zig,
-        csharp, php, kotlin.
+        csharp, php, kotlin, ruby.
 
         Complexity comes from lizard, except where lizard is wrong or silent:
         crapkit ships its own readers for Rust match arms, Kotlin

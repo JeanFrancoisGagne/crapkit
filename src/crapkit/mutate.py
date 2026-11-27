@@ -128,6 +128,8 @@ UNMUTABLE = {
     # Kotlin is not in _ANGLE_LANGUAGES, and no accuracy check covers a Kotlin mutant yet.
     "kotlin": "a generic argument list such as 'List<Int>' would be mutated as a "
               "comparison, and no accuracy check covers a Kotlin mutant yet",
+    "ruby": "crapkit's operator table has no checked rows for Ruby's '<=>', '===', "
+            "'unless', 'and' or 'or', and no accuracy check covers Ruby mutants",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

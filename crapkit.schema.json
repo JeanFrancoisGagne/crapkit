@@ -153,7 +153,8 @@
                 "powershell",
                 "csharp",
                 "php",
-                "kotlin"
+                "kotlin",
+                "ruby"
               ]
             },
             "minItems": 1

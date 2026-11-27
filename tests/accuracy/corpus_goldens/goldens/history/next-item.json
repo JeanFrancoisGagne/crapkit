@@ -2,7 +2,7 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "c43e16502d774da11992759ed3a6649046b0ee7f",
+ "commit": "626969c78ac2a3d48302f0ddb5ee95d783d9b1da",
  "empty": false,
  "item": {
   "authors": 1,
