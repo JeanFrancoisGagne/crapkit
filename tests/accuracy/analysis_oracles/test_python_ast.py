@@ -165,12 +165,17 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # the refusal head line the hook and rescore --gate share (mission-4-10)
 # added 1, prune and seed keeping a carried mark (mission-4-07) added 8,
 # and brief, explain and the worklist reading a carried mark (mission-4-08)
-# added 7, and the sync met at 4,239.
+# added 7, and the sync met at 4,239. The repair that leaves a single-number
+# stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
+# The unread-def net's record of the defs lizard ends and of those it never
+# ended (_note_ends, its wrapper and _never_ended), synced from main, added
+# 3, and the sync met at 4,243.
 # 090/lanes-visible reached 4,033 with lanes-visible-02, -03, -07, -11 and
 # -04, and the sync met at 4,088. Each lane's line verdict in --json
 # (lanes-visible-08) added 7 and --visible-only (lanes-visible-05) added 1,
-# and the sync met at 4,262.
-SRC_DEFS = 4262
+# and the sync met at 4,262. The sync with 090/integration at 4,243 met at
+# 4,266.
+SRC_DEFS = 4266
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
