@@ -22,7 +22,7 @@ Commit it.
 ```
 # crapkit-stamp=2 lizard=1.24.0: crapkit-ratchet.tsv holds one stamp per scope, which crapkit 0.9.0 or later reads
 # crapkit-keys=1
-#scope	calc	analysis python=13; coverage coveragepy=1
+#scope	calc	analysis python=14; coverage coveragepy=1
 #scope	web	analysis tsx=13 typescript=13; coverage istanbul=1
 path	long_name	crap
 calc/grade.py	classify( score , attempts , late , bonus )	66.0714
@@ -613,7 +613,7 @@ one tag behind, or a pre-commit `rev` left at the old tag, runs the older analys
 
 ```
 $ crapkit verify
-crapkit: ratchet marks were recorded under [crapkit-stamp=2 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): api (python analysis 14 to 13) - the marks come from a newer crapkit than this install; upgrade it to the version that wrote them (the CLI, the Action's `uses:` pin and the pre-commit `rev` alike) rather than re-seed, which would restamp the team's marks backwards and make every upgraded teammate's verify refuse them
+crapkit: ratchet marks were recorded under [crapkit-stamp=2 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): api (python analysis 15 to 14) - the marks come from a newer crapkit than this install; upgrade it to the version that wrote them (the CLI, the Action's `uses:` pin and the pre-commit `rev` alike) rather than re-seed, which would restamp the team's marks backwards and make every upgraded teammate's verify refuse them
 EXIT=3
 ```
 
@@ -709,7 +709,7 @@ the identity review below first.
 ### Analysis version 8: a re-seed that only restamps
 
 This historical transition changed analysis version 7 to 8. The verify refusal quoted
-above belongs to that upgrade; the current reader uses version 13, and a 0.9.0 crapkit
+above belongs to that upgrade; the current reader uses version 14, and a 0.9.0 crapkit
 reads the file below as a single-number file. Follow [Upgrading](upgrading.md) for current
 saved-state checks. In the older transition, reseeding from a fresh coverage run updated the stamp as follows:
 

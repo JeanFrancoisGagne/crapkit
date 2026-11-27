@@ -302,7 +302,7 @@ an MCP client's `args`, where no shell expands it.
 
 Keep the CLI and plugin versions aligned, measure fresh coverage after upgrading,
 and review any ratchet identity refusal before reseeding. The current reader is
-analysis version 13. It reads a coverage.py function's span from the `start_line`
+analysis version 14: it ends a Python f-string where PEP 701 ends it, so a same-quote nested f-string no longer hides the functions after it, and Python scopes re-seed once. Version 13, in 0.8.1, reads a coverage.py function's span from the `start_line`
 coverage.py 7.13.1 and newer write, and refuses a report without one. It scores a source
 saved as UTF-16 and keys an identifier that holds one of the five bytes cp1252 leaves
 undefined by its name. It moves numbers in every language but Python and some of

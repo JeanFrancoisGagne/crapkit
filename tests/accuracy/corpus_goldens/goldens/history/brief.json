@@ -156,7 +156,7 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 13,
+  "analysis_version": 14,
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

@@ -250,12 +250,15 @@ def test_doctor_warns_for_a_single_number_file_whose_scope_has_a_lane_0_8_x_neve
     """No reader 0.8.x never read ships yet, and the config schema refuses an
     unknown parser: a stand-in parser registered in the tables the running stamp
     reads, on a config built past the loader, makes the flip a 0.8.x file's
-    inferred mode meets. doctor's findings reach `_doctor_report` as built."""
+    inferred mode meets. doctor's findings reach `_doctor_report` as built.
+    Python runs at the file's one number, so the flip is the only move."""
     from crapkit import coverage_format
+    from crapkit.analyze import ANALYSIS_VERSIONS
     from crapkit.cli.admin import NO_PACKAGES, _doctor_marks_stamp, _doctor_report
     from crapkit.config import load_config_text
 
     start(repo, capsys)
+    monkeypatch.setitem(ANALYSIS_VERSIONS, "python", 13)
     text = (repo / MARKS).read_text(encoding="utf-8")
     entries, _ = ratchet.read_ratchet(text)
     (repo / MARKS).write_text(ratchet.dump_ratchet(entries, stamp=ratchet.MetricStamp.parse(

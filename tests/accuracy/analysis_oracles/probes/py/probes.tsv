@@ -374,3 +374,35 @@ triple-yield	lines.py	yielded_triple	nloc	4	lizard 1.24.0 README: NLOC counts li
 triple-yield	lines.py	yielded_triple	start	8	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
 raw-triple	lines.py	raw_assigned	nloc	4	lizard 1.24.0 README: NLOC counts lines of code without comments; a string literal is code on every line it spans; def, the assigned raw string's two lines, return	AO-PY-NLOC-PREFIX
 raw-triple	lines.py	raw_assigned	start	14	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-quote	pep701.py	quote	start	1	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-quote	pep701.py	quote	end	2	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-quote	pep701.py	quote	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-quote	pep701.py	quote	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded	
+pep701-triple-single	pep701.py	triple_single	start	5	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-triple-single	pep701.py	triple_single	end	6	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-triple-single	pep701.py	triple_single	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-triple-single	pep701.py	triple_single	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded	
+pep701-triple-double	pep701.py	triple_double	start	9	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-triple-double	pep701.py	triple_double	end	10	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-triple-double	pep701.py	triple_double	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-triple-double	pep701.py	triple_double	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded	
+pep701-prefixed	pep701.py	prefixed	start	13	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-prefixed	pep701.py	prefixed	end	14	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-prefixed	pep701.py	prefixed	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-prefixed	pep701.py	prefixed	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded	
+pep701-padded	pep701.py	padded	start	17	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-padded	pep701.py	padded	end	18	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-padded	pep701.py	padded	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-padded	pep701.py	padded	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded	
+pep701-nested	pep701.py	nested	start	21	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-nested	pep701.py	nested	end	25	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-nested	pep701.py	nested	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-nested	pep701.py	nested	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded	
+pep701-chosen	pep701.py	chosen	start	28	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-chosen	pep701.py	chosen	end	29	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-chosen	pep701.py	chosen	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-chosen	pep701.py	chosen	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded; the conditional expression in the replacement field is one binary decision	
+pep701-after	pep701.py	after	start	35	Python 3 reference 8.7 Function definitions: a function starts on its defining line	
+pep701-after	pep701.py	after	end	38	Python 3 reference 8.7 Function definitions: a function ends on the last line of its body; PEP 701: an f-string ends at its own quote outside every replacement field	
+pep701-after	pep701.py	after	rows	1	Python 3 reference 8.7 Function definitions: each function definition is one function	
+pep701-after	pep701.py	after	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case-labeled statement, default excluded; the if is one binary decision	

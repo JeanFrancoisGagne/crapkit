@@ -206,7 +206,13 @@ def test_a_python_only_repo_passes_verify_when_go_and_istanbul_move(repo, capsys
         ratchet.running_stamp(cfg))
 
 
-def test_a_single_number_file_warns_once_naming_the_scopes_whose_mode_it_inferred(repo, capsys):
+def test_a_single_number_file_warns_once_naming_the_scopes_whose_mode_it_inferred(repo, capsys, monkeypatch):
+    """Both scopes' languages run at the file's one number, so only the mode
+    it never recorded is left to infer."""
+    from crapkit.analyze import ANALYSIS_VERSIONS
+
+    for language in ("python", "typescript"):
+        monkeypatch.setitem(ANALYSIS_VERSIONS, language, 13)
     _two_scopes(repo)
     _stamped(repo, ratchet.MetricStamp.parse(f"crapkit-analysis=13 lizard={lizard.version}"))
     _coverage(repo, capsys)

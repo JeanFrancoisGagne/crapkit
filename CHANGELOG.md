@@ -91,6 +91,7 @@
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
+- The Python reader reads a same-quote nested f-string (PEP 701), so the functions after one keep their rows and scores; Python scopes reseed after upgrading. The Python analysis number and analysis version 14 record the move. [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-14) (accuracy change C113)
 <!-- /0.9.0:hash-cost -->
 
 ## 0.8.2 — unreleased
