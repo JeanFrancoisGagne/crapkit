@@ -147,29 +147,39 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 090/m5-comment-fixture at 3,890 met at 3,952.
 # It reached 3,896 on the lane once the hook's override grant named the marks
 # it kept and left a marks file it only kept marks in unwritten (mission-3-07),
-# the landing met at 3,937, and its sync into 090/m5-comment-fixture at 3,952
-# met at 3,956. The per-scope stamp merge (metric-stamp-09) added 22 on
-# 090/metric-stamp, and the landing met at 3,959. 090/integration reached 3,943
-# once the marks history read one patch stream (mission-3-11), and the sync met
-# at 3,965. 090/integration at 3,969 and 090/m5-comment-fixture at 3,956 met at
-# 3,988. On 090/integration verify's per-scope stamp check (metric-stamp-05)
-# added 25 and seed's per-scope stamps and `--scope` (metric-stamp-06) added 23,
-# for 4,017, and its sync into 090/m5-comment-fixture at 3,988 met at 4,036.
-# On 090/integration the flip refusal's note (metric-stamp-07) added 1.
-# The one whole-key rewrite for marks (mission-4-01) added 2.
-# `ratchet move --function` (mission-4-02) added 16.
-# The merge driver's move pairing (mission-4-05) added 10.
-# 090/integration reached 4,017 once no code could build a single-number stamp
-# (metric-stamp-11), and the sync met at 4,045.
-# ratchet report's move events (mission-4-06) added 5.
-# The gate's pardon through a carried mark (mission-4-03a) added 14.
-# Both hooks naming a carried mark and its refusal (mission-4-03b) added 5,
-# for 4,069, and its sync into 090/m5-comment-fixture at 4,036 met at 4,088.
-# On 090/integration verify's re-key of a carried mark (mission-4-04) added 4,
-# for 4,073, and its sync into 090/m5-comment-fixture at 4,088 met at 4,092.
-# The Crossing row, the one baseline pass and the SARIF rules it derives
-# (m5-comment-fixture-03) added 17.
-SRC_DEFS = 4109
+# and the landing met at 3,937. The per-scope stamp merge (metric-stamp-09)
+# added 22 on 090/metric-stamp, and the landing met at 3,959. 090/integration
+# reached 3,943 once the marks history read one patch stream (mission-3-11),
+# and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
+# added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
+# The flip refusal's note (metric-stamp-07) added 1. The lcov reader
+# (m1-readers-03) added 34. `crapkit score` (m1-readers-11) added 26.
+# The commented toolchain lanes and the reader note (m1-readers-04) added 15.
+# score's JUnit report (m1-readers-12) added 4. Deleting the single-number
+# stamp builders (metric-stamp-11) took 1 away, and the sync met at 4,096.
+# The Cobertura reader and covstream's XML walk (m1-readers-05) added 30.
+# The JaCoCo reader and the stanza's wrapper command (m1-readers-06) added 17.
+# On 090/mission-4 the one whole-key rewrite for marks (mission-4-01) added 2,
+# `ratchet move --function` (mission-4-02) added 16 and the merge driver's
+# move pairing (mission-4-05) added 10, and its sync with metric-stamp-11 met
+# at 4,045. ratchet report's move events (mission-4-06) added 5. The gate's
+# pardon through a carried mark (mission-4-03a) added 14. Both hooks naming a
+# carried mark and its refusal (mission-4-03b) added 5. verify's re-key of a
+# carried mark (mission-4-04) added 4, and the sync met at 4,199.
+# The Go coverprofile reader (m1-readers-07) added 24. On 090/integration
+# the refusal head line the hook and rescore --gate share (mission-4-10)
+# added 1, prune and seed keeping a carried mark (mission-4-07) added 8,
+# and brief, explain and the worklist reading a carried mark (mission-4-08)
+# added 7, and the sync met at 4,239. The repair that leaves a single-number
+# stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
+# The unread-def net's record of the defs lizard ends and of those it never
+# ended (_note_ends, its wrapper and _never_ended), synced from main, added
+# 3, and the sync met at 4,243.
+# 090/m5-comment-fixture's syncs met at 3,956, 3,988, 4,036, 4,088 and 4,092,
+# 19 defs over 090/integration's 4,073. The Crossing row, the one baseline
+# pass and the SARIF rules it derives (m5-comment-fixture-03) added 17, for
+# 4,109, and its sync with 090/integration at 4,243 met at 4,279.
+SRC_DEFS = 4279
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
