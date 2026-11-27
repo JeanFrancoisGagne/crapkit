@@ -93,6 +93,7 @@ $ crapkit next-item
     "uncovered_lines": [8, 10, 12, 14, 17, 18, 19, 20, 22, 24, 26],
     "unmeasured": false
   },
+  "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}},
   "run_id": 1,
   "schema": 1,
   "scored_changes": 0,
@@ -114,6 +115,7 @@ $ crapkit next-item
 | `scored_changes` | int or **null** | yes | How many files the ranked run scored hold other content now than the run recorded. `0` means the numbers describe the files on disk. `null` means crapkit cannot compare: the run recorded no content, or git failed reading the tree. |
 | `commands` | object | yes | `{refresh}`: the call that answers `stale` and `scored_changes`, the same string a [`brief` packet's](#commands-steps-3-to-5-already-written) `commands.refresh` holds. |
 | `shallow` | bool | yes | `true` when the checkout is a shallow clone, so `commits`, `authors` and the churn that breaks ties in the ranking count only the commits the clone holds: a depth-1 clone counts one commit per file. stderr carries one line naming the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow`. `false` in a full clone. Same field, same rule as [`worklist`](#worklist). |
+| `lanes` | object | yes | Since 0.9.0. Each visible lane, by name, to its [line verdict](#a-lanes-line-verdict): `fresh`, `changed`, `git_error` and `state`, from the one read that judged the item's dark lines. Read `lanes.<name>.fresh` before trusting `uncovered_lines`: a file the lane's `changed` names has its lines withheld. An empty queue carries it too. A held-out lane is never listed, and `{}` means no lane is declared. It moves neither `stale` nor `scored_changes`. |
 | `item` | object | when `empty` is false and `--top` is absent or 1 | The one item. |
 | `items` | array | when `empty` is false and `--top` > 1 | Up to N items, same object shape. |
 | `skipped_claimed` | int | only when a claim actually hid something | How many rows another session is holding. Absent, never `0`, so a store nobody claims in emits the same JSON it always did. |
@@ -444,7 +446,8 @@ $ crapkit brief app/parse_csv.py parse_row --json
   "lane": {
     "artifact": ".crapkit/cov/py.json",
     "command": "python -m pytest -q -p no:cacheprovider --cov=app --cov-branch --cov-report=json:.crapkit/cov/py.json --junitxml=.crapkit/cov/py-junit.xml",
-    "cwd": "", "env": {}, "name": "py", "parser": "coveragepy", "timeout_seconds": 0
+    "changed": [], "cwd": "", "env": {}, "fresh": true, "git_error": null, "name": "py",
+    "parser": "coveragepy", "state": "fresh", "timeout_seconds": 0
   },
   "notes": {"repo": ["app/ is the public seam: no new dependencies below it"], "scope": null},
   "params": [
@@ -496,7 +499,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
 | `file_totals` | object | no | That file rolled up: `functions`, `over_target`, `crap_load`. |
 | `gate_rule` | object | no | What the gate will judge this edit by. Below. |
 | `commands` | object | no | The rest of the loop, filled in for this file and this scope. Below. |
-| `lane` | object | **yes** | The lane whose artifact produced `cov` and `uncovered_lines`, as the config declares it, with a `{python}` or `{python:DIR}` token expanded for this OS: `name`, `command`, `artifact`, `parser`, `cwd`, `env`, `timeout_seconds`. A session rerunning the lane by hand needs the cwd and the env as declared; reconstructing them from the command string is how the reruns drift. `null` when no lane covers the scope, which is a `no-lane` row. |
+| `lane` | object | **yes** | The lane whose artifact produced `cov` and `uncovered_lines`, as the config declares it, with a `{python}` or `{python:DIR}` token expanded for this OS: `name`, `command`, `artifact`, `parser`, `cwd`, `env`, `timeout_seconds`. A session rerunning the lane by hand needs the cwd and the env as declared; reconstructing them from the command string is how the reruns drift. Since 0.9.0 it also carries the lane's [line verdict](#a-lanes-line-verdict), `fresh`, `changed`, `git_error` and `state`, the object `next-item`'s `lanes` holds for it: read `lane.fresh` before trusting `uncovered_lines`. `null` when no visible lane covers the scope, which is a `no-lane` row. |
 | `versions` | object | no | `{analysis_version, crapkit, lizard, python}`: the tool versions and the metric's own version behind every number in the packet. Marks and scores from two `analysis_version`s are not one series. |
 | `notes` | object | no | `{repo, scope}`: the `notes` lines the config carries repo-wide and for this scope, each an array of strings, or `null` where the config declares none. See [configuration.md](configuration.md#crapkit). |
 | `attempts` | array | no | Every claim ever taken on this function, oldest first, each `{opened, closed}`: UTC timestamps, `closed` `null` while the claim is still open. `[]` is a first attempt; anything else means a session took it before, and `regrowth.history` says whether its split held. |
@@ -756,6 +759,7 @@ $ crapkit worklist --json
   "dormant_count": 0,
   "dormant_top": [],
   "floor": 5,
+  "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}},
   "run_id": 1,
   "schema": 1,
   "scored_changes": 0,
@@ -771,6 +775,7 @@ $ crapkit worklist --json
 | `scored_changes` | int or null | How many files the run scored hold other content now than the run recorded; `null` when the run recorded none or git failed reading the tree. In plain output a count above `0` prints a stderr warning naming up to three of the files. See [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). |
 | `commands` | object | `{refresh}`, as on `next-item`. |
 | `shallow` | bool | `true` when the checkout is a shallow clone. `commits`, `authors`, `weight` and `risk` count only the commits the clone holds, so in a depth-1 clone every file reads one commit and the ranking is ccn order. Plain and JSON output both print one stderr line, `warning: churn counts read only the commits this clone holds; this shallow clone does not hold every commit: set fetch-depth: 0 on the checkout or run git fetch --unshallow`, and the Action's comment repeats it above its table. `false` in a full clone. |
+| `lanes` | object | Since 0.9.0, `--json` only. Each visible lane, by name, to its [line verdict](#a-lanes-line-verdict), as on `next-item`: read `lanes.<name>.fresh` before trusting a line number another command prints. |
 | `floor` | int | The effective `worklist_floor`, echoed so a caller need not read the config. |
 | `churn_window_months` | int | Same. |
 | `active` | array | The queue: files with churn in the window, ranked, capped at `--top` or `worklist_top`. |
@@ -1167,7 +1172,9 @@ Since 0.9.0 each lane `coverage --json` ran or reused carries four more keys und
 numbers still hold, judged once the run wrote its stamps. The `--reuse-artifacts` warning
 on stderr prints from the same record, so the JSON and the warning name the same files.
 A lane that just ran reads `fresh` `true`. `stale` and `scored_changes` on the ranked
-payloads keep their meaning; these keys ride beside them.
+payloads keep their meaning; these keys ride beside them. `worklist --json` and
+`next-item` carry the same four keys per visible lane under their own `lanes`, and
+`brief --json` on its `lane`, read off the stamps as they stand.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -1576,7 +1583,7 @@ name, so `anchor_ts`, every age and every repayment count across the rename, and
 
 | Command | Shape |
 |---|---|
-| `runs --json` | `{"runs": [{id, kind, verdict_ok, findings, baseline, commit, lanes[], created_at}]}`. `kind` is `inventory`, `coverage`, `partial`, `verify`, `hook`, `held_out` or `legacy`. Only `coverage`, `legacy` and passing `verify` runs are baseline candidates. `verdict_ok` is `null` on a run that renders no verdict, which is every kind but `verify`. `findings` is how many a verify recorded. `baseline` is true on the one run `verify` compares against today, which is not always the newest candidate: see [the trusted baseline](../README.md#the-trusted-baseline). |
+| `runs --json` | `{"runs": [{id, kind, verdict_ok, findings, baseline, commit, lanes[], created_at}]}`. `kind` is `inventory`, `coverage`, `partial`, `verify`, `hook`, `held_out` or `legacy`. Only `coverage`, `legacy` and passing `verify` runs are baseline candidates. `verdict_ok` is `null` on a run that renders no verdict, which is every kind but `verify`. `findings` is how many a verify recorded. `baseline` is true on the one run `verify` compares against today, which is not always the newest candidate: see [the trusted baseline](../README.md#the-trusted-baseline). The plain command lists every run in the store; `--visible-only`, which `list_runs` sends, leaves held-out runs out. |
 | `runs prune --json` | `{"pruned_runs": 6, "kept_runs": 4, "freed_bytes": 0}`. |
 | `trend --json` | `{"runs": [{run_id, commit, created_at, functions, over_target, crap_load, avg, by_scope}], "target": 6}`, trusted runs only. Reads and fills the `run_rollup` cache; see below. |
 | `overrides --json` | `{"overrides": [{run_id, commit, created_at, path, function, crap, reason}]}`. |

@@ -27,7 +27,7 @@ def _extra_schema(schema: dict):
 
 
 def _object_gaps(value: dict, schema: dict, where: str) -> list[str]:
-    properties, extra = schema["properties"], _extra_schema(schema)
+    properties, extra = schema.get("properties", {}), _extra_schema(schema)
     gaps = []
     for key, item in value.items():
         sub = properties.get(key, extra)
@@ -44,7 +44,9 @@ def _array_gaps(value: list, schema: dict, where: str) -> list[str]:
 
 
 def undeclared(value, schema: dict, where: str = "") -> list[str]:
-    if isinstance(value, dict) and "properties" in schema:
+    """A map declared by its values alone (`additionalProperties`) is walked
+    too: each lane under `lanes` must carry only its declared keys."""
+    if isinstance(value, dict) and ("properties" in schema or _extra_schema(schema)):
         return _object_gaps(value, schema, where)
     if isinstance(value, list) and "items" in schema:
         return _array_gaps(value, schema, where)
@@ -59,6 +61,14 @@ def test_the_walk_names_a_key_no_schema_declares():
     assert undeclared({"rows": [{"ccn": 1}], "map": {"a.py": 6}}, schema) == []
     assert undeclared({"rows": [{"ccn": 1, "handle": "f"}], "top": 1}, schema) == [
         ".rows[].handle", ".top"]
+
+
+def test_the_walk_steps_into_a_map_declared_by_its_values_alone():
+    schema = {"type": "object", "properties": {"lanes": {"type": "object", "additionalProperties": {
+        "type": "object", "properties": {"fresh": {"type": "boolean"}}}}}}
+
+    assert undeclared({"lanes": {"unit": {"fresh": True, "stray": 1}}}, schema) == [
+        ".lanes.unit.stray"]
 
 
 @pytest.fixture()
@@ -107,6 +117,27 @@ def test_each_result_declares_every_field_it_carries(scored):
             gaps[f"{name} {arguments}"] = found
 
     assert gaps == {}
+
+
+RANKED = [("list_worklist", {}), ("get_next_item", {}), ("get_next_item", {"top": 2}),
+          ("get_function_brief", {"path": "src/app.ts", "name": "knotty"})]
+
+
+@pytest.mark.parametrize(("name", "arguments"), RANKED, ids=lambda v: str(v))
+def test_the_ranked_results_carry_each_lane_s_verdict_and_validate_against_their_schema(
+        scored, name, arguments):
+    """The edit after the run leaves every lane's verdict on the answer:
+    `lanes` on list_worklist and get_next_item, the four keys on the brief's
+    `lane`. A validating client accepts each answer whole; jsonschema comes
+    with the accuracy extras, and test_agent_fields holds every key's types."""
+    jsonschema = pytest.importorskip("jsonschema")
+
+    result = mcp_server._call_tool(scored, name, arguments)["structuredContent"]
+    schema = json.loads(json.dumps(_output_schema(name)))
+
+    jsonschema.Draft202012Validator(schema).validate(result)
+    verdicts = [result["lane"]] if name == "get_function_brief" else list(result["lanes"].values())
+    assert verdicts and all({"fresh", "changed", "git_error", "state"} <= set(v) for v in verdicts)
 
 
 def _check_gate_on(scored, name: str) -> dict:

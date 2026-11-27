@@ -170,7 +170,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # -04, and the sync met at 4,088. Each lane's line verdict in --json
 # (lanes-visible-08) added 7 and --visible-only (lanes-visible-05) added 1,
 # and the sync met at 4,262.
-SRC_DEFS = 4262
+SRC_DEFS = 4268
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

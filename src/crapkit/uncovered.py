@@ -42,6 +42,12 @@ class MissingLines(NamedTuple):
         """Why this file's lines point at bytes it no longer holds, or ""."""
         return self.drift.file_note(path) if self.drift is not None else ""
 
+    def verdicts(self) -> dict[str, dict]:
+        """Each visible lane's line verdict by name, from the Freshness these
+        dark lines were judged with, so the payload's lanes and its notes
+        never disagree."""
+        return line_verdicts(self.drift)
+
     def in_span(self, path: str, start: int, end: int) -> list[int]:
         if self.note or self.moved(path):
             return []
@@ -268,12 +274,30 @@ def _blackout(root: Path, cfg, fresh: Freshness) -> str:
     return "; ".join(note for note in notes if note)
 
 
+def line_verdicts(fresh: Freshness | None) -> dict[str, dict]:
+    """Each lane FRESH judges, by name, to its line verdict as the agent
+    payloads print it; {} without a Freshness: no visible lane is declared."""
+    if fresh is None:
+        return {}
+    return {lane.name: fresh.line_verdict(lane).fields() for lane in fresh.lanes}
+
+
+def lane_verdicts(root: Path, cfg) -> dict[str, dict]:
+    """Each visible lane's line verdict by name, for a payload that prints no
+    dark lines: one Freshness, and no artifact parsed."""
+    if not cfg.visible_lanes:
+        return {}
+    with Freshness(root, cfg.visible_lanes, cfg.scope_paths) as fresh:
+        return line_verdicts(fresh)
+
+
 def load_uncovered(root: Path, cfg, git=None) -> MissingLines:
     """The dark lines the lane artifacts on disk report, or the note saying why not.
 
     A half-written artifact degrades to a note here, unlike in verify: naming a
     function's dark lines is a convenience nothing gates on, and it must never
-    turn a question about the worklist into a tooling exit code.
+    turn a question about the worklist into a tooling exit code. Every answer
+    keeps the Freshness that judged the lanes, which MissingLines.verdicts reads.
     """
     from .errors import ToolError
 
@@ -282,8 +306,8 @@ def load_uncovered(root: Path, cfg, git=None) -> MissingLines:
     with Freshness(root, cfg.visible_lanes, cfg.scope_paths, git=git) as fresh:
         note = _blackout(root, cfg, fresh)
     if note:
-        return MissingLines({}, note)
+        return MissingLines({}, note, fresh)
     try:
         return MissingLines(missing_by_path(root, cfg), "", fresh)
     except ToolError as exc:
-        return MissingLines({}, f"unreadable lane artifact: {exc}")
+        return MissingLines({}, f"unreadable lane artifact: {exc}", fresh)

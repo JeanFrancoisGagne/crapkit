@@ -30,6 +30,20 @@
   "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
   "unmeasured": true
  },
+ "lanes": {
+  "js": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  },
+  "py": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  }
+ },
  "run_id": 2,
  "schema": 1,
  "scored_changes": 0,

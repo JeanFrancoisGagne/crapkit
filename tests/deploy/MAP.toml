@@ -190,6 +190,9 @@ modules = ["tests/deploy/test_held_out_lane_cells.py"]
 [packets.lanes-visible-08]
 modules = ["tests/deploy/test_lane_freshness_cells.py"]
 
+[packets.lanes-visible-09]
+modules = ["tests/deploy/test_lane_freshness_cells.py"]
+
 [packets.lanes-visible-05]
 modules = ["tests/deploy/test_held_out_lane_cells.py"]
 
@@ -870,6 +873,41 @@ lin-up-lane-fresh-junie = { packet = "lanes-visible-08", cadence = "nightly", os
 lin-up-lane-fresh-omp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-up-lane-fresh-opencode = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-up-lane-fresh-vscode-test-electron = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+# lanes-visible-09: after an edit, list_worklist and get_next_item over MCP report the lane fresh false with the edited path, one per pinned harness, fresh and upgrade
+lin-lane-fresh-mcp-aider = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-amp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-claude-agent-sdk = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-claude-agent-sdk-py = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-claude-code = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-cline = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-codex = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-continue = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-copilot-cli = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-crush = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-cursor-agent = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-gemini-cli = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-goose = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-junie = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-omp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-opencode = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-vscode-test-electron = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-aider = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-amp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-claude-agent-sdk = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-claude-agent-sdk-py = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-claude-code = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-cline = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-codex = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-continue = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-copilot-cli = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-crush = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-cursor-agent = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-gemini-cli = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-goose = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-junie = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-omp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-opencode = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-vscode-test-electron = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 # lanes-visible-05: brief and history name nothing of a held-out lane, check_config and list_runs answer as without it, one per pinned harness, fresh and upgrade
 lin-held-out-readers-aider = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-held-out-readers-amp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
