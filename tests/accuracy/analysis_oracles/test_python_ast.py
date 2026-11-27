@@ -147,27 +147,39 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # reached 3,943 once the marks history read one patch stream (mission-3-11),
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
-# The flip refusal's note (metric-stamp-07) added 1.
-# The one whole-key rewrite for marks (mission-4-01) added 2.
-# `ratchet move --function` (mission-4-02) added 16.
-# The merge driver's move pairing (mission-4-05) added 10.
-# 090/integration reached 4,017 once no code could build a single-number stamp
-# (metric-stamp-11), and the sync met at 4,045.
-# ratchet report's move events (mission-4-06) added 5.
-# The gate's pardon through a carried mark (mission-4-03a) added 14.
-# Both hooks naming a carried mark and its refusal (mission-4-03b) added 5.
-# gitio's bounded path-list reads (protocol-2-step-22) added 3.
-# The read-only store open (protocol-2-step-02) added 6. doctor's lizard
-# requirement read (protocol-2-step-23) added 2.
-# gitio answering claude-hook's git questions (protocol-2-step-01) added 4.
-# doctor's scan for a test that replaces the trace function (protocol-2-step-24) added 8.
-# The store's fault translation (protocol-2-step-26) added 10.
-# rescore --coverage and lanes.read_artifact (protocol-2-step-25) added 10.
-# 090/protocol-2-step at 4,061 and 090/integration at 4,069 met at 4,113 in the
-# sync, the artifact overlay in rescore's coverage source adding 1.
-# verify's re-key of a carried mark (mission-4-04) added 4 on 090/integration,
-# 4,073 there, and the next sync met at 4,117.
-SRC_DEFS = 4117
+# The flip refusal's note (metric-stamp-07) added 1. The lcov reader
+# (m1-readers-03) added 34. `crapkit score` (m1-readers-11) added 26.
+# The commented toolchain lanes and the reader note (m1-readers-04) added 15.
+# score's JUnit report (m1-readers-12) added 4. Deleting the single-number
+# stamp builders (metric-stamp-11) took 1 away, and the sync met at 4,096.
+# The Cobertura reader and covstream's XML walk (m1-readers-05) added 30.
+# The JaCoCo reader and the stanza's wrapper command (m1-readers-06) added 17.
+# On 090/mission-4 the one whole-key rewrite for marks (mission-4-01) added 2,
+# `ratchet move --function` (mission-4-02) added 16 and the merge driver's
+# move pairing (mission-4-05) added 10, and its sync with metric-stamp-11 met
+# at 4,045. ratchet report's move events (mission-4-06) added 5. The gate's
+# pardon through a carried mark (mission-4-03a) added 14. Both hooks naming a
+# carried mark and its refusal (mission-4-03b) added 5. verify's re-key of a
+# carried mark (mission-4-04) added 4, and the sync met at 4,199.
+# The Go coverprofile reader (m1-readers-07) added 24. On 090/integration
+# the refusal head line the hook and rescore --gate share (mission-4-10)
+# added 1, prune and seed keeping a carried mark (mission-4-07) added 8,
+# and brief, explain and the worklist reading a carried mark (mission-4-08)
+# added 7, and the sync met at 4,239. The repair that leaves a single-number
+# stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
+# The unread-def net's record of the defs lizard ends and of those it never
+# ended (_note_ends, its wrapper and _never_ended), synced from main, added
+# 3, and the sync met at 4,243.
+# On 090/protocol-2-step gitio's bounded path-list reads (protocol-2-step-22)
+# added 3, the read-only store open (protocol-2-step-02) added 6, doctor's
+# lizard requirement read (protocol-2-step-23) added 2, gitio answering
+# claude-hook's git questions (protocol-2-step-01) added 4, doctor's scan for a
+# test that replaces the trace function (protocol-2-step-24) added 8, the
+# store's fault translation (protocol-2-step-26) added 10, and rescore
+# --coverage and lanes.read_artifact (protocol-2-step-25) added 10, with the
+# artifact overlay its first sync added, 44 over 4,073 in all, and the slot's
+# sync with 090/integration at 4,243 met at 4,287.
+SRC_DEFS = 4287
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
