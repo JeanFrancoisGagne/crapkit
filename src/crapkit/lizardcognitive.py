@@ -474,6 +474,9 @@ _JAVASCRIPT = _Dialect(counting=_C_FAMILY_COUNTING, goto=False, labels=_named_la
                        braceless=True, line_statements=True, classes=frozenset({"class"}),
                        self_only=True,
                        binders=frozenset({"const", "let", "var", "function", "class"}))
+# Ruby, under lizard's RubyReader and crapkit's CorrectedRubyReader alike.
+_RUBY = _Dialect(goto=False, labels=_no_label, end_blocks="ruby", word_ops=_AND_OR,
+                 openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS)
 # Kotlin and Scala: an `if` is a value, its arms can go without braces, a line
 # break ends a statement and a `,` ends an argument.
 _LIST_VALUES = _Dialect(braceless=True, line_statements=True, list_commas=True)
@@ -502,8 +505,8 @@ _DIALECTS = {
                                  word_ops=_POWERSHELL_OPS, bracket_lines=True),
     "PythonReader": _PYTHON,
     "PythonSignatureReader": _PYTHON,
-    "RubyReader": _Dialect(goto=False, labels=_no_label, end_blocks="ruby", word_ops=_AND_OR,
-                           openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS),
+    "RubyReader": _RUBY,
+    "CorrectedRubyReader": _RUBY,
     # Lua: a `{` builds a table and opens no block; `:` calls a method and ends
     # no logical-operator run; clause and statement words end a run on one line;
     # `--` opens line and block comments; dot-form table functions define a
