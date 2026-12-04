@@ -94,6 +94,8 @@
 <!-- 0.9.0:hash-cost -->
 <!-- /0.9.0:hash-cost -->
 
+- `crapkit.toml` gains five optional threshold keys on `[crapkit]` and `[[scope]]`: `ccn_max` and `coverage_min` (limits, off when absent) plus `crap_goal`, `ccn_goal` and `coverage_goal` (steering goals that never fail a gate, off when absent), with `0..100` schema bounds, `coverage_optional` scope checks, and contradictory limit/goal refusals at load (exit 3). [`[crapkit]`](docs/configuration.md#crapkit)
+
 ## 0.8.2 — unreleased
 
 - Python: crapkit lists every def again under lizard 1.24.2 and later. Through 0.8.1, a
