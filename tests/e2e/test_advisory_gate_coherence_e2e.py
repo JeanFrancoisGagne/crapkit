@@ -234,7 +234,9 @@ def probed(root: Path) -> Path:
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "core.autocrlf", "false")
     write(root, "crapkit.toml", CONFIG + "coverage_optional = true\n")
-    write(root, "crapkit-ratchet.tsv", MARKS.replace("legacy( n )\t63.6000", f"{OLD}\t7.0000"))
+    write(root, "crapkit-ratchet.tsv",
+          "# crapkit-analysis=5 lizard=1.24.0\n# crapkit-keys=1\npath\tlong_name\tcrap\n"
+          f"src/mod.py\t{OLD}\t7.0000\n")
     write(root, "src/mod.py", classify("a, b"))
     git(root, "add", "-A")
     git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init")

@@ -213,3 +213,32 @@ def test_a_carried_function_rises_as_it_would_under_its_own_key(bound, base, mar
     assert [len(getattr(carried, kind)) for kind in kinds] == [len(getattr(own, kind)) for kind in kinds]
     assert (len(carried.carried), [b.base_ccn for b in carried.unproven + carried.unproven_rise]) == \
         (len(own.pardoned), [b.base_ccn for b in own.unproven + own.unproven_rise])
+
+
+# --- an unproved marks file carries nothing --------------------------------------
+
+@pytest.mark.parametrize("way", ["flag", "marks"])
+def test_unproved_key_identity_carries_nothing_and_still_pardons_exact_marks(way):
+    """Both `carry=False` and `gate.Marks(..., False)` disable carrying and
+    ambiguity refusals while keeping exact-key marks in force."""
+    entries = [RatchetEntry(PATH, OLD, 7.0), RatchetEntry(PATH, "kept( a )", 7.0)]
+    change = ChangedFile(PATH, WHOLE, (Function(NEW, 1, 6, CrapBound(7.0, 7.0)),
+                                       Function("kept( a )", 11, 16, CrapBound(7.0, 7.0))))
+    if way == "flag":
+        result = gate.judge([change], lambda scope: CEILING, lambda: MarkIndex(entries), carry=False)
+    else:
+        result = gate.judge([change], lambda scope: CEILING, lambda: gate.Marks(entries, False))
+
+    assert [(b.key_name, b.mark, b.mark_ambiguity) for b in result.over_ceiling] == [(NEW, None, None)]
+    assert [(b.key_name, b.mark) for b in result.pardoned] == [("kept( a )", 7.0)]
+    assert result.carried == ()
+
+
+def test_gate_marks_carries_by_default():
+    entries = [RatchetEntry(PATH, OLD, 7.0)]
+    change = ChangedFile(PATH, WHOLE, (Function(NEW, 1, 6, CrapBound(7.0, 7.0)),))
+
+    result = gate.judge([change], lambda scope: CEILING, lambda: gate.Marks(entries))
+
+    assert [(b.key_name, b.carried_from, b.mark) for b in result.carried] == [(NEW, OLD, 7.0)]
+    assert result.over_ceiling == ()
