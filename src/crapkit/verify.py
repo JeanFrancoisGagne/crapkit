@@ -15,16 +15,19 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from functools import partial
+from pathlib import Path
 import re
 import shlex
 from typing import Any, NamedTuple
 
+from .errors import ConfigError
 from .gate import WHOLE, ChangedFile, CrapBound, Function, GateResult, Unread, UnreadableName, judge, touches
 from .keys import MarkIndex, ambiguous_groups, carried_keys, mark_key, rows_by_key
 from .merge import UNREAD_ADVICE
 from .ratchet import RatchetEntry
 from .repopath import file_separators
-from .repotext import lenient
+from .repotext import lenient, repo_bytes_text
 from .score import CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_tsv, scored_tsv_lines
 
 
@@ -242,11 +245,12 @@ def change_status(baseline_crap: float | None, fresh_crap: float) -> str:
 
 
 class Suppression(NamedTuple):
-    """A coverage-suppression comment the change adds in a file a scope claims:
-    its file, line, the marker as written and the line's text. `setting` names
-    a coverage setting an edit changed instead; None for a comment."""
+    """A coverage-suppression comment the change adds in a file a scope claims,
+    or a coverage-setting edit the change makes: its file, line (None for a
+    setting edit), the marker (matched comment, or added/changed/removed/unreadable),
+    the line or new value, and `setting` (None for a comment)."""
     path: str
-    line: int
+    line: int | None
     marker: str
     text: str
     setting: str | None = None
@@ -263,14 +267,43 @@ _JS_IGNORES = (r"(?:/\*+|//)\s*(?:istanbul\s+ignore\s+(?:next|if|else|file)"
                r"|[cv]8\s+ignore\s+(?:next(?:\s+\d+)?|start|stop))\b(?:\s*\*+/)?")
 _SUPPRESSION = re.compile("|".join((*COVERAGE_PRAGMAS, _JS_IGNORES)))
 
+# Coverage settings read out of pyproject.toml and INI config files, matching
+# coverage.py's own CoverageConfig.CONFIG_FILE_OPTIONS for omit and excludes.
+_TOML_SETTINGS = (
+    ("[tool.coverage.run] omit", ("tool", "coverage", "run"), "omit", False),
+    ("[tool.coverage.report] omit", ("tool", "coverage", "report"), "omit", False),
+    ("[tool.coverage.report] exclude_lines", ("tool", "coverage", "report"), "exclude_lines", True),
+    ("[tool.coverage.report] exclude_also", ("tool", "coverage", "report"), "exclude_also", True),
+)
+_INI_OPTIONS = (
+    ("run", "omit", False),
+    ("report", "omit", False),
+    ("report", "exclude_lines", True),
+    ("report", "exclude_also", True),
+)
+_COV_VALUE_FLAGS = frozenset({"--cov", "--cov-config", "--cov-context", "--cov-report", "--cov-fail-under"})
+_SETTING_ORDER = {
+    "[tool.coverage.run] omit": 0, "[tool.coverage.report] omit": 1,
+    "[tool.coverage.report] exclude_lines": 2, "[tool.coverage.report] exclude_also": 3,
+    "[run] omit": 0, "[report] omit": 1, "[report] exclude_lines": 2, "[report] exclude_also": 3,
+    "[coverage:run] omit": 0, "[coverage:report] omit": 1,
+    "[coverage:report] exclude_lines": 2, "[coverage:report] exclude_also": 3,
+    "[exclude] globs": 0,
+}
+
 
 def added_suppressions(added: Mapping[str, Sequence[tuple[int, str]]], claimed: Collection[str],
-                       dirty: Collection[str] = ()) -> list[Suppression]:
-    """Each suppression marker on a line the change adds (`diffparse.added_lines`)
-    in a file `claimed` names, by path, then line. Text matching, as coverage.py
-    does: a marker in a string literal is listed too."""
-    return [found for path in sorted(added) if path in claimed
-            for found in _suppressions_in(path, added[path], path in dirty)]
+                       dirty: Collection[str] = (),
+                       configs: Mapping[str, tuple[str | bytes | None, str | bytes | None]] = (),
+                       *, root: Path | None = None) -> list[Suppression]:
+    """Each suppression comment on a line the change adds (`diffparse.added_lines`)
+    in a file `claimed` names, then each coverage-setting edit in `configs`
+    (`path -> (basis, tree)`), by path. Comments match as text, as coverage.py does."""
+    comments = [found for path in sorted(added) if path in claimed
+                for found in _suppressions_in(path, added[path], path in dirty)]
+    settings = [found for path in sorted(configs)
+                for found in _settings_in(path, configs[path], path in dirty, root)]
+    return comments + settings
 
 
 def _suppressions_in(path: str, lines: Sequence[tuple[int, str]], dirty: bool) -> list[Suppression]:
@@ -282,6 +315,194 @@ def _shown_text(text: str) -> str:
     """Patch text as a reader can print it: each byte that is not UTF-8, which
     gitio keeps as a surrogate, shows as U+FFFD (repotext's lenient kind)."""
     return lenient(text.encode("utf-8", "surrogateescape"))
+
+
+def _decode_side(raw: str | bytes, path: str) -> str:
+    """One config side as text, decoded by config load's own repotext rule."""
+    return raw if isinstance(raw, str) else repo_bytes_text(raw, path)
+
+
+def _read_side(raw: str | bytes | None, path: str, reader
+               ) -> tuple[dict[str, tuple[str, ...] | None], str | None]:
+    """Parse one side of a config file, returning (settings, error)."""
+    if raw is None:
+        return {}, None
+    try:
+        return reader(_decode_side(raw, path)), None
+    except (ConfigError, ValueError) as exc:
+        return {}, str(exc)
+
+
+def _unreadable_setting(path: str, basis_err: str | None, tree_err: str | None,
+                        dirty: bool) -> Suppression:
+    """One item naming the config file whose basis or tree side could not be read."""
+    parts = [f"{side}: {err}" for side, err in (("basis", basis_err), ("tree", tree_err)) if err]
+    return Suppression(path, None, "unreadable", f"could not be read ({'; '.join(parts)})", path, dirty)
+
+
+def _setting_marker(before: tuple[str, ...] | None, after: tuple[str, ...] | None) -> str:
+    if before is None:
+        return "added"
+    if after is None:
+        return "removed"
+    return "changed"
+
+
+def _setting_change(path: str, name: str, before: tuple[str, ...] | None,
+                    after: tuple[str, ...] | None, dirty: bool) -> Suppression | None:
+    if before == after:
+        return None
+    sep = " " if name.endswith(" --cov") else ", "
+    return Suppression(path, None, _setting_marker(before, after), sep.join(after or ()),
+                       f"{path} {name}", dirty)
+
+
+def _setting_rank(name: str) -> tuple[int, str]:
+    rank = _SETTING_ORDER.get(name, 1 if name.startswith("scope ") else 2)
+    return rank, name
+
+
+def _settings_in(path: str, sides: tuple[str | bytes | None, str | bytes | None],
+                 dirty: bool, root: Path | None) -> list[Suppression]:
+    """Changed coverage settings between (basis, tree) for one config file."""
+    reader = _config_reader(path, root)
+    if reader is None:
+        return []
+    before, basis_err = _read_side(sides[0], path, reader)
+    after, tree_err = _read_side(sides[1], path, reader)
+    if basis_err is not None or tree_err is not None:
+        return [_unreadable_setting(path, basis_err, tree_err, dirty)]
+    keys = sorted(before.keys() | after.keys(), key=_setting_rank)
+    return [item for key in keys
+            if (item := _setting_change(path, key, before.get(key), after.get(key), dirty))]
+
+
+def _nested_table(raw: dict, keys: tuple[str, ...]) -> dict | None:
+    table: Any = raw
+    for key in keys:
+        if key not in table:
+            return None
+        table = table[key]
+        if not isinstance(table, dict):
+            raise ValueError(f"[{'.'.join(keys)}] must be a table")
+    return table
+
+
+def _toml_list(value: Any, option: str, regex: bool) -> tuple[str, ...]:
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValueError(f"{option} must be a list of strings")
+    return _clean_lines(value) if regex else tuple(value)
+
+
+def _clean_lines(lines: Iterable[str]) -> tuple[str, ...]:
+    return tuple(line.strip() for line in lines if line.strip())
+
+
+def _toml_option(raw: dict, keys: tuple[str, ...], option: str, regex: bool) -> tuple[str, ...] | None:
+    table = _nested_table(raw, keys)
+    if table is None or option not in table:
+        return None
+    return _toml_list(table[option], option, regex)
+
+
+def _toml_settings(text: str) -> dict[str, tuple[str, ...] | None]:
+    import tomllib
+
+    raw = tomllib.loads(text)
+    out: dict[str, tuple[str, ...] | None] = {}
+    for label, keys, option, regex in _TOML_SETTINGS:
+        value = _toml_option(raw, keys, option, regex)
+        if value is not None:
+            out[label] = value
+    return out
+
+
+def _ini_list(raw: str) -> tuple[str, ...]:
+    return _clean_lines(part for line in raw.splitlines() for part in line.split(","))
+
+
+def _ini_option(parser, section: str, option: str, prefixed: bool, regex: bool) -> tuple[str, ...] | None:
+    names = (f"coverage:{section}",) if prefixed else (f"coverage:{section}", section)
+    found = next((name for name in names if parser.has_option(name, option)), None)
+    if found is None:
+        return None
+    raw = parser.get(found, option)
+    return _clean_lines(raw.splitlines()) if regex else _ini_list(raw)
+
+
+def _ini_settings(text: str, *, prefixed: bool) -> dict[str, tuple[str, ...] | None]:
+    import configparser
+
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string(text)
+    except configparser.Error as exc:
+        raise ValueError(str(exc)) from None
+    out: dict[str, tuple[str, ...] | None] = {}
+    for section, option, regex in _INI_OPTIONS:
+        value = _ini_option(parser, section, option, prefixed, regex)
+        if value is not None:
+            label = f"[coverage:{section}] {option}" if prefixed else f"[{section}] {option}"
+            out[label] = value
+    return out
+
+
+def _cov_token(words: Sequence[str], index: int) -> tuple[str | None, int]:
+    """One `--cov` / `--no-cov` option at `index` (plus its separate value if it
+    takes one) and the token count consumed."""
+    token = words[index]
+    if not token.startswith(("--cov", "--no-cov")):
+        return None, 1
+    if token in _COV_VALUE_FLAGS and index + 1 < len(words) and not words[index + 1].startswith("-"):
+        return f"{token} {words[index + 1]}", 2
+    return token, 1
+
+
+def _lane_cov_words(command: str) -> tuple[str, ...]:
+    """The `--cov` and `--no-cov` tokens of a lane's pytest step, read through
+    `lane_command.pytest_step` so a `bash -c` payload reads as the runner reads it."""
+    from .lane_command import pytest_step
+
+    words = pytest_step(command)
+    found: list[str] = []
+    i = 0
+    while i < len(words):
+        word, step = _cov_token(words, i)
+        if word is not None:
+            found.append(word)
+        i += step
+    return tuple(found)
+
+
+def _crapkit_settings(text: str, root: Path | None) -> dict[str, tuple[str, ...] | None]:
+    from .config import load_config_text
+
+    cfg = load_config_text(text, root=root)
+    out: dict[str, tuple[str, ...] | None] = {}
+    if cfg.exclude_globs:
+        out["[exclude] globs"] = cfg.exclude_globs
+    for scope in cfg.scopes:
+        out[f"scope {scope.name} paths"] = scope.paths
+    for lane in cfg.lanes:
+        words = _lane_cov_words(lane.command)
+        if words:
+            out[f"lane {lane.name} --cov"] = words
+    return out
+
+
+_COV_READERS = {
+    "pyproject.toml": _toml_settings,
+    ".coveragerc": partial(_ini_settings, prefixed=False),
+    "setup.cfg": partial(_ini_settings, prefixed=True),
+    "tox.ini": partial(_ini_settings, prefixed=True),
+}
+
+
+def _config_reader(path: str, root: Path | None):
+    name = path.rsplit("/", 1)[-1]
+    if name == "crapkit.toml":
+        return partial(_crapkit_settings, root=root)
+    return _COV_READERS.get(name)
 
 
 class UncoveredViolation(NamedTuple):
@@ -505,7 +726,10 @@ def _changed_line(c: ChangedFunction, dirty: bool) -> str:
 
 
 def _suppression_line(s: Suppression, dirty: bool) -> str:
-    return f"  SUPPRESSION  {s.path}:{s.line}  {s.marker} (added; a suppression is not a fix){_dirty_tag(dirty)}"
+    if s.setting is None:
+        return f"  SUPPRESSION  {s.path}:{s.line}  {s.marker} (added; a suppression is not a fix){_dirty_tag(dirty)}"
+    shown = f"  {s.text}" if s.text else ""
+    return f"  SUPPRESSION  {s.setting}{shown} ({s.marker}; a suppression is not a fix){_dirty_tag(dirty)}"
 
 
 def _failure_line(test_id: str, dirty: bool) -> str:

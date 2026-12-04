@@ -185,7 +185,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 4,283, and its sync with 090/integration at 4,245 met at 4,285.
 # The suppression comments a change adds (m5-comment-fixture-05) added 9, for
 # 4,294.
-SRC_DEFS = 4294
+# The coverage-setting edits pass under Suppression (m5-comment-fixture-06)
+# added 22, for 4,316.
+SRC_DEFS = 4316
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

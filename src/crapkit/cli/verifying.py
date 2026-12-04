@@ -1139,15 +1139,50 @@ def _tool_versions() -> dict:
     return {"crapkit": __version__, "lizard": lizard.version, "analysis_version": str(ANALYSIS_VERSION)}
 
 
-def _added_suppressions(patch: str, cfg, dirty: set[str]) -> tuple:
-    """The coverage-suppression comments the patch adds in files a scope claims."""
+_COV_CONFIG_NAMES = frozenset({"pyproject.toml", ".coveragerc", "setup.cfg", "tox.ini"})
+
+
+def _is_watched_config(path: str, lane_dirs: frozenset[str], match_exclude) -> bool:
+    """True for root crapkit.toml or a coverage config at root, in a lane cwd,
+    or outside `[exclude] globs` (so fixture configs under excluded tests/ stay quiet)."""
+    if path == "crapkit.toml":
+        return True
+    name = path.rsplit("/", 1)[-1]
+    if name not in _COV_CONFIG_NAMES:
+        return False
+    folder = path.rsplit("/", 1)[0] if "/" in path else ""
+    return not folder or folder in lane_dirs or match_exclude(path) is None
+
+
+def _tree_bytes(root: Path, rel: str) -> bytes | None:
+    target = root / rel
+    return target.read_bytes() if target.is_file() else None
+
+
+def _config_sides(root: Path, basis: str, cfg, touched: set[str]
+                  ) -> dict[str, tuple[bytes | None, bytes | None]]:
+    """(basis bytes, tree bytes) for each watched config file in `touched`."""
+    from ..gitio import blob_at
+    from ..universe import exclude_matcher
+
+    lane_dirs = frozenset(lane.cwd.rstrip("/") for lane in cfg.lanes if lane.cwd)
+    match_exclude = exclude_matcher(cfg.exclude_globs)
+    paths = sorted(path for path in touched if _is_watched_config(path, lane_dirs, match_exclude))
+    return {path: (blob_at(root, basis, path), _tree_bytes(root, path)) for path in paths}
+
+
+def _added_suppressions(patch: str, cfg, dirty: set[str],
+                        root: Path | None = None, basis: str | None = None,
+                        changed: tuple[str, ...] = ()) -> tuple:
+    """The coverage-suppression comments and coverage-setting edits the change makes."""
     from ..diffparse import added_lines
     from ..universe import claiming_scope
     from ..verify import added_suppressions
 
     added = added_lines(patch)
     claimed = {path for path in added if claiming_scope(path, cfg) is not None}
-    return tuple(added_suppressions(added, claimed, dirty))
+    configs = _config_sides(root, basis, cfg, set(changed) | dirty) if root and basis else {}
+    return tuple(added_suppressions(added, claimed, dirty, configs, root=root))
 
 
 def _refuse_failed_lanes(run) -> None:
@@ -1210,7 +1245,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
                        baseline_rows=baseline_rows,
                        lane_drops=_lane_drops(cfg.lanes, baseline, provenance))
-    verdict = verdict._replace(suppressions=_added_suppressions(patch, cfg, dirty))
+    verdict = verdict._replace(suppressions=_added_suppressions(
+        patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)))
     verdict = _damped(store, cfg, verdict, (commit, baseline["commit"]))
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)
