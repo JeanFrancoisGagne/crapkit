@@ -273,12 +273,12 @@ still apply.
 |---|---|---|---|---|
 | `name` | string | yes | | The scope's id. Lanes reference it, `--scope` filters on it (exact, not substring; a name no scope declares is a configuration error, exit 3, naming the declared scopes). |
 | `paths` | array of string, min 1 | yes | | Repo-relative path prefixes the scope claims. A bare path also matches that exact file, so `paths = ["core/hot.py"]` claims one file and editing it marks that scope's lane changed. The **deepest** declared path wins when two claim the same file; see [Scope matching](#scope-matching). Written the way git writes one: a leading `./`, a leading or trailing `/` and a `\` separator are all normalized away, so `./src`, `src\` and `src` are one path. A path holding `..` or a drive letter is refused, because no tracked file can match it. |
-| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`, `php`, `kotlin`, `ruby`. A file joins the scope only when both its path prefix and its extension match. |
+| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`, `php`, `kotlin`, `ruby`, `lua`. A file joins the scope only when both its path prefix and its extension match. |
 | `target` | int >= 1 | no | the repo `target` | This scope's CRAP ceiling, with the same rule as the repo `target`. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
 | `coverage_optional` | bool | no | `false` | Code no test can reach, or a scope init writes no live lane for. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
 
-Eighteen languages, six coverage formats. A lane's `parser` names the format its runner
+Nineteen languages, six coverage formats. A lane's `parser` names the format its runner
 writes, and each serves these languages:
 
 - `coveragepy`, coverage.py's JSON report: Python.
@@ -314,6 +314,7 @@ Extensions per language:
 | `php` | `.php` |
 | `kotlin` | `.kt`, `.kts` |
 | `ruby` | `.rb` |
+| `lua` | `.lua` |
 
 ### Per-language gotchas
 
@@ -411,6 +412,19 @@ Rust `match` arm, so a three-`when` `case` gates at 4; its `else` is free, and i
   form, leaves the method with no row outside a class. Inside a class, the method's span
   runs to the class's `end`.
 - `unless` and the arms of a `case ... in` count nothing in `ccn`, and `ensure` counts one.
+
+**`lua` reads blocks that close with `end`, and a `repeat` with `until`.** `if`, `while`,
+`for` and `repeat` cost one point and the nesting they sit in. An `if` and a `repeat` hold a
+level from their keyword, a loop from its `do`, so a loop's header sits at the depth outside
+it. A standalone `do ... end` block holds a level and costs nothing. `elseif` and `else` cost
+a flat point. A nested function, an anonymous one passed as an argument included, is a row of
+its own, as in JavaScript. lizard 1.24.0 names some Lua functions another way today:
+
+- A colon method, `function M:foo()`, is named after its table: `M:foo` and `M:bar` both
+  read `M`, so crapkit keys them `M` and `M#2` in file order and prints its twin note, and
+  reordering the two moves their ratchet marks from one to the other. Write the dot form,
+  `function M.foo(self)`, and the method keeps its own name, `M.foo`.
+- A function assigned to a field, `M.x = function(y) ... end`, is named after the field, `x`.
 
 **`rust`, `shell` and `powershell` run on crapkit's own readers.** lizard has neither a shell
 nor a PowerShell reader, and its Rust reader scores a 7-arm `match` as ccn 2 (filed upstream

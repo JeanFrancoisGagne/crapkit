@@ -192,6 +192,7 @@ ANALYSIS_KEYS = {
     ".mjs": "lizard_languages.javascript.JavaScriptReader:0:0:d",
     ".mm": "crapkit.lizardclike.ObjCReader:0:0:d",
     ".kt": "crapkit.lizardkotlin.CorrectedKotlinReader:1:0:d",
+    ".lua": "lizard_languages.lua.LuaReader:0:0:d",
     ".kts": "crapkit.lizardkotlin.CorrectedKotlinReader:1:0:d",
     ".php": "lizard_languages.php.PHPReader:0:0:d",
     ".ps1":"crapkit.lizardpowershell.PowerShellReader:0:0:d",

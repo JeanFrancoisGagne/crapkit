@@ -130,6 +130,11 @@ UNMUTABLE = {
               "comparison, and no accuracy check covers a Kotlin mutant yet",
     "ruby": "crapkit's operator table has no checked rows for Ruby's '<=>', '===', "
             "'unless', 'and' or 'or', and no accuracy check covers Ruby mutants",
+    # The table's '!=' mutant does not parse as Lua, and the runner would score
+    # that syntax error as a kill.
+    "lua": "Lua spells not-equal '~=', so the operator table's '!=' mutant is a syntax "
+           "error the runner would score as a kill, and no accuracy check covers a Lua "
+           "mutant",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

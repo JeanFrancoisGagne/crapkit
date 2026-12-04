@@ -26,7 +26,7 @@ DISPLAY_NAMES = {"typescript": ("TypeScript",), "tsx": ("TSX",), "javascript": (
                  "shell": ("shell",), "cpp": ("C", "C++"), "objectivec": ("Objective-C",),
                  "vue": ("Vue",), "java": ("Java",), "zig": ("Zig",),
                  "powershell": ("PowerShell",), "csharp": ("C#",), "php": ("PHP",),
-                 "kotlin": ("Kotlin",), "ruby": ("Ruby",)}
+                 "kotlin": ("Kotlin",), "ruby": ("Ruby",), "lua": ("Lua",)}
 LANGUAGE_OF_NAME = {name: language for language, names in DISPLAY_NAMES.items() for name in names}
 
 _ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
@@ -254,7 +254,7 @@ def test_a_suffix_dropped_from_the_readme_table_is_named():
 
 
 def test_a_language_added_to_the_template_list_alone_is_named():
-    text = _doc(TEMPLATE).replace("ruby.\n", "ruby, scala.\n")
+    text = _doc(TEMPLATE).replace("lua.\n", "lua, scala.\n")
 
     assert template_problems(text) == [f"{TEMPLATE} list: remove scala"]
 
