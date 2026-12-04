@@ -970,8 +970,8 @@ maps each one to its place in `findings` or `counts`.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `kind` | string | `unreadable_name`, `gate_violation`, `unread_file`, `ratchet_regression`, `crossing`, `new_failure`, `diff_uncovered`, `overridden`, `carried` or `changed_function`. |
-| `fails` | bool | `true` when the item fails the verdict: its kind fires an exit code and the verdict holds it. A `diff_uncovered` item fails only past `diff_uncovered_max`, and an `overridden`, `carried` or `changed_function` one never does. |
+| `kind` | string | `unreadable_name`, `gate_violation`, `unread_file`, `ratchet_regression`, `crossing`, `new_failure`, `diff_uncovered`, `overridden`, `carried`, `suppression` or `changed_function`. |
+| `fails` | bool | `true` when the item fails the verdict: its kind fires an exit code and the verdict holds it. A `diff_uncovered` item fails only past `diff_uncovered_max`, and an `overridden`, `carried`, `suppression` or `changed_function` one never does. |
 | `exit_code` | int or null | The exit code the item fires when it fails; `null` when `fails` is `false`. The first item whose `fails` is `true` names verify's exit, and no item fails at exit 0. |
 | `overridable` | bool | `true` for a `gate_violation` and a `crossing`, the kinds an `--override` can grant. An override still grants nothing while an item of a kind that refuses one is present (`unreadable_name`, `unread_file`, `ratchet_regression`, `new_failure`), and stderr says why. |
 | `dirty` | bool | `true` when the item's file has uncommitted edits or git does not track it; for a `new_failure`, when its test id names such a file. |
@@ -988,7 +988,16 @@ maps each one to its place in `findings` or `counts`.
 | `diff_uncovered` | `path`, `line`: a changed line no test ran | 9, only past `diff_uncovered_max` | `diff-coverage ceiling` |
 | `overridden` | the fields of the item the override granted: the `gate_violation` fields, or the `crossing` fields | none: `fails` is `false` and `exit_code` is `null` | `override` |
 | `carried` | `path`, `long_name`, `key_name` (the function's key now), `carried_from` (the key the mark was recorded under), `mark` | none: `fails` is `false` and `exit_code` is `null` | `carried mark` |
+| `suppression` | `path`, `line` (the added line), `marker` (the comment as matched), `text` (the whole added line), `setting` (null for a comment) | none: `fails` is `false` and `exit_code` is `null` | `coverage suppressions` |
 | `changed_function` | `path`, `long_name`, `key_name`, `start`, `baseline_crap` (its CRAP in the baseline run; null for a new function), `fresh_crap` (this run's), `status` (new, improved, worse or same) | none: `fails` is `false` and `exit_code` is `null` | `changed functions` |
+
+A `suppression` item is a coverage-suppression comment the change adds in a file a scope
+claims. `marker` holds what matched: coverage.py's default pragma, `# pragma: no cover` or
+`# pragma: no branch` in any spacing or case its regex takes (`#pragma:no cover` is one),
+or an istanbul ignore (`next`, `if`, `else`, `file`), c8 ignore or v8 ignore (`next`,
+`next N`, `start`, `stop`) after `/*` or `//`, with the closing `*/` when the line holds
+it. The match reads the line as text, as coverage.py does, so a marker inside a string
+literal is listed too. A byte in `text` that is not UTF-8 reads U+FFFD.
 
 Items come in this table's order, which is the exit order, and inside a kind in the order
 the verdict holds them ([below](#other-verdict-keys)). `diff_uncovered` items appear

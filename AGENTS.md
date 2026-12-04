@@ -173,6 +173,11 @@ what you are editing, `gate_rule.ceiling` is the number to land under.
 - New file: `rescore --gate` gates it in full (every function, with an `untracked`
   warning on stderr) because git diff cannot scope it. `git add` it so later runs judge
   only your edits; the pre-commit hook only ever sees staged content.
+- A pragma or an omit edit is not a fix. `# pragma: no cover`, an `istanbul`, `c8` or
+  `v8` ignore comment, or a path added to coverage's omit list takes lines out of the
+  count, so the score drops and no test runs them. verify lists each suppression
+  comment the change adds as a `SUPPRESSION` line, and the reviewer reads it there.
+  Use one only for a line no test can reach, such as `if TYPE_CHECKING:`.
 
 ## 3. Gate the edit
 

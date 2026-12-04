@@ -29,6 +29,7 @@ session works in does not hold those pages.
 | Which branches need tests | `uncovered_lines` and `est_uncovered_paths` in the packet |
 | Running the owning scope's tests | `commands.scoped_tests`, run verbatim, never retyped |
 | Before a PR | `crapkit verify --reuse-artifacts`, or `crapkit verify --base REF` |
+| verify prints a `SUPPRESSION` line | The change adds a coverage-suppression comment (`# pragma: no cover`, an istanbul, c8 or v8 ignore). It fails nothing, but the score it lowers is not a fix: write the test that runs those lines, or keep the comment only on a line no test can reach |
 | Did the last refactor hold | `crapkit explain PATH NAME`, and the packet's `regrowth` |
 | What this session changed | `crapkit digest` |
 | Handing the state to a human who will not run a command | `crapkit report`, which writes `.crapkit/report.html` and prints the path |

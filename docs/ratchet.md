@@ -1253,6 +1253,13 @@ distinguishes the three states honestly:
 
 Do not read `[]` off a call without `--enforce`. There is none to read.
 
+A suppression is not repayment. `# pragma: no cover` on a function's untested branches
+takes those lines out of coverage's count, so its coverage rises, its CRAP falls and the
+mark can drop, while the branches still run under no test. The risk the mark recorded is
+still in the code. That is why `verify` lists every suppression comment a change adds as a
+`SUPPRESSION` line: the drop shows beside its cause, and the reviewer decides whether the
+lines are unreachable or untested. A listing fails nothing, since some are legitimate.
+
 In a shallow clone, `--enforce` with a debt key set exits 4 before it judges anything:
 
     crapkit: ratchet report --enforce judges mark ages and repayments by the git history of crapkit-ratchet.tsv; this shallow clone does not hold every commit: set fetch-depth: 0 on the checkout or run git fetch --unshallow

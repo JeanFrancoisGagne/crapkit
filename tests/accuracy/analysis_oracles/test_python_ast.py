@@ -183,7 +183,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 4,109, and its sync with 090/integration at 4,243 met at 4,279.
 # The changed functions of each verify (m5-comment-fixture-04) added 4, for
 # 4,283, and its sync with 090/integration at 4,245 met at 4,285.
-SRC_DEFS = 4285
+# The suppression comments a change adds (m5-comment-fixture-05) added 9, for
+# 4,294.
+SRC_DEFS = 4294
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

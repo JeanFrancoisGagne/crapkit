@@ -263,6 +263,8 @@ ENTRY = {
     "overridden": GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose"),
     "carried": Carried("calc/grade.py", "classify( a , b , c = None )",
                        "classify( a , b , c = None )", "classify( a , b )", 7.0),
+    "suppression": verify.Suppression("calc/grade.py", 12, "# pragma: no cover",
+                                      "    if total == 0:  # pragma: no cover"),
     "changed_function": verify.ChangedFunction("app/calc.py", "route( a , b )", "route( a , b )", 40,
                                                3.0, 5.8, "worse"),
 }

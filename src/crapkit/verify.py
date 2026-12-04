@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+import re
 import shlex
 from typing import Any, NamedTuple
 
@@ -23,6 +24,7 @@ from .keys import MarkIndex, ambiguous_groups, carried_keys, mark_key, rows_by_k
 from .merge import UNREAD_ADVICE
 from .ratchet import RatchetEntry
 from .repopath import file_separators
+from .repotext import lenient
 from .score import CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_tsv, scored_tsv_lines
 
 
@@ -239,6 +241,49 @@ def change_status(baseline_crap: float | None, fresh_crap: float) -> str:
     return "improved" if fresh_crap < baseline_crap else "worse"
 
 
+class Suppression(NamedTuple):
+    """A coverage-suppression comment the change adds in a file a scope claims:
+    its file, line, the marker as written and the line's text. `setting` names
+    a coverage setting an edit changed instead; None for a comment."""
+    path: str
+    line: int
+    marker: str
+    text: str
+    setting: str | None = None
+    dirty: bool = False
+
+
+# coverage.py's default exclude and partial-branch pragmas (coverage.config's
+# DEFAULT_EXCLUDE[0] and DEFAULT_PARTIAL[0]). coverage.py reads a source line as
+# text, so a pragma inside a string literal excludes that line too.
+COVERAGE_PRAGMAS = (r"#\s*(pragma|PRAGMA)[:\s]?\s*(no|NO)\s*(cover|COVER)",
+                    r"#\s*(pragma|PRAGMA)[:\s]?\s*(no|NO)\s*(branch|BRANCH)")
+# istanbul's ignore hints, and c8's and v8's, each opening a comment.
+_JS_IGNORES = (r"(?:/\*+|//)\s*(?:istanbul\s+ignore\s+(?:next|if|else|file)"
+               r"|[cv]8\s+ignore\s+(?:next(?:\s+\d+)?|start|stop))\b(?:\s*\*+/)?")
+_SUPPRESSION = re.compile("|".join((*COVERAGE_PRAGMAS, _JS_IGNORES)))
+
+
+def added_suppressions(added: Mapping[str, Sequence[tuple[int, str]]], claimed: Collection[str],
+                       dirty: Collection[str] = ()) -> list[Suppression]:
+    """Each suppression marker on a line the change adds (`diffparse.added_lines`)
+    in a file `claimed` names, by path, then line. Text matching, as coverage.py
+    does: a marker in a string literal is listed too."""
+    return [found for path in sorted(added) if path in claimed
+            for found in _suppressions_in(path, added[path], path in dirty)]
+
+
+def _suppressions_in(path: str, lines: Sequence[tuple[int, str]], dirty: bool) -> list[Suppression]:
+    return [Suppression(path, number, _shown_text(m.group()), _shown_text(text), None, dirty)
+            for number, text in lines for m in _SUPPRESSION.finditer(text)]
+
+
+def _shown_text(text: str) -> str:
+    """Patch text as a reader can print it: each byte that is not UTF-8, which
+    gitio keeps as a surrogate, shows as U+FFFD (repotext's lenient kind)."""
+    return lenient(text.encode("utf-8", "surrogateescape"))
+
+
 class UncoveredViolation(NamedTuple):
     path: str
     line: int
@@ -272,6 +317,8 @@ class Verdict(NamedTuple):
     crossings: tuple[Crossing, ...] = ()
     # Every function the diff touched, its CRAP before and after: reported only.
     changed_functions: tuple[ChangedFunction, ...] = ()
+    # Coverage-suppression comments the change adds: reported only.
+    suppressions: tuple[Suppression, ...] = ()
 
     @classmethod
     def passing(cls) -> Verdict:
@@ -457,6 +504,10 @@ def _changed_line(c: ChangedFunction, dirty: bool) -> str:
             f"{c.path}:{c.start}  {c.long_name}{_dirty_tag(dirty)}")
 
 
+def _suppression_line(s: Suppression, dirty: bool) -> str:
+    return f"  SUPPRESSION  {s.path}:{s.line}  {s.marker} (added; a suppression is not a fix){_dirty_tag(dirty)}"
+
+
 def _failure_line(test_id: str, dirty: bool) -> str:
     return f"  NEW FAILURE  {test_id}{_dirty_tag(dirty)}"
 
@@ -507,6 +558,8 @@ def _failure_flags(verdict: Verdict, test_ids: Sequence[str]) -> list[bool]:
 LISTED_LINES = 50
 # How many changed functions verify's text prints; `findings` lists every one.
 CHANGED_LINES = 20
+# How many added suppressions verify's text prints; `findings` lists every one.
+SUPPRESSION_LINES = 20
 
 
 def _line_item(line) -> dict:
@@ -642,6 +695,13 @@ FINDING_KINDS: tuple[FindingKind, ...] = (
     FindingKind(kind="carried", field="carried", exit=None, granted=False, refusal=None,
                 dirty=_own_flags, text=each(carried_line), stream="stderr", sarif=None,
                 rule="carried mark", item=_own_fields),
+    # A pragma or ignore hint the change adds clears a ceiling with no test, so
+    # verify names each one; a listing is a report, never a refusal, since many
+    # (`if TYPE_CHECKING:`) are legitimate.
+    FindingKind(kind="suppression", field="suppressions", exit=None, granted=False,
+                refusal=None, dirty=_own_flags, text=each(_suppression_line), stream="stdout",
+                sarif=None, rule="coverage suppressions", item=_own_fields,
+                text_cap=SUPPRESSION_LINES),
     # What the change did to each function it touched, on a pass and a failure
     # alike: the JSON lists every one, the text the first CHANGED_LINES.
     FindingKind(kind="changed_function", field="changed_functions", exit=None, granted=False,
