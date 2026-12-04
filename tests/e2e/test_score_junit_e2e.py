@@ -7,7 +7,9 @@ report with ElementTree and reads it back through crapkit's own JUnit reader.
 """
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -134,4 +136,62 @@ def test_a_directory_junit_path_refuses_as_sarif_does_before_any_analysis(tmp_pa
 
     assert res.returncode == 3, res.stderr
     assert f"{flag} 'reports' is a directory; name a file to write" in res.stderr
+    assert not (repo / ".crapkit").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32" or getattr(os, "geteuid", lambda: 0)() == 0,
+                    reason="a read-only folder stops only a POSIX user who is not root")
+@pytest.mark.parametrize("where", ["read-only tree", "in the tree", "nested", "outside the tree"])
+def test_a_read_only_junit_folder_refuses_before_any_analysis(tmp_path, where):
+    """The report went to a folder crapkit cannot write: score printed the report,
+    then died with a PermissionError traceback at exit 1. The refusal lands
+    before the analysis, so no report line prints."""
+    repo = _repo(tmp_path)
+    if where == "read-only tree":
+        folder, out = repo, "j.xml"
+    elif where == "outside the tree":
+        folder = (tmp_path / "ro").resolve()
+        folder.mkdir()
+        out = str(folder / "j.xml")
+    else:
+        folder = repo / "ro"
+        folder.mkdir()
+        out = "ro/j.xml" if where == "in the tree" else "ro/nested/j.xml"
+    folder.chmod(0o555)
+    try:
+        res = run_cli(repo, "score", "src", "--coverage", "lcov.info", "--junit", out)
+    finally:
+        folder.chmod(0o755)
+
+    assert "Traceback" not in res.stderr, res.stderr
+    assert res.returncode == 3, res.stderr
+    assert "--junit" in res.stderr, res.stderr
+    assert out in res.stderr, res.stderr
+    assert str(folder.resolve()) in res.stderr, res.stderr
+    assert res.stdout == ""
+
+
+@pytest.mark.skipif(sys.platform == "win32" or getattr(os, "geteuid", lambda: 0)() == 0,
+                    reason="a read-only folder stops only a POSIX user who is not root")
+def test_a_read_only_sarif_folder_refuses_before_any_analysis(tmp_path):
+    """`coverage --sarif` shares the same pre-check and refuses an unwritable
+    parent folder before touching the store."""
+    repo = _repo(tmp_path)
+    (repo / "crapkit.toml").write_text('[[scope]]\nname = "py"\npaths = ["src"]\nlanguages = ["python"]\n'
+                                       '[[lane]]\nname = "unit"\ncommand = "true"\n'
+                                       'artifact = "lcov.info"\nparser = "lcov"\nscopes = ["py"]\n',
+                                       encoding="utf-8")
+    folder = repo / "ro"
+    folder.mkdir()
+    folder.chmod(0o555)
+    try:
+        res = run_cli(repo, "coverage", "--reuse-artifacts", "--sarif", "ro/nested/out.sarif")
+    finally:
+        folder.chmod(0o755)
+
+    assert "Traceback" not in res.stderr, res.stderr
+    assert res.returncode == 3, res.stderr
+    assert "--sarif" in res.stderr, res.stderr
+    assert "ro/nested/out.sarif" in res.stderr, res.stderr
+    assert str(folder.resolve()) in res.stderr, res.stderr
     assert not (repo / ".crapkit").exists()
