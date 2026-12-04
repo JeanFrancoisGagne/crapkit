@@ -294,12 +294,17 @@ def _repo_out_path(root: Path, out: str, flag: str = "--out") -> Path:
 
 def _out_target(root: Path, out: str, flag: str) -> Path:
     """The file `flag` names, or the refusal of one crapkit cannot write: a
-    relative path that climbs out of the tree, or a directory, which ended in
-    a PermissionError traceback at exit 1 after the run was stored."""
+    relative path that climbs out of the tree, a directory, or a path whose
+    nearest existing parent folder is not writable."""
     named = typed_path(out)
     path = named if rooted(named) else _inside_the_tree(root, named, out)
-    if path.is_dir():
+    if os.path.isdir(path):
         raise ConfigError(f"{flag} {quoted_path(out)} is a directory; name a file to write")
+    ancestors = (path.parent, *path.parent.parents)
+    ancestor = next(filter(os.path.exists, ancestors), ancestors[-1])
+    if not os.access(ancestor, os.W_OK | os.X_OK):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"folder {quoted_path(ancestor)} is not writable")
     return path
 
 
