@@ -223,3 +223,29 @@ def test_an_unwritable_junit_path_refuses_as_sarif_does_before_any_analysis(tmp_
     assert code == 3
     assert str(sarif.value).replace("--sarif", "--junit") in capsys.readouterr().err
     assert not (tmp_path / "out.xml").exists()
+
+
+def test_an_unwritable_parent_folder_refuses_junit_and_sarif_alike(tmp_path, capsys, monkeypatch):
+    """Walking up from a missing subfolder lands on the nearest existing folder,
+    and refuses both --junit and --sarif before any analysis runs."""
+    repo = _repo(tmp_path / "r")
+    blocked = (repo / "ro").resolve()
+    blocked.mkdir()
+    real_access = os.access
+
+    def access(path, mode, *args, **kwargs):
+        if Path(path).resolve() == blocked and (mode & (os.W_OK | os.X_OK)):
+            return False
+        return real_access(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "access", access)
+    out = "ro/nested/out.xml"
+    with pytest.raises(ConfigError) as sarif:
+        _refuse_unwritable_outputs(repo.resolve(), {"--sarif": out})
+    code = main(["score", "src", "--coverage", "missing.info", "--repo", str(repo), "--junit", out])
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert str(blocked) in str(sarif.value)
+    assert str(sarif.value).replace("--sarif", "--junit") in err
+    assert not (repo / "ro" / "nested").exists()
