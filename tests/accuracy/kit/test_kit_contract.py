@@ -156,9 +156,11 @@ def test_models_import_by_package_never_as_bare_model():
 # --- no skip, no stray xfail, one home for Hypothesis settings ------------------------------
 
 SKIPS = frozenset({"skip", "skipif", "xfail", "importorskip"})
-# rulings.py makes the one allowed xfail; the guard probe and its test make the
-# forbidden ones on purpose, in a session of their own.
-MAY_SKIP = frozenset({"kit/rulings.py", "kit/test_kit_guard_probes.py", "kit/test_kit_guards.py"})
+# rulings.py makes the one allowed xfail; guards.py makes the one allowed skip
+# (an absent native producer toolchain, D-249); the guard probe and its test
+# make the forbidden ones on purpose, in a session of their own.
+MAY_SKIP = frozenset({"kit/guards.py", "kit/rulings.py", "kit/test_kit_guard_probes.py",
+                      "kit/test_kit_guards.py"})
 
 
 def _attributes(tree: ast.AST) -> set[str]:
