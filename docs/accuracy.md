@@ -160,7 +160,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | Baseline and run trust selection | `verdict_model` | `test_history_machine.py::test_every_step_in_one_scripted_history` | 0 | 0 | 1 |
 | Metric stamp guard | `verdict_model` | `test_history_machine.py::test_seed_stamps_the_metric_of_the_run_it_read` | 0 | 0 | 1 |
 | Audited override grant | `verdict_model` | `test_history_machine.py::test_every_step_in_one_scripted_history` | 0 | 0 | 1 |
-| Ratchet tighten, damping and delta | `verdict_model` | `test_history_machine.py::test_bouncing_measurement_holds_marks` | 0 | 1 | 0 |
+| Ratchet tighten, damping and delta | `verdict_model` | `test_history_machine.py::test_bouncing_measurement_holds_marks` | 0 | 0 | 1 |
 | Ratchet seed and prune | `verdict_model` | `test_history_machine.py::test_seed_reads_the_run_verify_reads` | 0 | 1 | 0 |
 | Ratchet merge driver | `verdict_model` | `test_merge_driver.py::test_every_key_merges_as_git_merge_file_and_the_docs_resolve_it` | 0 | 0 | 0 |
 | Ratchet file parse and dump | `verdict_model` | `test_ratchet_file.py::test_move_rewrites_every_other_row_as_the_docs_write_a_mark` | 4 | 0 | 0 |
@@ -698,7 +698,7 @@ what either side says fails, whichever side moved.
 | `history_oracles` | 11 | 0 | 4 |
 | `runtime_guards` | 2 | 4 | 1 |
 | `score_model` | 17 | 1 | 7 |
-| `suite_strength` | 0 | 13 | 10 |
+| `suite_strength` | 0 | 12 | 11 |
 | `verdict_model` | 7 | 0 | 14 |
 
 <details><summary><code>analysis_oracles</code>: 392 rows</summary>
@@ -1238,7 +1238,7 @@ what either side says fails, whichever side moved.
 | SS18 | Handles and NAME resolution | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/keys.py:handle_ordinal,src/crapkit/keys.py:select | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
 | SS19 | Metric stamp guard | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | none | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | fixed | docs/accuracy.md#add-a-check |
 | SS20 | Standing unmarked debt | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/verify.py:unmarked_over_ceiling | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
-| SS21 | Ratchet tighten, damping and delta | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/ratchet.py:ratchet_delta | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
+| SS21 | Ratchet tighten, damping and delta | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | none | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | fixed | docs/accuracy.md#add-a-check |
 | SS22 | Audited override grant | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | none | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | fixed | docs/accuracy.md#add-a-check |
 | SS23 | Ratchet seed and prune | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/ratchet.py:prune_ratchet | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
 
