@@ -40,7 +40,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from .keys import Carry, Refused, key_names, key_of, resolve
+from .keys import Carry, MarkIndex, Refused, key_names, key_of, resolve
 
 # The spans of a file the change takes whole: one span over every line.
 WHOLE: tuple[tuple[int, int], ...] = ((0, sys.maxsize),)
@@ -131,6 +131,18 @@ class GateResult(NamedTuple):
 BaseCcn = Callable[[tuple[tuple[str, str], ...]], Mapping[tuple[str, str], int | None]]
 
 
+class Marks(MarkIndex):
+    """A `MarkIndex` paired with whether its marks file proved its key identity
+    (`carry`). `judge` reads a plain `MarkIndex` as carrying, and a `Marks`
+    with `carry=False` under each breach's own key only."""
+
+    __slots__ = ("carry",)
+
+    def __init__(self, entries, carry: bool = True) -> None:
+        super().__init__(entries)
+        self.carry = carry
+
+
 def touches(function, spans: Sequence[tuple[int, int]]) -> bool:
     """Does a span overlap the function's lines, its first and last included?
     `function` is anything with `start` and `end`."""
@@ -138,11 +150,14 @@ def touches(function, spans: Sequence[tuple[int, int]]) -> bool:
 
 
 def judge(changes: Iterable[ChangedFile], ceilings: Callable[[str], int],
-          marks: Callable[[], Any], base_ccn: BaseCcn | None = None) -> GateResult:
+          marks: Callable[[], Any], base_ccn: BaseCcn | None = None,
+          *, carry: bool = True) -> GateResult:
     """The findings on a change. `ceilings` gives a scope's ceiling; `marks`
-    returns the keys.MarkIndex the pardon reads, called at most once and only
-    when a judged function is over its ceiling, and each breach's mark is the
-    one `keys.resolve` names over its file's keys. `base_ccn` answers the
+    returns the keys.MarkIndex (or `Marks`) the pardon reads, called at most
+    once and only when a judged function is over its ceiling, and each breach's
+    mark is the one `keys.resolve` names over its file's keys. `carry` False
+    (or a `Marks` with `carry=False`), for a marks file whose key identity is
+    unproved, reads each breach under its own key only. `base_ccn` answers the
     unproven functions' ccn at the diff base, called at most once and only when
     one is unproven; with none, every unproven function stays `unproven`."""
     changes = tuple(changes)
@@ -151,7 +166,7 @@ def judge(changes: Iterable[ChangedFile], ceilings: Callable[[str], int],
         return GateResult(unreadable_name=refused)
     files = [change for change in changes if not isinstance(change.content, Unread)]
     breaches, judged, held = _breaches(files, ceilings)
-    found = _rises(_pardons(breaches, held, marks), base_ccn)
+    found = _rises(_pardons(breaches, held, marks, carry), base_ccn)
     return GateResult(unread=_unread(changes), judged=judged, **found)
 
 
@@ -209,23 +224,28 @@ _PARDON_KINDS = ("over_ceiling", "pardoned", "marked_rise", "unproven", "carried
 
 
 def _pardons(breaches: list[Breach], held: Mapping[str, frozenset[Key]],
-             marks: Callable[[], Any]) -> dict[str, tuple[Breach, ...]]:
+             marks: Callable[[], Any], carry: bool) -> dict[str, tuple[Breach, ...]]:
     """The breaches sorted by what their marks say, the marks fetched only
     when there is a breach to pardon."""
     if not breaches:
         return {}
     index = marks()
+    can_carry = carry and getattr(index, "carry", True)
     sorted_by: dict[str, list[Breach]] = {kind: [] for kind in _PARDON_KINDS}
     for breach in breaches:
-        marked = _marked(breach, held[breach.path], index)
+        marked = _marked(breach, held[breach.path], index, can_carry)
         sorted_by[_kind(marked)].append(marked)
     return {kind: tuple(found) for kind, found in sorted_by.items()}
 
 
-def _marked(breach: Breach, file_keys: frozenset[Key], index) -> Breach:
+def _marked(breach: Breach, file_keys: frozenset[Key], index, carry: bool) -> Breach:
     """The breach with the mark keys.resolve names for it: its own key's, the
-    one carried from the key that left its file, or none and the refusal."""
+    one carried from the key that left its file, or none and the refusal.
+    With `carry` false (an unproved marks file), only the breach's own key is
+    read."""
     own = (breach.path, breach.key_name)
+    if not carry:
+        return breach._replace(mark=_value(index, own))
     answer = resolve(own, file_keys, index.keys())
     if isinstance(answer, Refused):
         return breach._replace(mark_ambiguity=answer.text)

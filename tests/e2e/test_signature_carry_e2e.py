@@ -349,6 +349,39 @@ def test_a_utf16_marks_file_carries_the_same_way(seeded):
     assert len(carried_lines(hook.stderr)) == 1
 
 
+def test_an_unproved_marks_file_carries_nothing_on_both_hooks(seeded):
+    """A marks file with no key stamp carries nothing: both hooks refuse the
+    signature edit as unmarked debt, as on 0.8.1."""
+    repo = edited(unproved(seeded), SIGNED)
+
+    hook = run_cli(repo, "hook-precommit", env_extra=NO_REASON)
+    advisory = claude_hook(repo)
+
+    assert (hook.returncode, advisory.returncode) == (6, 2), hook.stdout + hook.stderr + advisory.stderr
+    assert carried_lines(hook.stderr) == [] and "carry a ratchet mark" not in hook.stderr
+    assert NEW in hook.stdout and "mark 7.0000" not in hook.stdout and "ratchet move --function" not in hook.stdout
+    assert NEW in advisory.stderr and "mark the debt" in advisory.stderr
+    assert "ratchet move --function" not in advisory.stderr
+
+
+def test_an_unproved_marks_file_still_pardons_an_exact_mark_on_both_hooks(seeded):
+    """Unproved key identity blocks only carrying: an exact mark in the same
+    file still pardons its function while the signature edit is refused."""
+    kept = "kept( a , b )"
+    marks = seeded / MARKS
+    marks.write_text(marks.read_text(encoding="utf-8") + f"calc/grade.py\t{kept}\t7.0000\n",
+                     encoding="utf-8", newline="\n")
+    repo = edited(unproved(seeded), f"def kept(a, b):\n{body(6)}\n\n{SIGNED}")
+
+    hook = run_cli(repo, "hook-precommit", env_extra=NO_REASON)
+    advisory = claude_hook(repo)
+
+    assert (hook.returncode, advisory.returncode) == (6, 2), hook.stdout + hook.stderr + advisory.stderr
+    assert NEW in hook.stdout and kept not in hook.stdout
+    assert carried_lines(hook.stderr) == [] and "1 staged function(s) carry a ratchet mark" in hook.stderr
+    assert NEW in advisory.stderr and kept not in advisory.stderr and "mark the debt" in advisory.stderr
+
+
 def test_two_marks_leaving_one_bare_name_refuse_and_name_both(seeded):
     marks = seeded / MARKS
     marks.write_text(marks.read_text(encoding="utf-8") + "calc/grade.py\tclassify( x )\t9.0000\n",

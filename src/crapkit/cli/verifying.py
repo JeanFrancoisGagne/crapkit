@@ -1505,13 +1505,14 @@ def _hook_marks(root: Path, cfg, records):
 
     Through `_load_ratchet_or_die`, so an unparseable marks file names itself
     and exits 3. Reading it raw would end a `git commit` in a traceback, which
-    is the one thing a gate on the mandatory path must not do."""
-    from ..keys import MarkIndex
+    is the one thing a gate on the mandatory path must not do. A marks file
+    whose key identity is unproved (`version == 0`) carries nothing."""
+    from ..gate import Marks
 
-    def marks() -> MarkIndex:
+    def marks() -> Marks:
         entries = _load_ratchet_or_die(root / cfg.ratchet_file, cfg.ratchet_file)
-        _ratchet_key_version(root, cfg, records, entries=entries)
-        return MarkIndex(entries)
+        proved = _ratchet_key_version(root, cfg, records, entries=entries) != 0
+        return Marks(entries, proved)
     return marks
 
 
