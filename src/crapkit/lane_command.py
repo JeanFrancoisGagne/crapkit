@@ -21,13 +21,16 @@ readers of `Lane.command` see this OS's launcher.
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shlex
 import shutil
+import sys
 from pathlib import Path, PurePath
 from typing import NamedTuple
 
+from .errors import ConfigError
 from .invocation import interpreter_word
 from .repopath import declared
 from .toolchain import runner_word, step_runner
@@ -256,7 +259,7 @@ def _commands(command: str, cmd: bool) -> list[_Command]:
 # ends the word in front of it whether or not a blank stands between them, so
 # `--cov=x.json&& coverage json` is two commands. A quote that never closes
 # matches no quoted form and is read as an ordinary character: sh would refuse
-# the line, and a rough lint beats a crash at config load. Blanks are space and
+# the line, and a rough lint beats a crash. Blanks are space and
 # tab only: a non-breaking space pasted out of rendered docs, U+000B and a
 # carriage return are text to sh, though str.isspace() calls them all blanks.
 _SH_PIECE = re.compile(r"""
@@ -716,17 +719,18 @@ def pytest_head(command: str) -> str:
 
 # --- the lane lint: what a lane's command must not do to its coverage run --------
 #
-# Config load raises the first fail finding as the lane's ConfigError. The lint
-# reads each step `command_steps` gives, a `bash -c` payload's included: a
-# second pytest run narrows just as much as the first, and a vitest run after
-# `npm run build` is still a vitest run.
+# coverage, verify and doctor call the lint; config load does not, so a lane
+# lint problem stops only the commands that run or check lanes, and every read
+# answers. The lint reads each step `command_steps` gives, a `bash -c`
+# payload's included: a second pytest run narrows just as much as the first,
+# and a vitest run after `npm run build` is still a vitest run.
 
 
 class LaneLint(NamedTuple):
     """One finding about a lane's command: the lane's name, its severity and
-    the sentence that says it. A "fail" is a lane config load refuses with that
-    sentence; a "warn" is one that loads, though crapkit could not judge all of
-    it."""
+    the sentence that says it. A "fail" is a lane coverage and verify refuse
+    with that sentence and doctor FAILs; a "warn" is one they run, though
+    crapkit could not judge all of it."""
     lane: str
     severity: str
     message: str
@@ -736,22 +740,45 @@ def lint(lane, root: str | os.PathLike | None, cmd: bool | None = None) -> tuple
     """Every finding about `lane`'s command, read in the dialect `cmd` names,
     else the shell lane commands run under. `root` is the directory crapkit.toml
     sits in: given, a positional in a pytest step is judged against the
-    `testpaths` pytest reads where the lane runs; None, from the command alone."""
+    `testpaths` pytest reads where the lane runs, and a step that runs a
+    package.json script is judged by the runner that script spells, read from
+    disk the first time a step needs it; None, from the command alone."""
     steps = command_steps(lane.command, cmd)
-    fails = [finding for step in steps.steps for finding in _step_lint(lane, step, root)]
+    read = _packages_reader(root, lane.cwd)
+    fails = [finding for step in steps.steps for finding in _step_lint(lane, step, root, read)]
     warns = [LaneLint(lane.name, "warn", _UNREADABLE_PAYLOAD.format(name=lane.name, step=step))
              for step in steps.unreadable]
     return tuple(fails + warns)
 
 
-def _step_lint(lane, step: Step, root: str | os.PathLike | None) -> list[LaneLint]:
-    """The findings in one step, judged by the runner its own words spell
-    (toolchain.step_runner), whatever the lane's parser: a vitest file filter
-    beside --coverage, or a pytest positional narrowing a full-suite lane. A
-    wrapped command (`npm test`, `make cov`) names no runner and gets neither.
-    Subset coverage under a suite with cross-file pollution is run-order-
-    dependent; a scoped suite opts out with full_suite = false."""
-    spelled = step_runner(step.words, step.cmd)
+def refuse_lint(root: str | os.PathLike | None, lanes) -> None:
+    """Raise one ConfigError (exit 3) naming every fail finding of `lanes`, one
+    per line, before any of them runs. Each warn finding prints to stderr and
+    the lanes run."""
+    findings = [finding for lane in lanes for finding in lint(lane, root)]
+    _print_warns(findings)
+    fails = [finding.message for finding in findings if finding.severity == "fail"]
+    if fails:
+        raise ConfigError("\n".join(fails))
+
+
+def _print_warns(findings) -> None:
+    """Each warn finding on stderr, as crapkit's own line."""
+    for finding in findings:
+        if finding.severity == "warn":
+            print(f"crapkit: {finding.message}", file=sys.stderr)
+
+
+def _step_lint(lane, step: Step, root: str | os.PathLike | None, packages) -> list[LaneLint]:
+    """The findings in one step, judged by the runner it spells, whatever the
+    lane's parser: a vitest file filter beside --coverage, or a pytest
+    positional narrowing a full-suite lane. A step spells a runner in its own
+    words (toolchain.step_runner) or in the package.json script it runs
+    (`_script_runner`); `make cov` and a runner named only in devDependencies
+    spell none and get neither. Subset coverage under a suite with cross-file
+    pollution is run-order-dependent; a scoped suite opts out with
+    full_suite = false."""
+    spelled = step_runner(step.words, step.cmd) or _script_runner(step, packages())
     if spelled is None:
         return []
     if spelled.name == "vitest":
@@ -761,8 +788,91 @@ def _step_lint(lane, step: Step, root: str | os.PathLike | None) -> list[LaneLin
     return []
 
 
-# A step whose `bash -c` or `sh -c` payload sh cannot split: the lane loads,
-# and nothing inside the payload was judged. doctor.py words its WARN the same.
+def _packages_reader(root: str | os.PathLike | None, cwd: str):
+    """A call that gives the lane's (nearest, root) package pair, read under
+    `root` once, on the first ask, so a lane whose steps all spell their runner
+    reads no file; (None, None) without a root."""
+    if root is None:
+        return lambda: (None, None)
+    return functools.cache(lambda: _lane_packages(Path(root), cwd))
+
+
+# The dialect name toolchain.infer takes, keyed by Step.cmd.
+_DIALECT = {True: "cmd", False: "sh"}
+
+
+def _script_runner(step: Step, packages: tuple):
+    """The runner the package.json script this step runs spells, read by
+    toolchain.infer to its script depth, as a toolchain.Spelled whose word is
+    the script's name in the step: the runner reads the words behind it. None
+    without a package that holds the script, or when the runner is read from
+    devDependencies alone."""
+    from .toolchain import Spelled, infer
+
+    nearest, at_root = packages
+    package = nearest or at_root
+    word = _script_word(step.words, package.scripts) if package else None
+    if word is None:
+        return None
+    found = infer(_step_text(step), cwd_package=nearest, root_package=at_root,
+                  dialect=_DIALECT[step.cmd])
+    return Spelled(found.name, word) if found.source == "script" else None
+
+
+# npm's aliases for its `test` script: `npm t` and `npm tst` run it.
+_TEST_ALIASES = ("t", "tst")
+
+
+def _script_word(words: tuple[str, ...], scripts) -> str | None:
+    """The first word behind the step's program that names a script of the
+    package (or npm's alias for `test`): `test` in `npm run test -- x`, where
+    npm hands the script the words behind it."""
+    return next((word for word in words[1:] if word in scripts or word in _TEST_ALIASES), None)
+
+
+def _step_text(step: Step) -> str:
+    """The step's words as one line its dialect reads back word for word."""
+    import subprocess
+
+    return subprocess.list2cmdline(step.words) if step.cmd else shlex.join(step.words)
+
+
+def _lane_packages(root: Path, cwd: str) -> tuple:
+    """(the package.json npm reads for a lane run from `cwd`, the nearest at or
+    above it and no higher than `root`; the root's). Both None when there is
+    none or the nearest does not read, as doctor's runner line reads them:
+    the lane is then judged from its command alone."""
+    holding = _nearest_package_dir(root, cwd)
+    nearest = _package_at(holding) if holding else None
+    return (nearest, _package_at(root)) if nearest else (None, None)
+
+
+def _nearest_package_dir(root: Path, cwd: str) -> Path | None:
+    """The lane's directory, or the nearest above it and no higher than
+    `root`, that holds a package.json file; None when none does."""
+    parts = [part for part in cwd.replace("\\", "/").split("/") if part not in ("", ".")]
+    directories = (root.joinpath(*parts[:end]) for end in range(len(parts), -1, -1))
+    return next((d for d in directories if (d / "package.json").is_file()), None)
+
+
+def _package_at(directory: Path):
+    """The scaffold.NpmPackage in `directory`, or None when it holds none or
+    the file does not read as one JSON object."""
+    from .repotext import repo_json
+    from .scaffold import npm_package
+
+    path = directory / "package.json"
+    if not path.is_file():
+        return None
+    try:
+        return npm_package(repo_json(path, "it"))
+    except ConfigError:
+        return None
+
+
+# A step whose `bash -c` or `sh -c` payload sh cannot split: the lane runs,
+# and nothing inside the payload was judged. doctor prints it as a WARN row,
+# coverage and verify as a warning line.
 _UNREADABLE_PAYLOAD = (
     "lane {name!r}: sh cannot split the script in `{step}`, since a quote or an escape in it "
     "never closes, so crapkit reads nothing inside it: the full-suite guard, the pytest-cov "

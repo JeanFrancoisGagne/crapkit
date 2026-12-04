@@ -11,6 +11,7 @@ import pytest
 from crapkit import mutate
 from crapkit.config import (SUPPORTED_LANGUAGES, SUPPORTED_PARSERS, ConfigError,
                             _SOURCE_SUFFIXES, load_config_text)
+from crapkit.lane_command import refuse_lint
 from crapkit.mutate import file_mutants
 from crapkit.universe import LANGUAGE_EXTENSIONS
 
@@ -34,7 +35,7 @@ def test_a_cjs_filter_beside_coverage_is_rejected_like_a_js_one():
     """universe.py already claims .cjs for javascript, so a .cjs positional
     filter narrows the include set exactly as a .js one does."""
     with pytest.raises(ConfigError, match="file filter"):
-        load_config_text(_lane_toml("vitest run src/legacy.cjs --coverage"))
+        refuse_lint(None, load_config_text(_lane_toml("vitest run src/legacy.cjs --coverage")).lanes)
 
 
 @pytest.mark.parametrize("command", [

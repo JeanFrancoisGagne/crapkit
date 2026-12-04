@@ -424,10 +424,10 @@ def _opaque(words: list[str], walk: _Walk) -> list[_Hit]:
 
 # --- the runner one step spells, from the command alone ---------------------------
 #
-# Config load reads no file but crapkit.toml, and claude-hook loads config on
-# every edit, so the two config-load refusals read step 1 of `infer` alone:
-# the step's own words, the script-stem rule included, and no package.json.
-# The container refusal reads the command the same way.
+# Step 1 of `infer` alone: the step's own words, the script-stem rule included,
+# and no package.json. The lane lint asks it first and reads a package.json
+# script through `infer` only for a step that spells no runner here; the
+# container refusal reads the command this way and no further.
 
 
 class Spelled(NamedTuple):

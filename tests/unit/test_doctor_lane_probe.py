@@ -534,19 +534,21 @@ def test_a_two_runner_lanes_line_says_what_its_refusals_do(repo, monkeypatch, ca
     """`python -m pytest --cov && npx vitest run --coverage` names two runners,
     so doctor names no runner for the lane. Its line said the refusals were
     off for it, beside doctor's own WARN that `crapkit coverage` refuses the
-    lane in a container, and config load refused a pytest positional or a
+    lane in a container, and the lane lint refused a pytest positional or a
     vitest file filter added to it: each refusal reads the segment that names
     its runner. Only the hints that need one runner for the lane skip it."""
     from crapkit.config import load_config_text
     from crapkit.errors import ConfigError
+    from crapkit.lane_command import refuse_lint
 
     two = "python -m pytest --cov && npx vitest run --coverage"
     unit = 'name = "unit"\ncommand = "python -c pass"\n'
     text = (repo / "crapkit.toml").read_text(encoding="utf-8")
 
-    def refused_at_load(command: str) -> bool:
+    def refused(command: str) -> bool:
+        cfg = load_config_text(text.replace(unit, f'name = "unit"\ncommand = "{command}"\n'))
         try:
-            load_config_text(text.replace(unit, f'name = "unit"\ncommand = "{command}"\n'))
+            refuse_lint(repo, cfg.lanes)
         except ConfigError:
             return True
         return False
@@ -560,8 +562,8 @@ def test_a_two_runner_lanes_line_says_what_its_refusals_do(repo, monkeypatch, ca
     (line,) = [printed for printed in out if printed.startswith("note lane 'unit': runner unknown")]
     refusals = {"container": any(printed.startswith("WARN lane 'unit' runs pytest and this is a "
                                                     "container") for printed in out),
-                "narrowing": refused_at_load(two.replace("pytest --cov", "pytest tests/unit --cov")),
-                "file filter": refused_at_load(f"{two} src/a.test.ts")}
+                "narrowing": refused(two.replace("pytest --cov", "pytest tests/unit --cov")),
+                "file filter": refused(f"{two} src/a.test.ts")}
     assert refusals == {"container": True, "narrowing": True, "file filter": True}
     assert "refusals are off" not in line, line
     assert line == ("note lane 'unit': runner unknown (it runs more than one: pytest, vitest); "
@@ -640,23 +642,22 @@ def test_inits_reader_still_skips_a_nested_package_json_it_cannot_read(repo, cap
     assert capsys.readouterr().err.startswith("crapkit: init skipped web/package.json: it holds")
 
 
-def test_doctor_reads_each_tracked_package_json_once(repo, monkeypatch, capsys):
-    """The text lines and --json both need the map; one read serves both."""
-    from crapkit import repotext
-
+def test_doctor_reads_its_package_map_once(repo, monkeypatch, capsys):
+    """The text lines and --json both need the map; one read serves both. The
+    lane lint reads the package.json on disk itself, as coverage does."""
     root = _packaged_repo(repo, b'{"devDependencies": {"jest": "1"}}')
-    real, reads = repotext.repo_json, []
+    real, walks = admin._package_json, []
 
-    def counted(path, what):
-        if path.name == "package.json":
-            reads.append(path.relative_to(root).as_posix())
-        return real(path, what)
+    def counted(root, caller=None):
+        found = real(root, caller)
+        walks.append(sorted(found))
+        return found
 
-    monkeypatch.setattr(repotext, "repo_json", counted)
+    monkeypatch.setattr(admin, "_package_json", counted)
     for argv in (["doctor"], ["doctor", "--json"]):
-        reads.clear()
+        walks.clear()
         main([*argv, "--repo", str(root)])
-        assert sorted(reads) == ["package.json", "web/package.json"], argv
+        assert walks == [["", "web"]], argv
     capsys.readouterr()
 
 

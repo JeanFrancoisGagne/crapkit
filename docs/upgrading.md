@@ -389,6 +389,18 @@ the role is set: brief and the worklist score from it until a newer run replaces
 first runs. When the lane already ran as a visible lane, set the role, run a bare
 `crapkit coverage`, then `crapkit runs prune --keep 1` to delete the runs older than it
 (`--keep` counts trusted runs to keep, newest first).
+
+### A lane command problem no longer stops the reads
+
+0.8.x refused a lane command that narrows its run (a pytest positional in a full-suite lane,
+a vitest file filter beside `--coverage`) at config load, so every command exited 3:
+`worklist`, `trend`, `next-item` and the MCP server too. 0.9.0 refuses it in `coverage` and
+`verify` alone, before any lane runs, and `doctor` shows it as a FAIL row; the reads exit 0
+with their usual output and one stderr line that points at `doctor`. A CI step that relied
+on `worklist` exiting 3 for a bad lane now runs `crapkit doctor` (exit 1 on the FAIL row) or
+`crapkit coverage` (exit 3). The check now also reads the runner a package.json script
+names, so `npm run test -- --coverage src/a.test.ts` under a `test` script that runs vitest
+is refused where 0.8.x let it run.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->

@@ -24,8 +24,10 @@ def _lane(name: str, command: str, parser: str = "coveragepy", artifact: str = "
 
 
 def _refusal(text: str) -> str:
+    """The sentence `text` is refused with: config load's, else that of the
+    lane lint coverage and verify run before any lane."""
     with pytest.raises(ConfigError) as refused:
-        load_config_text(text)
+        lane_command.refuse_lint(None, load_config_text(text).lanes)
     return str(refused.value)
 
 

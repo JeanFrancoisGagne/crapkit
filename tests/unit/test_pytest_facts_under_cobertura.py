@@ -13,6 +13,7 @@ from crapkit.cli.admin import NO_PACKAGES, _junit_hint, _probed_lanes
 from crapkit.config import load_config_text
 from crapkit.doctor import _coverage_data_files
 from crapkit.errors import ConfigError, ToolError
+from crapkit.lane_command import refuse_lint
 
 COMMAND = "python -m pytest --cov --cov-report=xml:.crapkit/cov/py.xml"
 PARSERS = ["coveragepy", "cobertura"]
@@ -46,10 +47,13 @@ def test_doctor_probes_pytest_cov_for_the_lane(parser):
 
 @pytest.mark.parametrize("parser", PARSERS)
 def test_a_positional_narrowing_under_full_suite_exits_3(parser):
-    with pytest.raises(ConfigError) as refused:
-        _config(parser, command=COMMAND + " tests/unit")
+    cfg = _config(parser, command=COMMAND + " tests/unit")
 
-    assert refused.value.exit_code == 3
+    with pytest.raises(ConfigError) as refused:
+        refuse_lint(None, cfg.lanes)
+
+    narrows = "positional argument 'tests/unit' narrows a full-suite coverage run"
+    assert refused.value.exit_code == 3 and narrows in str(refused.value)
 
 
 @pytest.mark.parametrize("parser", PARSERS)

@@ -15,6 +15,7 @@ from .. import config, lane_results
 from ..errors import ConfigError, CrapkitError, ToolError
 from ..invariants import STORED, UNSETTLED, check_rows, check_verdict
 from ..invocation import _self
+from ..lane_command import refuse_lint
 from ..named import first_few
 from ..repopath import typed_path
 from ..store import SnapshotStore
@@ -1081,6 +1082,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     cfg = _load_repo_config(root)
     _require_override_alert(args.override, cfg)
     _refuse_lane_less_verify(cfg)
+    refuse_lint(root, cfg.visible_lanes)
     _refuse_unwritable_outputs(root, {"--sarif": args.sarif, "--emit-baseline": args.emit_baseline})
     store = _verify_store(root, args.baseline_tsv)
     saved = RatchetFile.read(root / cfg.ratchet_file)

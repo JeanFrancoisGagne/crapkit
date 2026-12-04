@@ -198,16 +198,16 @@ def _one_lane(name: str, command: str, parser: str) -> str:
 
 
 def _refusal_transcripts(page: str) -> list[tuple[str, str, str, list[str]]]:
-    """(page:line, lane, command, output) for each `$ crapkit doctor` whose
-    output is a lane refusal, the command read off the `command = "..."` line
-    above it and the lane off the refusal."""
+    """(page:line, lane, command, output) for each `$ crapkit coverage` whose
+    output is the narrowing refusal, the command read off the `command = "..."`
+    line above it and the lane off the refusal."""
     import tomllib
 
     lines = _page_text(page).splitlines()
     found = []
     for i, line in enumerate(lines):
-        output = _output_under(lines[i + 1:]) if line.strip() == "$ crapkit doctor" else []
-        named = re.match(r"crapkit: lane '([^']+)'", output[0]) if output else None
+        output = _output_under(lines[i + 1:]) if line.strip() == "$ crapkit coverage" else []
+        named = re.match(r"crapkit: lane '([^']+)': positional argument ", output[0]) if output else None
         if not named:
             continue
         written = next(above for above in reversed(lines[:i]) if re.match(r"(# )?command = ", above))
@@ -216,20 +216,22 @@ def _refusal_transcripts(page: str) -> list[tuple[str, str, str, list[str]]]:
     return found
 
 
-def test_every_narrowing_transcript_prints_what_doctor_prints_under_cmd_exe(monkeypatch, repo,
-                                                                            capsys):
-    """README, the lanes page and the handbook show doctor refusing a lane that
-    narrows a full-suite run. The single quotes and the `;` are cmd.exe cases,
-    so each is read as cmd.exe reads it; the `&&` ones read the same under
-    either shell."""
+def test_every_narrowing_transcript_prints_what_coverage_prints_under_cmd_exe(monkeypatch, repo,
+                                                                              capsys):
+    """README, the lanes page and the handbook show coverage refusing a lane
+    that narrows a full-suite run, before any lane starts. The single quotes
+    and the `;` are cmd.exe cases, so each is read as cmd.exe reads it; the
+    `&&` ones read the same under either shell."""
     from crapkit import config
+    from crapkit.cli import scoring
 
     monkeypatch.setattr(config, "SHELL_IS_CMD", True)
+    monkeypatch.setattr(scoring, "_scored_run", lambda *_a, **_k: pytest.fail("a lane started"))
     checked = []
     for page in ("README.md", "docs/lanes.md", HANDBOOK):
         for where, name, command, output in _refusal_transcripts(page):
             (repo / "crapkit.toml").write_text(_one_lane(name, command, "coveragepy"), encoding="utf-8")
-            code = main(["doctor", "--repo", str(repo)])
+            code = main(["coverage", "--repo", str(repo)])
             printed = capsys.readouterr().err.splitlines()
             exit_line = [f"EXIT={code}"] if output[len(printed):] else []
             checked.append((where, output, printed + exit_line))
@@ -241,9 +243,11 @@ def test_every_narrowing_transcript_prints_what_doctor_prints_under_cmd_exe(monk
 def test_the_lanes_page_quotes_the_file_filter_refusal_a_vitest_lane_draws():
     from crapkit.config import load_config_text
     from crapkit.errors import ConfigError
+    from crapkit.lane_command import refuse_lint
 
+    cfg = load_config_text(_one_lane("js", "npx vitest run --coverage src/grade.ts", "istanbul"))
     with pytest.raises(ConfigError) as raised:
-        load_config_text(_one_lane("js", "npx vitest run --coverage src/grade.ts", "istanbul"))
+        refuse_lint(None, cfg.lanes)
 
     assert f"crapkit: {raised.value}" in _page("docs/lanes.md").splitlines()
 

@@ -14,9 +14,9 @@ from ..errors import ConfigError, CrapkitError, GitError, ToolError
 from ..invocation import _self
 from ..store import SnapshotStore
 from ..uncovered import MissingLines, load_uncovered
-from ._shared import (_command_root, _load_repo_config, _not_a_directory, _open_store,
-                      _print_json, _stand, _ratchet_entries, _ratchet_key_version, _repo_out_path,
-                      _repo_relative, behind_head)
+from ._shared import (_command_root, _lane_lint_pointer, _load_repo_config, _not_a_directory,
+                      _open_store, _print_json, _stand, _ratchet_entries, _ratchet_key_version,
+                      _repo_out_path, _repo_relative, behind_head)
 
 
 def _digest_pair(store):
@@ -79,6 +79,7 @@ def cmd_digest(args: argparse.Namespace) -> int:
 
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     store = _digest_store(root)
     pair = _digest_pair(store)
     if pair is None:
@@ -139,6 +140,7 @@ def _trend_payload(cfg, store: SnapshotStore) -> dict:
 def cmd_trend(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     payload = _trend_payload(cfg, _open_store(root))
     _print_trend(args.json, payload["runs"], cfg.target)
     return 0
@@ -210,6 +212,7 @@ def cmd_report(args: argparse.Namespace) -> int:
 
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     payload = _report_payload(root, cfg, _open_store(root))
     _write_report(root, args.out, render_report(payload))
     return 0
@@ -219,10 +222,22 @@ def cmd_runs(args: argparse.Namespace) -> int:
     """History without SQL: every run with kind, verdict, commit, lane set.
     `--visible-only` leaves held-out runs out, as list_runs sends it."""
     root = _command_root(args.repo)
+    _runs_pointer(root)
     store = _open_store(root)
     if args.action == "prune":
         return _runs_prune(store, keep=args.keep, as_json=args.json)
     return _runs_list(store, root, as_json=args.json, held_out=not args.visible_only)
+
+
+def _runs_pointer(root: Path) -> None:
+    """The lane-lint pointer, when crapkit.toml loads. runs reads the store
+    alone, so a config that does not load skips the pointer and never stops
+    the listing or a prune."""
+    try:
+        cfg = _load_repo_config(root)
+    except ConfigError:
+        return
+    _lane_lint_pointer(root, cfg)
 
 
 def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool, held_out: bool) -> int:
@@ -337,6 +352,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
     """
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     store = _open_store(root)
     # from where the user stands; a directory holds no function to explain
     args.path = _not_a_directory(_repo_relative(args.path, root, _stand(args.repo)), root)

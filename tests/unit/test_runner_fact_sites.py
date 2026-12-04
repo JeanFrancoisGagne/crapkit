@@ -3,12 +3,11 @@
 Six sites used to guess the runner from `parser`: the vitest file-filter
 refusal, the pytest narrowing refusal, the container refusal, doctor's
 pytest-cov probe, doctor's missing-results_artifact hint and init's workspace
-note. Each now asks the toolchain table. Where the answer comes from depends on
-where the site runs: config load reads crapkit.toml alone (claude-hook loads it
-on every edit), so the two config-load refusals and the container refusal read
-the command's own words; doctor and init already hold the package map, so the
-probe and the hint also count a runner the package.json script spells.
-devDependencies alone turn on no check.
+note. Each now asks the toolchain table. The lane lint's two refusals
+(coverage, verify and doctor run it; config load does not), doctor's probe and
+its hint count a runner the command spells or the package.json script it runs
+spells; the container refusal reads the command's own words. devDependencies
+alone turn on no check.
 
 Each cell of the site x inference table below is written by hand: the lane
 command, the package.json beside it, and whether the site fires.
@@ -25,6 +24,7 @@ from crapkit import lanes as lanes_module
 from crapkit.cli import admin
 from crapkit.config import Lane, load_config_text
 from crapkit.errors import ConfigError, ToolError
+from crapkit.lane_command import refuse_lint
 from crapkit.scaffold import LaneSpec, npm_package
 
 
@@ -44,14 +44,14 @@ DEV_ONLY = {"scripts": {"cov": "react-scripts test --coverage"}, "devDependencie
 # (site, inference, command, root package.json or None, fires)
 FILE_FILTER = [
     ("command", "npx vitest run --coverage src/a.test.ts", None, True),
-    ("script", "npm run cov -- --coverage src/a.test.ts", SCRIPT_VITEST, False),
+    ("script", "npm run cov -- --coverage src/a.test.ts", SCRIPT_VITEST, True),
     ("devDependencies only", "npm run cov -- --coverage src/a.test.ts", DEV_ONLY, False),
     ("unknown", "make cov -- --coverage src/a.test.ts", None, False),
     ("two runners", "npx vitest run --coverage src/a.test.ts && python -m pytest --cov", None, True),
 ]
 NARROWING = [
     ("command", "python -m pytest tests/unit --cov", None, True),
-    ("script", "npm run cov -- tests/unit", SCRIPT_PYTEST, False),
+    ("script", "npm run cov -- tests/unit", SCRIPT_PYTEST, True),
     ("devDependencies only", "npm run cov -- tests/unit", DEV_ONLY, False),
     ("unknown", "make cov tests/unit", None, False),
     ("two runners", "python -m pytest tests/unit --cov && npx vitest run --coverage", None, True),
@@ -105,23 +105,31 @@ def _lane(command: str, parser: str = "coveragepy", **fields) -> Lane:
                 scopes=("src",), **fields)
 
 
+def _linted(text: str, root: Path | None = None) -> config_module.Config:
+    """crapkit.toml loaded, then its lanes through the lint coverage and
+    verify run before any lane starts; its ConfigError propagates."""
+    cfg = load_config_text(text, root=root)
+    refuse_lint(root, cfg.lanes)
+    return cfg
+
+
 def _loads(tmp_path: Path, command: str, parser: str, root_package: dict | None) -> bool:
-    """Whether crapkit.toml with this one lane loads; a package.json written
-    beside it proves config load never reads one."""
+    """Whether crapkit.toml with this one lane passes the lane lint; the lint
+    reads the package.json written beside it."""
     if root_package is not None:
         (tmp_path / "package.json").write_text(json.dumps(root_package), encoding="utf-8")
     text = ('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
             f"[[lane]]\nname = \"t\"\ncommand = '{command}'\n"
             f'artifact = ".crapkit/cov/t.json"\nparser = "{parser}"\nscopes = ["src"]\n')
     try:
-        load_config_text(text, root=tmp_path)
+        _linted(text, root=tmp_path)
     except ConfigError as exc:
         assert exc.exit_code == 3
         return False
     return True
 
 
-# --- config load: the two refusals, whatever the parser ---------------------------
+# --- the lane lint: the two refusals, whatever the parser --------------------------
 
 @pytest.mark.parametrize("parser", ["istanbul", "coveragepy"])
 @pytest.mark.parametrize("inference, command, root_package, fires", FILE_FILTER, ids=_ids(FILE_FILTER))
@@ -181,20 +189,20 @@ def test_a_python_reads_past_its_own_options_to_the_module(tmp_path, monkeypatch
 
 def test_the_refusals_keep_their_text(tmp_path):
     with pytest.raises(ConfigError, match="file filter 'src/a.test.ts' combined with --coverage"):
-        load_config_text('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
-                         '[[lane]]\nname = "t"\ncommand = "npx vitest run --coverage src/a.test.ts"\n'
-                         'artifact = "t.json"\nparser = "istanbul"\nscopes = ["src"]\n')
+        _linted('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+                '[[lane]]\nname = "t"\ncommand = "npx vitest run --coverage src/a.test.ts"\n'
+                'artifact = "t.json"\nparser = "istanbul"\nscopes = ["src"]\n')
     with pytest.raises(ConfigError, match="positional argument 'tests/unit' narrows a full-suite"):
-        load_config_text('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n'
-                         '[[lane]]\nname = "t"\ncommand = "python -m pytest tests/unit --cov"\n'
-                         'artifact = "t.json"\nparser = "coveragepy"\nscopes = ["src"]\n')
+        _linted('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n'
+                '[[lane]]\nname = "t"\ncommand = "python -m pytest tests/unit --cov"\n'
+                'artifact = "t.json"\nparser = "coveragepy"\nscopes = ["src"]\n')
 
 
 def test_full_suite_false_still_opts_out_of_the_narrowing_refusal(tmp_path):
     text = ('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n'
             '[[lane]]\nname = "t"\ncommand = "python -m pytest tests/unit --cov"\n'
             'artifact = "t.json"\nparser = "istanbul"\nscopes = ["src"]\nfull_suite = false\n')
-    assert load_config_text(text).lanes[0].full_suite is False
+    assert _linted(text).lanes[0].full_suite is False
 
 
 @pytest.mark.parametrize("command, refused", [
@@ -209,9 +217,9 @@ def test_the_filter_scan_starts_past_the_word_that_spells_vitest(command, refuse
     stem rule reads, and past a `run` right behind it; the script path itself
     is never a filter, and a `run` elsewhere is not where the scan starts."""
     with pytest.raises(ConfigError, match=f"file filter '{refused}'"):
-        load_config_text('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
-                         f"[[lane]]\nname = \"t\"\ncommand = \"{command}\"\n"
-                         'artifact = "t.json"\nparser = "istanbul"\nscopes = ["src"]\n')
+        _linted('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+                f"[[lane]]\nname = \"t\"\ncommand = \"{command}\"\n"
+                'artifact = "t.json"\nparser = "istanbul"\nscopes = ["src"]\n')
 
 
 @pytest.mark.parametrize("command", [
@@ -220,9 +228,9 @@ def test_the_filter_scan_starts_past_the_word_that_spells_vitest(command, refuse
     "vitest run --coverage --config vitest.ci.ts",
 ])
 def test_the_runner_token_and_its_flag_values_are_never_filters(command):
-    assert load_config_text('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
-                            f"[[lane]]\nname = \"t\"\ncommand = \"{command}\"\n"
-                            'artifact = "t.json"\nparser = "istanbul"\nscopes = ["src"]\n').lanes
+    assert _linted('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+                   f"[[lane]]\nname = \"t\"\ncommand = \"{command}\"\n"
+                   'artifact = "t.json"\nparser = "istanbul"\nscopes = ["src"]\n').lanes
 
 
 # --- the container refusal: the command alone --------------------------------------
@@ -300,20 +308,20 @@ def test_every_hint_names_results_artifact():
     assert all("results_artifact" in hint for hint in _HINTS.values())
 
 
-def test_the_changelog_gives_a_script_the_hints_and_only_the_command_the_refusals(tmp_path):
+def test_the_changelog_gives_a_script_the_hints_and_the_refusals(tmp_path):
     """A runner named only in the package.json script the command runs gets
-    doctor's hint and no refusal, as the script rows above say. The slot's
-    CHANGELOG line said a wrapped command such as `npm test` gets neither,
-    which told a reader the hints were gone too."""
+    doctor's hint and, through the lane lint, the refusal, as the script rows
+    above say. The slot's CHANGELOG line said a wrapped command such as
+    `npm test` gets neither, which told a reader the hints were gone too."""
     cfg = config_module.Config(lanes=(_lane("npm run cov", "istanbul"),))
     (warn,) = admin._doctor_results_artifacts(cfg, _packages(SCRIPT_VITEST))
     changelog = (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
 
     assert warn.text.endswith(_HINTS["vitest"]), warn.text
-    assert _loads(tmp_path, "npm run cov -- --coverage src/a.test.ts", "istanbul", SCRIPT_VITEST)
+    assert not _loads(tmp_path, "npm run cov -- --coverage src/a.test.ts", "istanbul", SCRIPT_VITEST)
     assert ("A wrapped command gets the hints when the package.json script it runs names the "
             "runner") in changelog
-    assert "only a runner named in the command itself turns them on" in changelog
+    assert "The check also reads the runner a package.json script names" in changelog
 
 
 @pytest.mark.parametrize("inference, command, root_package, fires", WORKSPACE_NOTE, ids=_ids(WORKSPACE_NOTE))
@@ -346,10 +354,10 @@ def test_a_python_lane_beside_no_js_lane_still_gets_the_note():
 # Command lines only, pasted word for word from a real monorepo's crapkit.toml, in
 # its lane order: twelve lanes run vitest through `node scripts/run-vitest.mjs`,
 # whose stem names it, one runs `pnpm --dir ui exec vitest`, and one runs
-# `python -m pytest`. Each loads on the merge base and on the branch, and each refuses a
+# `python -m pytest`. Each passes on the merge base and on the branch, and each refuses a
 # file filter (or a pytest positional) appended to it on both: the base read `run`
-# and the parser, the branch reads the spelled runner (the script-stem rule). Three
-# rows below pin where a rule of this change moves a verdict.
+# and the parser at config load, the branch's lane lint reads the spelled runner (the
+# script-stem rule). Three rows below pin where a rule of this change moves a verdict.
 
 MONOREPO = [
     ("pnpm exec node scripts/run-vitest.mjs run --config test/vitest/vitest.unit.config.ts "
@@ -461,7 +469,8 @@ DIFFERENCES = [
     ("pnpm exec node scripts/test-runner.mjs run --coverage src/a.test.ts", "istanbul", False, True,
      "script-stem rule: the stem names no runner, and the `run` heuristic is gone"),
     ("npm run test -- --coverage src/foo.test.ts", "istanbul", False, True,
-     "package.json scripts: doctor and init follow them; config load reads no package.json"),
+     "package.json scripts: the lint follows a script's runner, and with no package.json "
+     "the step names none"),
     ("python -m pytest tests/unit --cov", "istanbul", True, False,
      "spelled runner: the command names pytest, so the narrowing refusal reads it, any parser"),
 ]

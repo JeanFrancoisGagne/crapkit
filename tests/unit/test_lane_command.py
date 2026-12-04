@@ -405,19 +405,6 @@ def test_the_lint_reads_the_testpaths_where_the_lane_runs(tmp_path):
     assert in_backend == ()
 
 
-def test_the_lint_warns_in_doctor_s_own_words(monkeypatch):
-    """lanes-visible-10 hands doctor the lint's findings; until then doctor
-    words the unsplittable payload itself, and the two have to agree."""
-    from crapkit import config
-    from crapkit.doctor import unreadable_payloads
-    from crapkit.lane_command import lint
-    monkeypatch.setattr(config, "SHELL_IS_CMD", False)
-    lane = _lint_lane("coveragepy", True, "bash -c \"pytest 'tests --cov=app\"")
-
-    assert [f.message for f in lint(lane, None, cmd=SH)] == \
-        [finding.text for finding in unreadable_payloads([lane])]
-
-
 def test_the_refusal_sentences_live_in_lane_command_alone():
     src = Path(__file__).resolve().parents[2] / "src"
     holders = {phrase: sorted(path.relative_to(src).as_posix() for path in src.rglob("*.py")
