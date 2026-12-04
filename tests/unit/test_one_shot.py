@@ -49,6 +49,8 @@ WIDE = "def wide(x):\n" + "".join(f"    if x == {k}:\n        return {k}\n" for 
 WIDE_HITS = {line: 1 for line in range(1, 63)}
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "coverage" / "lcov"
 COBERTURA = FIXTURE.parent / "cobertura"
+JACOCO = FIXTURE.parent / "jacoco"
+GO = FIXTURE.parent / "coverprofile"
 RECORDED = Path(__file__).resolve().parents[1] / "accuracy" / "coverage_oracles" / "recorded"
 # Read off the registry, so a reader that lands later joins the list without a test edit.
 ACCEPTED = f"--format takes one of: {', '.join(sorted(coverage_format._FORMATS))}"
@@ -96,32 +98,43 @@ def _score(capsys, repo: Path, *args: str) -> tuple[int, list[str], str]:
 # --- the sniff ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fmt", ["lcov", "coveragepy", "istanbul", "cobertura"])
+# Every reader in the registry: a reader that lands with no sniff rule fails here.
+@pytest.mark.parametrize("fmt", sorted(coverage_format._FORMATS))
 def test_sniff_names_each_format_from_its_minimal_artifact(fmt):
     head = minimal_artifact(fmt)
     assert one_shot.sniff_format(head) == fmt
     assert one_shot.sniff_format(b"\xef\xbb\xbf" + head) == fmt
 
 
-@pytest.mark.parametrize("report", [
-    COBERTURA / "gcovr-7.2-stanza.xml", COBERTURA / "nyc-18.0.0-call.xml",
-    RECORDED / "coveragepy-reports-7.16.1" / "call.xml"], ids=["gcovr", "istanbul", "coverage-xml"])
-def test_sniff_names_cobertura_from_each_producers_report(report):
-    assert one_shot.sniff_format(report.read_bytes()[:one_shot.HEAD_BYTES]) == "cobertura"
+@pytest.mark.parametrize(("report", "fmt"), [
+    (COBERTURA / "gcovr-7.2-stanza.xml", "cobertura"), (COBERTURA / "nyc-18.0.0-call.xml", "cobertura"),
+    (RECORDED / "coveragepy-reports-7.16.1" / "call.xml", "cobertura"),
+    (JACOCO / "gradle-8.10.2.xml", "jacoco"), (JACOCO / "maven-3.9.9.xml", "jacoco"),
+    (GO / "go-1.26.8-set.out", "coverprofile"), (GO / "go-1.26.8-atomic.out", "coverprofile"),
+    (GO / "go-1.26.8-coverpkg.out", "coverprofile")],
+    ids=["gcovr", "istanbul", "coverage-xml", "gradle", "maven", "go-set", "go-atomic", "go-coverpkg"])
+def test_sniff_names_the_format_of_each_producers_report(report, fmt):
+    assert one_shot.sniff_format(report.read_bytes()[:one_shot.HEAD_BYTES]) == fmt
 
 
-def test_sniff_names_cobertura_from_a_coverage_root_with_packages_and_no_sources():
-    head = b'<?xml version="1.0" ?>\n<coverage version="7"><packages><package name="a"/></packages>'
-    assert one_shot.sniff_format(head) == "cobertura"
+@pytest.mark.parametrize(("head", "fmt"), [
+    (b'<?xml version="1.0" ?>\n<coverage version="7"><packages><package name="a"/></packages>',
+     "cobertura"),
+    (b'<?xml version="1.0"?><report name="jacoco"><sessioninfo id="x"/></report>', "jacoco"),
+    (b'<report name="all"><group name="api"><package name="a/b">', "jacoco"),
+    (b"mode: count\nexample.com/a/a.go:3.14,5.2 1 1\n", "coverprofile"),
+], ids=["cobertura-packages-no-sources", "jacoco-session", "jacoco-group", "go-count"])
+def test_sniff_names_the_format_of_a_hand_written_head(head, fmt):
+    assert one_shot.sniff_format(head) == fmt
 
 
 @pytest.mark.parametrize("head", [
-    b'<?xml version="1.0"?><report name="jacoco"><sessioninfo id="x"/></report>',
+    b'<?xml version="1.0"?><report name="x"/>',
     b'<?xml version="1.0"?><coverage version="7"/>',
-    b"mode: set\nexample.com/a/a.go:3.14,5.2 1 1\n",
+    b"name: x\nmode: set\n",
     b"", b"[1, 2]", b'{"files": {}}', b"plain text\n",
 ])
-def test_sniff_names_no_format_crapkit_has_no_reader_for(head):
+def test_sniff_names_no_format_for_any_other_head(head):
     assert one_shot.sniff_format(head) is None
 
 
@@ -221,6 +234,7 @@ def test_help_names_every_flag_the_sniffed_formats_and_the_exit_codes():
     text = " ".join(_help_topics(build_parser())["score"].format_help().split())
     words = ("PATH", "--repo", "--coverage FILE", "--format NAME", "--fail-above N", "--top K",
              "an LCOV tracefile", "a coverage.py JSON report", "an Istanbul JSON report",
+             "a Cobertura XML report", "a JaCoCo XML report", "a Go coverage profile",
              "Exit 0:", "Exit 3:", "Exit 4:", "Exit 5:", "Exit 6:")
     assert [word for word in words if word not in text] == []
     assert text.isascii()
@@ -360,12 +374,14 @@ paths = ["{path}"]
 languages = ["{language}"]
 
 [[lane]]
-name = "lcov"
+name = "lane"
 command = "python -c pass"
-artifact = "lcov.info"
-parser = "lcov"
+artifact = "{artifact}"
+parser = "{parser}"
+path_prefix = "{prefix}"
 scopes = ["code"]
 """
+MAVEN_REPORT = "target/site/jacoco/jacoco.xml"
 
 
 def _rust_files() -> dict[str, str]:
@@ -378,26 +394,91 @@ def _calc_files() -> dict[str, str]:
     return {"src/calc.py": CALC, "lcov.info": _lcov(("src/calc.py", {**PICK_HITS, **FIVE_HITS}))}
 
 
+def _java_files() -> dict[str, str]:
+    """The Gradle and Maven fixture project, its report where Maven writes it."""
+    project = JACOCO / "java-repo"
+    files = {p.relative_to(project).as_posix(): p.read_text(encoding="utf-8")
+             for p in project.rglob("*") if p.is_file()}
+    files[MAVEN_REPORT] = (JACOCO / "maven-3.9.9.xml").read_text(encoding="utf-8")
+    return files
+
+
 def _compared(rows) -> list[tuple]:
     return sorted((r.path, r.long_name, r.start, r.end, r.ccn, r.cov, r.flag, r.crap, r.remedy)
                   for r in rows)
 
 
-@pytest.mark.parametrize(("files", "path", "language"), [
-    (_rust_files, "rust", "rust"), (_calc_files, "src", "python")])
+def _one_shot_rows(repo: Path, paths: list[str], artifact: str, fmt: str):
+    from crapkit.cli.score import _inventory
+    cfg = one_shot.config_from_flags(repo, paths, artifact, fmt)
+    tracked, rows = _inventory(repo, cfg)
+    return one_shot.scored_rows(repo, cfg, tracked, rows, repo / artifact)
+
+
+# The JaCoCo lane carries the path_prefix init writes for Gradle and Maven;
+# score has no such flag and finds the directory the report's package paths sit under.
+@pytest.mark.parametrize(("files", "path", "language", "artifact", "parser", "prefix"), [
+    (_rust_files, "rust", "rust", "lcov.info", "lcov", ""),
+    (_calc_files, "src", "python", "lcov.info", "lcov", ""),
+    (_java_files, "src/main/java", "java", MAVEN_REPORT, "jacoco", "src/main/java"),
+], ids=["rust-lcov", "python-lcov", "java-jacoco"])
 def test_scores_equal_crapkit_coverage_through_a_configured_lane(tmp_path, capsys, files, path,
-                                                                language):
+                                                                language, artifact, parser, prefix):
     one = _repo(tmp_path / "one", files())
     configured = tmp_path / "configured"
     shutil.copytree(one, configured)
-    (configured / "crapkit.toml").write_text(_LANE_TOML.format(path=path, language=language),
-                                             encoding="utf-8", newline="\n")
+    lane = _LANE_TOML.format(path=path, language=language, artifact=artifact, parser=parser,
+                             prefix=prefix)
+    (configured / "crapkit.toml").write_text(lane, encoding="utf-8", newline="\n")
     assert main(["coverage", "--repo", str(configured), "--reuse-artifacts",
                  "--export", "scored.tsv"]) == 0
     expected = parse_scored_tsv((configured / "scored.tsv").read_text(encoding="utf-8"))
-    cfg = one_shot.config_from_flags(one, [path], "lcov.info", "lcov")
-    from crapkit.cli.score import _inventory
-    tracked, rows = _inventory(one, cfg)
-    scored = one_shot.scored_rows(one, cfg, tracked, rows, one / "lcov.info")
+    scored = _one_shot_rows(one, [path], artifact, parser)
     capsys.readouterr()
     assert expected and _compared(scored) == _compared(expected)
+
+
+def _java_class(name: str) -> str:
+    return f"class {name} {{\n    int f() {{\n        return 1;\n    }}\n}}\n"
+
+
+def _jacoco(*keys: str) -> str:
+    """A JaCoCo report that ran line 3 of each package path in `keys`."""
+    packages = "".join(
+        f'<package name="{key.rpartition("/")[0]}"><sourcefile name="{key.rpartition("/")[2]}">'
+        '<line nr="3" mi="0" ci="2" mb="0" cb="0"/></sourcefile></package>' for key in keys)
+    return f'<?xml version="1.0"?><report name="t"><sessioninfo id="s"/>{packages}</report>\n'
+
+
+def test_a_jacoco_report_is_read_under_the_directory_that_holds_most_of_its_paths(tmp_path, capsys):
+    repo = _repo(tmp_path / "r", {
+        "old/com/a/A.java": _java_class("A"), "src/main/java/com/a/A.java": _java_class("A"),
+        "src/main/java/com/a/B.java": _java_class("B"),
+        "jacoco.xml": _jacoco("com/a/A.java", "com/a/B.java")})
+    scored = _one_shot_rows(repo, ["."], "jacoco.xml", "jacoco")
+    capsys.readouterr()
+    assert sorted((row.path, row.cov) for row in scored) == [
+        ("old/com/a/A.java", 0.0), ("src/main/java/com/a/A.java", 1.0),
+        ("src/main/java/com/a/B.java", 1.0)]
+
+
+def test_a_report_whose_keys_name_tracked_files_is_read_as_written(tmp_path, capsys):
+    # vendor/src/calc.py also ends in the report's src/calc.py; no prefix is sought.
+    repo = _repo(tmp_path / "r", {**_calc_files(), "vendor/src/calc.py": CALC})
+    scored = _one_shot_rows(repo, ["."], "lcov.info", "lcov")
+    capsys.readouterr()
+    assert sorted((row.path, row.long_name, round(row.cov, 2)) for row in scored) == [
+        ("src/calc.py", "five( a , b , c , d )", 0.0), ("src/calc.py", "pick( a , b )", 0.67),
+        ("vendor/src/calc.py", "five( a , b , c , d )", 0.0),
+        ("vendor/src/calc.py", "pick( a , b )", 0.0)]
+
+
+def test_a_jacoco_report_whose_paths_sit_under_no_tracked_file_exits_5(tmp_path, capsys):
+    repo = _repo(tmp_path / "r", {"src/main/java/com/a/A.java": _java_class("A"),
+                                  "jacoco.xml": _jacoco("org/b/A.java")})
+    code = main(["score", ".", "--coverage", "jacoco.xml", "--repo", str(repo)])
+    err = capsys.readouterr().err
+    assert code == 5
+    assert ("--coverage jacoco.xml measured 1 file(s), none of them a tracked source file under "
+            "PATH .; it reports paths like org/b/A.java.") in err
+    assert coverage_format._FORMATS["jacoco"].WRONG_TREE_FIX in err

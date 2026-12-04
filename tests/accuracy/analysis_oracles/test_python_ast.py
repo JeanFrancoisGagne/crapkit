@@ -169,7 +169,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
 # The unread-def net's record of the defs lizard ends and of those it never
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
-# 3, and the sync met at 4,243.
+# 3, and the sync met at 4,243. score reading a report under the directory
+# that holds its keys (m1-readers-11: _placed, _prefixes) added 2, bringing
+# 090/integration to 4,245.
 # On 090/protocol-2-step gitio's bounded path-list reads (protocol-2-step-22)
 # added 3, the read-only store open (protocol-2-step-02) added 6, doctor's
 # lizard requirement read (protocol-2-step-23) added 2, gitio answering
@@ -178,8 +180,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # store's fault translation (protocol-2-step-26) added 10, and rescore
 # --coverage and lanes.read_artifact (protocol-2-step-25) added 10, with the
 # artifact overlay its first sync added, 44 over 4,073 in all, and the slot's
-# sync with 090/integration at 4,243 met at 4,287.
-SRC_DEFS = 4287
+# sync with 090/integration at 4,245 met at 4,289.
+SRC_DEFS = 4289
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
