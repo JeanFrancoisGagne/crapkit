@@ -81,7 +81,7 @@ The artifact a lane's failed attempt left in place, which is the previous run's 
 A glob that removes files from the corpus before inventory.
 
 **Suppression**:
-A comment that tells a coverage tool to leave lines out of the count: coverage.py's `# pragma: no cover` and `no branch`, and istanbul, c8 and v8 ignore comments. The excluded lines stop counting as unrun, so a function's coverage and CRAP improve with no test added. `verify` lists each one a change adds in a file a scope claims, as a `SUPPRESSION` line and a `suppression` item in `findings`; the listing is a report, never a refusal, and moves no exit code.
+A comment or config edit that tells a coverage tool to leave lines or files out of the count: coverage.py's `# pragma: no cover` and `no branch`, istanbul, c8 and v8 ignore comments, and edits to `omit`, `exclude_lines`, `exclude_also`, a lane's `--cov` words, or `crapkit.toml` `[exclude]` globs and scope `paths`. `verify` lists each one as a `SUPPRESSION` line and a `suppression` item in `findings`; the listing is a report, never a refusal, and moves no exit code.
 _Avoid_: exclude (that word is crapkit's `[exclude]` globs, which drop whole files from the corpus)
 
 **Unanalyzable file**:

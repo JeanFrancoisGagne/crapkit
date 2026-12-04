@@ -171,7 +171,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (m5-comment-fixture-03) added 17.
 # The changed functions of each verify (m5-comment-fixture-04) added 4.
 # The suppression comments a change adds (m5-comment-fixture-05) added 9.
-SRC_DEFS = 4122
+# The coverage-setting edits pass under Suppression (m5-comment-fixture-06) added 22.
+SRC_DEFS = 4144
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

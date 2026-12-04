@@ -286,7 +286,9 @@ def _every_kind_payload(capsys) -> dict:
         carried=(Carried("src/app.ts", "knotty ( n , m )", "knotty ( n , m )", "knotty ( n )", 34.75,
                          True),),
         suppressions=(Suppression("src/app.ts", 23, "/* c8 ignore next */", "  /* c8 ignore next */",
-                                  None, True),)))
+                                  None, True),
+                      Suppression("pyproject.toml", None, "added", "src/app.ts",
+                                  "pyproject.toml [tool.coverage.run] omit", False))))
     lines = [("src/app.ts", 22)]
     verdict = with_diff_coverage(verdict, lines, 0, {"src/app.ts"})
     _print_json(_verify_result(verdict, 7, {"id": 1, "commit": "a" * 40}, "a" * 40, {"src/app.ts": [(21, 30)]},

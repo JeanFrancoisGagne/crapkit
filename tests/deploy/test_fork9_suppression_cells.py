@@ -94,6 +94,11 @@ TESTS = "".join(f"def test_{name}():\n    assert True\n\n\n" for name in ("a", "
 LINES = (6, 8, 9)
 SUPPRESSED = [f"  SUPPRESSION  pkg/core.py:{line}  # pragma: no cover (added; a suppression is not a fix)"
               for line in LINES]
+PYPROJECT_OMIT = '[tool.coverage.run]\nomit = ["pkg/core.py"]\n'
+SETTING_LINE = (
+    "  SUPPRESSION  pyproject.toml [tool.coverage.run] omit  pkg/core.py "
+    "(added; a suppression is not a fix)"
+)
 
 
 def _marks(decorator) -> list:
@@ -160,6 +165,56 @@ def test_suppressions_fresh(box, templates, key):
     repo = _measured_repo(box)
     _add_the_pragmas(box, key, repo)
     assert_verify_lists_the_pragmas(box, repo, 1)
+
+
+def _add_the_setting(box, key: str, repo: Path) -> None:
+    """The commit that adds a coverage omit setting in pyproject.toml, then the harness's shell."""
+    state.write(repo, {"pyproject.toml": PYPROJECT_OMIT})
+    profiles.commit(box, repo, "omit pkg/core.py from coverage")
+    profiles.add_harnesses(box)
+    command = HARNESSES[key].get("command")
+    assert command is None or box.which(command), f"{key}: {command} is not on PATH: {box.env['PATH']}"
+
+
+def assert_verify_lists_the_setting(box, repo: Path, baseline: int) -> None:
+    """verify from the shell: exit 0 and one SUPPRESSION line for the omit setting;
+    --json: one suppression item with line null and fails false."""
+    plain = box.script(f"crapkit verify --baseline {baseline}", shell="sh", cwd=repo, expect=0)
+    as_json = box.script(f"crapkit verify --baseline {baseline} --json", shell="sh", cwd=repo, expect=0)
+    items = [i for i in json.loads(as_json.stdout)["findings"] if i["kind"] == "suppression"]
+
+    assert [line for line in plain.stdout.splitlines() if "SUPPRESSION" in line] == [SETTING_LINE], (
+        box.transcript.text())
+    assert [(i["path"], i["line"], i["marker"], i["setting"], i["text"], i["fails"]) for i in items] == [
+        ("pyproject.toml", None, "added", "pyproject.toml [tool.coverage.run] omit", "pkg/core.py", False)
+    ], as_json.stdout
+
+
+@pytest.mark.parametrize("key", _harness_cells(
+    "lin-suppress-settings",
+    "fresh: README pip start; a commit adding [tool.coverage.run] omit in pyproject.toml "
+    "passes verify with one SUPPRESSION line and one suppression item (line null)"))
+def test_suppression_settings_fresh(box, templates, key):
+    profiles.session_crapkit(box, templates)
+    repo = _measured_repo(box)
+    _add_the_setting(box, key, repo)
+    assert_verify_lists_the_setting(box, repo, 1)
+
+
+@pytest.mark.parametrize("key", _harness_cells(
+    "lin-up-suppress-settings",
+    "upgrade from N-1 by the guide's pip row: one coverage, then a commit adding "
+    "[tool.coverage.run] omit in pyproject.toml passes verify with one SUPPRESSION line"))
+def test_suppression_settings_upgrade(box, candidate, record_property, key):
+    n1 = wheels.n_minus_1()
+    record_property("n_minus_1", n1)
+    state.pip_venv(box, "3.12")
+    state.pip_install(box, f"crapkit=={n1}")
+    repo = _measured_repo(box)
+    state.upgrade_to(box, repo, candidate, state.upgrade_line(PIP))
+    box.run(["crapkit", "coverage"], cwd=repo, expect=0, note="not a guide step: one coverage after upgrading")
+    _add_the_setting(box, key, repo)
+    assert_verify_lists_the_setting(box, repo, 2)
 
 
 @pytest.mark.parametrize("key", _harness_cells(

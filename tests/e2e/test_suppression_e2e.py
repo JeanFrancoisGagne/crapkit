@@ -118,3 +118,57 @@ def test_an_uncommitted_pragma_lists_dirty_and_still_fails_nothing(suppressed):
     assert done.returncode == 0, done.stdout + done.stderr
     assert [(i["line"], i["dirty"]) for i in items] == [(4, True), *((line, True) for line in LINES)]
     assert (payload["committed_findings"], payload["dirty_findings"]) == (0, 0)
+
+
+def test_settings_edits_list_in_verify_json_and_action_comment(tmp_path):
+    """Editing pyproject.toml exclude_lines and crapkit.toml [exclude] globs
+    surfaces the same suppression items in verify text, verify --json and the
+    Action comment, without changing exit or ok."""
+    import importlib.util
+
+    repo = tmp_path / "settings_probe"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / CORE).write_text(BEFORE, encoding="utf-8")
+    (repo / "tests" / "test_core.py").write_text(TESTS, encoding="utf-8")
+    (repo / "crapkit.toml").write_text(CONFIG, encoding="utf-8")
+    (repo / "pyproject.toml").write_text('[project]\nname = "probe"\n', encoding="utf-8")
+    (repo / ".gitignore").write_text(".crapkit/\n__pycache__/\n.coverage\n", encoding="utf-8")
+    git_init_repo(repo)
+    git_commit_all(repo, "base")
+    assert run_cli(repo, "coverage").returncode == 0
+
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "probe"\n[tool.coverage.report]\nexclude_lines = ["pragma: no cover", "if b:"]\n',
+        encoding="utf-8")
+    (repo / "crapkit.toml").write_text(
+        CONFIG.replace('globs = ["tests/**"]', 'globs = ["tests/**", "pkg/skip.py"]'),
+        encoding="utf-8")
+    git_commit_all(repo, "widen coverage excludes")
+
+    text = run_cli(repo, "verify", "--baseline", "1")
+    as_json = run_cli(repo, "verify", "--baseline", "1", "--json")
+
+    assert text.returncode == 0 and as_json.returncode == 0, text.stdout + text.stderr
+    assert [line for line in text.stdout.splitlines() if "SUPPRESSION" in line] == [
+        "  SUPPRESSION  crapkit.toml [exclude] globs  tests/**, pkg/skip.py (changed; a suppression is not a fix)",
+        "  SUPPRESSION  pyproject.toml [tool.coverage.report] exclude_lines  pragma: no cover, if b: (added; a suppression is not a fix)",
+    ]
+    payload = json.loads(as_json.stdout)
+    items = [item for item in payload["findings"] if item["kind"] == "suppression"]
+    assert [(i["path"], i["line"], i["marker"], i["setting"], i["text"], i["fails"]) for i in items] == [
+        ("crapkit.toml", None, "changed", "crapkit.toml [exclude] globs", "tests/**, pkg/skip.py", False),
+        ("pyproject.toml", None, "added", "pyproject.toml [tool.coverage.report] exclude_lines",
+         "pragma: no cover, if b:", False),
+    ]
+    assert payload["ok"] is True
+
+    builder_path = Path(__file__).resolve().parents[2] / "tools" / "action" / "comment.py"
+    spec = importlib.util.spec_from_file_location("crapkit_action_comment_e2e_settings", builder_path)
+    comment = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(comment)
+    rendered = comment.verdict_line(payload, 0)
+    assert rendered.startswith("**verify passed.**")
+    assert "crapkit.toml [exclude] globs" in rendered
+    assert "pyproject.toml [tool.coverage.report] exclude_lines" in rendered

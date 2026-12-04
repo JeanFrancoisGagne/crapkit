@@ -984,16 +984,25 @@ maps each one to its place in `findings` or `counts`.
 | `diff_uncovered` | `path`, `line`: a changed line no test ran | 9, only past `diff_uncovered_max` | `diff-coverage ceiling` |
 | `overridden` | the fields of the item the override granted: the `gate_violation` fields, or the `crossing` fields | none: `fails` is `false` and `exit_code` is `null` | `override` |
 | `carried` | `path`, `long_name`, `key_name` (the function's key now), `carried_from` (the key the mark was recorded under), `mark` | none: `fails` is `false` and `exit_code` is `null` | `carried mark` |
-| `suppression` | `path`, `line` (the added line), `marker` (the comment as matched), `text` (the whole added line), `setting` (null for a comment) | none: `fails` is `false` and `exit_code` is `null` | `coverage suppressions` |
+| `suppression` | `path`, `line` (the added line; null for a setting edit), `marker` (the comment as matched, or added, changed, removed or unreadable for a setting edit), `text` (the whole added line, or the setting's new value or read error), `setting` (the changed coverage setting or config file that could not be read; null for a comment) | none: `fails` is `false` and `exit_code` is `null` | `coverage suppressions` |
 | `changed_function` | `path`, `long_name`, `key_name`, `start`, `baseline_crap` (its CRAP in the baseline run; null for a new function), `fresh_crap` (this run's), `status` (new, improved, worse or same) | none: `fails` is `false` and `exit_code` is `null` | `changed functions` |
 
-A `suppression` item is a coverage-suppression comment the change adds in a file a scope
-claims. `marker` holds what matched: coverage.py's default pragma, `# pragma: no cover` or
-`# pragma: no branch` in any spacing or case its regex takes (`#pragma:no cover` is one),
-or an istanbul ignore (`next`, `if`, `else`, `file`), c8 ignore or v8 ignore (`next`,
-`next N`, `start`, `stop`) after `/*` or `//`, with the closing `*/` when the line holds
-it. The match reads the line as text, as coverage.py does, so a marker inside a string
-literal is listed too. A byte in `text` that is not UTF-8 reads U+FFFD.
+A `suppression` item is either a coverage-suppression comment the change adds in a file a
+scope claims, or a coverage-setting edit the change makes. For a comment, `line` is the
+added line number, `setting` is `null`, and `marker` holds what matched: coverage.py's
+default pragma, `# pragma: no cover` or `# pragma: no branch` in any spacing or case its
+regex takes (`#pragma:no cover` is one), or an istanbul ignore (`next`, `if`, `else`,
+`file`), c8 ignore or v8 ignore (`next`, `next N`, `start`, `stop`) after `/*` or `//`,
+with the closing `*/` when the line holds it. The match reads the line as text, as
+coverage.py does, so a marker inside a string literal is listed too. A byte in `text` that
+is not UTF-8 reads U+FFFD. For a setting edit, `line` is `null`, `setting` names the file
+and option (for example `pyproject.toml [tool.coverage.report] exclude_lines`,
+`.coveragerc [run] omit`, `setup.cfg [coverage:report] exclude_lines`, `tox.ini
+[coverage:run] omit`, `crapkit.toml [exclude] globs`, `crapkit.toml scope NAME paths` or
+`crapkit.toml lane NAME --cov`), `marker` is `added`, `changed` or `removed`, and `text` is
+the new value (empty when removed). A config file that fails to decode or parse on either
+side yields one item with `line` `null`, `setting` set to the file path, `marker`
+`unreadable` and `text` saying which side could not be read.
 
 Items come in this table's order, which is the exit order, and inside a kind in the order
 the verdict holds them ([below](#other-verdict-keys)). `diff_uncovered` items appear

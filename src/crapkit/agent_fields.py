@@ -1694,17 +1694,20 @@ _FINDING_FIELDS = {
                                       "lane minus this run's; null when either run counted none")},
     "test": {"type": "string",
              "description": "new_failure: the test id that fails now and passed in the baseline"},
-    "line": {"type": "integer",
+    "line": {"type": ["integer", "null"],
              "description": ("diff_uncovered: the changed line no test ran; suppression: the added "
-                             "line that holds the comment")},
+                             "line that holds the comment, null for a coverage-setting edit")},
     "marker": {"type": "string",
-               "description": ("suppression: the comment as matched, a coverage.py pragma or an "
-                               "istanbul, c8 or v8 ignore")},
+               "description": ("suppression: the comment as matched (a coverage.py pragma or an "
+                               "istanbul, c8 or v8 ignore), or for a setting edit: added, changed, "
+                               "removed or unreadable")},
     "text": {"type": "string",
-             "description": ("suppression: the whole added line, each byte that is not UTF-8 shown "
-                             "as U+FFFD")},
+             "description": ("suppression: the whole added line (each byte that is not UTF-8 shown "
+                             "as U+FFFD), or for a setting edit its new value or why the file "
+                             "could not be read")},
     "setting": {"type": ["string", "null"],
-                "description": "suppression: the coverage setting an edit changed; null for a comment"},
+                "description": ("suppression: the coverage setting an edit changed, or the file "
+                                "path when a side could not be read; null for a comment")},
     **{key: schema_of("verify --json", f"findings[].{key}")
        for key in ("mark_ambiguity", "carried_from", "mark")}}
 _FINDING = {
