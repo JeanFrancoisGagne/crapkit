@@ -120,7 +120,39 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                                                'more than this factor '
                                                                                'between two runs of the '
                                                                                'same commit (default '
-                                                                               '2.0)'}}},
+                                                                               '2.0)'},
+                                           'ccn_max': {'type': 'integer',
+                                                       'minimum': 1,
+                                                       'description': 'repo-wide maximum cyclomatic '
+                                                                      'complexity per function; '
+                                                                      'fails the gate like target '
+                                                                      '(absent = off)'},
+                                           'coverage_min': {'type': 'number',
+                                                            'minimum': 0,
+                                                            'maximum': 100,
+                                                            'description': 'repo-wide minimum line/branch '
+                                                                           'coverage percentage per '
+                                                                           'function (0 to 100); fails '
+                                                                           'the gate like target '
+                                                                           '(absent = off)'},
+                                           'crap_goal': {'type': 'number',
+                                                         'minimum': 1,
+                                                         'description': 'repo-wide steering CRAP goal '
+                                                                        'per function; never fails a '
+                                                                        'gate (absent = off)'},
+                                           'ccn_goal': {'type': 'integer',
+                                                        'minimum': 1,
+                                                        'description': 'repo-wide steering cyclomatic '
+                                                                       'complexity goal per function; '
+                                                                       'never fails a gate (absent = '
+                                                                       'off)'},
+                                           'coverage_goal': {'type': 'number',
+                                                             'minimum': 0,
+                                                             'maximum': 100,
+                                                             'description': 'repo-wide steering coverage '
+                                                                            'percentage goal per scope '
+                                                                            '(0 to 100); never fails a '
+                                                                            'gate (absent = off)'}}},
                 'scope': {'type': 'array',
                           'minItems': 1,
                           'items': {'type': 'object',
@@ -162,7 +194,40 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                              'description': 'operational traps specific '
                                                                             'to this scope, quoted '
                                                                             'verbatim to whoever edits '
-                                                                            'its files'}}}},
+                                                                            'its files'},
+                                                   'ccn_max': {'type': 'integer',
+                                                               'minimum': 1,
+                                                               'description': 'per-scope maximum '
+                                                                              'cyclomatic complexity '
+                                                                              'overriding the repo '
+                                                                              'ccn_max'},
+                                                   'coverage_min': {'type': 'number',
+                                                                    'minimum': 0,
+                                                                    'maximum': 100,
+                                                                    'description': 'per-scope minimum '
+                                                                                   'coverage percentage '
+                                                                                   'overriding the repo '
+                                                                                   'coverage_min (0 to '
+                                                                                   '100)'},
+                                                   'crap_goal': {'type': 'number',
+                                                                 'minimum': 1,
+                                                                 'description': 'per-scope steering '
+                                                                                'CRAP goal overriding '
+                                                                                'the repo crap_goal'},
+                                                   'ccn_goal': {'type': 'integer',
+                                                                'minimum': 1,
+                                                                'description': 'per-scope steering '
+                                                                               'cyclomatic complexity '
+                                                                               'goal overriding the '
+                                                                               'repo ccn_goal'},
+                                                   'coverage_goal': {'type': 'number',
+                                                                     'minimum': 0,
+                                                                     'maximum': 100,
+                                                                     'description': 'per-scope steering '
+                                                                                    'coverage percentage '
+                                                                                    'goal overriding the '
+                                                                                    'repo coverage_goal '
+                                                                                    '(0 to 100)'}}}},
                 'lane': {'type': 'array',
                          'items': {'type': 'object',
                                    'additionalProperties': False,
@@ -316,6 +381,7 @@ def _scalar(value, rule: dict, label: str) -> None:
         raise ConfigError(f"{label}: unsupported value {value!r}; expected {rule['enum']}")
     _finite_number(value, kind, label)
     _minimum(value, rule, label)
+    _maximum(value, rule, label)
 
 
 def _finite_number(value, kind: str | None, label: str) -> None:
@@ -334,6 +400,13 @@ def _minimum(value, rule: dict, label: str) -> None:
         return
     if value < rule["minimum"]:
         raise ConfigError(f"{label} must be >= {rule['minimum']}, got {value!r}")
+
+
+def _maximum(value, rule: dict, label: str) -> None:
+    if "maximum" not in rule:
+        return
+    if value > rule["maximum"]:
+        raise ConfigError(f"{label} must be <= {rule['maximum']}, got {value!r}")
 
 
 def _object(value: dict, rule: dict, label: str) -> None:

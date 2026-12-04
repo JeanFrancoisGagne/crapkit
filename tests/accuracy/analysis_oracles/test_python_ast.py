@@ -171,7 +171,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
 # 3, and the sync met at 4,243. score reading a report under the directory
 # that holds its keys (m1-readers-11: _placed, _prefixes) added 2.
-SRC_DEFS = 4245
+# Per-scope and repo-wide complexity, coverage and CRAP limits and goals in
+# config_contract and config (thresholds-01) added 14.
+SRC_DEFS = 4259
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

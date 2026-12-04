@@ -108,6 +108,33 @@
           "type": "number",
           "minimum": 1,
           "description": "verify holds a mark whose CRAP moved by more than this factor between two runs of the same commit (default 2.0)"
+        },
+        "ccn_max": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "repo-wide maximum cyclomatic complexity per function; fails the gate like target (absent = off)"
+        },
+        "coverage_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "repo-wide minimum line/branch coverage percentage per function (0 to 100); fails the gate like target (absent = off)"
+        },
+        "crap_goal": {
+          "type": "number",
+          "minimum": 1,
+          "description": "repo-wide steering CRAP goal per function; never fails a gate (absent = off)"
+        },
+        "ccn_goal": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "repo-wide steering cyclomatic complexity goal per function; never fails a gate (absent = off)"
+        },
+        "coverage_goal": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "repo-wide steering coverage percentage goal per scope (0 to 100); never fails a gate (absent = off)"
         }
       }
     },
@@ -170,6 +197,33 @@
               "type": "string"
             },
             "description": "operational traps specific to this scope, quoted verbatim to whoever edits its files"
+          },
+          "ccn_max": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "per-scope maximum cyclomatic complexity overriding the repo ccn_max"
+          },
+          "coverage_min": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "per-scope minimum coverage percentage overriding the repo coverage_min (0 to 100)"
+          },
+          "crap_goal": {
+            "type": "number",
+            "minimum": 1,
+            "description": "per-scope steering CRAP goal overriding the repo crap_goal"
+          },
+          "ccn_goal": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "per-scope steering cyclomatic complexity goal overriding the repo ccn_goal"
+          },
+          "coverage_goal": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "per-scope steering coverage percentage goal overriding the repo coverage_goal (0 to 100)"
           }
         }
       }
