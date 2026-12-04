@@ -169,8 +169,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
 # The unread-def net's record of the defs lizard ends and of those it never
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
-# 3, and the sync met at 4,243.
-SRC_DEFS = 4243
+# 3, and the sync met at 4,243. score reading a report under the directory
+# that holds its keys (m1-readers-11: _placed, _prefixes) added 2.
+SRC_DEFS = 4245
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
