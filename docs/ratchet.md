@@ -5,7 +5,13 @@ question: *has this function got worse than the day we agreed to live with it?*
 
 **A mark only ever falls.** An improvement lowers it or drops it. A regression never raises
 it; it fails the build instead. New debt enters only through `ratchet seed` or an audited
-override, both of which are visible in a diff.
+override, both of which are visible in a diff. `verify` also lists every mark the branch
+added since its baseline commit (`MARKED ON THIS BRANCH`, an `added_mark` item in `--json`,
+and `(marked on this branch)` in the pull-request comment), saying whether the baseline
+commit's tree already held the function under the current languages and extensions
+(`(held at the baseline commit)`) or the branch added it (`(new function)`). A mark that
+only moved across a signature edit or rename is not listed, and the listing never changes
+`verify`'s exit.
 
 The pre-commit gate refuses a marked function once its ccn alone passes the mark;
 `crapkit verify` fails any mark that rises. See [the commit-gate rule](#the-commit-gate-skips-marked-functions).
@@ -159,6 +165,7 @@ $ crapkit verify
 crapkit gate: calc/grade.py classify( a , b , c = None ) carries the mark 7.0000 recorded for classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )"
 verify OK @ 627b1606b2b vs baseline b3f1678eeff (2 changed files) ratchet: 0 dropped, 0 tightened, 1 re-keyed -> git add crapkit-ratchet.tsv
   changed files: calc/grade.py, crapkit-ratchet.tsv
+  MARKED ON THIS BRANCH  calc/grade.py  classify( a , b ) 7.0 (held at the baseline commit)  [dirty]
   CHANGED  same     crap 7.0 -> 7.0  calc/grade.py:1  classify( a , b , c = None )  [dirty]
 ```
 
@@ -376,7 +383,11 @@ crapkit-ratchet.tsv: added 2, tightened 0 - 2 mark(s) vs run 1 (549e0ccdcdf)
 `seed` marks every function over its scope ceiling from the latest full run, at its current
 score. It is idempotent, and it can only lower: rerunning after an improvement reports
 `tightened`, never `added`. Its last line names the next two steps: commit the marks file,
-then run `crapkit verify`, whose pass is the repo's first passing verdict. A seed from a run
+then run `crapkit verify`, whose pass is the repo's first passing verdict. Because that
+baseline commit predates the marks file, the first `verify` after a seed lists each seeded
+mark as added with `(held at the baseline commit)`, meaning the baseline commit's tree
+already held the function under the current languages and extensions (for example legacy
+debt seeded at adoption or exposed by a new scope extension). A seed from a run
 another crapkit version measured prints no such line, because verify refuses the stamp it
 signed; its own line names the run that restamps the marks
 ([the metric stamp](#the-metric-stamp)).

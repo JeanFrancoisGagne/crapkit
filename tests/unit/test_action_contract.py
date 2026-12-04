@@ -2653,3 +2653,63 @@ def test_a_report_only_item_never_turns_a_failure_into_its_rule_phrase():
 
 def test_no_function_in_the_builder_names_the_changed_function_kind():
     assert "changed_function" not in (ROOT / "tools" / "action" / "comment.py").read_text(encoding="utf-8")
+
+
+# --- added marks: row label and generic bullets -------------------------------------------
+
+def _added_mark_item(path: str = "calc/new.py", name: str = "fresh( a , b )",
+                     key_name: str | None = None, mark: float = 72.0,
+                     held: bool = False) -> dict:
+    return {"dirty": False, "exit_code": None, "fails": False, "held_at_baseline": held,
+            "key_name": key_name or name, "kind": "added_mark", "long_name": name, "mark": mark,
+            "overridable": False, "path": path, "reason": None,
+            "rule": "marks added on this branch"}
+
+
+def test_comment_labels_added_mark_row_marked_on_this_branch_and_legacy_accepted_debt():
+    """On a synthetic payload: the added mark's row reads `(marked on this branch)`,
+    a legacy marked row reads `(accepted debt)`, and each added mark gets one bullet
+    from the generic builder."""
+    from crapkit.payload import Outcome
+
+    coverage = Outcome("payload", False, 0, {"functions": 2, "files": 2, "over_target": 2,
+                                             "ceilings": {"default": 6}, "crap_load": 144.0,
+                                             "grade": "F"}, None)
+    verify = Outcome("payload", False, 0, _passed(_added_mark_item()), None)
+    worklist = Outcome("payload", False, 0, {"active": [
+        {"path": "calc/new.py", "start": 1, "function": "fresh( a , b )", "handle": "fresh",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+        {"path": "calc/old.py", "start": 1, "function": "legacy( x )", "handle": "legacy",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+    ]}, None)
+
+    rendered = _builder().body(coverage, verify, worklist, ["calc/new.py", "calc/old.py"], 5)
+
+    assert ("- marks added on this branch: `calc/new.py` `fresh( a , b )`: "
+            "held_at_baseline false, key_name `fresh( a , b )`, mark 72.0, reason null") in rendered
+    assert "| `fresh( a , b )` | 8 | 8.0 | decompose (marked on this branch) |" in rendered
+    assert "| `legacy( x )` | 8 | 8.0 | decompose (accepted debt) |" in rendered
+
+
+def test_comment_labels_only_the_added_twin_marked_on_this_branch():
+    """When twin #1 is legacy debt and twin #2 is added on this branch, only twin #2
+    gets `(marked on this branch)` and twin #1 keeps `(accepted debt)`."""
+    from crapkit.payload import Outcome
+
+    coverage = Outcome("payload", False, 0, {"functions": 2, "files": 1, "over_target": 2,
+                                             "ceilings": {"default": 6}, "crap_load": 144.0,
+                                             "grade": "F"}, None)
+    verify = Outcome("payload", False, 0, _passed(_added_mark_item("calc/t.py", "dup( x )", "dup( x )#2")),
+                     None)
+    worklist = Outcome("payload", False, 0, {"active": [
+        {"path": "calc/t.py", "start": 1, "function": "dup( x )", "handle": "dup",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+        {"path": "calc/t.py", "start": 20, "function": "dup( x )", "handle": "dup#2",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+    ]}, None)
+
+    rendered = _builder().body(coverage, verify, worklist, ["calc/t.py"], 5)
+
+    assert "| `calc/t.py:1` | `dup( x )` | 8 | 8.0 | decompose (accepted debt) |" in rendered
+    assert "| `calc/t.py:20` | `dup( x )` | 8 | 8.0 | decompose (marked on this branch) |" in rendered
+

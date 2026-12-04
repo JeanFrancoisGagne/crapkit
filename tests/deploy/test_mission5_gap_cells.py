@@ -47,6 +47,17 @@ coverage_optional = true
 """
 SOURCE = "def grade(score):\n    if score > 50:\n        return 'pass'\n    return 'fail'\n"
 FRESH = "\n\ndef fresh(a, b):\n    if a > b:\n        return a\n    return b\n"
+FRESH_CCN8 = (
+    "\n\ndef fresh(a, b):\n"
+    "    if a == 1:\n        return 1\n"
+    "    if a == 2:\n        return 2\n"
+    "    if a == 3:\n        return 3\n"
+    "    if a == 4:\n        return 4\n"
+    "    if b == 1:\n        return 5\n"
+    "    if b == 2:\n        return 6\n"
+    "    if b == 3:\n        return 7\n"
+    "    return 0\n"
+)
 DIRTY_TAG = "(dirty: measured uncommitted edits)"
 
 
@@ -145,3 +156,43 @@ def test_dirty_run_fresh(box, templates, key):
                         "coverage over an uncommitted fresh(a, b) says dirty and verify measures against run 2"))
 def test_dirty_run_upgrade(box, candidate, record_property, key):
     assert_the_dirty_run_is_passed_over(box, _upgraded(box, candidate, record_property, key), clean=2)
+
+
+def assert_added_marks_are_listed(box, repo: Path, clean: int) -> None:
+    """m5-comment-fixture-08: commit a new ccn-8 fresh(a, b), seed its mark and
+    commit crapkit-ratchet.tsv; verify prints MARKED ON THIS BRANCH with (new
+    function), --json holds one added_mark item with held_at_baseline false,
+    and verify still exits 0."""
+    with (repo / "src" / "app.py").open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(FRESH_CCN8)
+    profiles.commit(box, repo, "add fresh")
+    box.script("crapkit coverage", shell="sh", cwd=repo, expect=0)
+    box.script("crapkit ratchet seed", shell="sh", cwd=repo, expect=0)
+    profiles.commit(box, repo, "seed fresh")
+
+    text = box.script(f"crapkit verify --baseline {clean} --no-tighten", shell="sh", cwd=repo, expect=0)
+    as_json = box.script(f"crapkit verify --baseline {clean} --no-tighten --json",
+                         shell="sh", cwd=repo, expect=0)
+    payload = json.loads(as_json.stdout)
+    added = [item for item in payload["findings"] if item["kind"] == "added_mark"]
+
+    assert "  MARKED ON THIS BRANCH  src/app.py  fresh( a , b ) 8.0 (new function)" in text.stdout, (
+        box.transcript.text())
+    assert payload["ok"] is True, box.transcript.text()
+    assert len(added) == 1, box.transcript.text()
+    assert (added[0]["path"], added[0]["key_name"], added[0]["held_at_baseline"],
+            added[0]["reason"]) == ("src/app.py", "fresh( a , b )", False, None), box.transcript.text()
+
+
+@pytest.mark.parametrize("key", _harness_cells(
+    "lin-added-marks", "fresh: README pip start; new ccn-8 fresh(a, b) seeded on branch lists "
+                       "MARKED ON THIS BRANCH (new function) and added_mark in verify --json"))
+def test_added_marks_fresh(box, templates, key):
+    assert_added_marks_are_listed(box, _fresh(box, templates, key), clean=1)
+
+
+@pytest.mark.parametrize("key", _harness_cells(
+    "lin-up-added-marks", "upgrade from N-1 by the guide's pip row: new ccn-8 fresh(a, b) seeded on "
+                          "branch lists MARKED ON THIS BRANCH (new function) and added_mark in --json"))
+def test_added_marks_upgrade(box, candidate, record_property, key):
+    assert_added_marks_are_listed(box, _upgraded(box, candidate, record_property, key), clean=2)

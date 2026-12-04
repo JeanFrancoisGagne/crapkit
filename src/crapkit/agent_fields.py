@@ -162,17 +162,17 @@ _ADDED = (
     AgentField("verify --json", "findings", ("array",),
                "every finding once: the kinds in exit order (unreadable_name, gate_violation, "
                "unread_file, ratchet_regression, crossing, new_failure, diff_uncovered, "
-               "overridden, carried, suppression, changed_function), each kind's items in the order its "
-               "own list gives them; diff_uncovered lists at most 50, and counts.diff_uncovered_count "
-               "counts them all"),
+               "overridden, carried, suppression, added_mark, changed_function), each kind's "
+               "items in the order its own list gives them; diff_uncovered lists at most 50, and "
+               "counts.diff_uncovered_count counts them all"),
     AgentField("verify --json", "findings[].kind", ("string",),
                "unreadable_name, gate_violation, unread_file, ratchet_regression, crossing, "
-               "new_failure, diff_uncovered, overridden, carried, suppression or changed_function; "
-               "the fields beside the common six are the kind's own"),
+               "new_failure, diff_uncovered, overridden, carried, suppression, added_mark or "
+               "changed_function; the fields beside the common six are the kind's own"),
     AgentField("verify --json", "findings[].fails", ("boolean",),
                "true when this item fails the verdict: its kind fires an exit code and the "
                "verdict holds it; a diff_uncovered item fails only past diff_uncovered_max, and "
-               "an overridden, carried, suppression or changed_function one never does"),
+               "an overridden, carried, suppression, added_mark or changed_function one never does"),
     AgentField("verify --json", "findings[].exit_code", ("integer", "null"),
                "the exit code the item fires when it fails: 3 unreadable_name, 6 gate_violation "
                "and unread_file, 7 ratchet_regression and crossing, 8 new_failure, 9 diff_uncovered; null when "
@@ -187,13 +187,15 @@ _ADDED = (
     AgentField("verify --json", "findings[].rule", ("string",),
                "the label of the item's rule: complexity gate (gate_violation, unread_file), "
                "ratchet regressions, ceiling crossings, new test failures, diff-coverage ceiling, "
-               "unreadable name, override, carried mark, coverage suppressions or changed functions"),
+               "unreadable name, override, carried mark, coverage suppressions, marks added on "
+               "this branch or changed functions"),
     AgentField("verify --json", "findings[].mark_ambiguity", ("string", "null"), _AMBIGUITY),
     AgentField("verify --json", "findings[].carried_from", ("string", "null"),
                f"{_CARRIED_DESCRIPTIONS['carried_from']}; ratchet_regression: the key the mark "
                "was recorded under when a signature edit carried it to the function that rose, "
                "null for a mark under the function's own key"),
-    *_carried_fields("verify --json", "findings[].", ("mark",)),
+    AgentField("verify --json", "findings[].mark", ("number",),
+               f"{_CARRIED_DESCRIPTIONS['mark']}; added_mark: the mark this branch added"),
     AgentField("verify --json", "ratchet_changes.rekeyed", ("integer",),
                "marks that moved, at their value or lower, to the key of the function a "
                "signature edit carried them to; the OK line adds `, N re-keyed` when N is above 0"),
@@ -1674,10 +1676,11 @@ _FINDING_FIELDS = {
                              "spelled \\xNN; every kind but new_failure")},
     "scope": {"type": "string",
               "description": "unreadable_name: the declared scope that takes the file"},
-    "reason": {"type": "string",
+    "reason": {"type": ["string", "null"],
                "description": ("unread_file: the reader's refusal, naming the line and what to "
                                "change; unreadable_name: the sentence naming the file, its scope "
-                               "and the git mv rename to a UTF-8 name")},
+                               "and the git mv rename to a UTF-8 name; added_mark: why the mark "
+                               "was added, null until recorded")},
     **_GATE_FIELDS,
     "recorded": {"type": "number", "description": "ratchet_regression: the mark"},
     "fresh_crap": {"type": "number",
@@ -1708,6 +1711,10 @@ _FINDING_FIELDS = {
     "setting": {"type": ["string", "null"],
                 "description": ("suppression: the coverage setting an edit changed, or the file "
                                 "path when a side could not be read; null for a comment")},
+    "held_at_baseline": {"type": "boolean",
+                         "description": ("added_mark: true when the baseline commit's tree "
+                                         "already held the function under the current languages "
+                                         "and extensions, false for a function added since")},
     **{key: schema_of("verify --json", f"findings[].{key}")
        for key in ("mark_ambiguity", "carried_from", "mark")}}
 _FINDING = {
@@ -1721,7 +1728,8 @@ _FINDING = {
                     "test; diff_uncovered: path, line; unreadable_name: path, scope, reason; "
                     "overridden: the fields of the gate_violation or crossing it granted; "
                     "carried: path, long_name, key_name, carried_from, mark; suppression: path, "
-                    "line, marker, text, setting; changed_function: "
+                    "line, marker, text, setting; added_mark: path, long_name, key_name, mark, "
+                    "held_at_baseline, reason; changed_function: "
                     "path, long_name, key_name, start, baseline_crap, fresh_crap, status)"),
     "properties": {
         **{key: schema_of("verify --json", f"findings[].{key}")

@@ -602,11 +602,38 @@ def rows(worklist: dict | None, changed: list[str], top: int, named=frozenset())
     return _named_first(active, named)[:top]
 
 
-def _remedy(row: dict) -> str:
-    """The run's verdict on the row, and whether the committed ratchet already
-    carries a mark for it: signed debt an untouched function sits on should
-    not read like the pull request's own new function."""
+def _added_marks(verify: dict | None) -> set[tuple[str, str]]:
+    """The `(path, key_name)` pairs of verify's `added_mark` findings."""
+    keys: set[tuple[str, str]] = set()
+    for item in _of(verify or {}, "added_mark"):
+        key = item.get("key_name") or item.get("long_name")
+        if "path" in item and key:
+            keys.add((item["path"], key))
+    return keys
+
+
+def _twin_suffix(handle: str) -> str:
+    """`#N` for a named twin handle (`N > 1`), else empty."""
+    head, sep, tail = handle.rpartition("#")
+    if sep and head != "(anonymous)" and tail.isdigit() and int(tail) > 1:
+        return f"#{tail}"
+    return ""
+
+
+def _row_key(row: dict) -> tuple[str | None, str | None]:
+    """`(path, key_name)` of a worklist row, keeping a named twin's `#N` suffix
+    from its handle so twin #2 does not relabel twin #1."""
+    name = row.get("function")
+    suffix = _twin_suffix(row.get("handle") or "") if name else ""
+    return row.get("path"), f"{name}{suffix}" if suffix else name
+
+
+def _remedy(row: dict, added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
+    """The run's verdict on the row, with `(marked on this branch)` for a row
+    named by an `added_mark` finding and `(accepted debt)` for legacy marks."""
     remedy = row.get("remedy") or "-"
+    if _row_key(row) in added:
+        return f"{remedy} (marked on this branch)"
     return f"{remedy} (accepted debt)" if row.get("ratchet_mark") is not None else remedy
 
 
@@ -615,15 +642,16 @@ def _cell_text(value) -> str:
     return str(value).translate(_CELL_BREAKS).replace("|", "\\|").replace("`", "\\u0060")
 
 
-def _cell(row: dict) -> str:
+def _cell(row: dict, added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
     return (f"| `{_cell_text(row.get('path'))}:{row.get('start')}` | `{_cell_text(row.get('function'))}` "
-            f"| {row.get('ccn')} | {row.get('risk')} | {_remedy(row)} |")
+            f"| {row.get('ccn')} | {row.get('risk')} | {_remedy(row, added)} |")
 
 
-def table(entries: list[dict]) -> str:
+def table(entries: list[dict],
+          added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
     if not entries:
         return "No ranked function in these files."
-    return "\n".join([_HEADER] + [_cell(row) for row in entries])
+    return "\n".join([_HEADER] + [_cell(row, added) for row in entries])
 
 
 def _scope_line(changed: list[str], entries: list[dict] | None) -> str:
@@ -656,12 +684,13 @@ def worklist_gap(worklist: dict | None) -> str | None:
 
 
 def _worklist_section(worklist: Outcome, changed: list[str], entries: list[dict],
-                      changed_error: str | None = None) -> list[str]:
+                      changed_error: str | None = None,
+                      added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> list[str]:
     gap = worklist_gap(worklist)
     if gap is not None:
         return [*_scope_lines(changed, None, changed_error), "", gap]
     shallow = [SHALLOW_LINE, ""] if worklist.payload.get("shallow") else []
-    return [*_scope_lines(changed, entries, changed_error), "", *shallow, table(entries)]
+    return [*_scope_lines(changed, entries, changed_error), "", *shallow, table(entries, added)]
 
 
 def _scope_lines(changed: list[str], entries: list[dict] | None,
@@ -687,12 +716,13 @@ def body(coverage: Outcome, verify: Outcome, worklist: Outcome, changed: list[st
     nonzero coverage exit gets no verdict: the action's verdict step skips
     verify on that same code."""
     entries = rows(worklist.payload, changed, top, named_by_findings(verify.payload))
+    added = _added_marks(verify.payload)
     verdict = (no_verdict_line(coverage) if coverage.exit_code
                else verify_line(verify, base_reason))
     return "\n".join([MARKER, "", "## crapkit", "",
                       coverage_line(coverage), "",
                       verdict, "",
-                      *_worklist_section(worklist, changed, entries, changed_error), ""])
+                      *_worklist_section(worklist, changed, entries, changed_error, added), ""])
 
 
 def request_text(text: str) -> str:
