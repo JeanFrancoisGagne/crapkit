@@ -147,7 +147,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # reached 3,943 once the marks history read one patch stream (mission-3-11),
 # and the sync met at 3,965. verify's per-scope stamp check (metric-stamp-05)
 # added 25. seed's per-scope stamps and `--scope` (metric-stamp-06) added 23.
-SRC_DEFS = 4017
+# Scala's case blocks and end markers in the modified and cognitive counts
+# (mission-2-11) added 41.
+SRC_DEFS = 4066
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

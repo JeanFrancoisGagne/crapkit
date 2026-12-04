@@ -51,6 +51,7 @@
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+- scala joins as a cc-only language; a match or a partial function counts once, as a switch does. List `scala` in a scope's `languages` and its `.scala` methods score on complexity alone. A `match` with three cases gates at `ccn` 2, where lizard's modified count read 1, and a `try` with three catch cases gates at 4, as Java's three `catch` clauses do. A `?`, the `do` of `while c do`, an end marker's word and the `case` of a `for` generator decide nothing, and a Scala 3 body with no braces holds every line indented inside it, so a structure there nests as it does in braces. `crapkit mutate` refuses `.scala` files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C89)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

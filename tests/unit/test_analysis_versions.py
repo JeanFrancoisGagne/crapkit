@@ -30,7 +30,8 @@ SRC = Path(analyze.__file__).resolve().parent
 # (ANALYSIS_VERSION, ANALYSIS_VERSIONS, READER_VERSIONS) as this tree ships them.
 PINNED = (13,
           {"cpp": 13, "go": 13, "java": 13, "javascript": 13, "objectivec": 13,
-           "powershell": 13, "python": 13, "rust": 13, "shell": 13, "swift": 13, "tsx": 13,
+           "powershell": 13, "python": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13,
+           "tsx": 13,
            "typescript": 13, "vue": 13, "zig": 13},
           {"coveragepy": 1, "istanbul": 1})
 FIRSTS = {"ANALYSIS_VERSIONS": 13, "READER_VERSIONS": 1}

@@ -118,6 +118,8 @@ UNMUTABLE = {
     "powershell": "'<' and '>' are redirections in PowerShell, not comparisons, and its "
                   "comparisons ('-eq', '-gt', '-lt') are no part of crapkit's operator "
                   "table; '-and'/'-or' are its boolean connectives and are not either",
+    "scala": "crapkit's operator table has no checked rows for Scala's '<-', '=>' or "
+             "symbolic method names, and no accuracy packet covers a Scala mutant",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

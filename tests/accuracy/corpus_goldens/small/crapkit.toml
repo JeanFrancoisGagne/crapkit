@@ -44,7 +44,7 @@ languages = ["typescript", "tsx", "javascript", "vue"]
 [[scope]]
 name = "native"
 paths = ["src/native"]
-languages = ["cpp", "objectivec", "swift", "go", "rust", "java", "zig"]
+languages = ["cpp", "objectivec", "swift", "go", "rust", "java", "zig", "scala"]
 coverage_optional = true
 
 [[scope]]

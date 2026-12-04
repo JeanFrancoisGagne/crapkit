@@ -88,8 +88,8 @@ without braces in the function's declaration ends at the function's `{`
 A word spelled like a keyword is a name where the language or the tokens
 around it say so: a structure keyword followed by a `:` (see
 `_resolve_structure`), a word the language's `counting` set leaves out
-(`do` and `while` in Go, `do` in Zig) and a word after a member access
-(`_names_a_member`).
+(`do` and `while` in Go, `do` in Zig), a word after a member access and the
+word of a Scala 3 end marker (`_names_a_member`).
 
 Where this extension sits in lizard's chain is load-bearing and differs by
 reader: the python rules read whitespace tokens that lizard's own
@@ -119,6 +119,11 @@ _RUST_COUNTING = frozenset({"for", "while", "loop", "match"})
 _SWIFT_COUNTING = frozenset({"for", "while", "repeat", "switch", "catch", "guard"})
 _ZIG_COUNTING = frozenset({"for", "while", "switch", "catch"})
 _POWERSHELL_COUNTING = frozenset({"for", "foreach", "while", "do", "switch", "catch", "trap"})
+# Scala's `match` is a switch and a `case` may open a partial function (see
+# _case_block). Scala has no `switch`, `except` or `foreach` statement, and its
+# `do` follows a `while` or `for` that already paid (`while c do`), so those
+# spellings are names, an annotation (`@switch`) or that second word.
+_SCALA_COUNTING = frozenset({"for", "while", "catch", "match", "case"})
 
 # The words that open a loop whose `while` follows its block (see _loop_tail).
 _DO = frozenset({"do"})
@@ -174,8 +179,10 @@ _STATEMENT_ENDS = frozenset({";", "{", "}"})
 # parentheses may follow; that header is open; nothing has followed the header
 # yet; a Zig payload, `|x|`, is open; a token other than `{` followed, so the
 # body has no braces; a `{` followed, and the block on the stack holds the
-# level.
-_FRESH, _HEADER, _AWAITING, _PAYLOAD, _BEGUN, _BRACED = range(6)
+# level; a Scala for's keyword was just read; that for reads enumerators with
+# no brackets, up to its `do` or `yield` (see _Dialect.enumerators).
+_FRESH, _HEADER, _AWAITING, _PAYLOAD, _BEGUN, _BRACED, _FOR, _WHILE, _ENUMS = range(9)
+_LOOP_PHASES = {"for": _FOR, "while": _WHILE}
 
 # The phases in which a body holds a nesting level of its own. In its header
 # a structure sits at its keyword's level, and a braced body's level is on the
@@ -189,6 +196,9 @@ _HEADER_WORDS = frozenset({"constexpr", "consteval", "await"})
 # After a statement's end, these say the statement goes on: a try's `catch` or
 # `finally`. An `else` goes on with the if it belongs to; see _else_ends_body.
 _STATEMENT_GOES_ON = frozenset({"catch", "finally", "else"})
+# Scala 3's optional braces add `then`, `do` and `yield` (Scala 3 reference,
+# Optional Braces): a line that starts with one goes on with the statement.
+_LAYOUT_GOES_ON = _STATEMENT_GOES_ON | {"then", "do", "yield"}
 
 # The characters an operator starts with, and the operators that can start a
 # JavaScript statement of their own. See _continues_line.
@@ -302,6 +312,15 @@ class _Dialect(NamedTuple):
     so `d(for: x)` does not call `d(of:)` (Swift; see _labels_fit), a closure
     after a call's `)` is one more argument (see _trailing_closure), and the
     parameters are read off the stream (see _swift_signature).
+    `ternary`: a `?` the reader counts can be a conditional (not Rust's or
+    Scala's; see _counts_question). `dot_words`: the structure words that may
+    follow a `.` and still open their structure (Scala 3's `n.match`; see
+    _names_a_member). `indented_bodies`: a body with no braces goes on while
+    its lines stand indented past the line that opened it, and ends where they
+    outdent (Scala 3, Optional Braces; see _goes_on and _end_statement).
+    `enumerators`: a `for`'s header is its enumerators, in parentheses, in
+    braces or up to its `do` or `yield`, so a guard sits at the for's level
+    (Scala; see _after_for and _enumerators_end).
     """
 
     rust: bool = False
@@ -334,6 +353,10 @@ class _Dialect(NamedTuple):
     bracket_lines: bool = False
     types: object = None
     argument_labels: bool = False
+    ternary: bool = True
+    dot_words: frozenset = frozenset()
+    indented_bodies: bool = False
+    enumerators: bool = False
 
 
 # --- the type a function is defined in, where lizard does not name it --------------
@@ -467,7 +490,11 @@ _DIALECTS = {
                           labels=_zig_label, word_ops=_AND_OR, braceless=True, types=_zig_type,
                           list_commas=True),
     "KotlinReader": _LIST_VALUES,
-    "ScalaReader": _LIST_VALUES,
+    # No do-while either way: Scala 3 dropped it, and Scala 2's `do {} while (c)`
+    # pays once at its `while`, its body read one level shallower than the hand's.
+    "ScalaReader": _LIST_VALUES._replace(counting=_SCALA_COUNTING, do_loops=frozenset(), goto=False,
+                                         ternary=False, dot_words=frozenset({"match"}),
+                                         indented_bodies=True, enumerators=True),
 }
 
 # The rules crapkit's reader fixes add: Rust's own syntax (see _Dialect.rust),
@@ -475,7 +502,7 @@ _DIALECTS = {
 # Zig's `||`, which merges error sets, and Zig's `if` in a type. A reader crapkit
 # subclasses reads under the rules of the lizard reader it corrects.
 _DIALECTS.update(dict.fromkeys(("RustReader", "CorrectedRustReader"),
-                               _RUST._replace(rust=True, bare_headers=True)))
+                               _RUST._replace(rust=True, bare_headers=True, ternary=False)))
 _DIALECTS.update({reader: _DIALECTS[reader]._replace(bare_headers=True)
                   for reader in ("GoReader", "SwiftReader")})
 _DIALECTS["ZigReader"] = _DIALECTS["ZigReader"]._replace(error_sets=True, if_types=True)
@@ -630,12 +657,12 @@ _SWIFT_BRACKETS = {"(": 1, "[": 1, "<": 1, ")": -1, "]": -1, ">": -1, ">>": -2}
 
 class _FnState:
     __slots__ = ("for_pending", "total", "stack", "max_depth", "brace_depth", "line_indent",
-                 "at_line_start", "pending", "else_pending", "question_pending",
+                 "prev_indent", "at_line_start", "pending", "else_pending", "question_pending",
                  "bool_op", "fn", "own", "recursed", "body_started", "signature_depth",
                  "prev", "prev2", "label_check", "dialect", "call_pending", "call",
                  "messages", "runs", "run_break", "word_op", "braces", "closed_do",
                  "guard_else", "match_indent", "else_payload", "bracket_depth", "bodies", "annotation",
-                 "do_tail",
+                 "do_tail", "pattern", "spaced",
                  "ended", "questions", "arms", "next_rule", "brace_base", "scopes", "home", "bare_call",
                  "shadowed", "importing",
                  "after_group", "own_calls", "closed_call", "signature")
@@ -655,15 +682,18 @@ class _FnState:
         self.brace_depth = 0     # counted from where the function started; see _state_for
         self.brace_base = 0      # the stream's brace depth where the function started
         self.line_indent = 0
+        self.prev_indent = 0     # the indent of the line `prev` stands on; see _open_body
         self.at_line_start = True
-        self.pending = []        # bracket depths of the structures awaiting their '{'
+        self.pending = []      # bracket depths of the structures awaiting their '{'
         self.next_rule = None    # what the next token settles: _resolve_reopen, _resolve_structure
         self.bracket_depth = 0   # brackets of every kind open; see _body_token
         self.questions = []      # bracket depths of `?`s whose `:` has not come
         self.arms = []           # bracket depths of conditional operators past their `:`
-        self.bodies = []          # [bracket depth, phase, structure] per body; see _open_body
+        self.bodies = []          # [bracket depth, phase, structure, opening line's indent]; see _open_body
         self.annotation = None    # Zig: the bracket depth of an `if` in a type; see _initializer
-        self.ended = None         # the depth a statement just ended at; see _end_statement
+        self.pattern = None       # Scala: the bracket depth of a case's pattern; see _resolve_pattern
+        self.spaced = False       # whitespace or comment separated prev and token; see _pattern_end
+        self.ended = None        # the depth a statement just ended at; see _end_statement
         self.else_pending = False
         self.else_payload = False  # Zig: inside an else's `|err|`; see _resolve_else
         self.question_pending = False
@@ -904,9 +934,11 @@ def _property(before: str, around: _Around) -> bool:
 
 def _step(state: _FnState, token: str, is_python: bool) -> None:
     if not token.strip():
+        state.spaced = True
         _line_event(state, token)
         return
     if token.startswith(("#", "//", "/*")):
+        state.spaced = True
         return  # a comment token must never read as code, whatever it contains
     _track_scopes(state, token, is_python)
     _settle_line(state, token, is_python)
@@ -914,7 +946,9 @@ def _step(state: _FnState, token: str, is_python: bool) -> None:
         _consume(state, token, is_python)
     state.prev2 = state.prev
     state.prev = token
+    state.prev_indent = state.line_indent
     state.at_line_start = False
+    state.spaced = False
 
 
 def _line_event(state: _FnState, token: str) -> None:
@@ -1048,9 +1082,9 @@ def _else_body(state: _FnState, token: str) -> None:
     if not state.dialect.braceless:
         state.pending.append(state.bracket_depth)
     elif token == "if":
-        state.bodies.append([state.bracket_depth, _FRESH, "if"])
+        state.bodies.append([state.bracket_depth, _FRESH, "if", state.prev_indent])
     elif token != "=>":
-        state.bodies.append([state.bracket_depth, _AWAITING, "else"])
+        state.bodies.append([state.bracket_depth, _AWAITING, "else", state.prev_indent])
 
 
 def _resolve_words(state: _FnState, token: str) -> None:
@@ -1732,18 +1766,93 @@ def _first_in_groups(state: _FnState, op: str) -> None:
 def _keywords(state: _FnState, token: str, is_python: bool) -> None:
     if state.dialect.shell_blocks:
         _shell_keywords(state, token, is_python)
-    elif _names_a_member(state):
+    elif _names_a_member(state, token):
         _recursion(state, token)
     else:
         _structures(state, token, is_python)
 
 
-def _names_a_member(state: _FnState) -> bool:
+def _names_a_member(state: _FnState, token: str) -> bool:
     """A word right after a member access on its line names a member,
     `p.catch(h)`, `Symbol.for(k)`, never a structure. A `.` that ends a line
     is PowerShell's current directory, `Push-Location .`, and the next line's
-    first word starts a statement."""
-    return state.prev in _MEMBER_ACCESS and not state.at_line_start
+    first word starts a statement. A reserved word the language lets follow a
+    `.` opens its structure there (Scala 3's `n.match`). The word of a Scala 3
+    end marker, `end if`, names the block it closes and opens nothing (EndMarkerWord)."""
+    member = state.prev in _MEMBER_ACCESS and not state.at_line_start
+    return (member and token not in state.dialect.dot_words) or isinstance(token, EndMarkerWord)
+
+
+class EndMarkerWord(str):
+    """The word of a Scala 3 end marker, the `if` of `end if`. It equals its
+    spelling, so lizard's reader counts it as it counts any `if` and ccn_std
+    stays lizard's; crapkit's own counts read the type. Only mark_end_markers
+    makes one."""
+
+    __slots__ = ()
+
+
+def mark_end_markers(tokens):
+    """Yield `tokens` with the word of each Scala 3 end marker as an EndMarkerWord.
+
+    An end marker is `end` and one word that together make up a whole line
+    (Scala 3 reference, Optional Braces); a comment is no token. A line that
+    opens with `end` waits here until it ends or a third word comes, so a name
+    spelled `end`, `r.end match` or a wrapped `0 until\\n end if i > 2`, leaves
+    the next word its decision. No token passes another.
+    """
+    line = _HeldLine()
+    for token in tokens:
+        yield from line.take(token)
+    yield from line.release(True)
+
+
+def _blank(token: str) -> bool:
+    return token.isspace() or token.startswith(("//", "/*"))
+
+
+class _HeldLine:
+    """The line mark_end_markers holds back while it can still be an end marker."""
+
+    __slots__ = ("held", "words", "word", "line_start")
+
+    def __init__(self) -> None:
+        self.held: list[str] = []  # the line from its opening `end` on
+        self.words = 0  # code tokens in `held`
+        self.word = 0  # the index in `held` of the word after `end`
+        self.line_start = True
+
+    def take(self, token: str) -> list[str]:
+        """The tokens that go through now, `token` last unless it is held."""
+        if _blank(token):
+            return self._blank(token)
+        opens = self.line_start and token == "end"
+        self.line_start = False
+        return self._hold(token) if opens or self.held else [token]
+
+    def _blank(self, token: str) -> list[str]:
+        if "\n" in token:
+            self.line_start = True
+            return [*self.release(True), token]
+        if self.held:
+            self.held.append(token)
+            return []
+        return [token]
+
+    def _hold(self, token: str) -> list[str]:
+        self.words += 1
+        self.word = len(self.held) if self.words == 2 else self.word
+        self.held.append(token)
+        return self.release(False) if self.words > 2 else []
+
+    def release(self, line_ended: bool) -> list[str]:
+        """The held tokens; the word after `end` is a marker's when the line
+        ended right after it."""
+        held, self.held = self.held, []
+        if line_ended and self.words == 2:
+            held[self.word] = EndMarkerWord(held[self.word])
+        self.words = 0
+        return held
 
 
 def _structures(state: _FnState, token: str, is_python: bool) -> None:
@@ -1794,8 +1903,8 @@ def _shell_close(state: _FnState) -> None:
 def _structure_token(state: _FnState, token: str, is_python: bool) -> None:
     """A word in the language's `counting` set.
 
-    A `match` (Rust, Python) is a switch: the block pays +1 and the nesting it
-    sits in, and the arms pay nothing, exactly as a C `case` pays nothing.
+    A `match` (Rust, Python, Scala) is a switch: the block pays +1 and the
+    nesting it sits in, and the arms pay nothing, as a C `case` pays nothing.
     Rust's cyclomatic column counts the arms instead, so the two columns say
     different things about one block on purpose.
     """
@@ -1803,8 +1912,52 @@ def _structure_token(state: _FnState, token: str, is_python: bool) -> None:
         _python_structure(state, token)
     elif token == "guard":
         _guard(state, is_python)
+    elif token == "case":
+        _case_block(state)
     elif not _charged_elsewhere(state, token) and not _switch_type(state, token):
         _structure(state, token, is_python)
+
+
+# The words whose `{` holds `case`s that open no partial function (Scala): a
+# match's or a catch's arms, which the word itself paid for, and a for's
+# generators, `for { case (a, b) <- xs }`, whose `case` starts a pattern.
+_CASE_OWNERS = frozenset({"match", "catch", "for"})
+# The words after a `case` that make it a type's declaration: `case class P`.
+_DECLARES = frozenset({"class", "object"})
+
+
+def _case_block(state: _FnState) -> None:
+    """A Scala `case` arm is free, as a C `case` is. The first arm of a `{` no
+    `match` or `catch` opened, or of a line-ending `:` (`xs.collect:`), may
+    start a partial function; the next token says (see _resolve_case_block)."""
+    first = state.prev == ":" or (state.prev == "{" and state.prev2 not in _CASE_OWNERS)
+    state.next_rule = _resolve_case_block if first else _resolve_pattern
+
+
+def _resolve_pattern(state: _FnState, token: str) -> bool:
+    """The token after a `case`, which starts its pattern unless the case
+    declares a type (`case class P`, `case object O`). The pattern runs to its
+    `=>`, or a generator's `<-`, at this depth, and an `if` in it is a guard: a
+    condition that holds no level (see _push_structure, _pattern_end)."""
+    state.next_rule = None
+    if token in _DECLARES:
+        return False
+    state.pattern = state.bracket_depth
+    return True
+
+
+def _resolve_case_block(state: _FnState, token: str) -> None:
+    """The token after a partial function's first `case`. The function is a
+    switch: +1, its nesting, and a level its arms sit in, which the `}` of its
+    block pops; one with no braces holds a body, as a braceless `match` does,
+    and every line at or past the column of its first `case`."""
+    if not _resolve_pattern(state, token):
+        return
+    state.total += 1 + _nesting(state, False)
+    if state.prev2 == "{":
+        _push(state, state.brace_depth - 1)
+    else:
+        _open_body(state, "match", state.prev_indent - 1)
 
 
 def _charged_elsewhere(state: _FnState, token: str) -> bool:
@@ -2150,8 +2303,8 @@ def _cognitive(state: _FnState) -> int:
 
 def _counts_question(state: _FnState) -> bool:
     """A `?` waits to be told apart only where the reader counts one in ccn, and
-    never in Rust. The reader's condition set is read now, at the `?`."""
-    return "?" in state.dialect.conditions and not state.dialect.rust
+    never in Rust or Scala. The reader's condition set is read now, at the `?`."""
+    return "?" in state.dialect.conditions and state.dialect.ternary
 
 
 def _if_token(state: _FnState, is_python: bool) -> None:
@@ -2216,12 +2369,14 @@ def _push_structure(state: _FnState, is_python: bool, token: str = "") -> None:
 
     A body without braces (`if (a) return 0;`) never pushes, so `_open_body`
     tracks it and reaches its level here. Where every body has braces the `{`
-    reaches the level.
+    reaches the level. A Scala case guard is its pattern's condition and holds
+    none: opened, its body held the arm after the `=>` one level down.
     """
     if is_python:
         _push(state, state.line_indent)
     elif state.dialect.braceless:
-        _open_body(state, token)
+        if state.pattern != state.bracket_depth:
+            _open_body(state, token, state.prev_indent)
     else:
         state.pending.append(state.bracket_depth)
 
@@ -2248,14 +2403,26 @@ def _push_structure(state: _FnState, is_python: bool, token: str = "") -> None:
 # inside another body ends that body too: the pass does not tell a loop's else
 # from an if's.
 
-def _open_body(state: _FnState, token: str) -> None:
+def _open_body(state: _FnState, token: str, opened_at: int) -> None:
     """A structure's body, waiting for its header, or for a `do`, for its
     first token. Its level is reached here, one below the levels around it,
-    whichever way the body turns out."""
-    phase = _AWAITING if token in state.dialect.do_loops else _FRESH
+    whichever way the body turns out. `opened_at` is the indent of the line
+    that opened it, which Scala 3's lines leave to end it (see _goes_on)."""
+    phase = _first_phase(state, token)
     _reach(state, _nesting(state, False) + 1)
     _note_annotation(state, token)
-    state.bodies.append([state.bracket_depth, phase, token])
+    state.bodies.append([state.bracket_depth, phase, token, opened_at])
+
+
+def _first_phase(state: _FnState, token: str) -> int:
+    """A `do` waits for its first token; a Scala for or while reads its
+    enumerators or condition first (see _after_for, _after_while); any other
+    structure may have a header."""
+    if token in state.dialect.do_loops:
+        return _AWAITING
+    if state.dialect.enumerators and token in _LOOP_PHASES:
+        return _LOOP_PHASES[token]
+    return _FRESH
 
 
 def _note_annotation(state: _FnState, token: str) -> None:
@@ -2274,6 +2441,8 @@ def _body_token(state: _FnState, token: str) -> None:
         _line_break(state, token)
     if state.ended is not None:
         _end_statement(state, token)
+    if _ends_enumerators(state, token):
+        _enumerators_end(state, token)
     _advance_body(state, token)
     step = _BODY_STEPS.get(token)
     if step is not None:
@@ -2282,9 +2451,17 @@ def _body_token(state: _FnState, token: str) -> None:
 
 def _line_break(state: _FnState, token: str) -> None:
     """A JavaScript line break ends the statement of a body that has begun,
-    unless one of the two lines says the statement goes on."""
-    if state.dialect.line_statements and _begun(state) and not _continues_line(state.prev, token):
+    unless the statement goes on past it (see _goes_on)."""
+    if state.dialect.line_statements and _begun(state) and not _goes_on(state, token):
         state.ended = state.bracket_depth
+
+
+def _goes_on(state: _FnState, token: str) -> bool:
+    """One of the two lines says the statement goes on, or, in Scala 3, the new
+    line stands indented past the line that opened the innermost body: a body
+    with no braces holds every such line (Scala 3 reference, Optional Braces)."""
+    indented = state.dialect.indented_bodies and state.line_indent > state.bodies[-1][3]
+    return indented or _continues_line(state.prev, token)
 
 
 def _innermost_at(state: _FnState, depth: int):
@@ -2299,10 +2476,16 @@ def _begun(state: _FnState) -> bool:
     return body is not None and body[1] == _BEGUN
 
 
+def continues_condition(token: str) -> bool:
+    """Whether `token` is an infix or member operator that continues an
+    expression after `)` (e.g. Scala 3 `while (a) && (b) do ...`)."""
+    return _operator(token) and token not in _PREFIX_ONLY
+
+
 def _continues_line(prev: str, token: str) -> bool:
     """The line before ends in an operator, or the next line starts with one
     that cannot start a statement: `.then(f)`, `? a : b`, `&& c`."""
-    return _operator(prev) or (_operator(token) and token not in _PREFIX_ONLY)
+    return _operator(prev) or continues_condition(token)
 
 
 def _operator(token: str) -> bool:
@@ -2318,8 +2501,26 @@ def _end_statement(state: _FnState, token: str) -> None:
     depth, state.ended = state.ended, None
     if token == "while" and _ends_do(state, depth):
         return
-    if token not in _STATEMENT_GOES_ON:
-        _close_bodies(state, depth)
+    floor = _closing_floor(state, token)
+    if floor is not None:
+        _close_bodies(state, depth, floor)
+
+
+def _closing_floor(state: _FnState, token: str):
+    """The least opening indent among the bodies a statement's end closes, or
+    None for none. A Scala 3 line closes the bodies opened on lines at or past
+    its indent, and one that goes on with the statement (`then`, `else`, `do`,
+    `catch`, `finally`, `yield`) only those opened on lines past it; elsewhere
+    such a token closes none."""
+    goes_on = token in (_LAYOUT_GOES_ON if state.dialect.indented_bodies else _STATEMENT_GOES_ON)
+    if not (state.dialect.indented_bodies and state.at_line_start):
+        return None if goes_on else -math.inf
+    return state.line_indent + goes_on
+
+
+def _ends_enumerators(state: _FnState, token: str) -> bool:
+    """A Scala `do` or `yield` goes on with the for it ends the enumerators of."""
+    return state.dialect.enumerators and token in _ENUMERATOR_ENDS
 
 
 def _ends_do(state: _FnState, depth: int) -> bool:
@@ -2338,9 +2539,20 @@ def _advance_body(state: _FnState, token: str) -> None:
     """Only a token at the innermost body's own depth moves its phase; the
     tokens inside its header's brackets do not."""
     body = _innermost_at(state, state.bracket_depth)
-    step = _PHASE_STEPS.get(body[1]) if body is not None else None
+    if body is None:
+        return
+    if _continues_while(state, body, token):
+        body[1] = _ENUMS
+        return
+    step = _PHASE_STEPS.get(body[1])
     if step is not None:
         body[1] = step(token)
+
+
+def _continues_while(state: _FnState, body: list, token: str) -> bool:
+    """An operator after a Scala `while (...)` continues a bare condition."""
+    return (state.dialect.enumerators and body[2] == "while"
+            and body[1] == _AWAITING and continues_condition(token))
 
 
 def _after_fresh(token: str) -> int:
@@ -2363,7 +2575,21 @@ def _after_payload(token: str) -> int:
     return _AWAITING if token == "|" else _PAYLOAD
 
 
-_PHASE_STEPS = {_FRESH: _after_fresh, _AWAITING: _after_awaiting, _PAYLOAD: _after_payload}
+def _after_for(token: str) -> int:
+    """A Scala for's enumerators sit in `(...)` or `{...}`, a header either
+    way, or stand bare up to its `do` or `yield` (see _enumerators_end). A
+    guard among them is a header's condition and nests nothing."""
+    return _HEADER if token in ("(", "{") else _ENUMS
+
+
+def _after_while(token: str) -> int:
+    """A Scala while's condition sits in `(...)`, a header, or stands bare up
+    to its `do` (see _enumerators_end)."""
+    return _HEADER if token == "(" else _ENUMS
+
+
+_PHASE_STEPS = {_FRESH: _after_fresh, _AWAITING: _after_awaiting, _PAYLOAD: _after_payload,
+                _FOR: _after_for, _WHILE: _after_while}
 
 
 def _brace_body(state: _FnState) -> None:
@@ -2400,18 +2626,19 @@ def _close_bracket(state: _FnState, token: str) -> None:
     depth ends the statement that body holds, and the next token says whether
     it goes on; a `)` back at a body's header ends the header, and the run of
     logical operators the header held: `if (a && b) return c && d;` holds two
-    sequences, as its braced form does."""
+    sequences, as its braced form does. A `}` ends a header only for a Scala
+    for's enumerators in braces (see _after_for)."""
     state.bracket_depth -= 1
     depth = state.bracket_depth
     _close_bodies(state, depth + 1)
     body = _innermost_at(state, depth)
     if body is None:
         return
-    if token == "}":
-        state.ended = depth
-    elif body[1] == _HEADER:
+    if body[1] == _HEADER:
         body[1] = _AWAITING
         state.bool_op = None
+    elif token == "}":
+        state.ended = depth
 
 
 def _semicolon(state: _FnState, _token: str) -> None:
@@ -2450,16 +2677,69 @@ def _initializer(state: _FnState, _token: str) -> None:
         _close_bodies(state, state.bracket_depth)
 
 
-def _close_bodies(state: _FnState, depth: int) -> None:
+def _takes_header_end(body: list, depth: int, token: str) -> bool:
+    """Whether `body` at `depth` takes `do` or `yield` to start its body: a
+    Scala bare for or while, or one whose `(...)` or `{...}` header just ended."""
+    return (body[0] == depth and body[1] in (_ENUMS, _AWAITING)
+            and (body[2] == "for" or body[2] == "while" and token == "do"))
+
+
+def _enumerators_end(state: _FnState, token: str) -> None:
+    """A Scala `do` or `yield` starts the body of the innermost for or while
+    awaiting it at this depth, and ends the guards among an outer bare for's
+    enumerators: `for x <- s if x > 0 do`."""
+    bodies, depth = state.bodies, state.bracket_depth
+    if not any(_takes_header_end(b, depth, token) for b in bodies):
+        return
+    while not _takes_header_end(bodies[-1], depth, token):
+        bodies.pop()
+    bodies[-1][1] = _BEGUN
+
+
+def _closes_catch(body: list, depth: int, floor: float) -> bool:
+    """Whether `body` is a `catch` at `depth` that a `finally` at `floor` closes."""
+    return body[0] == depth and body[2] == "catch" and body[3] >= floor
+
+
+def _finally_ends_body(state: _FnState, _token: str) -> None:
+    """A `finally` closes the `catch` it follows at its depth (and, in Scala 3,
+    at or past its indent), leaving any enclosing structure open."""
+    depth = state.bracket_depth
+    floor = state.line_indent if state.dialect.indented_bodies else -math.inf
+    bodies = state.bodies
+    if any(_closes_catch(body, depth, floor) for body in bodies):
+        while not _closes_catch(bodies.pop(), depth, floor):
+            pass
+
+
+def _pattern_end(state: _FnState, token: str) -> None:
+    """A case's `=>`, or a for generator's `<-` (split as `<` then `-` by
+    lizard's ScalaReader), at its pattern's depth ends the pattern."""
+    if token == "-" and (state.prev != "<" or state.spaced):
+        return
+    if state.pattern == state.bracket_depth:
+        state.pattern = None
+
+
+def _drop_at(slot: int | None, depth: int) -> int | None:
+    """Clear `slot` once the bracket or statement at `depth` closes."""
+    return None if slot is not None and slot >= depth else slot
+
+
+def _close_bodies(state: _FnState, depth: int, indent: float = -math.inf) -> None:
     """Close the bodies at `depth` or deeper, whose statement has ended, and
-    the type they sat in."""
-    while state.bodies and state.bodies[-1][0] >= depth:
-        state.bodies.pop()
-    if state.annotation is not None and state.annotation >= depth:
-        state.annotation = None
+    the type or pattern they sat in. `indent` keeps the bodies opened on lines
+    indented less (see _end_statement); by default every one closes."""
+    bodies = state.bodies
+    while bodies and bodies[-1][0] >= depth and bodies[-1][3] >= indent:
+        bodies.pop()
+    state.annotation = _drop_at(state.annotation, depth)
+    state.pattern = _drop_at(state.pattern, depth)
 
 
 # The tokens the body rules read, each to the rule that reads it.
-_BODY_STEPS = {";": _semicolon, ",": _comma, "else": _else_ends_body, "=": _initializer,
+_ENUMERATOR_ENDS = frozenset({"do", "yield"})
+_BODY_STEPS = {";": _semicolon, ",": _comma, "else": _else_ends_body, "finally": _finally_ends_body,
+               "=": _initializer, "=>": _pattern_end, "-": _pattern_end,
                **dict.fromkeys(("(", "[", "{"), _open_bracket),
                **dict.fromkeys((")", "]", "}"), _close_bracket)}

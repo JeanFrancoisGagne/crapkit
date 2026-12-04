@@ -273,12 +273,12 @@ still apply.
 |---|---|---|---|---|
 | `name` | string | yes | | The scope's id. Lanes reference it, `--scope` filters on it (exact, not substring; a name no scope declares is a configuration error, exit 3, naming the declared scopes). |
 | `paths` | array of string, min 1 | yes | | Repo-relative path prefixes the scope claims. A bare path also matches that exact file, so `paths = ["core/hot.py"]` claims one file and editing it marks that scope's lane changed. The **deepest** declared path wins when two claim the same file; see [Scope matching](#scope-matching). Written the way git writes one: a leading `./`, a leading or trailing `/` and a `\` separator are all normalized away, so `./src`, `src\` and `src` are one path. A path holding `..` or a drive letter is refused, because no tracked file can match it. |
-| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`. A file joins the scope only when both its path prefix and its extension match. |
+| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `scala`. A file joins the scope only when both its path prefix and its extension match. |
 | `target` | int >= 1 | no | the repo `target` | This scope's ceiling. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
 | `coverage_optional` | bool | no | `false` | Code no test can reach, or code no parser can measure. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
 
-Fourteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
+Fifteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
 nothing else, so a lane can measure a scope only when its runner writes coverage.py's JSON
 report or istanbul's `coverage-final.json`. In practice that means Python and the
 JavaScript/TypeScript family. A scope whose runner writes neither scores complexity alone and
@@ -303,6 +303,7 @@ Extensions per language:
 | `vue` | `.vue` |
 | `java` | `.java` |
 | `zig` | `.zig` |
+| `scala` | `.scala` |
 
 ### Per-language gotchas
 
@@ -377,6 +378,41 @@ reads the switch once, as it does a C `switch`. A Go `select` is Go's switch ove
 operations and reads once there too. `try`, the `?` of an optional and the `||` that merges
 error sets decide nothing and cost nothing in `cognitive`; `try` and `?` open no `nesting`
 level either.
+
+**`scala` reads a `match` once, as a `switch`.** lizard counts each `case` arm in `ccn_std`,
+and the modified column reads the whole `match` as one decision, so a three-case `match`
+gates at `ccn` 2. A partial function, `xs.collect { case ... }` or `xs.collect:` over
+indented cases, is a `match` without the word and reads once too; so does a `{ case (a, b)
+=> ... }` that only takes a tuple apart. A `catch` block's cases are its handlers: each is
+one decision and the word `catch` is none, so a `try` with three catch cases gates at 4, as
+Java's `try` with three `catch` clauses does. Scala 3's `match` and `catch` with no braces
+read in `ccn` as their braced twins and end where their lines outdent, a `case class` or
+`case object` is no arm, and an end marker (`end match` or `end if` alone on its line)
+adds nothing. lizard counts a `?` as a ternary and a `do` as a decision, and Scala has
+neither: `List[?]`, `actor ? msg` and `???` decide nothing, and the `do` of `while c do` or
+`for x <- xs do` follows a loop that already paid, so `ccn` gives each point back. In
+`cognitive` a `match` or a partial function costs +1 and its nesting, and a `catch` costs
+that once for all its cases, where Java pays once per `catch` clause; `switch`, `except`,
+`do` and `?` are names, an annotation (`@switch`) or the words above, and cost nothing. A
+body with no braces, after `then`, `do`, `else` or a `match`, holds every line indented
+inside it, so a structure there nests as it does in the braced twin, and a line that starts
+with `then`, `else`, `do`, `catch`, `finally` or `yield` goes on with the statement above
+it. `n.match` is a `match`. A case guard, `case x if x > 0 =>`, is its pattern's condition:
+it costs +1 and its nesting, as an `if` there would, and holds no level, so the arm after
+its `=>` nests as an unguarded arm does. A `for`'s enumerators are its header, so a guard
+among them costs +1 at the `for`'s level, and the `case` that opens a generator, in braces,
+parentheses or none, is a pattern, no arm, in a catch case too. `ccn_std` stays lizard's count, every
+`case` arm, end marker word, `?` and `do` included. Named limits, each from lizard's Scala reader:
+a function value, `val f = (x: Int) => ...`, lands in no row, as a top-level lambda in
+Python does, and so does a `def` with no parameter list, `def size: Int = ...`, which
+scores once it is written `def size(): Int`. A `def` written on its object's opening line,
+`object A { def f = ...`, gets its row and its `ccn`, but ends one line late (formatters
+put members on lines of their own). Every `def` ends at the first token after the line
+break that follows its body, so `end` and `nloc` run to the next `def`. A `def` whose body
+has no braces keeps only what its `=` line holds, so a body that starts on the next line
+reads `ccn` 1 and `cognitive` 0: write a body that decides anything in braces. A Scala 2
+`do`-`while` loop pays once in `cognitive`, at its `while`, and a structure in its body reads
+one nesting level shallower (Scala 3 drops `do`-`while`).
 
 **`rust`, `shell` and `powershell` run on crapkit's own readers.** lizard has neither a shell
 nor a PowerShell reader, and its Rust reader scores a 7-arm `match` as ccn 2 (filed upstream

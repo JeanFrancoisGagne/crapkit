@@ -90,3 +90,69 @@ Kinds-logic	Kinds.scala	logic	ccn_mod	3		lizard 1.24.0 README option -m: a switc
 Kinds-logic	Kinds.scala	logic	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
 Kinds-logic	Kinds.scala	logic	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
 GapFunctionValue-sign	GapFunctionValue.scala	sign	rows	1	0	Scala 3 reference, Definitions: the functions the file declares under this name	LZ-SCALA-FUNCTION-VALUE
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	start	7		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	end	14		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	ccn_std	4		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	ccn_mod	4		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	cognitive	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	start	16		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	end	25		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	ccn_std	5		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	ccn_mod	4		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	cognitive	5		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Braceless-collected	Braceless.scala	collected	start	27		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Braceless-collected	Braceless.scala	collected	end	31		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Braceless-collected	Braceless.scala	collected	ccn_std	3		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Braceless-declared	Braceless.scala	declared	start	33		Scala 3 reference, Definitions: a function starts on the line holding its name	
+Braceless-declared	Braceless.scala	declared	end	36		Scala 3 reference, Definitions: a function ends on the last line of its body	
+Braceless-declared	Braceless.scala	declared	ccn_std	2		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Braceless-declared	Braceless.scala	declared	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Braceless-declared	Braceless.scala	declared	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Braceless-declared	Braceless.scala	declared	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-marked	GapLayout.scala	marked	start	8		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-marked	GapLayout.scala	marked	end	13		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-marked	GapLayout.scala	marked	ccn_std	2		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapLayout-marked	GapLayout.scala	marked	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-marked	GapLayout.scala	marked	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-marked	GapLayout.scala	marked	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-endedIf	GapLayout.scala	endedIf	start	15		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-endedIf	GapLayout.scala	endedIf	end	21		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-endedIf	GapLayout.scala	endedIf	ccn_std	2		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapLayout-endedIf	GapLayout.scala	endedIf	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-endedIf	GapLayout.scala	endedIf	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-laterArm	GapLayout.scala	laterArm	start	23		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-laterArm	GapLayout.scala	laterArm	end	29		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-laterArm	GapLayout.scala	laterArm	ccn_std	4		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapLayout-laterArm	GapLayout.scala	laterArm	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-laterArm	GapLayout.scala	laterArm	cognitive	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-laterArm	GapLayout.scala	laterArm	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-size	GapLayout.scala	size	start	33		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-size	GapLayout.scala	size	end	35		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-size	GapLayout.scala	size	ccn_std	2		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapLayout-size	GapLayout.scala	size	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-size	GapLayout.scala	size	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-size	GapLayout.scala	size	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-size	GapLayout.scala	size	rows	1		Scala 3 reference, Definitions: the functions the file declares under this name	
+GapLayout-loopedIf	GapLayout.scala	loopedIf	start	37		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-loopedIf	GapLayout.scala	loopedIf	end	44		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-loopedIf	GapLayout.scala	loopedIf	ccn_std	3		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapLayout-loopedIf	GapLayout.scala	loopedIf	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-loopedIf	GapLayout.scala	loopedIf	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-loopedIf	GapLayout.scala	loopedIf	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	start	48		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	end	56		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	ccn_std	3		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	cognitive	5		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	start	60		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	end	65		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	ccn_std	3		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	cognitive	5		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-guardedArm	GapLayout.scala	guardedArm	start	70		Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapLayout-guardedArm	GapLayout.scala	guardedArm	end	75		Scala 3 reference, Definitions: a function ends on the last line of its body	
+GapLayout-guardedArm	GapLayout.scala	guardedArm	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	

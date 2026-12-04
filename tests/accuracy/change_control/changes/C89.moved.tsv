@@ -1,0 +1,13 @@
+golden	path	handle	column	old	new	oracle	oracle_value	ruling
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Router.scala	codes xs : List [ Int ]	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Router.scala	load name : String	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/native/Router.scala	route path : String	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Router.scala	codes xs : List [ Int ]	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Router.scala	load name : String	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Router.scala	route path : String	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Router.scala	codes xs : List [ Int ]	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Router.scala	load name : String	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/native/Router.scala	route path : String	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Router.scala	codes xs : List [ Int ]	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Router.scala	load name : String	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Router.scala	route path : String	row	absent	present			

@@ -22,8 +22,8 @@ long_name):
 - A language no patch names excuses nothing.
 
 Push reads the probe files, less the pending grammar probes (oracles/
-grammar_probes.py): stock lizard reads .cs, .kt, .kts, .rb, .php, .scala and
-.lua, which crapkit does not admit yet, so each of their functions would be a
+grammar_probes.py): stock lizard reads .cs, .kt, .kts, .rb, .php and .lua,
+which crapkit does not admit yet, so each of their functions would be a
 row only one side lists. The nightly stock-language corpus check went with the
 last stock reader (Swift).
 """
@@ -110,6 +110,13 @@ PATCHES = (
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),
+    Patch("TRIP-SCALA-MOD", (".scala",), ("ccn_mod",), r"\bcase\b|\?|\bdo\b|\bend\s+(?:if|while|for)\b",
+          "docs/configuration.md '`scala` reads a `match` once, as a `switch`': the modified "
+          "column reads a match and a partial function once, keeps each catch case, and gives "
+          "back the point of a `?`, a `do` and an end marker's word"),
+    Patch("TRIP-SCALA-NESTING", (".scala",), ("nesting",), None,
+          "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
+          "cognitive pass in every language'"),
 )
 
 
