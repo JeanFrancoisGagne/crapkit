@@ -11,7 +11,8 @@ Templates: py-pytest, ts-vitest-only, jest, go-rust-shell, uv-project,
 poetry-project, pdm-project, pipenv-project, dot-venv, subdir-root (a
 monorepo whose crapkit root sits below the git top), submodule, zero-commit,
 not-git, brownfield and consumer. None of them holds crapkit config: adopting
-crapkit is the cell's job.
+crapkit is the cell's job. signature-carry is the exception: mission-4's probe
+needs a cc-only scope and a marks file whose keys crapkit can prove.
 """
 from __future__ import annotations
 
@@ -119,6 +120,36 @@ deploy() {
     esac
 }
 '''
+
+
+def classify_body(branches: int) -> str:
+    """classify's body at ccn 1 + BRANCHES."""
+    return "".join(f"    if a == {n}:\n        return {n}\n" for n in range(branches)) + "    return b\n"
+
+
+# mission-4's probe (docs/ratchet.md "A signature change keeps its mark"):
+# classify at ccn 7, marked at 7.0000 in a cc-only scope at ceiling 6. The edit
+# changes only its signature; a second edit takes it to ccn 8; the twin
+# variant adds a ccn-1 function of the new key, so the two never carry a mark.
+CLASSIFY_PY = "def classify(a, b):\n" + classify_body(6)
+CLASSIFY_SIGNED = "def classify(a, b, c=None):\n" + classify_body(6)
+CLASSIFY_RAISED = "def classify(a, b, c=None):\n" + classify_body(7)
+CLASSIFY_TWINS = CLASSIFY_SIGNED + "\n\ndef classify(a, b, c=None):\n    return b\n"
+SIGNATURE_CARRY_TOML = '''[crapkit]
+target = 6
+
+[[scope]]
+name = "calc"
+paths = ["calc"]
+languages = ["python"]
+coverage_optional = true
+'''
+# The key stamp is what lets a carry prove the old key's identity: a marks
+# file without it carries nothing (docs/agent-json.md, ratchet_mark). The file
+# takes 0.8.x's one-stamp form (docs/ratchet.md "What a mark is"), which both
+# the upgrade-from release and the candidate read; pins.toml pins lizard 1.24.0.
+SIGNATURE_CARRY_MARKS = ("# crapkit-analysis=13 lizard=1.24.0\n# crapkit-keys=1\npath\tlong_name\tcrap\n"
+                         "calc/grade.py\tclassify( a , b )\t7.0000\n")
 
 
 def _write(repo: Path, files: dict[str, str]) -> None:
@@ -282,11 +313,20 @@ def consumer(box, repo: Path) -> None:
     box.run(["git", "checkout", "-q", "main"], cwd=repo, expect=0)
 
 
+def signature_carry(box, repo: Path) -> None:
+    """calc/grade.py's classify( a , b ) in a cc-only scope at ceiling 6, its
+    mark 7.0000 committed in a keyed marks file."""
+    _init(box, repo)
+    _write(repo, {"calc/__init__.py": "", "calc/grade.py": CLASSIFY_PY, "crapkit.toml": SIGNATURE_CARRY_TOML,
+                  "crapkit-ratchet.tsv": SIGNATURE_CARRY_MARKS, ".gitignore": ".crapkit/\n__pycache__/\n"})
+    _commit(box, repo, "calc: classify, marked at 7.0000")
+
+
 TEMPLATES = {"py-pytest": py_pytest, "ts-vitest-only": ts_vitest_only, "jest": jest, "go-rust-shell": go_rust_shell,
              "uv-project": uv_project, "poetry-project": poetry_project, "pdm-project": pdm_project,
              "pipenv-project": pipenv_project, "dot-venv": dot_venv, "subdir-root": subdir_root,
              "submodule": submodule, "zero-commit": zero_commit, "not-git": not_git, "brownfield": brownfield,
-             "consumer": consumer}
+             "consumer": consumer, "signature-carry": signature_carry}
 # A venv records its own absolute path, so a copy of one is not a venv.
 FRESH = {"dot-venv"}
 
