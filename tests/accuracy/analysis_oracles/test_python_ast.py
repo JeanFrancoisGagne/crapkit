@@ -170,8 +170,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The unread-def net's record of the defs lizard ends and of those it never
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
 # 3, and the sync met at 4,243. score reading a report under the directory
-# that holds its keys (m1-readers-11: _placed, _prefixes) added 2.
-SRC_DEFS = 4245
+# that holds its keys (m1-readers-11: _placed, _prefixes) added 2. Excluding
+# rising scopes from seed's refused marks and kept-marks line (mission-4-07
+# repair: _drop_rising_refused, _in_scopes) added 2.
+SRC_DEFS = 4247
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

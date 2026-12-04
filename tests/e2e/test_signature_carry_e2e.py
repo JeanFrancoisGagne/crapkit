@@ -601,3 +601,23 @@ def test_a_seed_that_flips_the_scope_to_measured_re_keys_the_carried_mark_at_the
                                  f"(first calc/grade.py {NEW} 7.0000 -> 8.0000) - 1 mark(s)"), res.stdout
     assert mark_lines(repo) == [f"calc/grade.py\t{NEW}\t8.0000"]
     assert kept_lines(res.stdout) == []
+
+
+def test_a_seed_that_flips_the_scope_with_twins_drops_the_old_mark_and_prints_no_kept_line(seeded):
+    """Coverage flip with twins where one twin sits under ceiling: the old
+    mark leaves instead of staying beside the new one, and no kept line prints."""
+    (seeded / "gen_cov.py").write_text(GEN_COV.replace("dict.fromkeys(lines, 1)",
+                                                       "dict.fromkeys(lines, 0)"), encoding="utf-8")
+    (seeded / "crapkit.toml").write_text(MEASURED_TOML, encoding="utf-8")
+    twins = f"def classify(a, b, c=None):\n{body(6)}\n\ndef classify(a, b, c=None):\n{body(1)}"
+    repo = measured_edit(seeded, twins)
+
+    res = run_cli(repo, "ratchet", "seed", "--scope", "calc", env_extra=NO_REASON)
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stdout.startswith(f"{MARKS}: scope calc: added 1, tightened 0 - 1 mark(s)"), res.stdout
+    assert mark_lines(repo) == [f"calc/grade.py\t{NEW}\t56.0000"]
+    assert kept_lines(res.stdout) == []
+    git_commit_all(repo, "flip")
+    verified = run_cli(repo, "verify", env_extra=NO_REASON)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
