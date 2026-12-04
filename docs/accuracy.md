@@ -72,13 +72,13 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|---:|---:|---:|
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
-| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 6 | 36 | 34 |
+| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 6 | 33 | 37 |
 | Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
 | Shell reader | `analysis_oracles` | `test_hand_probes.py::test_crapkit_matches_the_hand_value` | 2 | 0 | 1 |
 | PowerShell reader | `analysis_oracles` | `test_powershell_oracles.py::test_powershell_matches_parser_ast` | 5 | 0 | 3 |
-| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 47 | 20 | 24 |
+| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 47 | 17 | 27 |
 | Cognitive complexity | `analysis_oracles` | `test_cognitive_oracles.py::test_python_cognitive_matches_the_sonar_counter` | 58 | 2 | 51 |
 | Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 26 | 2 | 51 |
 | nloc | `analysis_oracles` | `test_nloc_params.py::test_python_nloc_matches_tokenize` | 7 | 5 | 1 |
@@ -691,7 +691,7 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 169 | 76 | 180 |
+| `analysis_oracles` | 169 | 70 | 186 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
@@ -1117,17 +1117,17 @@ what either side says fails, whichever side moved.
 | AO-KT-WHEN-PER-ARM | ccn_std, ccn_mod and gated ccn | a when of two arms and an else, in ccn_mod (probe kt Kinds cases, probe kts build label) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | https://kotlinlang.org/docs/control-flow.html#when-expressions-and-statements |
 | AO-KT-WHEN-PER-ARM-CCN | ccn_std, ccn_mod and gated ccn | the same when in the gated ccn, min(ccn_std, ccn_mod) (probe kt Kinds cases, probe kts build label) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | https://kotlinlang.org/docs/control-flow.html#when-expressions-and-statements |
 | AO-KT-WHEN-NESTING | Nesting depth | a when of two arms and an else whose arms return (probe kt Kinds cases, probe kts build label): the when is a nesting structure | 0 | hand: Sonar paper | 1 | defect | paper: Sonar Cognitive Complexity v1.7 App. B2 |
-| AO-RB-ENDLESS-TOP | Function discovery and spans | an endless method `def f(x) = expr` outside any class or module, or last in a file, gets no row, so its decisions count toward none (probe rb gap_endless_top.rb sign, rows) | 0 | hand: Ruby reference, doc/syntax/methods.rdoc | 1 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
-| AO-RB-ENDLESS-CLASS | Function discovery and spans | an endless method in a class followed by another `def`: its span runs to the class's `end` (probe rb gap_endless_class.rb sign, end) | 10 | hand: Ruby reference, doc/syntax/methods.rdoc | 5 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-ENDLESS-TOP | Function discovery and spans | an endless method `def f(x) = expr` outside any class or module, or last in a file: rows per method (probe rb gap_endless_top.rb sign, rows) | 1 | hand: Ruby reference, doc/syntax/methods.rdoc | 1 | fixed | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-ENDLESS-CLASS | Function discovery and spans | an endless method in a class followed by another `def`: the end line of its span (probe rb gap_endless_class.rb sign, end) | 5 | hand: Ruby reference, doc/syntax/methods.rdoc | 5 | fixed | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
 | AO-RB-DEFINE-METHOD | Function discovery and spans | `define_method(:on?) do ... end` at class level defines a method that gets no row, so the block's decisions count toward none (pinned in tests/unit/test_ruby_admission.py) | 0 | hand: Ruby core docs, Module#define_method | 1 | defect | https://docs.ruby-lang.org/en/3.3/Module.html#method-i-define_method |
-| AO-RB-END-EARLY | Function discovery and spans | a method holding a `case` or `until` block, or a `while` or `for` whose next line opens a block, ends at that block's `end`, and the lines after it count toward no row (probe rb gaps_shapes.rb until_loop, end) | 19 | hand: Ruby reference, doc/syntax/methods.rdoc | 21 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-END-EARLY | Function discovery and spans | a method holding a `case` or `until` block, or a `while` or `for` whose next line opens a block: the end line of the method (probe rb gaps_shapes.rb until_loop, end) | 21 | hand: Ruby reference, doc/syntax/methods.rdoc | 21 | fixed | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
 | AO-RB-BLOCK-MODIFIER | Function discovery and spans | a modifier inside a one-line block, `xs.each { \|x\| puts x if x }` or its `do ... end` form: outside a class the method gets no row, so its decisions count toward none; inside a class its span runs to the class's `end` (probes rb gap_block_modifier_top.rb braced and blocked, rows; gap_block_modifier.rb braced and blocked, end) | 12 | hand: Ruby reference, doc/syntax/methods.rdoc | 7 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
 | AO-RB-ASSIGN-IF | Function discovery and spans | an `if` that gives a value, `x = if a ... end`, ends the method at that `end`, so a later `if` counts toward no row: ccn 2 where the hand count is 3 (probe rb gaps_spans.rb chosen, end and ccn_std) | 9 | hand: Ruby reference, doc/syntax/methods.rdoc | 13 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
 | AO-RB-MEMBER-END | Function discovery and spans | a method named `end` called after a dot, `s = r.end` (Range#end), ends the method on that line, so the decisions after it count toward no row: ccn 1 where the hand count is 2 (probe rb gaps_spans.rb upper, end and ccn_std) | 16 | hand: Ruby reference, doc/syntax/methods.rdoc | 20 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
 | AO-RB-DO-BLOCK | Cognitive complexity | an if inside a Ruby `do ... end` block: the one closure inside which crapkit raises the nesting level, one level, as the Sonar paper does for a lambda; every other closure, a Ruby `{ ... }` block included, reads at the level around it, the exception to AO-COG-CLOSURE (pinned in tests/unit/test_ruby_admission.py, do-block) | 2 | hand: Sonar paper | 2 | definition | src/crapkit/lizardcognitive.py#L10 |
-| AO-RB-UNLESS | ccn_std, ccn_mod and gated ccn | `unless`, as a block and as a modifier, counts nothing in ccn (probe rb gaps_shapes.rb negated, two unless) | 1 | hand: NIST SP 500-235 sec. 4.1 | 3 | defect | paper: NIST SP 500-235 sec. 4.1 |
-| AO-RB-CASE-IN | ccn_std, ccn_mod and gated ccn | a `case ... in` pattern match counts no `in` arm (probe rb gaps_shapes.rb matched) | 1 | hand: NIST SP 500-235 sec. 4.1 | 3 | defect | paper: NIST SP 500-235 sec. 4.1 |
-| AO-RB-ENSURE | ccn_std, ccn_mod and gated ccn | `ensure` counts one in ccn, though it runs on every path: begin, rescue holding an if, else, ensure (pinned in tests/unit/test_ruby_admission.py) | 4 | hand: NIST SP 500-235 sec. 4.1 | 3 | defect | paper: NIST SP 500-235 sec. 4.1 |
+| AO-RB-UNLESS | ccn_std, ccn_mod and gated ccn | `unless`, as a block and as a modifier, counts one in ccn (probe rb gaps_shapes.rb negated, two unless) | 3 | hand: NIST SP 500-235 sec. 4.1 | 3 | fixed | paper: NIST SP 500-235 sec. 4.1 |
+| AO-RB-CASE-IN | ccn_std, ccn_mod and gated ccn | a `case ... in` pattern match counts each `in` arm (probe rb gaps_shapes.rb matched) | 3 | hand: NIST SP 500-235 sec. 4.1 | 3 | fixed | paper: NIST SP 500-235 sec. 4.1 |
+| AO-RB-ENSURE | ccn_std, ccn_mod and gated ccn | `ensure` counts nothing in ccn, since it runs on every path: begin, rescue holding an if, else, ensure (pinned in tests/unit/test_ruby_admission.py) | 3 | hand: NIST SP 500-235 sec. 4.1 | 3 | fixed | paper: NIST SP 500-235 sec. 4.1 |
 | AO-RB-CASE-ARMS | ccn_mod and gated ccn | a `case` with two `when`s and an `else`: ccn_mod counts each `when`, as crapkit counts each Rust match arm, where -m counts the case once (probe rb kinds.rb cases) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | docs/configuration.md#per-language-gotchas |
 | AO-RB-END-LINES | NLOC | the equivalence shape four_deep: Ruby writes an `end` line per block and one for the method, code lines Python does not write, so nloc and the span's end differ while ccn_std, ccn_mod, params, cognitive and nesting agree | 12 | crapkit's reading of the same shape in py/equivalence.py | 7 | definition | https://docs.ruby-lang.org/en/3.3/syntax/control_expressions_rdoc.html |
 

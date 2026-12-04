@@ -34,6 +34,8 @@ from crapkit.lizardkotlin import CorrectedKotlinReader
 from crapkit.lizardkotlin import register as register_kotlin
 from crapkit.lizardpowershell import PowerShellReader
 from crapkit.lizardpowershell import register as register_powershell
+from crapkit.lizardruby import CorrectedRubyReader
+from crapkit.lizardruby import register as register_ruby
 from crapkit.lizardrust import CorrectedRustReader
 from crapkit.lizardrust import register as register_rust
 from crapkit.lizardshell import ShellReader
@@ -50,7 +52,7 @@ CRAPKIT_READERS = {".rs": CorrectedRustReader, ".sh": ShellReader, ".bash": Shel
                    ".h": lizardclike.CLikeReader, ".m": lizardclike.ObjCReader,
                    ".mm": lizardclike.ObjCReader, ".java": lizardjava.JavaReader,
                    ".swift": CorrectedSwiftReader, ".kt": CorrectedKotlinReader,
-                   ".kts": CorrectedKotlinReader}
+                   ".kts": CorrectedKotlinReader, ".rb": CorrectedRubyReader}
 
 
 def _get_reader_for(name: str):
@@ -67,7 +69,7 @@ def test_every_crapkit_reader_resolves_with_the_other_two_registered(suffix, rea
     assert _get_reader_for(f"probe{suffix}") is reader
 
 
-def test_registering_all_three_again_in_any_order_appends_nothing():
+def test_registering_all_nine_again_in_any_order_appends_nothing():
     """Idempotency has to be a property of the LIST, not of the function each
     module installed. Reverse order because that is the order a consumer
     importing the modules directly can produce, and each guard has to answer for
@@ -85,6 +87,7 @@ def test_registering_all_three_again_in_any_order_appends_nothing():
         register_rust()
         register_swift()
         register_kotlin()
+        register_ruby()
 
     assert languages() == before
 
@@ -197,7 +200,7 @@ ANALYSIS_KEYS = {
     ".ps1":"crapkit.lizardpowershell.PowerShellReader:0:0:d",
     ".psm1": "crapkit.lizardpowershell.PowerShellReader:0:0:d",
     ".py": "crapkit.lizardpython.PythonSignatureReader:0:0:d",
-    ".rb": "lizard_languages.ruby.RubyReader:0:0:d",
+    ".rb": "crapkit.lizardruby.CorrectedRubyReader:0:0:d",
     ".rs": "crapkit.lizardrust.CorrectedRustReader:0:0:d",
     ".sh": "crapkit.lizardshell.ShellReader:0:0:d",
     ".swift": "crapkit.lizardswift.CorrectedSwiftReader:1:0:d",
@@ -259,7 +262,7 @@ def test_a_spawned_child_importing_analyze_resolves_all_three():
              "g = lizard.get_reader_for;"
              "print([g('p' + s).__module__ + '.' + g('p' + s).__name__"
              " for s in ('.rs', '.sh', '.ps1', '.go', '.zig', '.c', '.m', '.java', '.swift', '.kt',"
-             " '.kts')]);"
+             " '.kts', '.rb')]);"
              "print('before', g('a.zz'));"
              "a._SUFFIX_READERS['.zz'] = CLikeReader;"
              "print('after', g('a.zz') is CLikeReader)")
@@ -273,6 +276,7 @@ def test_a_spawned_child_importing_analyze_resolves_all_three():
             "'crapkit.lizardclike.CLikeReader', 'crapkit.lizardclike.ObjCReader', "
             "'crapkit.lizardjava.JavaReader', 'crapkit.lizardswift.CorrectedSwiftReader', "
             "'crapkit.lizardkotlin.CorrectedKotlinReader', "
-            "'crapkit.lizardkotlin.CorrectedKotlinReader']") in out
+            "'crapkit.lizardkotlin.CorrectedKotlinReader', "
+            "'crapkit.lizardruby.CorrectedRubyReader']") in out
     assert "before None" in out
     assert "after True" in out

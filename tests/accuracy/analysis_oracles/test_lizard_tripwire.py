@@ -11,8 +11,8 @@ long_name):
 
 - Every admitted language now runs on a reader crapkit wrote or corrected, so
   each is in PATCHES: a difference passes only when a patch covers its column
-  and its source shows the patch's construct. Swift, Kotlin, the C family, Java,
-  Go and Zig run on crapkit's readers, which find, name and count what stock lizard
+  and its source shows the patch's construct. Swift, Kotlin, Ruby, the C family,
+  Java, Go and Zig run on crapkit's readers, which find, name and count what stock lizard
   misses, so their patches excuse every column. Rust and the JavaScript family
   excuse a difference only near the constructs crapkit reads differently, except
   in the nesting column, which crapkit reads off its cognitive pass in every
@@ -22,7 +22,7 @@ long_name):
 - A language no patch names excuses nothing.
 
 Push reads the probe files, less the pending grammar probes (oracles/
-grammar_probes.py): stock lizard reads .rb, .scala and .lua, which crapkit
+grammar_probes.py): stock lizard reads .scala and .lua, which crapkit
 does not admit yet, so each of their functions would be a row only one side
 lists. The nightly stock-language corpus check went with the
 last stock reader (Swift).
@@ -106,6 +106,11 @@ PATCHES = (
           "docs/configuration.md 'kotlin runs on crapkit's correction of lizard's KotlinReader "
           "(lizard #493)': expression-bodied and extension functions lizard hid, getters "
           "named after their properties, and get or set after a receiver read as a call"),
+    Patch("TRIP-RUBY", (".rb",), None, None,
+          "docs/configuration.md 'crapkit's correction of lizard's Ruby reader lists an endless "
+          "method, `def f(x) = expr`, as one function': endless methods lizard hid or ran on, "
+          "unless and case ... in arms counted, ensure left out, and methods held open through "
+          "a case or until block"),
     Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None, r"=>|`|\?[^\n]*:",
           "README.md 'Expression arrows in arrays and argument lists are measured "
           "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "

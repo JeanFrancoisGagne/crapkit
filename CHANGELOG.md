@@ -77,6 +77,7 @@
 - kotlin joins as a cc-only language; list it in a scope's languages to score .kt and .kts files. It reads on lizard's KotlinReader: a `when` counts each arm in `ccn` and +1 in `cognitive`, and `crapkit init` excludes `**/*.gradle.kts`, so Gradle build scripts stay out. `crapkit mutate` refuses kotlin by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C118)
 - kotlin: expression-bodied functions and property getters are scored, through crapkit's own correction of lizard #493. An extension function is listed as `Int.sign`, a getter is named after its property and ends where its expression ends, and `m.get(k)` opens no getter. (accuracy change C120)
 - ruby joins as a cc-only language; list it in a scope's languages to score .rb files. The cognitive and `nesting` columns read Ruby blocks the way they close, with `end`, so four nested `if`s score 10 as in every other language, and a `case` counts each `when` in `ccn`. `crapkit mutate` refuses Ruby files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C122)
+- ruby: endless methods (def f(x) = expr) are scored, through crapkit's own correction of lizard's Ruby reader. The same correction counts `unless` and each `in` arm of a `case ... in` in `ccn`, leaves `ensure` out, and keeps a method open through a `case` or `until` block. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C125)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

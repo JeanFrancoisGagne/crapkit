@@ -1,11 +1,12 @@
 """Ruby enters the file universe as a cc-only language, opt-in per scope.
 
-A scope lists `ruby` in its `languages` and its `.rb` files score cc-only. lizard's
-RubyReader finds the methods and counts ccn; crapkit's cognitive pass reads the
-blocks, which close with `end` rather than a brace (lizardcognitive._ruby_keywords).
-Each expected value below is a hand count: ccn from NIST SP 500-235 sec. 4.1,
-cognitive and nesting from Sonar's Cognitive Complexity v1.7. Where stock lizard
-1.24.0 reads ccn another way, the gap is named in rulings.tsv and pinned here.
+A scope lists `ruby` in its `languages` and its `.rb` files score cc-only.
+crapkit's correction of lizard's RubyReader (lizardruby) finds the methods and
+counts ccn; crapkit's cognitive pass reads the blocks, which close with `end`
+rather than a brace (lizardcognitive._ruby_keywords). Each expected value below
+is a hand count: ccn from NIST SP 500-235 sec. 4.1, cognitive and nesting from
+Sonar's Cognitive Complexity v1.7. Where crapkit still reads ccn or a span
+another way, the gap is named in rulings.tsv and pinned here.
 """
 import csv
 from pathlib import Path
@@ -176,21 +177,21 @@ def test_a_structure_inside_a_loop_header_leaves_the_header_open(lead):
 # A structure right after a word in _RUBY_LEADS starts an expression of its own,
 # so it opens a block that holds a level. then, if: if 1, the inner if 2. do: the
 # block 0, its if 2. else, elsif: if 1, the link 1, the inner if 2. begin, ensure,
-# not: if 1. and, or: the sequence 1, if 1. when: case 1, its if 2. lizard's ccn
-# counts the ensure and no unless (AO-RB-ENSURE, AO-RB-UNLESS).
+# not: if 1. and, or: the sequence 1, if 1. when: case 1, its if 2. ccn counts
+# each unless and no ensure.
 LEAD_PROBES = {
     "then": ("if a then if b then 1 end end", (3, 3, 2)),
     "do": ("xs.each do if b then 1 end end", (2, 2, 2)),
     "else": ("if a then 1 else if b then 2 end end", (3, 4, 2)),
     "elsif": ("if a then 1 elsif if b then a end then 2 end", (4, 4, 2)),
     "begin": ("x = begin if b then 1 end end", (2, 1, 1)),
-    "ensure": ("begin\n    read(a)\n  ensure if b then close end\n  end", (3, 1, 1)),
+    "ensure": ("begin\n    read(a)\n  ensure if b then close end\n  end", (2, 1, 1)),
     "and": ("a.ok? and if b then 1 end", (3, 2, 1)),
     "or": ("a.ok? or if b then 1 end", (3, 2, 1)),
     "not": ("p(not if b then a end)", (2, 1, 1)),
     "when": ("case a\n  when if b then 1 end then 2\n  end", (3, 3, 2)),
     "if": ("if if b then a end then 1 end", (3, 3, 2)),
-    "unless": ("unless if b then a end then 1 end", (2, 3, 2)),
+    "unless": ("unless if b then a end then 1 end", (3, 3, 2)),
 }
 
 
@@ -237,9 +238,9 @@ def test_a_case_reads_ccn_per_arm_in_both_ccn_columns():
 
 
 def test_a_rescue_clause_pays_like_a_catch_and_nests_its_body():
-    """Cognitive 1 + 2 + 1 = 4 and depth 2. lizard counts `ensure` in ccn as well,
-    1 + rescue + if + ensure = 4; the hand count leaves it out (AO-RB-ENSURE)."""
-    assert _one(RESCUE) == (4, 4, 2)
+    """Cognitive 1 + 2 + 1 = 4 and depth 2. ccn 1 + rescue + if = 3: `ensure`
+    runs on every path and counts nothing (AO-RB-ENSURE)."""
+    assert _one(RESCUE) == (3, 4, 2)
 
 
 # Code after a begin/rescue/end or a do/rescue/end block sits at the depth the
@@ -264,7 +265,7 @@ def test_the_end_of_a_rescue_block_closes_its_rescue_level(source, counts):
 
 # `ensure` right after a rescue body ends that body's level, so the ensure body
 # sits at the block's own depth. begin: rescue 1, the ensure's if 1, depth 1.
-# do: rescue 2, the ensure's if 2, depth 2. lizard's ccn: 1 + rescue + if + ensure.
+# do: rescue 2, the ensure's if 2, depth 2. ccn: 1 + rescue + if.
 ENSURE_AFTER_BEGIN_RESCUE = ("def go(a)\n  begin\n    read(a)\n  rescue IOError\n    log(a)\n"
                              "  ensure\n    if a\n      close\n    end\n  end\nend\n")
 ENSURE_AFTER_DO_RESCUE = ("def go(xs)\n  xs.each do |x|\n    read(x)\n  rescue IOError\n"
@@ -272,8 +273,8 @@ ENSURE_AFTER_DO_RESCUE = ("def go(xs)\n  xs.each do |x|\n    read(x)\n  rescue I
 
 
 @pytest.mark.parametrize(("source", "counts"), [
-    (ENSURE_AFTER_BEGIN_RESCUE, (4, 2, 1)),
-    (ENSURE_AFTER_DO_RESCUE, (4, 4, 2)),
+    (ENSURE_AFTER_BEGIN_RESCUE, (3, 2, 1)),
+    (ENSURE_AFTER_DO_RESCUE, (3, 4, 2)),
 ], ids=["begin-rescue-ensure", "do-rescue-ensure"])
 def test_ensure_closes_the_rescue_body_before_it(source, counts):
     assert _one(source) == counts
@@ -296,16 +297,26 @@ def test_else_closes_the_rescue_body_before_it(source, counts):
     assert _one(source) == counts
 
 
-# lizard ends each method at its case's `end` (AO-RB-END-EARLY), so the method's
-# own `end` and m2's method-level rescue reach the block rule with only the
-# method body open. That `end` closes nothing, and both methods keep their rows:
-# 1 + one when in ccn, the case 1 in cognitive, depth 1.
+# lizard ends each method at the `end` of its `x = if` block (AO-RB-ASSIGN-IF), so
+# the method's own `end` and m2's method-level rescue reach the block rule with
+# only the method body open. That `end` closes nothing, and both methods keep
+# their rows: 1 + if in ccn, the if 1 in cognitive, depth 1.
+ASSIGN_IF_THEN_METHOD_RESCUE = ("def m1(k)\n  x = if k\n    2\n  end\n  k\nend\n\n"
+                                "def m2(k)\n  x = if k\n    2\n  end\n  k\nrescue IOError\n  0\nend\n")
+
+
+def test_an_end_after_a_method_lizard_ended_early_closes_nothing():
+    assert _rows(ASSIGN_IF_THEN_METHOD_RESCUE) == {"m1": (2, 1, 1), "m2": (2, 1, 1)}
+
+
+# A case holds its method open to the method's own `end`, so m2's method-level
+# rescue is m2's: 1 + when + rescue in ccn, case 1 and rescue 1 in cognitive.
 CASE_THEN_METHOD_RESCUE = ("def m1(k)\n  case k\n  when 1 then 2\n  end\n  k\nend\n\n"
                            "def m2(k)\n  case k\n  when 1 then 2\n  end\n  k\nrescue IOError\n  0\nend\n")
 
 
-def test_an_end_after_a_method_lizard_ended_early_closes_nothing():
-    assert _rows(CASE_THEN_METHOD_RESCUE) == {"m1": (2, 1, 1), "m2": (2, 1, 1)}
+def test_a_case_holds_its_method_open_to_the_method_s_own_end():
+    assert _rows(CASE_THEN_METHOD_RESCUE) == {"m1": (2, 1, 1), "m2": (3, 2, 1)}
 
 
 # Modifiers, each +1 and the current nesting, no block: if, unless, until.
@@ -325,9 +336,8 @@ def test_modifier_if_and_until_each_add_one_to_ccn():
     assert _one(without_unless)[0] == 3
 
 
-@pytest.mark.xfail(strict=True, reason="LZ-RB-UNLESS: stock lizard 1.24.0 counts no `unless` "
-                                       "in ccn (rulings.tsv AO-RB-UNLESS)")
 def test_modifier_unless_adds_one_to_ccn():
+    """AO-RB-UNLESS, fixed by lizardruby."""
     assert _one(MODIFIERS)[0] == 4
 
 
@@ -380,20 +390,22 @@ def test_a_break_with_a_value_pays_nothing():
     assert _one(BREAK_VALUE) == (3, 4, 1)
 
 
-# --- named limits: lizard's reading today, pinned until its correction lands -----------
+# --- endless methods, read by lizardruby (AO-RB-ENDLESS-TOP, AO-RB-ENDLESS-CLASS) -------
 
-def test_an_endless_def_outside_a_class_lands_in_no_row():
-    """LZ-RB-ENDLESS-TOP. mission-2-15's correction replaces this limit."""
-    assert _rows("def sign(x) = x > 0 ? 1 : 0\n") == {}
+def test_an_endless_def_outside_a_class_is_its_own_row():
+    """1 + the ternary: ccn 2; the ternary pays 1 at depth 1."""
+    assert _rows("def sign(x) = x > 0 ? 1 : 0\n") == {"sign": (2, 1, 1)}
 
 
-def test_an_endless_def_in_a_class_spans_to_the_class_end():
-    """LZ-RB-ENDLESS-CLASS. mission-2-15's correction replaces this limit."""
+def test_an_endless_def_in_a_class_spans_its_own_line():
     source = (PROBES / "rb" / "gap_endless_class.rb").read_text(encoding="utf-8")
     spans = {r.long_name.split(" ")[0]: (r.start, r.end)
              for r in analyze_source("app/models/gauge.rb", source)}
 
-    assert spans == {"sign": (5, 10), "after": (7, 9)}
+    assert spans == {"sign": (5, 5), "after": (7, 9)}
+
+
+# --- named limits: crapkit's reading today, pinned until a correction lands ------------
 
 
 def test_define_method_at_class_level_lands_in_no_row():
@@ -432,10 +444,10 @@ def test_an_assigned_if_and_a_member_named_end_end_the_method_early():
 
 # --- check 1: crapkit against every hand value of mission-2-04's grammar probes ---------
 
-# The ccn rows where stock lizard reads another value, named in rulings.tsv: two
-# words it does not count, and two methods it ends before a later decision. The
-# other span gaps move no ccn row crapkit measures, and are not checked here.
-LIZARD_CCN_GAPS = {"LZ-RB-UNLESS", "LZ-RB-CASE-IN", "LZ-RB-ASSIGN-IF", "LZ-RB-MEMBER-END"}
+# The ccn rows where crapkit still reads another value, named in rulings.tsv: two
+# methods lizard's state machine ends before a later decision. The other span gaps
+# move no ccn row crapkit measures, and are not checked here.
+LIZARD_CCN_GAPS = {"LZ-RB-ASSIGN-IF", "LZ-RB-MEMBER-END"}
 
 
 def _oracle_rows() -> list[dict]:

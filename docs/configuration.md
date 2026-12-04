@@ -397,20 +397,20 @@ body. After an expression on its line, `if`, `unless`, `while`, `until` and `res
 modifiers, `return 0 unless ok`: one point and the nesting, and no level. `elsif` costs a
 flat point. `case` counts each `when` in `ccn` and `ccn_mod`, the way crapkit counts each
 Rust `match` arm, so a three-`when` `case` gates at 4; its `else` is free, and in
-`cognitive` the `case` costs one point. lizard 1.24.0 reads some Ruby another way today:
+`cognitive` the `case` costs one point. crapkit's correction of lizard's Ruby reader lists
+an endless method, `def f(x) = expr`, as one function that ends with its expression, counts
+`unless` and each `in` arm of a `case ... in` in `ccn`, leaves `ensure` out, and holds a
+method open through a `case` or `until` block and through a loop whose next line opens a
+block. lizard's reader still reads some Ruby another way:
 
-- An endless method, `def f(x) = expr`, outside a class or last in a file gets no row, so
-  its decisions count nowhere. Inside a class and followed by another `def`, its span runs
-  to the class's `end`.
 - `define_method(:name) do ... end` gets no row: lizard reads a method only from `def`.
-- A method ends at the `end` of its first `case` or `until` block, of a `while` or `for`
-  whose next line opens a block, or of an `if` that gives a value, `x = if a ... end`. It
-  also ends on a line that calls a method named `end`, `s = r.end`. What follows counts
-  toward no row.
+- A method ends at the `end` of an `if` that gives a value, `x = if a ... end`, and on a
+  line that calls a method named `end`, `s = r.end`. What follows counts toward no row.
 - A modifier inside a one-line block, `xs.each { |x| puts x if x }` or its `do ... end`
   form, leaves the method with no row outside a class. Inside a class, the method's span
   runs to the class's `end`.
-- `unless` and the arms of a `case ... in` count nothing in `ccn`, and `ensure` counts one.
+- `def x = (expr)`, an endless method with no parameters whose expression opens with `(`,
+  reads as a setter, `def x=(v)`, so its span runs on over the methods after it.
 
 **`rust`, `shell` and `powershell` run on crapkit's own readers.** lizard has neither a shell
 nor a PowerShell reader, and its Rust reader scores a 7-arm `match` as ccn 2 (filed upstream

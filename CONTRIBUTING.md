@@ -290,6 +290,7 @@ stay in `UNMUTABLE`: `<` and `>` are redirections there.
 | `lizardshell.py` | lizard ships no shell reader, and answers `.sh` with `CLikeReader` rather than a failure, so the numbers were plausible and wrong. |
 | `lizardpowershell.py` | same for `.ps1` and `.psm1`, plus a cp1252 decode fallback. |
 | `lizardkotlin.py` | lizard's Kotlin reader records only brace-bodied functions (lizard #493), so `fun sign(x: Int) = if (x > 0) 1 else 0` had no row and its decisions landed nowhere; it read an extension function's receiver as its name, and named every property getter `get`. This one ends an expression body where the expression ends, names an extension function `Int.sign` and a getter after its property. A test pins the stock reader's answer, so the module retires the day upstream fixes it. |
+| `lizardruby.py` | lizard's Ruby reader lists no endless method, `def sign(x) = x > 0 ? 1 : 0`, outside a class and runs its span to the class's `end` inside one; it counts no `unless` and no `case ... in` arm, counts `ensure`, and ends a method at its first `case` or `until` block. This one ends an endless method where its expression ends and corrects the rest. A test pins the stock reader's answers, so each correction retires the day upstream fixes it. |
 
 Import a new reader inside the `deferred_pygments()` block at the top of `analyze.py`
 and register it at module scope beside the existing readers. That module scope is what a `ProcessPoolExecutor` child imports; register
