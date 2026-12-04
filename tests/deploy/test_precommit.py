@@ -7,6 +7,7 @@ sandbox pip.conf, from the wheelhouse and the candidate's dist.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from kit import docsnip, gitmirror, gitsurf, repos, wheels
@@ -103,6 +104,21 @@ def autoupdate(box, repo: Path) -> str:
     return (repo / ".pre-commit-config.yaml").read_text(encoding="utf-8")
 
 
+def refused_then_accepted_at(box, repo: Path, base: Path) -> None:
+    """A breach refused with the README at `base` (the pre-upgrade hook's own
+    release), then its split accepted."""
+    path = gitsurf.breach(repo)
+    step = gitsurf.commit(box, repo)
+    _, output = docsnip.outputs(docsnip.fence(gitsurf.README, gitsurf.REFUSAL, base=base))[0]
+    lines = output.splitlines()
+    said = step.stdout + step.stderr
+    assert step.exit == 1, f"git exit {step.exit}, the README says 1\n{said}"
+    assert lines[0] in said and lines[-1] in said, f"not the {base.name} README's refusal:\n{said}"
+    assert re.search(rf"ccn\s+\d+\s+{re.escape(path)}:\d+\s+{re.escape(gitsurf.BREACH_NAME)}", said), said
+    gitsurf.decompose(repo)
+    gitsurf.assert_accepted(gitsurf.commit(box, repo))
+
+
 @cell("lin-up-precommit-0.7.6", channel="pre-commit", harness="pre-commit 4.6.2",
       scenario="upgrade: autoupdate v0.7.6 to candidate tag in mirror", use_cases="commit gate", os="linux",
       image="cells", cadence="nightly")
@@ -115,7 +131,7 @@ def test_precommit_autoupdate_moves_the_hook_from_0_7_6_to_the_candidate(box, te
     old = readme_at(box, OLD)
     assert gitsurf.precommit_config(box, repo, base=old) == f"v{OLD}"
     gitsurf.precommit_install(box, repo, base=old)
-    gitsurf.refused_then_accepted(box, repo)
+    refused_then_accepted_at(box, repo, old)
     assert gitsurf.hook_env_version(box) == f"crapkit {OLD}"
 
     upgrade_cli(box, repo)
