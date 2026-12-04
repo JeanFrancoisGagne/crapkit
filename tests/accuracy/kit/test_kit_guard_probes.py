@@ -15,6 +15,15 @@ def test_probe_skips():
     pytest.skip("a probe that skips")
 
 
+def test_probe_skips_missing_producer():
+    guards.skip_missing_producer(
+        "clang++ is not on PATH; llvm-cov-19.1.7 records with 'clang version 19.1.7'")
+
+
+def test_probe_skips_with_bare_producer_prefix():
+    pytest.skip(guards.PRODUCER_SKIP_PREFIX)
+
+
 @pytest.mark.xfail(strict=True)
 def test_probe_xfails_without_a_ruling():
     raise AssertionError("a probe that fails")

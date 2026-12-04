@@ -65,12 +65,20 @@ def pytest_runtest_protocol(item, nextitem):
         tiers.leave()
 
 
+def _skip_reason(report) -> str:
+    """The skip message from a skipped TestReport, or empty."""
+    longrepr = getattr(report, "longrepr", None)
+    if isinstance(longrepr, tuple) and len(longrepr) == 3:
+        return str(longrepr[2])
+    return longrepr if isinstance(longrepr, str) else ""
+
+
 def _report_problem(item, report) -> str | None:
     if not _ours(item):
         return None
     if hasattr(report, "wasxfail"):
         return guards.xfail_problem(item.iter_markers("xfail"))
-    return guards.skip_problem(report.skipped, wasxfail=False)
+    return guards.skip_problem(report.skipped, wasxfail=False, reason=_skip_reason(report))
 
 
 @pytest.hookimpl(hookwrapper=True)

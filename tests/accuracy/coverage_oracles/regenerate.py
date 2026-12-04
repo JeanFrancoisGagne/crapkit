@@ -14,8 +14,9 @@ artifact with the committed one, never as raw bytes: once as per-function counts
 (counts_table), once as crapkit's parsed FnCoverage (or its refusal of a
 report without start_line), and once in canonical form.
 
-Exit 0 when every producer matched, 1 when one differs, 3 when a producer could
-not run here (node_modules not installed, no `uv`, no network for a venv).
+Exit 0 when every producer matched, 1 when one differs, 3 on an infra miss
+(node_modules not installed, no `uv`, no network for a venv), 4 when a native
+producer's pinned toolchain is absent or at another version on this machine.
 
 The committed recordings were made in the accuracy image (Linux, node 22.23.3,
 CPython 3.12.14): node producers read CRAPKIT_ACCURACY_NODE_ROOT, or
@@ -52,8 +53,16 @@ FIXED_TIME = "1970-01-01T00:00:00"
 ROOT_MARK = "<root>"
 
 
+INFRA_MISSING = 3
+TOOLCHAIN_MISSING = 4
+
+
 class ProducerMissing(RuntimeError):
-    """A producer cannot run on this machine."""
+    """A producer cannot run on this machine (an infra miss: uv, node_modules, network)."""
+
+
+class ToolchainMissing(ProducerMissing):
+    """A native producer's pinned toolchain is absent or at another version on this machine."""
 
 
 @dataclass(frozen=True)
@@ -279,14 +288,25 @@ def _argv(step: tuple, values: dict) -> list[str]:
 
 def _native(producer: Producer) -> str:
     """A native producer runs only at its pinned versions: another clang or rustc
-    maps other lines, so its artifact would not be this recording's rerun."""
+    maps other lines, so its artifact would not be this recording's rerun.
+
+    Resolves each command through shutil.which before subprocess.run so Windows
+    batch wrappers like mvn.cmd run directly instead of raising WinError 2; any
+    OSError from launching the resolved path reports the toolchain missing too."""
     for argv, pinned in producer.versions:
-        if shutil.which(argv[0]) is None:
-            raise ProducerMissing(f"{argv[0]} is not on PATH; {producer.name} records with it")
-        done = subprocess.run(list(argv), capture_output=True, text=True)
+        found = shutil.which(argv[0])
+        if found is None:
+            raise ToolchainMissing(f"{argv[0]} is not on PATH; {producer.name} records with "
+                                   f"{pinned.strip()!r}")
+        try:
+            done = subprocess.run([found, *argv[1:]], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+        except OSError as error:
+            raise ToolchainMissing(f"{argv[0]} could not run ({error}); {producer.name} records "
+                                   f"with {pinned.strip()!r}") from error
         if pinned not in done.stdout + done.stderr:
-            raise ProducerMissing(f"{' '.join(argv)} does not print {pinned!r}; "
-                                  f"{producer.name} records with it")
+            raise ToolchainMissing(f"{' '.join(argv)} does not print {pinned!r}; "
+                                   f"{producer.name} records with it")
     return ""
 
 
@@ -307,6 +327,8 @@ def _redirect(argv: list[str]) -> tuple[list[str], Path | None]:
 
 def _step(producer: Producer, scenario: str, argv: list[str], root: Path, env: dict) -> None:
     argv, stdout = _redirect(argv)
+    if producer.kind == "native" and not Path(argv[0]).is_absolute():
+        argv = [shutil.which(argv[0]) or argv[0], *argv[1:]]
     done = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
     if done.returncode != 0:
@@ -499,9 +521,12 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.append(str(HERE))
     try:
         problems = _each(args.producer or sorted(PRODUCERS), ACTIONS[args.action])
+    except ToolchainMissing as missing:
+        print(f"regenerate: {missing}", file=sys.stderr)
+        return TOOLCHAIN_MISSING
     except ProducerMissing as missing:
         print(f"regenerate: {missing}", file=sys.stderr)
-        return 3
+        return INFRA_MISSING
     print("\n".join(problems) or f"regenerate: {args.action} ok", file=sys.stderr)
     return int(bool(problems))
 

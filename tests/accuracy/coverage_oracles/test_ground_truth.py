@@ -40,7 +40,7 @@ import pytest
 
 import hang_guard
 from accuracy.coverage_oracles import counts_table, ground_table, mini_repo, probe_repo
-from accuracy.kit import rulings, runlog, tiers
+from accuracy.kit import guards, rulings, runlog, tiers
 
 LIVE = "coveragepy-live"
 RECORDED = sorted(name for name in {**ground_table.FAMILIES, **ground_table.LCOV_FAMILIES,
@@ -408,6 +408,7 @@ def test_one_c8_run_reads_the_same_through_istanbul_and_lcov(tmp_path, scenario)
 
 REGENERATE = probe_repo.HERE / "regenerate.py"
 MISSING = 3
+TOOLCHAIN_MISSING = 4
 
 
 @pytest.mark.nightly
@@ -416,13 +417,95 @@ MISSING = 3
                                              "pytest-cov-7.1.0-contexts"]))
 def test_the_producer_rerun_matches_its_recording(producer):
     """regenerate.py check: exit 0 when the fresh run equals the recording, 1
-    when it differs, 3 when the producer cannot run here (an infra miss)."""
+    when it differs, 3 on an infra miss (uv, node_modules, network), 4 when a
+    native producer's pinned toolchain is absent or at another version (D-249)."""
     tiers.require_process(producer)
     done = hang_guard.run([sys.executable, str(REGENERATE), "check", "--producer", producer],
                           text=True, encoding="utf-8", errors="replace")
+    if done.returncode == TOOLCHAIN_MISSING:
+        guards.skip_missing_producer(done.stderr.strip().removeprefix("regenerate: "))
     if done.returncode == MISSING:
         runlog.note("infra", message=done.stderr.strip())
     assert done.returncode == 0, done.stderr
+
+
+def test_a_missing_native_toolchain_exits_distinctly_and_names_its_tool_and_version(
+        monkeypatch, capsys):
+    """Absent, wrong-version, and unlaunchable (Windows mvn.cmd/OSError) native
+    producers each exit TOOLCHAIN_MISSING naming the tool and pinned version."""
+    import subprocess
+    from accuracy.coverage_oracles import regenerate
+
+    monkeypatch.setattr(regenerate.shutil, "which", lambda name: None)
+    assert regenerate.main(["check", "--producer", "go-1.26.8-set"]) == regenerate.TOOLCHAIN_MISSING
+    err = capsys.readouterr().err
+    assert "go is not on PATH" in err and "go1.26.8" in err and "go-1.26.8-set" in err
+
+    seen = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="Apache Maven 3.9.11\n", stderr="")
+
+    monkeypatch.setattr(regenerate.shutil, "which", lambda name: f"C:/tools/{name}.cmd")
+    monkeypatch.setattr(regenerate.subprocess, "run", fake_run)
+    assert regenerate.main(
+        ["check", "--producer", "jacoco-0.8.12-maven-3.9.9"]) == regenerate.TOOLCHAIN_MISSING
+    err = capsys.readouterr().err
+    assert seen == [["C:/tools/mvn.cmd", "--version"]]
+    assert "mvn --version" in err and "Apache Maven 3.9.9" in err
+
+    def boom(argv, **kwargs):
+        raise FileNotFoundError(2, "The system cannot find the file specified", argv[0])
+
+    monkeypatch.setattr(regenerate.subprocess, "run", boom)
+    assert regenerate.main(
+        ["check", "--producer", "jacoco-0.8.12-maven-3.9.9"]) == regenerate.TOOLCHAIN_MISSING
+    err = capsys.readouterr().err
+    assert "mvn could not run" in err and "Apache Maven 3.9.9" in err
+
+
+def test_an_infra_miss_still_exits_3_not_4(monkeypatch, capsys):
+    """Missing node_modules or uv stays an infra miss (exit 3), never a toolchain skip."""
+    from accuracy.coverage_oracles import regenerate
+
+    def no_node():
+        raise regenerate.ProducerMissing("no nightly node_modules")
+
+    monkeypatch.setattr(regenerate, "node_modules", no_node)
+    assert regenerate.main(["check", "--producer", "c8-12.0.0"]) == regenerate.INFRA_MISSING
+    assert "no nightly node_modules" in capsys.readouterr().err
+
+
+def test_the_rerun_skips_an_absent_toolchain_and_still_fails_infra_or_drift(monkeypatch):
+    """D-249: exit 4 skips naming tool and version; exit 3 notes infra and fails;
+    exit 1 fails; exit 0 passes."""
+    import subprocess
+    monkeypatch.setattr(tiers, "require_process", lambda name: None)
+    noted = []
+    monkeypatch.setattr(runlog, "note", lambda kind, **kw: noted.append((kind, kw)))
+
+    def stub(code: int, stderr: str):
+        monkeypatch.setattr(hang_guard, "run",
+                            lambda argv, **kw: subprocess.CompletedProcess(argv, code, "", stderr))
+
+    stub(TOOLCHAIN_MISSING,
+         "regenerate: clang++ is not on PATH; llvm-cov-19.1.7 records with 'clang version 19.1.7'\n")
+    with pytest.raises(guards.SKIP_EXCEPTION, match=r"producer toolchain missing: clang\+\+.*19\.1\.7"):
+        test_the_producer_rerun_matches_its_recording("llvm-cov-19.1.7")
+    assert noted == []
+
+    stub(MISSING, "regenerate: no nightly node_modules\n")
+    with pytest.raises(AssertionError, match="no nightly node_modules"):
+        test_the_producer_rerun_matches_its_recording("c8-12.0.0")
+    assert noted == [("infra", {"message": "regenerate: no nightly node_modules"})]
+
+    stub(1, "c8-12.0.0: call.json: per-function counts differ\n")
+    with pytest.raises(AssertionError, match="per-function counts differ"):
+        test_the_producer_rerun_matches_its_recording("c8-12.0.0")
+
+    stub(0, "regenerate: check ok\n")
+    test_the_producer_rerun_matches_its_recording("c8-12.0.0")
 
 
 def test_a_half_built_producer_venv_is_built_again(tmp_path, monkeypatch):
@@ -527,6 +610,12 @@ lane = Lane(name="lcov", command="x", artifact=path.name, parser="lcov", scopes=
 evidence = coverage_lcov.read(lane, path.parent, path)[1]
 print(json.dumps({key: [list(e.hit_lines), list(e.missed_lines), [list(b) for b in e.branches]]
                   for key, e in evidence.items()}))
+"""
+# The reader's second entry, on a second line: brief and verify list the lines
+# missing() returns as the file's uncovered lines.
+_MISSING_READ = """
+uncovered = coverage_lcov.missing(lane, path.parent, path)
+print(json.dumps({key: sorted(lines) for key, lines in uncovered.items()}))
 """
 
 
@@ -660,8 +749,8 @@ def test_one_run_reads_the_same_through_lcov_and_cobertura(name, scenario):
 #
 # counts_table reads each recorded report with ElementTree and no crapkit: every
 # sourcefile's line counters and its own LINE and BRANCH counters. crapkit's
-# per-file evidence must say the same about every sourcefile, and Gradle's and
-# Maven's runs of one test must read the same.
+# per-file evidence and the lines its missing() names must say the same about
+# every sourcefile, and Gradle's and Maven's runs of one test must read the same.
 
 JACOCO_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "coverage" / "jacoco"
 JAVA_REPO = JACOCO_FIXTURES / "java-repo"
@@ -679,15 +768,20 @@ JACOCO_PAIRS = [("fixture-gradle", "fixture-maven"),
                 *((f"{gradle}-{scenario}", f"{maven}-{scenario}")
                   for gradle, maven in [sorted(ground_table.JACOCO_FAMILIES)]
                   for scenario in probe_repo.SCENARIOS)]
-_JACOCO_READ = _LCOV_READ.replace("coverage_lcov", "coverage_jacoco").replace(
+_JACOCO_READ = (_LCOV_READ + _MISSING_READ).replace("coverage_lcov", "coverage_jacoco").replace(
     'parser="lcov"', 'parser="jacoco"')
 
 
-def _jacoco_evidence(path: Path) -> dict:
-    child = hang_guard.run([sys.executable, "-c", _JACOCO_READ, str(path)], text=True,
-                           encoding="utf-8")
+def _two_readings(child) -> tuple[dict, dict]:
+    """(read()'s evidence, missing()'s lines) from a child that printed both."""
     assert child.returncode == 0, child.stderr
-    return json.loads(child.stdout)
+    evidence, uncovered = map(json.loads, child.stdout.splitlines())
+    return evidence, uncovered
+
+
+def _jacoco_readings(path: Path) -> tuple[dict, dict]:
+    return _two_readings(hang_guard.run([sys.executable, "-c", _JACOCO_READ, str(path)],
+                                        text=True, encoding="utf-8"))
 
 
 @pytest.mark.parametrize("name", JACOCO_RECORDINGS)
@@ -695,14 +789,15 @@ def test_crapkit_reads_each_jacoco_recording_as_its_own_counts(name):
     report = JACOCO_RECORDINGS[name][0]
     sourcefiles = counts_table.jacoco_sourcefiles(report.read_bytes())
 
-    evidence = _jacoco_evidence(report)
+    evidence, uncovered = _jacoco_readings(report)
 
-    assert sorted(evidence) == sorted(source.key for source in sourcefiles)
+    assert sorted(evidence) == sorted(uncovered) == sorted(source.key for source in sourcefiles)
     for source in sourcefiles:
         hit, missed, branches = evidence[source.key]
         counted = {nr: ci for nr, (mi, ci, _, _) in source.lines.items() if mi + ci}
+        unrun = sorted(nr for nr, ci in counted.items() if not ci)
         assert hit == sorted(nr for nr, ci in counted.items() if ci)
-        assert missed == sorted(nr for nr, ci in counted.items() if not ci)
+        assert missed == uncovered[source.key] == unrun
         assert {line: (total, taken) for line, total, taken in branches} == {
             nr: (mb + cb, cb) for nr, (_, _, mb, cb) in source.lines.items() if mb + cb}
         # JaCoCo's own sourcefile counters, which crapkit never reads.
@@ -714,9 +809,9 @@ def test_crapkit_reads_each_jacoco_recording_as_its_own_counts(name):
 @pytest.mark.parametrize("gradle, maven", JACOCO_PAIRS)
 def test_gradle_and_maven_runs_of_one_test_read_the_same(gradle, maven):
     """Accuracy check 3's second half: one test run through Gradle and through
-    Maven gives crapkit the same evidence."""
-    assert (_jacoco_evidence(JACOCO_RECORDINGS[gradle][0])
-            == _jacoco_evidence(JACOCO_RECORDINGS[maven][0]))
+    Maven gives crapkit the same evidence and the same uncovered lines."""
+    assert (_jacoco_readings(JACOCO_RECORDINGS[gradle][0])
+            == _jacoco_readings(JACOCO_RECORDINGS[maven][0]))
 
 
 @pytest.mark.parametrize("producer", sorted(ground_table.JACOCO_FAMILIES))
@@ -864,22 +959,20 @@ def test_jacocos_csv_per_class_equals_crapkits_sums_per_class(name):
 
 GO_MODES = sorted(ground_table.COVERPROFILE_FAMILIES)
 GOCOVER_COBERTURA = probe_repo.RECORDED / "gocover-cobertura-1.5.0"
-_GOCOVER_READ = _LCOV_READ.replace("coverage_lcov", "coverage_gocover").replace(
+_GOCOVER_READ = (_LCOV_READ + _MISSING_READ).replace("coverage_lcov", "coverage_gocover").replace(
     'parser="lcov", scopes=("src",)', 'parser="coverprofile", scopes=("go",), cwd="go"')
 
 
-def _gocover_evidence(path: Path, repo: Path) -> dict:
-    """crapkit's evidence for a profile of the Go probe, read in `repo` beside
-    a copy of the probe's go.mod and source."""
+def _gocover_readings(path: Path, repo: Path) -> tuple[dict, dict]:
+    """crapkit's evidence and uncovered lines for a profile of the Go probe,
+    read in `repo` beside a copy of the probe's go.mod and source."""
     for name in ("go.mod", "shapes.go"):
         (repo / "go").mkdir(exist_ok=True)
         (repo / "go" / name).write_bytes((probe_repo.PROBES / "go" / name).read_bytes())
     (repo / path.name).write_bytes(path.read_bytes())
-    child = hang_guard.run([sys.executable, "-c", _GOCOVER_READ.replace(
+    return _two_readings(hang_guard.run([sys.executable, "-c", _GOCOVER_READ.replace(
         "path.parent, path", "Path(sys.argv[2]), path"), str(repo / path.name), str(repo)],
-        text=True, encoding="utf-8")
-    assert child.returncode == 0, child.stderr
-    return json.loads(child.stdout)
+        text=True, encoding="utf-8"))
 
 
 @pytest.mark.parametrize("scenario", probe_repo.SCENARIOS)
@@ -895,18 +988,20 @@ def test_crapkit_reads_each_coverprofile_recording_as_its_own_counts(tmp_path, n
     lines = counts_table.coverprofile_lines(_recorded(name, scenario))
     (key, stated), = lines.items()
 
-    evidence = _gocover_evidence(probe_repo.artifact(name, scenario), tmp_path)
+    evidence, uncovered = _gocover_readings(probe_repo.artifact(name, scenario), tmp_path)
 
     hit, missed, branches = evidence["go/shapes.go"]
-    assert key == f"{probe_repo.GO_MODULE}/shapes.go" and list(evidence) == ["go/shapes.go"]
-    assert (hit, missed, branches) == (sorted(n for n, ran in stated.items() if ran),
-                                       sorted(n for n, ran in stated.items() if not ran), [])
+    unrun = sorted(n for n, ran in stated.items() if not ran)
+    assert key == f"{probe_repo.GO_MODULE}/shapes.go"
+    assert list(evidence) == list(uncovered) == ["go/shapes.go"]
+    assert (hit, missed, branches) == (sorted(n for n, ran in stated.items() if ran), unrun, [])
+    assert uncovered["go/shapes.go"] == unrun
 
 
 @pytest.mark.parametrize("scenario", probe_repo.SCENARIOS)
 def test_one_go_run_reads_the_same_through_coverprofile_and_its_cobertura_conversion(
         tmp_path, scenario):
-    profile = _gocover_evidence(probe_repo.artifact("go-1.26.8-set", scenario), tmp_path)
+    profile, _ = _gocover_readings(probe_repo.artifact("go-1.26.8-set", scenario), tmp_path)
 
     cobertura = _cobertura_evidence(GOCOVER_COBERTURA / f"{scenario}.xml")
 
