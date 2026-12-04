@@ -174,14 +174,16 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
 # The unread-def net's record of the defs lizard ends and of those it never
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
-# 3, and the sync met at 4,243.
+# 3, and the sync met at 4,243. score reading a report under the directory
+# that holds its keys (m1-readers-11: _placed, _prefixes) added 2, for 4,245
+# on 090/integration.
 # 090/m5-comment-fixture's syncs met at 3,956, 3,988, 4,036, 4,088 and 4,092,
 # 19 defs over 090/integration's 4,073. The Crossing row, the one baseline
 # pass and the SARIF rules it derives (m5-comment-fixture-03) added 17, for
 # 4,109, and its sync with 090/integration at 4,243 met at 4,279.
 # The changed functions of each verify (m5-comment-fixture-04) added 4, for
-# 4,283.
-SRC_DEFS = 4283
+# 4,283, and its sync with 090/integration at 4,245 met at 4,285.
+SRC_DEFS = 4285
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
