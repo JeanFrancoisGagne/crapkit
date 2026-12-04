@@ -100,8 +100,9 @@ def lane_for(scope: str | None, lanes):
     return next((lane for lane in lanes if scope in lane.scopes), None)
 
 
-def lane_record(lane) -> dict | None:
-    """The lane verbatim: what ran, where, and how long it is allowed to take.
+def lane_record(lane, verdicts: dict | None = None) -> dict | None:
+    """The lane verbatim: what ran, where, and how long it is allowed to take,
+    beside its line verdict from VERDICTS, the visible lanes' verdicts by name.
 
     A session that reruns the lane by hand needs the cwd and the env as declared;
     reconstructing them from the command string is how the reruns drift.
@@ -110,7 +111,7 @@ def lane_record(lane) -> dict | None:
         return None
     return {"name": lane.name, "command": lane.command, "artifact": lane.artifact,
             "parser": lane.parser, "cwd": lane.cwd, "env": dict(lane.env),
-            "timeout_seconds": lane.timeout_seconds}
+            "timeout_seconds": lane.timeout_seconds, **(verdicts or {}).get(lane.name, {})}
 
 
 def _native_argument(argument: str) -> str:

@@ -235,7 +235,8 @@ _VERDICTS = (LineVerdict(None, None, "fatal: bad object", "git_error", "c" * 40)
 
 
 def _lane_verdicts(out: dict, repo: Path, capsys, monkeypatch) -> None:
-    """coverage --json and verify --json under each line verdict in _VERDICTS."""
+    """coverage --json, verify --json and the ranked payloads under each line
+    verdict in _VERDICTS."""
     from crapkit.lane_freshness import Freshness
 
     for verdict in _VERDICTS:
@@ -243,6 +244,7 @@ def _lane_verdicts(out: dict, repo: Path, capsys, monkeypatch) -> None:
             patched.setattr(Freshness, "line_verdict", lambda self, lane, verdict=verdict: verdict)
             _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
             _print(out, repo, capsys, "verify --json", "verify", "--reuse-artifacts", "--json")
+            _print_all(out, repo, capsys, _RANKED.items())
 
 
 def _gate_and_errors(out: dict, repo: Path, capsys) -> None:
@@ -473,6 +475,50 @@ def test_the_state_enum_is_every_state_the_verdict_renders():
         {"fresh": None, "changed": None, "git_error": "fatal: bad object", "state": "git_error"}]
 
 
+_LANE_KEYS = {"fresh", "changed", "git_error", "state"}
+
+
+def test_the_ranked_payloads_declare_the_verdict_coverage_declares():
+    """worklist, next-item and brief carry the four keys with coverage's types,
+    enum and descriptions; brief beside its 0.8.0 lane record."""
+    verdict = PAYLOADS["coverage --json"]["lanes"]["additionalProperties"]["properties"]
+    ranked = [PAYLOADS[name]["lanes"]["additionalProperties"]["properties"]
+              for name in ("worklist --json", "worklist --batches --json", "next-item")]
+    brief = PAYLOADS["brief --json"]["lane"]["properties"]
+    packet = PAYLOADS["brief --batch"]["packets"]["items"]["properties"]["lane"]["properties"]
+
+    assert ranked == [{key: verdict[key] for key in _LANE_KEYS}] * 3
+    assert {key: brief[key] for key in _LANE_KEYS} == ranked[0] and packet == brief
+    assert set(brief) - _LANE_KEYS == {"name", "command", "artifact", "parser", "cwd", "env",
+                                       "timeout_seconds"}
+
+
+@NOT_UTF8_NAMES
+def test_the_ranked_payloads_print_each_visible_lane_s_verdict(payloads):
+    """`lanes` keyed by every visible lane name on worklist and next-item, and
+    the four keys on brief's lane and each batch packet's."""
+    lanes = {name for payload in payloads["coverage --json"] for name in payload.get("lanes", {})}
+    ranked = [p for name in ("worklist --json", "worklist --batches --json", "next-item")
+              for p in payloads[name]]
+    briefs = [p["lane"] for p in payloads["brief --json"] if "lane" in p] + [
+        packet["lane"] for p in payloads["brief --batch"] for packet in p["packets"]]
+
+    assert ranked and all(set(p["lanes"]) == lanes for p in ranked)
+    assert all(set(lane) == _LANE_KEYS for p in ranked for lane in p["lanes"].values())
+    assert briefs and all(lane is None or _LANE_KEYS <= set(lane) for lane in briefs)
+
+
+def test_the_runs_field_says_visible_only_leaves_held_out_runs_out():
+    """One description serves `runs --json`, every run, and list_runs, which
+    sends --visible-only."""
+    (tool,) = [t for t in mcp_server.TOOLS if t["name"] == "list_runs"]
+    description = PAYLOADS["runs --json"]["runs"]["description"]
+
+    assert "--visible-only" in tool["argv"]
+    assert "every run in the store" in description
+    assert "--visible-only, which list_runs sends, leaves held-out runs out" in description
+
+
 def test_a_bool_is_no_number_and_an_integer_is_one():
     assert not json_type_ok(True, ("integer",)) and not json_type_ok(False, ("number",))
     assert json_type_ok(3, ("number",)) and not json_type_ok(3.0, ("integer",))
@@ -648,7 +694,11 @@ def _entry_keys(payload: dict, key: str) -> list[list[str]]:
 
 
 def _schema_at(schema: dict, key: str) -> dict:
+    """The fragment at KEY: `[]` steps into items, `*` into a map's values."""
     for part in key.split("."):
+        if part == "*":
+            schema = schema["additionalProperties"]
+            continue
         schema = schema["properties"][part.removesuffix("[]")]
         if part.endswith("[]"):
             schema = schema["items"]

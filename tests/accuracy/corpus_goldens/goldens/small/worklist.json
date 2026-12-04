@@ -1060,6 +1060,20 @@
  "dormant_count": 0,
  "dormant_top": [],
  "floor": 5,
+ "lanes": {
+  "js": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  },
+  "py": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  }
+ },
  "run_id": 2,
  "schema": 1,
  "scored_changes": 0,

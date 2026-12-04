@@ -83,14 +83,18 @@
   "handle": "curve",
   "lane": {
    "artifact": ".crapkit/cov/py.json",
+   "changed": [],
    "command": "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/py.json .crapkit/cov/py.json recorded/py-junit.xml .crapkit/cov/py-junit.xml",
    "cwd": "",
    "env": {
     "COVERAGE_PROCESS_CONFIG": "",
     "COV_CORE_DATAFILE": ""
    },
+   "fresh": true,
+   "git_error": null,
    "name": "py",
    "parser": "coveragepy",
+   "state": "fresh",
    "timeout_seconds": "<timeout_seconds>"
   },
   "notes": {
@@ -257,14 +261,18 @@
   "handle": "curve",
   "lane": {
    "artifact": ".crapkit/cov/py.json",
+   "changed": [],
    "command": "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/py.json .crapkit/cov/py.json recorded/py-junit.xml .crapkit/cov/py-junit.xml",
    "cwd": "",
    "env": {
     "COVERAGE_PROCESS_CONFIG": "",
     "COV_CORE_DATAFILE": ""
    },
+   "fresh": true,
+   "git_error": null,
    "name": "py",
    "parser": "coveragepy",
+   "state": "fresh",
    "timeout_seconds": "<timeout_seconds>"
   },
   "notes": {

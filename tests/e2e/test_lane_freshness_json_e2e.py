@@ -259,3 +259,186 @@ def test_the_stamp_s_blob_ids_are_git_s(tmp_path):
 
     assert sorted(stale_tree.stamp(root)[ARTIFACT]["blobs"]) == sorted(tracked)
     assert _hash_object_moved(root) == []
+
+
+# --- the ranked payloads: worklist --json, next-item and brief --json (lanes-visible-09) ---
+#
+# worklist --json and next-item carry a top-level `lanes` map, by visible lane
+# name, and brief --json's `lane` object carries the same four keys for the
+# lane that measures the function's scope. QUEUED's dispatch is an if chain of
+# ccn 8 over target 6, on the lines stale_tree's artifact names, so it is the
+# queue's item and line 9 is its dark line.
+
+QUEUED = stale_tree.APP_TS.replace(stale_tree.APP_TS.split("\n\n")[0], "\n".join((
+    "export function dispatch(kind: string): number {",
+    '  if (kind === "z") { return 9; }',
+    *(f'  if (kind === "{k}") {{ return {n}; }}' for n, k in enumerate("abcdef", 1)),
+    "  return 0;",
+    "  // the end",
+    "}")))
+
+
+def _queued(tmp_path: Path, name: str = "", **build) -> Path:
+    """_measured over QUEUED."""
+    return _measured(tmp_path, name, app=QUEUED, **build)
+
+
+def _ranked(root: Path) -> dict[str, dict]:
+    """worklist --json, next-item and brief --json on dispatch, each its payload."""
+    return {"worklist": _payload(root, "worklist")[0],
+            "next-item": json.loads(run_cli(root, "next-item").stdout),
+            "brief": _payload(root, "brief", REL, "dispatch")[0]}
+
+
+def _lane_verdicts(ranked: dict[str, dict]) -> list[dict]:
+    """unit's four keys in each ranked payload: worklist's and next-item's
+    `lanes.unit`, then brief's `lane`."""
+    return [{key: ranked[name]["lanes"]["unit"][key] for key in KEYS}
+            for name in ("worklist", "next-item")] + [
+        {key: ranked["brief"]["lane"][key] for key in KEYS}]
+
+
+def _run_freshness(root: Path) -> dict:
+    """`stale` and `scored_changes` as RunFreshness answers them for this tree."""
+    from crapkit.cli.queue import _scored_store, run_freshness
+    from crapkit.gitio import head_commit
+
+    store, latest = _scored_store(root)
+    return run_freshness(root, store, latest, head_commit(root)).fields()
+
+
+def test_a_fresh_lane_reads_fresh_in_every_ranked_payload(tmp_path):
+    ranked = _ranked(_queued(tmp_path))
+
+    assert _lane_verdicts(ranked) == [FRESH] * 3
+    assert ranked["brief"]["lane"]["name"] == "unit"
+    assert ranked["next-item"]["item"]["uncovered_lines"] == [9]
+
+
+def test_an_edit_reads_changed_beside_the_run_s_own_freshness(tmp_path):
+    """`stale` and `scored_changes` stay what RunFreshness answers for the same
+    tree; the lane verdict sits beside them and moves neither."""
+    root = _queued(tmp_path, "content-change")
+    truth = _hash_object_moved(root)
+    run = _run_freshness(root)
+
+    ranked = _ranked(root)
+
+    assert truth == [REL] and run["scored_changes"] == 1
+    assert _lane_verdicts(ranked) == [{"fresh": False, "changed": truth, "git_error": None,
+                                       "state": "changed"}] * 3
+    assert [{key: payload[key] for key in run} for payload in ranked.values()] == [run] * 3
+
+
+def test_a_legacy_stamp_names_git_s_diff_in_every_ranked_payload(tmp_path):
+    root = _queued(tmp_path)
+    commit = _legacy(root)
+    (root / REL).write_text(stale_tree.APP_TS + "// edited\n", encoding="utf-8")
+    stale_tree.git(root, "commit", "-qam", "edit")
+    truth = sorted(stale_tree.git(root, "diff", "--name-only", commit, "--", "src").split())
+
+    assert _lane_verdicts(_ranked(root)) == [{"fresh": False, "changed": truth, "git_error": None,
+                                              "state": "legacy_changed"}] * 3
+
+
+def test_the_ranked_payloads_name_the_files_the_reuse_warning_names(tmp_path):
+    root = _queued(tmp_path, "content-change")
+    verdicts = _lane_verdicts(_ranked(root))
+
+    (line,) = _warned(_payload(root, "coverage", "--reuse-artifacts")[1])
+
+    assert f"{len(verdicts[0]['changed'])} file(s) in its scopes changed" in line
+    assert all(path in line for verdict in verdicts for path in verdict["changed"])
+
+
+def test_git_failing_reads_null_in_every_ranked_payload(tmp_path, monkeypatch, capsys):
+    from crapkit import lane_freshness
+    from crapkit.cli import main
+    from crapkit.errors import GitError
+
+    root = _queued(tmp_path, "content-change")
+
+    def failing(*_args, **_kwargs):
+        raise GitError("fatal: index file corrupt")
+
+    monkeypatch.setattr(lane_freshness, "moved", failing)
+    printed = []
+    for argv in (("worklist", "--json"), ("next-item",), ("brief", REL, "dispatch", "--json")):
+        main([*argv, "--repo", str(root)])
+        printed.append(json.loads(capsys.readouterr().out))
+    ranked = dict(zip(("worklist", "next-item", "brief"), printed))
+
+    assert _lane_verdicts(ranked) == [{"fresh": None, "changed": None,
+                                       "git_error": "fatal: index file corrupt",
+                                       "state": "git_error"}] * 3
+
+
+# `other` claims lib/ and only the held-out lane `hidden` measures it.
+OTHER = """
+[[scope]]
+name = "other"
+paths = ["lib"]
+languages = ["typescript"]
+"""
+
+
+def test_a_scope_no_visible_lane_measures_reads_no_lane_and_no_held_out_lane_is_listed(tmp_path):
+    root = stale_tree.build(tmp_path / "repo", extra={"lib/other.ts": stale_tree.APP_TS})
+    hidden = HIDDEN.replace("{python}", f'"{Path(sys.executable).as_posix()}"')
+    with (root / "crapkit.toml").open("a", encoding="utf-8") as config:
+        config.write(OTHER + hidden.replace("coverage-final.json", "hidden.json")
+                     .replace('scopes = ["src"]', 'scopes = ["other"]'))
+    stale_tree.git(root, "commit", "-qam", "a scope only a held-out lane measures")
+    assert run_cli(root, "coverage").returncode == 0
+
+    ranked = _ranked(root)
+    other, _ = _payload(root, "brief", "lib/other.ts", "dispatch")
+
+    assert set(ranked["worklist"]["lanes"]) == set(ranked["next-item"]["lanes"]) == {"unit"}
+    assert other["lane"] is None
+    assert "hidden" not in json.dumps([ranked, other])
+
+
+def _moved_note_paths(root: Path, paths: list[str]) -> list[str]:
+    """The scored files whose dark lines brief withholds as moved since the lane measured them."""
+    withheld = []
+    for path in paths:
+        brief, _ = _payload(root, "brief", path, "dispatch")
+        if "changed since" in (brief.get("uncovered_lines_note") or ""):
+            withheld.append(path)
+    return withheld
+
+
+@pytest.mark.parametrize("edited", ["src/app.ts", "src/util.ts"])
+def test_changed_names_exactly_the_files_whose_lines_the_note_withholds(edited, tmp_path):
+    """Two scored files under one lane; one edited. The lane's `changed` and
+    the files brief withholds lines for are the same set."""
+    root = _queued(tmp_path, extra={"src/util.ts": stale_tree.APP_TS})
+    (root / edited).write_text(stale_tree.APP_TS + "// edited\n", encoding="utf-8")
+
+    changed = _ranked(root)["next-item"]["lanes"]["unit"]["changed"]
+
+    assert changed == [edited]
+    assert _moved_note_paths(root, ["src/app.ts", "src/util.ts"]) == changed
+
+
+def test_one_freshness_serves_the_dark_lines_and_the_lane_fields(tmp_path, monkeypatch, capsys):
+    """next-item, brief and worklist each open one Freshness: a counting fake
+    sees one stamp read per command, though next-item and brief print the
+    dark-line note and the lane fields from it."""
+    from crapkit import lane_freshness
+    from crapkit.cli import main
+
+    root = _queued(tmp_path, "content-change")
+    reads: list[Path] = []
+    real = lane_freshness.read
+    monkeypatch.setattr(lane_freshness, "read", lambda where: (reads.append(where), real(where))[1])
+    counts = []
+    for argv in (("next-item",), ("brief", REL, "dispatch", "--json"), ("worklist", "--json")):
+        reads.clear()
+        main([*argv, "--repo", str(root)])
+        payload = json.loads(capsys.readouterr().out)
+        counts.append(len(reads))
+        assert "changed since" in json.dumps(payload) or argv[0] == "worklist"
+
+    assert counts == [1, 1, 1]

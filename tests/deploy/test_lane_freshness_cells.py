@@ -3,7 +3,9 @@
 A repo with one lane is measured, then src/app.py is edited and not
 committed. From the harness's shell, `crapkit coverage --reuse-artifacts
 --json` prints the lane with `fresh` false and src/app.py in `changed`, the
-verdict the stderr warning reads (lanes-visible-08).
+verdict the stderr warning reads (lanes-visible-08). Over MCP stdio,
+list_worklist and get_next_item carry the same verdict under `lanes`
+(lanes-visible-09).
 
 coverage is CLI behavior the harness carries through its shell, so the cells
 form one every-harness row with nightly = "core": a nightly run keeps the 3
@@ -24,6 +26,7 @@ import pytest
 
 from kit import profiles, state, wheels
 from kit.cells import cell
+from kit.mcp_client import McpClient
 
 PACKET = "lanes-visible-08"
 ROW = "lanes-visible-08"
@@ -152,3 +155,51 @@ def test_lane_freshness_json_fresh(box, templates, key):
                          "edited path"))
 def test_lane_freshness_json_upgrade(box, candidate, record_property, key):
     assert_the_edit_is_named(box, _upgraded(box, candidate, record_property, key))
+
+
+# --- lanes-visible-09: the agent's MCP reads carry the same verdict ----------------
+#
+# After the same edit, list_worklist and get_next_item over MCP stdio, the
+# client the harness speaks, report the lane fresh false with the edited path.
+
+RANKED = "lanes-visible-09"
+
+
+def _ranked_cells(prefix: str, scenario: str) -> list:
+    """One parameter per pinned harness, each a cell of the lanes-visible-09 row."""
+    return [pytest.param(key, id=key, marks=_marks(cell(
+        f"{prefix}-{key}", channel="pip venv", harness=key, scenario=scenario,
+        use_cases="worklist, next-item, MCP", os="linux", image=spec["image"],
+        cadence="nightly", row=RANKED, packet=RANKED)))
+        for key, spec in sorted(HARNESSES.items())]
+
+
+def assert_the_mcp_reads_name_the_edit(box, repo: Path) -> None:
+    """The edit, then list_worklist and get_next_item: each answer's `lanes`
+    holds unit, fresh false, with src/app.py in `changed`."""
+    (repo / "src" / "app.py").write_text(EDITED, encoding="utf-8")
+
+    with McpClient.in_box(box, ["crapkit", "mcp"], cwd=repo) as client:
+        client.initialize()
+        answers = [client.call(name, {}) for name in ("list_worklist", "get_next_item")]
+
+    for answer in answers:
+        lane = answer["structuredContent"]["lanes"]["unit"]
+        assert (lane["fresh"], lane["changed"], lane["git_error"]) == (
+            False, ["src/app.py"], None), box.transcript.text()
+        assert lane["state"] in ("changed", "legacy_changed"), answer
+
+
+@pytest.mark.parametrize("key", _ranked_cells(
+    "lin-lane-fresh-mcp", "fresh: README pip start; after an edit, list_worklist and "
+                          "get_next_item report the lane fresh false with the edited path"))
+def test_lane_freshness_mcp_fresh(box, templates, key):
+    assert_the_mcp_reads_name_the_edit(box, _fresh(box, templates, key))
+
+
+@pytest.mark.parametrize("key", _ranked_cells(
+    "lin-up-lane-fresh-mcp", "upgrade from N-1 by the guide's pip row over N-1's stamp: after an "
+                             "edit, list_worklist and get_next_item report the lane fresh false "
+                             "with the edited path"))
+def test_lane_freshness_mcp_upgrade(box, candidate, record_property, key):
+    assert_the_mcp_reads_name_the_edit(box, _upgraded(box, candidate, record_property, key))

@@ -76,6 +76,9 @@ Read `scored_changes` and `uncovered_lines_note` first. `scored_changes` counts 
 the run scored whose content changed since, your own uncommitted edits included. Anything
 but `0`, `null` included, means run `commands.refresh` before anything else. `stale: true`
 says only that HEAD moved past the run's commit, which an amend does with no byte moved.
+Before you trust a line number, read `lanes.<name>.fresh` on `next-item` and `worklist
+--json`, or `lane.fresh` on `brief --json`: `false` lists the moved files in `changed`, and
+their uncovered lines are withheld until `commands.refresh` runs.
 The loop is done when `crapkit next-item` says `empty: true` with `scored_changes: 0`,
 `skipped_claimed` absent and `reasons.no_lane_over_target` 0. `uncovered_lines: null`
 means no artifact named lines for this file, and `flag` says which case you are in:

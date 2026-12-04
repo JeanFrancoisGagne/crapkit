@@ -175,8 +175,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (lanes-visible-08) added 7 and --visible-only (lanes-visible-05) added 1,
 # and the sync met at 4,262. The sync with 090/integration at 4,243 met at
 # 4,266. The lane lint that stops only coverage, verify and doctor
-# (lanes-visible-10) added 10, and the merge met at 4,276.
-SRC_DEFS = 4276
+# (lanes-visible-10) added 10, and the merge met at 4,276. Each lane's line
+# verdict in worklist, next-item and brief (lanes-visible-09) added 6, and
+# the merge met at 4,282.
+SRC_DEFS = 4282
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
