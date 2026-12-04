@@ -154,7 +154,8 @@
                 "csharp",
                 "php",
                 "kotlin",
-                "ruby"
+                "ruby",
+                "lua"
               ]
             },
             "minItems": 1

@@ -51,6 +51,10 @@ Language-specific rules:
     `for`, `case` and a `do` block open a level, `begin` opens a block with
     none, and the same `if` after an expression on its line is a modifier,
     `return 0 unless a`, which pays and opens nothing. See `_ruby_keywords`.
+  * in Lua a block closes with `end`, and a `repeat` with `until`: `if`,
+    `while`, `for` and `repeat` pay, a loop's level opens at its `do`, a
+    standalone `do` block and a nested `function` hold a level and pay
+    nothing. See `_lua_keywords`.
   * in Zig `||` merges two error sets, a type, and boolean or is spelled `or`,
     so `||` costs nothing. See `_error_set_merge`.
 
@@ -155,8 +159,8 @@ _NEGATIONS = frozenset({"!", "not", "-not"})
 
 # A bracket after a name is a call or an index, unless the name is one of these
 # words, which a plain group follows.
-_GROUPING_WORDS = frozenset({"if", "elif", "while", "for", "foreach", "switch", "match", "case",
-                             "when", "return", "yield", "await", "and", "or",
+_GROUPING_WORDS = frozenset({"if", "elif", "elseif", "while", "for", "foreach", "switch", "match",
+                             "case", "when", "return", "yield", "await", "and", "or",
                              "else", "do", "until", "catch", "assert", "throw", "guard"})
 
 # The operators that bind tighter than a logical one. A group beside one of
@@ -164,11 +168,26 @@ _GROUPING_WORDS = frozenset({"if", "elif", "while", "for", "foreach", "switch", 
 # are a sequence of their own, as a call's arguments are (see _groups and
 # _after_group). PowerShell spells its own as `-eq`, `-like` and so on.
 _TIGHTER = frozenset({"==", "!=", "===", "!==", "<", ">", "<=", ">=", "+", "-", "*", "/", "%",
-                      "**", "//", "<<", ">>", ">>>", "&", "|", "^", "in", "is", "not",
+                      "**", "//", "<<", ">>", ">>>", "&", "|", "^", "~", "in", "is", "not",
                       "instanceof"})
 
 # After a group, these apply something to it: `(f || g)(x)`, `(a || b).c`.
 _APPLIED = frozenset({"(", "[", ".", "?.", "->"})
+
+# Member-access tokens before a function name; Lua overrides this with `.` and
+# `:` because `:` is method dispatch there rather than a ternary or label.
+_MEMBER_ACCESS = frozenset({".", "->", "::", "?."})
+
+# Comment token prefixes skipped before any rule reads them (Lua adds `--`).
+_COMMENTS = ("#", "//", "/*")
+
+# The tokens that end the current logical-operator run (a comma, or a `:` of a
+# ternary, dict or label; Lua overrides this because `:` calls a method and
+# single-line block/statement keywords separate logical expressions).
+_RUN_ENDS = frozenset({",", ":"})
+_LUA_RUN_ENDS = frozenset({",", "then", "do", "elseif", "else", "until", "end",
+                           "if", "while", "for", "repeat", "return", "local",
+                           "break", "goto", "in"})
 
 # The tokens that end a statement, and every run open in it.
 _STATEMENT_ENDS = frozenset({";", "{", "}"})
@@ -250,8 +269,10 @@ def _shell_label(token: str) -> bool:
     return token.isdigit()
 
 
-def _ruby_label(_token: str) -> bool:
-    """Ruby has no labels: `break 2` and `next x` hand a value out of the block."""
+def _no_label(_token: str) -> bool:
+    """Ruby and Lua have no labeled break: Ruby's `break 2` and `next x` hand a
+    value out of the block, and Lua's `break` takes nothing (`goto` names its
+    label, and pays as a goto)."""
     return False
 
 
@@ -274,7 +295,8 @@ class _Dialect(NamedTuple):
     whether the token after a break or continue is a label.
     `declarator_and`: a `&&` before the body's brace declares an rvalue
     reference (C, C++, Objective-C++). `shell_blocks`: blocks are delimited
-    by words (shell). `end_blocks`: blocks close with `end` (Ruby).
+    by words (shell). `end_blocks`: the language whose blocks close with
+    `end`, "ruby" or "lua", which names its rule in _END_KEYWORDS.
     `messages`: a call to a method is a message, `[self sel:arg]`
     (Objective-C). `command_leads`: a call is the function's name as a
     command, after one of these words (shell, PowerShell), and `fold_case`
@@ -300,7 +322,10 @@ class _Dialect(NamedTuple):
     token stream has to name, because lizard does not (JavaScript,
     TypeScript). `self_only`: a method is reached only through its object or
     its class, and a bare name in its body is looked up outside the class
-    (Python, JavaScript, TypeScript, Go, Rust). `binders`: the words before a
+    (Python, JavaScript, TypeScript, Go, Rust, Lua). `comments`: comment token
+    prefixes skipped before any rule reads them (Lua adds `--`).
+    `member_access`: operators between a receiver and a method name (Lua uses
+    `.` and `:`). `binders`: the words before a
     name that bind it in the body, and `assigns`: the operators after one, so a
     call to that name reaches the value bound (see _binds).
     `types`: reads the header of a type whose body defines functions, so its
@@ -324,7 +349,7 @@ class _Dialect(NamedTuple):
     labels: object = _any_label
     declarator_and: bool = False
     shell_blocks: bool = False
-    end_blocks: bool = False
+    end_blocks: str = ""
     messages: bool = False
     command_leads: frozenset | None = None
     fold_case: bool = False
@@ -332,6 +357,10 @@ class _Dialect(NamedTuple):
     elvis: bool = False
     openers: frozenset = _OPENERS
     closers: frozenset = _CLOSERS
+    run_ends: frozenset = _RUN_ENDS
+    applied: frozenset = _APPLIED
+    comments: tuple = _COMMENTS
+    member_access: frozenset = _MEMBER_ACCESS
     overloads: bool = False
     braceless: bool = False
     line_statements: bool = False
@@ -473,8 +502,17 @@ _DIALECTS = {
                                  word_ops=_POWERSHELL_OPS, bracket_lines=True),
     "PythonReader": _PYTHON,
     "PythonSignatureReader": _PYTHON,
-    "RubyReader": _Dialect(goto=False, labels=_ruby_label, end_blocks=True, word_ops=_AND_OR,
+    "RubyReader": _Dialect(goto=False, labels=_no_label, end_blocks="ruby", word_ops=_AND_OR,
                            openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS),
+    # Lua: a `{` builds a table and opens no block; `:` calls a method and ends
+    # no logical-operator run; clause and statement words end a run on one line;
+    # `--` opens line and block comments; dot-form table functions define a
+    # field rather than a bare name; `goto` (Lua 5.2) pays +1.
+    "LuaReader": _Dialect(labels=_no_label, end_blocks="lua", word_ops=_AND_OR,
+                          openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS,
+                          run_ends=_LUA_RUN_ENDS, applied=_APPLIED | {":"},
+                          comments=_COMMENTS + ("--",),
+                          member_access=frozenset({".", ":"}), self_only=True),
     "ZigReader": _Dialect(counting=_ZIG_COUNTING, do_loops=frozenset(), goto=False,
                           labels=_zig_label, word_ops=_AND_OR, braceless=True, types=_zig_type,
                           list_commas=True),
@@ -504,7 +542,6 @@ _DIALECTS.update({f"Corrected{stock}": _DIALECTS.get(stock, _DEFAULT_DIALECT)
 # A call through any other receiver is another object's method with the same
 # name.
 _SELF_RECEIVERS = frozenset({"self", "this", "Self", "cls"})
-_MEMBER_ACCESS = frozenset({".", "->", "::", "?."})
 
 # How lizard qualifies a name: `detail::pow10`, `K::fact`, `outer.inner`.
 _QUALIFIER = re.compile(r"::|\.")
@@ -807,6 +844,7 @@ def _state_for(states: dict, fn, last, dialect: _Dialect, scopes: _Scopes) -> _F
     if state is None:
         state = states[fn] = _FnState(fn, dialect, scopes)
         state.brace_base = _stream_braces(last)
+        _hand_off(last)
     if last is not None and state is not last:
         state.line_indent = last.line_indent
         state.at_line_start = last.at_line_start
@@ -954,7 +992,7 @@ def _step(state: _FnState, token: str, is_python: bool) -> None:
     if not token.strip():
         _line_event(state, token)
         return
-    if token.startswith(("#", "//", "/*")):
+    if token.startswith(state.dialect.comments):
         return  # a comment token must never read as code, whatever it contains
     _track_scopes(state, token, is_python)
     _settle_line(state, token, is_python)
@@ -1561,7 +1599,7 @@ def _follow_runs(state: _FnState, token: str) -> None:
         _open_run(state, token)
     elif token in state.dialect.closers:
         _close_run(state)
-    elif token in (",", ":"):
+    elif token in state.dialect.run_ends:
         state.bool_op = None
     elif token in _STATEMENT_ENDS:
         state.bool_op = None
@@ -1594,7 +1632,7 @@ def _groups(state: _FnState) -> bool:
 
 
 def _binds_tighter(state: _FnState, token: str) -> bool:
-    if token in _TIGHTER:
+    if token in _TIGHTER or state.prev2 + token in ("~=", ".."):
         return True
     return token[:1] == "-" and token[1:2].isalpha() and not _is_bool_op(state, token)
 
@@ -1624,7 +1662,7 @@ def _after_group(state: _FnState, token: str) -> None:
     or a member access makes it the operand of something else, `(a || b) ==
     c`, and the run outside the group resumes, as after a call's arguments."""
     run, state.after_group = state.after_group, None
-    if token in _APPLIED or _binds_tighter(state, token):
+    if token in state.dialect.applied or _binds_tighter(state, token):
         _operand_group(state, run)
         state.bool_op = run[0]
 
@@ -1781,7 +1819,7 @@ def _keywords(state: _FnState, token: str, is_python: bool) -> None:
     if state.dialect.shell_blocks:
         _shell_keywords(state, token, is_python)
     elif state.dialect.end_blocks:
-        _ruby_keywords(state, token)
+        _END_KEYWORDS[state.dialect.end_blocks](state, token)
     elif _names_a_member(state):
         _recursion(state, token)
     else:
@@ -1901,7 +1939,8 @@ def _ruby_end(state: _FnState, _token: str) -> None:
 
 
 def _ruby_link(state: _FnState, _token: str) -> None:
-    """`elsif`: the flat +1 of an else-if link. The `if` holds the level."""
+    """`elsif`, and Lua's `elseif` and `else`: the flat +1 of an else-if link.
+    The `if` holds the level."""
     state.total += 1
 
 
@@ -1951,6 +1990,89 @@ _RUBY_STEPS = {"if": _ruby_condition, "unless": _ruby_condition, "while": _ruby_
                "until": _ruby_condition, "for": _ruby_structure, "case": _ruby_structure,
                "begin": _ruby_open, "do": _ruby_do, "end": _ruby_end, "elsif": _ruby_link,
                "else": _ruby_else, "rescue": _ruby_rescue, "ensure": _ruby_clause}
+
+
+# --- Lua: blocks close with `end`, and `repeat` with `until` ------------------------
+#
+# Every Lua block holds one level: an `if` and a `repeat` from their keyword, a
+# loop from its `do`, so a `while` or `for` header sits at the depth outside the
+# loop, as a brace loop's parenthesized header does. `then` and the loop's `do`
+# are body words. One level per block, so `end` and `until` each close one.
+
+# What a nested `function` puts on the stack: one level, told apart from a
+# structure's because lizard usually reads the body as a row of its own and the
+# level leaves with it (see _hand_off).
+_LUA_FUNCTION = "function"
+
+
+def _lua_keywords(state: _FnState, token: str) -> None:
+    """Lua's block structure, modelled on Ruby's. Lua has no modifier form and no
+    keyword can follow a `.`, so a block word always opens or closes a block."""
+    step = _LUA_STEPS.get(token)
+    if step is None:
+        _jumps_and_recursion(state, token, False)
+    else:
+        step(state, token)
+
+
+def _lua_pay(state: _FnState, _token: str) -> None:
+    """`while` and `for`: +1 and the nesting they sit in. Their `do` opens the level."""
+    state.total += 1 + _nesting(state, False)
+
+
+def _lua_structure(state: _FnState, token: str) -> None:
+    """`if` and `repeat`: +1 and the nesting, and a level until `end` or `until`."""
+    _lua_pay(state, token)
+    _push(state, _SHELL_BLOCK)
+
+
+def _lua_do(state: _FnState, _token: str) -> None:
+    """A loop's body or a standalone `do ... end`: a level, and nothing paid."""
+    _push(state, _SHELL_BLOCK)
+
+
+def _lua_function(state: _FnState, _token: str) -> None:
+    """A nested function raises the nesting of what it holds. No reach until a
+    structure inside it pushes: a body lizard hands to a row of its own leaves
+    this row's depth as it was."""
+    state.stack.append(_LUA_FUNCTION)
+
+
+def _lua_close(state: _FnState, _token: str) -> None:
+    """`end` and `until` close the innermost block; the function's own `end`
+    finds nothing open."""
+    if state.stack:
+        state.stack.pop()
+
+
+def _lua_paren(state: _FnState, _token: str) -> None:
+    """A Lua function's header ends at its first `)`, where lizard's qualified
+    name (`M.foo`) and parameters are final (see _in_body)."""
+    state.body_started = True
+
+
+def _hand_off(last: _FnState | None) -> None:
+    """lizard starts a nested Lua function's row on the token after its name or
+    its `(`, so the level its `function` opened in the row around it closes
+    here: the body's `end` reaches the new row. Left open, each structure after
+    a nested function paid one level more. An anonymous function's `(` stays
+    behind too while its `)` goes on, and its run closes here, or the row's
+    runs never ended at a line break again."""
+    if last is None or not last.stack or last.stack[-1] != _LUA_FUNCTION:
+        return
+    last.stack.pop()
+    if last.prev == "(":
+        _close_run(last)
+
+
+# The Lua words the rules above read, each to the rule that reads it.
+_LUA_STEPS = {"if": _lua_structure, "repeat": _lua_structure, "while": _lua_pay,
+              "for": _lua_pay, "do": _lua_do, "function": _lua_function, "end": _lua_close,
+              "until": _lua_close, "elseif": _ruby_link, "else": _ruby_link,
+              ")": _lua_paren}
+
+# Each end-closed language's rule, by the name its dialect gives (_Dialect.end_blocks).
+_END_KEYWORDS = {"ruby": _ruby_keywords, "lua": _lua_keywords}
 
 
 def _structure_token(state: _FnState, token: str, is_python: bool) -> None:
@@ -2119,11 +2241,12 @@ def _recursion(state: _FnState, token: str) -> None:
 
 
 def _in_body(state: _FnState) -> bool:
-    """Past the declaration. A shell function's state holds its body alone:
-    lizard hands the name and the brace to the enclosing scope. A Ruby
-    method's holds its parameters and its body; the name is the scope's."""
+    """Past the declaration. A shell function's state holds its body alone, and
+    a Ruby method's holds its parameters and body; a Lua function's header runs
+    through its first `)` (see _lua_paren)."""
     dialect = state.dialect
-    return state.body_started or state.brace_depth > 0 or dialect.shell_blocks or dialect.end_blocks
+    return (state.body_started or state.brace_depth > 0
+            or dialect.shell_blocks or dialect.end_blocks == "ruby")
 
 
 def _binds(state: _FnState, token: str) -> bool:
@@ -2144,7 +2267,7 @@ def _names_itself(state: _FnState, token: str):
     own = _own(state)
     if token != own.bare:
         return None
-    if state.prev in _MEMBER_ACCESS:
+    if state.prev in state.dialect.member_access:
         return _THROUGH if state.prev2 in own.receivers else None
     return _BARE if own.bare_calls else None
 
@@ -2167,8 +2290,10 @@ def _own_of(state: _FnState) -> _Own:
     parameters = _parameters(state)
     method, cls = _membership(state.home, parts[-1])
     receivers = _SELF_RECEIVERS.union(parts[-2:-1], go_receiver, cls)
+    qualified = state.dialect.end_blocks == "lua" and len(parts) > 1
     return _Own(name, parts[-1], receivers, _arity(parameters),
-                _bare_calls(state.dialect, parts[-1], parameters, method or bool(go_receiver)),
+                _bare_calls(state.dialect, parts[-1], parameters,
+                            method or bool(go_receiver) or qualified),
                 _labels(parameters))
 
 

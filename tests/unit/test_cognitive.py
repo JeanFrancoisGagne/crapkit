@@ -220,6 +220,11 @@ NESTED_IF4 = {
         "  if a\n    if b\n      if c\n        if d\n"
         "          return\n"
         "        end\n      end\n    end\n  end\nend\n"),
+    "a.lua": (
+        "local function f(a, b, c, d)\n"
+        "  if a then\n    if b then\n      if c then\n        if d then\n"
+        "          return\n"
+        "        end\n      end\n    end\n  end\nend\n"),
 }
 
 
@@ -243,8 +248,9 @@ def test_four_deep_nesting_reads_ten_in_every_language(tmp_path, name):
 
 
 # Nested loops across the three block models crapkit reads: indent (python),
-# brace (typescript, powershell) and word (shell, ruby). 1 + 2 + 3. Ruby's first
-# loop spells its body word `do`, which opens no block of its own. Shell read 5 until
+# brace (typescript, powershell) and word (shell, ruby, lua). 1 + 2 + 3. Ruby's first
+# loop spells its body word `do`, which opens no block of its own; Lua's loop pays at
+# its keyword and its `do` holds the level the body sits in. Shell read 5 until
 # 0.4.5, because `do` was charged as a structure of its own on top of the loop
 # keyword that opened it, and that over-count masked half of the flat nesting.
 NESTED_LOOPS = {
@@ -280,6 +286,13 @@ NESTED_LOOPS = {
         "  for x in xs do\n"
         "    for y in ys\n"
         "      if x == y\n"
+        "        return x\n"
+        "      end\n    end\n  end\nend\n"),
+    "b.lua": (
+        "local function g(xs, ys)\n"
+        "  for _, x in ipairs(xs) do\n"
+        "    for _, y in ipairs(ys) do\n"
+        "      if x == y then\n"
         "        return x\n"
         "      end\n    end\n  end\nend\n"),
 }

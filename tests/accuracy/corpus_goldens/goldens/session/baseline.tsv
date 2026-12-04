@@ -1,4 +1,4 @@
-# commit=155b518b19b36c127d0772417174382bf9e7767a run_kind=coverage results={"js":{"failures":[],"tests_skipped":0,"tests_total":9},"py":{"failures":[],"tests_skipped":0,"tests_total":10}}
+# commit=b14b0db7fa4f80615fdc5f6464d7487b002c9381 run_kind=coverage results={"js":{"failures":[],"tests_skipped":0,"tests_total":9},"py":{"failures":[],"tests_skipped":0,"tests_total":10}}
 scope	path	long_name	start	end	ccn_std	ccn_mod	ccn	nloc	params	nesting	cov	flag	crap	remedy	cognitive	occurrence
 legacy	src/legacy/old.py	migrate( rows , version )	4	12	5	5	5	9	2	2	0.0	cc-only	5.0	ok	6	1
 legacy	src/legacy/old.py	noop( )	15	16	1	1	1	2	0	0	0.0	cc-only	1.0	ok	0	1
@@ -91,6 +91,9 @@ scripts	src/scripts/deep.sh	deep()	4	14	5	5	5	11	0	4	0.0	cc-only	5.0	ok	10	1
 scripts	src/scripts/deep.sh	check_all()	16	20	4	4	4	5	0	1	0.0	cc-only	4.0	ok	3	1
 scripts	src/scripts/lib.bash	pick_color()	4	10	4	4	4	7	0	1	0.0	cc-only	4.0	ok	1	1
 scripts	src/scripts/lib.bash	count_lines()	12	20	4	4	4	9	0	2	0.0	cc-only	4.0	ok	4	1
+scripts	src/scripts/reorder.lua	M.plan stock , limit )	5	15	4	4	4	11	2	2	0.0	cc-only	4.0	ok	4	1
+scripts	src/scripts/reorder.lua	M.label size )	17	25	4	4	4	9	1	1	0.0	cc-only	4.0	ok	3	1
+scripts	src/scripts/reorder.lua	M.drain queue )	27	36	3	3	3	10	1	2	0.0	cc-only	3.0	ok	3	1
 scripts	src/scripts/restock.rb	self.plan stock , limit )	3	15	5	5	5	13	2	2	0.0	cc-only	5.0	ok	6	1
 scripts	src/scripts/restock.rb	label size )	17	26	4	4	4	10	1	1	0.0	cc-only	4.0	ok	4	1
 scripts	src/scripts/restock.rb	save_all items )	28	32	3	3	3	5	1	1	0.0	cc-only	3.0	ok	3	1

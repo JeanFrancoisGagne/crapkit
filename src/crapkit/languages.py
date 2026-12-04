@@ -30,4 +30,5 @@ LANGUAGE_EXTENSIONS = {
     "php": (".php",),
     "kotlin": (".kt", ".kts"),
     "ruby": (".rb",),
+    "lua": (".lua",),
 }

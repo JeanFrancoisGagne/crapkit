@@ -1,6 +1,6 @@
 {
   "name": "crapkit",
-  "description": "Deterministic CRAP-score tooling for 18 languages: complexity x coverage per function, a ranked worklist, and a commit gate that only ever tightens.",
+  "description": "Deterministic CRAP-score tooling for 19 languages: complexity x coverage per function, a ranked worklist, and a commit gate that only ever tightens.",
   "owner": {
     "name": "JF Gagne",
     "url": "https://github.com/JeanFrancoisGagne"
