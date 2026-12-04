@@ -138,11 +138,14 @@ def touches(function, spans: Sequence[tuple[int, int]]) -> bool:
 
 
 def judge(changes: Iterable[ChangedFile], ceilings: Callable[[str], int],
-          marks: Callable[[], Any], base_ccn: BaseCcn | None = None) -> GateResult:
+          marks: Callable[[], Any], base_ccn: BaseCcn | None = None,
+          allow_carry: bool | Callable[[], bool] = True) -> GateResult:
     """The findings on a change. `ceilings` gives a scope's ceiling; `marks`
     returns the keys.MarkIndex the pardon reads, called at most once and only
     when a judged function is over its ceiling, and each breach's mark is the
-    one `keys.resolve` names over its file's keys. `base_ccn` answers the
+    one `keys.resolve` names over its file's keys (unless `allow_carry` is
+    false, when an unproved marks file pardons only under a function's own key).
+    `base_ccn` answers the
     unproven functions' ccn at the diff base, called at most once and only when
     one is unproven; with none, every unproven function stays `unproven`."""
     changes = tuple(changes)
@@ -151,7 +154,7 @@ def judge(changes: Iterable[ChangedFile], ceilings: Callable[[str], int],
         return GateResult(unreadable_name=refused)
     files = [change for change in changes if not isinstance(change.content, Unread)]
     breaches, judged, held = _breaches(files, ceilings)
-    found = _rises(_pardons(breaches, held, marks), base_ccn)
+    found = _rises(_pardons(breaches, held, marks, allow_carry), base_ccn)
     return GateResult(unread=_unread(changes), judged=judged, **found)
 
 
@@ -209,23 +212,28 @@ _PARDON_KINDS = ("over_ceiling", "pardoned", "marked_rise", "unproven", "carried
 
 
 def _pardons(breaches: list[Breach], held: Mapping[str, frozenset[Key]],
-             marks: Callable[[], Any]) -> dict[str, tuple[Breach, ...]]:
+             marks: Callable[[], Any],
+             allow_carry: bool | Callable[[], bool]) -> dict[str, tuple[Breach, ...]]:
     """The breaches sorted by what their marks say, the marks fetched only
     when there is a breach to pardon."""
     if not breaches:
         return {}
     index = marks()
+    can_carry = allow_carry() if callable(allow_carry) else allow_carry
     sorted_by: dict[str, list[Breach]] = {kind: [] for kind in _PARDON_KINDS}
     for breach in breaches:
-        marked = _marked(breach, held[breach.path], index)
+        marked = _marked(breach, held[breach.path], index, can_carry)
         sorted_by[_kind(marked)].append(marked)
     return {kind: tuple(found) for kind, found in sorted_by.items()}
 
 
-def _marked(breach: Breach, file_keys: frozenset[Key], index) -> Breach:
+def _marked(breach: Breach, file_keys: frozenset[Key], index, allow_carry: bool) -> Breach:
     """The breach with the mark keys.resolve names for it: its own key's, the
-    one carried from the key that left its file, or none and the refusal."""
+    one carried from the key that left its file, or none and the refusal.
+    With `allow_carry` false, only a mark under the function's own key pardons."""
     own = (breach.path, breach.key_name)
+    if not allow_carry:
+        return breach._replace(mark=_value(index, own))
     answer = resolve(own, file_keys, index.keys())
     if isinstance(answer, Refused):
         return breach._replace(mark_ambiguity=answer.text)
