@@ -628,6 +628,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="seed only: repair one scope's marks and stamp: rewrite the marks the "
                           "config places in scope NAME and NAME's stamp line, and leave every "
                           "other scope's marks and stamp line as they are")
+    rat.add_argument("--reason", default=None, metavar="TEXT",
+                     help="seed only: why each new-function mark was added; written to "
+                          "crapkit-reasons.tsv, and verify and the pull-request comment show it "
+                          "(required when seed marks a function the reference commit did not hold)")
     rat.add_argument("--json", action="store_true", help="machine output (report)")
     rat.add_argument("--enforce", action="store_true",
                      help="report: exit 1 on debt policy violations (age, repayment quota)")

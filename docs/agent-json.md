@@ -985,7 +985,7 @@ maps each one to its place in `findings` or `counts`.
 | `overridden` | the fields of the item the override granted: the `gate_violation` fields, or the `crossing` fields | none: `fails` is `false` and `exit_code` is `null` | `override` |
 | `carried` | `path`, `long_name`, `key_name` (the function's key now), `carried_from` (the key the mark was recorded under), `mark` | none: `fails` is `false` and `exit_code` is `null` | `carried mark` |
 | `suppression` | `path`, `line` (the added line; null for a setting edit), `marker` (the comment as matched, or added, changed, removed or unreadable for a setting edit), `text` (the whole added line, or the setting's new value or read error), `setting` (the changed coverage setting or config file that could not be read; null for a comment) | none: `fails` is `false` and `exit_code` is `null` | `coverage suppressions` |
-| `added_mark` | `path`, `long_name`, `key_name`, `mark`, `held_at_baseline` (true when the baseline commit's tree already held the function under the current languages and extensions), `reason` (why the mark was added; null until recorded) | none: `fails` is `false` and `exit_code` is `null` | `marks added on this branch` |
+| `added_mark` | `path`, `long_name`, `key_name`, `mark`, `held_at_baseline` (true when the baseline commit's tree already held the function under the current languages and extensions), `reason` (the sentence from crapkit-reasons.tsv, or null when none was recorded) | none: `fails` is `false` and `exit_code` is `null` | `marks added on this branch` |
 | `changed_function` | `path`, `long_name`, `key_name`, `start`, `baseline_crap` (its CRAP in the baseline run; null for a new function), `fresh_crap` (this run's), `status` (new, improved, worse or same) | none: `fails` is `false` and `exit_code` is `null` | `changed functions` |
 
 A `suppression` item is either a coverage-suppression comment the change adds in a file a
@@ -1009,9 +1009,9 @@ An `added_mark` item (since 0.9.0) is a ratchet mark the branch added since the 
 commit, after pairing re-keys and file moves across revisions so a carried or moved mark is
 not listed. `held_at_baseline` is `true` when the baseline commit's tree already held the
 function under the current languages and extensions, and `false` for a function added since;
-`reason` is `null` until recorded. The item never fails, never moves `ok`, and is listed as
-`MARKED ON THIS BRANCH` in text and under `marks added on this branch` in the pull-request
-comment.
+`reason` is the sentence recorded in `crapkit-reasons.tsv` (or `null` when none was recorded,
+such as for a held function). The item never fails, never moves `ok`, and is listed as
+`MARKED ON THIS BRANCH` in text (quoting `reason`) and under `marks added on this branch`.
 
 Items come in this table's order, which is the exit order, and inside a kind in the order
 the verdict holds them ([below](#other-verdict-keys)). `diff_uncovered` items appear

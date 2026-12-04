@@ -1364,6 +1364,28 @@ def raised_marks(prior: list[RatchetEntry], seeded: list[RatchetEntry]) -> list[
     return [(entry, old) for entry, old in olds if old is not None and entry.crap > old]
 
 
+def added_seed_marks(prior: list[RatchetEntry], seeded: list[RatchetEntry]) -> list[RatchetEntry]:
+    """Each mark `seeded` added that `prior` did not hold, in file order."""
+    before = MarkIndex(prior)
+    return [entry for entry in seeded if mark_key(entry) not in before]
+
+
+def new_seed_marks(prior: list[RatchetEntry], seeded: list[RatchetEntry],
+                   fresh: list[ScoredRow], held: set[Key] | None) -> list[RatchetEntry]:
+    """Marks `seeded` added on functions the reference commit did not hold and
+    `keys` does not carry. `held` is None with no committed marks file yet."""
+    if held is None:
+        return []
+    added = added_seed_marks(prior, seeded)
+    if not added:
+        return []
+    worst = rows_by_key(fresh)
+    known = (set(held)
+             | set(carried_keys(worst, MarkIndex(prior).keys()).values())
+             | set(carried_keys(worst, held).values()))
+    return [entry for entry in added if mark_key(entry) not in known]
+
+
 def _repath(entries: list[RatchetEntry], dest_of) -> tuple[list[RatchetEntry], int]:
     """Rewrite whole keys by a per-mark chooser that answers a (path, key name)
     or None to leave the mark alone. The one place a mark's key changes: the

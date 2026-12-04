@@ -356,6 +356,14 @@ warning now exits 7 when the drop pushed an unmarked function from at or under i
 to over it: a crossing, one `CROSSED` line per function. Restore the tests, or, when the
 drop is on purpose, accept it with `verify --override REASON` or `ratchet seed` on a passing
 run ([docs/ratchet.md](ratchet.md#a-function-that-crosses-its-ceiling-untouched)).
+
+`crapkit ratchet seed` now refuses, with exit 3 and nothing written, when an added mark sits
+on a function the marks file's newest commit did not hold and no `--reason TEXT` was given.
+Teams or scripts that seed new functions pass `--reason TEXT` (a single non-blank line with
+no tab or newline), which writes one row per new-function mark to `crapkit-reasons.tsv`
+beside the marks file for `verify` and the pull-request comment to quote. A first seed with
+no committed marks file and reseeds of functions the reference commit already held still run
+with no `--reason` ([docs/ratchet.md](ratchet.md#seeding)).
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->
