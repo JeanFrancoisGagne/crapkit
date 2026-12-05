@@ -360,7 +360,7 @@ def test_an_unproved_marks_file_carries_nothing_on_both_hooks(seeded):
     assert (hook.returncode, advisory.returncode) == (6, 2), hook.stdout + hook.stderr + advisory.stderr
     assert carried_lines(hook.stderr) == [] and "carry a ratchet mark" not in hook.stderr
     assert NEW in hook.stdout and "mark 7.0000" not in hook.stdout and "ratchet move --function" not in hook.stdout
-    assert NEW in advisory.stderr and "mark the debt" in advisory.stderr
+    assert NEW in advisory.stderr and "sign it as new debt" in advisory.stderr
     assert "ratchet move --function" not in advisory.stderr
 
 
@@ -379,7 +379,7 @@ def test_an_unproved_marks_file_still_pardons_an_exact_mark_on_both_hooks(seeded
     assert (hook.returncode, advisory.returncode) == (6, 2), hook.stdout + hook.stderr + advisory.stderr
     assert NEW in hook.stdout and kept not in hook.stdout
     assert carried_lines(hook.stderr) == [] and "1 staged function(s) carry a ratchet mark" in hook.stderr
-    assert NEW in advisory.stderr and kept not in advisory.stderr and "mark the debt" in advisory.stderr
+    assert NEW in advisory.stderr and kept not in advisory.stderr and "sign it as new debt" in advisory.stderr
 
 
 def test_two_marks_leaving_one_bare_name_refuse_and_name_both(seeded):
@@ -713,7 +713,7 @@ def test_a_seed_that_flips_the_scope_with_twins_drops_the_old_mark_and_prints_no
     twins = f"def classify(a, b, c=None):\n{body(6)}\n\ndef classify(a, b, c=None):\n{body(1)}"
     repo = measured_edit(seeded, twins)
 
-    res = run_cli(repo, "ratchet", "seed", "--scope", "calc", env_extra=NO_REASON)
+    res = run_cli(repo, "ratchet", "seed", "--scope", "calc", "--reason", "coverage flip on twin", env_extra=NO_REASON)
 
     assert res.returncode == 0, res.stdout + res.stderr
     assert res.stdout.startswith(f"{MARKS}: scope calc: added 1, tightened 0 - 1 mark(s)"), res.stdout
