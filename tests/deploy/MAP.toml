@@ -770,7 +770,7 @@ lin-up-cobertura-omp = { packet = "m1-readers-05", cadence = "nightly", os = "li
 lin-up-cobertura-opencode = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-up-cobertura-vscode-test-electron = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 "lin-up-0.8.1-cc-only-cpp" = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "core" }
-win-cobertura-absolute-source = { packet = "m1-readers-05", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-cobertura-absolute-source = { packet = "m1-readers-05", cadence = "nightly", os = "windows" }
 # m1-readers-06: a jacoco lane's cov and add-tests over MCP, every harness, fresh and upgrade; the 0.8.1 cc-only Java upgrade
 lin-jacoco-aider = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-jacoco-amp = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
@@ -1025,7 +1025,8 @@ runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4
         "--native --os windows --cadence {cadence} --packet deploy-git -n 4",
         "--native --os windows --cadence {cadence} --packet deploy-upgrade -n 4",
         "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4",
-        "--native --os windows --cadence {cadence} --packet mission-3 -n 4"]
+        "--native --os windows --cadence {cadence} --packet mission-3 -n 4",
+        "--native --os windows --cadence {cadence} --packet m1-readers-05 -n 4"]
 timeout = 60
 measured = 0
 
