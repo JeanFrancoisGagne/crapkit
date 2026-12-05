@@ -97,9 +97,13 @@ LAST = '    return "D"\n'
 GRADE_RISE = '    if attempts > 5:\n        return "E"\n'
 GRADE_NOTE = "    # every other score is a D\n"
 # claude-hook's own words, read from the installed candidate, never copied here.
+# The unmarked closing line embeds `invocation._self()`, which spells the
+# launcher differently under `python -c` than under the shim; split around it
+# so the cell checks both halves of the "sign it as new debt" wording.
 SAID = ("import json; from crapkit.cli import claude_hook as hook; "
+        "from crapkit.invocation import _self; "
         "print(json.dumps({'past': hook._PAST_MARK, 'rose': hook._ROSE, "
-        "'unmarked': hook._advisory_lines('x', [], 6)[-1]}))")
+        "'unmarked': hook._advisory_lines('x', [], 6)[-1].split(_self(), 1)}))")
 # A Windows PowerShell 5.1 user's capture of the commit; COMMIT is the page's command.
 CAPTURE_PS = '''try { [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437) } catch { }
 $x = COMMIT 2>&1
@@ -171,14 +175,15 @@ def commit_all(box, repo: Path, message: str) -> None:
     box.run(["git", "commit", "-q", "-m", message], cwd=repo, env=box.commit_env(), expect=0)
 
 
-def seed_parse(box, repo: Path) -> float:
+def seed_parse(box, repo: Path, *, reason: str | None = None) -> float:
     """read_row and its test committed, measured and seeded with the page's seed
     line, before a gate is armed: read_row's mark, under the ccn 8 the raised
     edit takes it to."""
     write(repo, {PARSE: PARSE_PY, "tests/test_parse.py": PARSE_TEST})
     commit_all(box, repo, "read rows")
     box.run(["crapkit", "coverage"], cwd=repo, expect=0)
-    box.script(page_refusal()[0], cwd=repo, expect=0)
+    seed = page_refusal()[0] if reason is None else f'{page_refusal()[0]} --reason "{reason}"'
+    box.script(seed, cwd=repo, expect=0)
     commit_all(box, repo, "mark read_row")
     mark = gitsurf.marks(repo)[f"{PARSE}  {HANDLE}"]
     assert mark < 8, f"read_row's mark {mark} holds ccn 8 under it, so the raised edit would straddle it"
@@ -233,7 +238,7 @@ def refused_then_split(box, repo: Path, mark: float) -> None:
       use_cases="commit gate, ratchet", os="linux", image="cells", cadence="nightly")
 def test_route1_refuses_a_marked_function_past_its_mark_then_takes_its_split(box, templates):
     repo = adopted(box, templates)
-    mark = seed_parse(box, repo)
+    mark = seed_parse(box, repo, reason="walkthrough: mark read_row")
     gitsurf.route1(box, repo)
 
     refused_then_split(box, repo, mark)
@@ -245,7 +250,7 @@ def test_route1_refuses_a_marked_function_past_its_mark_then_takes_its_split(box
       use_cases="commit gate, ratchet", os="linux", image="cells", cadence="nightly")
 def test_precommit_shows_the_marked_refusal_then_takes_the_split(box, templates, candidate):
     repo = framework_repo(box, templates, candidate)
-    mark = seed_parse(box, repo)
+    mark = seed_parse(box, repo, reason="walkthrough: mark read_row")
     gitsurf.precommit_install(box, repo)
     stage(box, repo, PARSE, RAISED_PY)
 
@@ -271,7 +276,7 @@ def captured_commit(box, repo: Path) -> tuple[int, list[str]]:
       use_cases="commit gate, ratchet", os="windows", image=None, cadence="nightly")
 def test_powershell_51_captures_the_marked_refusal_line_for_line(box, templates):
     repo = adopted(box, templates)
-    mark = seed_parse(box, repo)
+    mark = seed_parse(box, repo, reason="walkthrough: mark read_row")
     gitsurf.route1(box, repo, shell="powershell")
     stage(box, repo, PARSE, RAISED_PY)
     hook = box.run(["crapkit", "hook-precommit"], cwd=repo)
@@ -332,7 +337,7 @@ def regressions(box, repo: Path) -> list[dict]:
       use_cases="override audit, ratchet", os="linux", image="cells", cadence="nightly")
 def test_an_override_passes_a_marked_refusal_and_the_mark_keeps_its_bytes(box, templates):
     repo = adopted(box, templates)
-    mark = seed_parse(box, repo)
+    mark = seed_parse(box, repo, reason="walkthrough: mark read_row")
     gitsurf.route1(box, repo)
     set_alert(box, repo, ALERT)
     command, printed = page_override()
@@ -378,7 +383,7 @@ def blocks(box, repo: Path) -> dict[str, tuple[list[dict], list[str]]]:
             words["rose"][1]]
     return {"past": (edit_turns(repo / PARSE, SHORT, BANG + SHORT), past),
             "rose": (edit_turns(repo / GRADE, LAST, GRADE_RISE + LAST), rose),
-            "unmarked": (write_turns(repo)["write-new"], [advisory("calc/big.py"), words["unmarked"]]),
+            "unmarked": (write_turns(repo)["write-new"], [advisory("calc/big.py"), *words["unmarked"]]),
             "comment": (edit_turns(repo / PARSE, SHORT, NOTE + SHORT), [])}
 
 

@@ -175,10 +175,18 @@ def dated(box, line: str) -> dict | None:
     return box.commit_env() if line.startswith("git commit") else None
 
 
+def _stage_line(repo: Path, line: str) -> str:
+    """Drop `.gitattributes` from the 60-second start's `git add` when an older
+    release's `crapkit init` did not write one."""
+    if not line.startswith("git add ") or (repo / ".gitattributes").exists():
+        return line
+    return " ".join(part for part in line.split() if part != ".gitattributes")
+
+
 def _start_step(box, repo: Path, line: str, guard: bool) -> None:
     if line == "crapkit coverage" and guard:
         _refused_in_container(box, repo, line)
-    box.script(line, cwd=repo, env=dated(box, line), expect=0)
+    box.script(_stage_line(repo, line), cwd=repo, env=dated(box, line), expect=0)
     if line == "crapkit init" and not guard:
         keyed_in_container(repo)
 
