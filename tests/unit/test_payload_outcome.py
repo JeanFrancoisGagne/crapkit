@@ -9,6 +9,7 @@ tool result it answers stays as it was.
 import argparse
 import dataclasses
 import importlib
+import importlib.util
 import json
 import re
 import subprocess
@@ -16,9 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from crapkit import mcp_server, verify
-from crapkit.cli import scoring
+from crapkit import mcp_server, payload as payload_mod, verify
+from crapkit.cli import _shared, parser as cli_parser, scoring
 from crapkit.cli.parser import build_parser
+from crapkit.errors import ConfigError, CrapkitError, GitError, InternalCheckError, ToolError
 from crapkit.payload import _VERDICT_EXITS, Outcome, _verdict_codes, read_outcome
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -322,3 +324,185 @@ def test_no_errors_example_reads_prose_or_nothing_from_a_json_argv():
 
     assert plain, "the Errors table lost its prose and nothing rows"
     assert [argv for argv in plain if "--json" in argv] == []
+
+
+# --- schema 2 stamp and error envelope via cli.parser.main -------------------
+
+_PARTIAL_COVERAGE = {"functions": 4, "files": 1, "over_target": 1, "crap_load": 12.0,
+                     "grade": "B", "lane_failures": {"ui": "lane failed"}}
+
+
+def _driven_main(monkeypatch, capsys, argv: list[str], handler) -> tuple[int, str, str]:
+    """Run cli.parser.main with a stubbed handler on the real command parser."""
+    real_build = cli_parser.build_parser
+
+    def stub_parser():
+        top = real_build()
+        (sub,) = [a for a in top._actions if isinstance(a, argparse._SubParsersAction)]
+        sub.choices[argv[0]].set_defaults(func=handler)
+        return top
+
+    monkeypatch.setattr(cli_parser, "build_parser", stub_parser)
+    code = cli_parser.main(argv)
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def _returning(body: dict, exit_code: int):
+    def handler(_args):
+        _shared._print_json(body)
+        return exit_code
+    return handler
+
+
+def _raising(exc: CrapkitError):
+    def handler(_args):
+        raise exc
+    return handler
+
+
+@pytest.mark.parametrize(
+    ("argv", "body", "exc", "code", "status", "error_kind"),
+    [
+        (["coverage", "--json"], {"functions": 2, "grade": "A"}, None, 0, "ok", None),
+        (["coverage", "--json"], _PARTIAL_COVERAGE, None, 5, "error", None),
+        (["coverage", "--json"], None, ToolError("every lane failed (2 of 2)"), 5, "error", "tool"),
+        (["verify", "--json"], {"ok": True, "findings": []}, None, 0, "ok", None),
+        (["verify", "--json"], {"ok": False, "findings": []}, None, 6, "fail", None),
+        (["verify", "--json"], {"ok": False, "findings": []}, None, 7, "fail", None),
+        (["verify", "--json"], {"ok": False, "findings": []}, None, 8, "fail", None),
+        (["verify", "--json"], {"ok": False, "findings": []}, None, 9, "fail", None),
+        (["verify", "--json"], {"ok": False, "run_id": None, "findings": [{"kind": "unreadable_name"}]},
+         None, 3, "fail", None),
+        (["verify", "--json"], None, ConfigError("crapkit.toml: parse error"), 3, "error", "config"),
+        (["verify", "--json"], {"ok": False, "findings": []}, None, 5, "error", None),
+        (["rescore", "src/a.py", "--gate", "--json"], {"gate": {"ok": True}}, None, 0, "ok", None),
+        (["rescore", "src/a.py", "--gate", "--json"], {"gate": {"ok": False}}, None, 6, "fail", None),
+        (["rescore", "src/a.py", "--gate", "--json"], {"gate": {"ok": False, "unread_files": []}},
+         None, 3, "fail", None),
+        (["ratchet", "report", "--enforce", "--json"], {"open_marks": 0}, None, 0, "ok", None),
+        (["ratchet", "report", "--enforce", "--json"], {"open_marks": 2}, None, 1, "fail", None),
+        (["doctor", "--json"], {"problems": [], "warnings": []}, None, 0, "ok", None),
+        (["doctor", "--json"], {"problems": ["broken lane"], "warnings": []}, None, 1, "error", None),
+        (["doctor", "--json"], None, ConfigError("no crapkit.toml"), 3, "error", "config"),
+    ],
+    ids=[
+        "coverage-0", "coverage-partial-5", "coverage-raised-5",
+        "verify-0", "verify-6", "verify-7", "verify-8", "verify-9",
+        "verify-claimed-3", "verify-config-raised-3", "verify-5",
+        "gate-0", "gate-6", "gate-claimed-3",
+        "ratchet-enforce-0", "ratchet-enforce-1",
+        "doctor-0", "doctor-1", "doctor-no-config-3",
+    ],
+)
+def test_main_stamps_status_and_exit_from_command_outcome(
+    monkeypatch, capsys, argv, body, exc, code, status, error_kind,
+):
+    handler = _raising(exc) if exc is not None else _returning(body, code)
+    got_code, out, _ = _driven_main(monkeypatch, capsys, argv, handler)
+    doc = json.loads(out)
+
+    assert (got_code, doc["schema"], doc["status"], doc["exit"]) == (code, 2, status, code)
+    if error_kind is None:
+        assert "error" not in doc
+        for key, value in body.items():
+            assert doc[key] == value
+    else:
+        assert doc["error"]["kind"] == error_kind
+        assert doc["error"]["message"] == str(exc)
+        assert "exit" not in doc["error"]
+
+
+@pytest.mark.parametrize(("exc", "expected_code", "expected_kind"), [
+    (CrapkitError("no snapshot"), 1, "state"),
+    (ConfigError("bad config"), 3, "config"),
+    (GitError("git failed"), 4, "git"),
+    (ToolError("lane died"), 5, "tool"),
+    (InternalCheckError("bound broken"), 5, "internal"),
+], ids=["state-1", "config-3", "git-4", "tool-5", "internal-5"])
+def test_every_crapkit_error_subclass_prints_schema2_envelope_without_error_exit(
+    monkeypatch, capsys, exc, expected_code, expected_kind,
+):
+    code, out, _ = _driven_main(monkeypatch, capsys, ["worklist", "--json"], _raising(exc))
+    doc = json.loads(out)
+
+    assert code == expected_code
+    assert doc == {"schema": 2, "status": "error", "exit": expected_code,
+                   "error": {"kind": expected_kind, "message": str(exc)}}
+
+
+def test_doctor_no_config_and_coverage_all_lanes_failed_stamp_error(tmp_path, capsys):
+    """Neither refusal can be read as an empty success."""
+    code = cli_parser.main(["doctor", "--json", "--repo", str(tmp_path)])
+    doc = json.loads(capsys.readouterr().out)
+    assert (code, doc["schema"], doc["status"], doc["exit"], doc["error"]["kind"]) == (
+        3, 2, "error", 3, "config")
+    assert "exit" not in doc["error"]
+
+    (tmp_path / "cov").mkdir()
+    repo = _repo(tmp_path / "cov")
+    (repo / "crapkit.toml").write_text(
+        '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n'
+        '[[lane]]\nname = "py"\nscopes = ["src"]\ncommand = "python -c pass"\n'
+        'artifact = "cov.json"\nparser = "coveragepy"\n',
+        encoding="utf-8",
+    )
+    (repo / "src").mkdir()
+    (repo / "src" / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    code = cli_parser.main(["coverage", "--reuse-artifacts", "--json", "--repo", str(repo)])
+    doc = json.loads(capsys.readouterr().out)
+    assert (code, doc["schema"], doc["status"], doc["exit"], doc["error"]["kind"]) == (
+        5, 2, "error", 5, "tool")
+    assert "exit" not in doc["error"]
+
+
+@pytest.mark.parametrize("argv", [
+    ["worklist"],
+    ["mcp"],
+    ["claude-hook"],
+], ids=["plain-worklist", "mcp", "claude-hook"])
+def test_non_json_mcp_and_claude_hook_print_nothing_new_on_stdout(monkeypatch, capsys, argv):
+    code, out, _ = _driven_main(monkeypatch, capsys, argv, lambda _args: 0)
+
+    assert (code, out) == (0, "")
+
+
+def test_stamp_reads_a_test_row_added_to_verdict_exits_with_no_edit_to_stamp(monkeypatch):
+    assert payload_mod.stamp(["probe", "--json"], 42, False) == {
+        "schema": 2, "status": "error", "exit": 42}
+
+    monkeypatch.setattr(payload_mod, "_VERDICT_EXITS",
+                        {**_VERDICT_EXITS, "probe": ((), lambda: frozenset({42}))})
+
+    assert payload_mod.stamp(["probe", "--json"], 42, False) == {
+        "schema": 2, "status": "fail", "exit": 42}
+    assert payload_mod.stamp(["probe", "--json"], 42, True) == {
+        "schema": 2, "status": "error", "exit": 42}
+    assert payload_mod.stamp(["probe", "--json"], 0, False) == {
+        "schema": 2, "status": "ok", "exit": 0}
+
+
+def test_action_comment_renders_exit_from_schema2_error_envelope_without_error_exit():
+    spec = importlib.util.spec_from_file_location(
+        "crapkit_action_comment_schema2", ROOT / "tools" / "action" / "comment.py",
+    )
+    comment = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(comment)
+
+    coverage_doc = {"schema": 2, "status": "error", "exit": 5,
+                    "error": {"kind": "tool", "message": "every lane failed (2 of 2)\ndetail"}}
+    worklist_doc = {"schema": 2, "status": "error", "exit": 1,
+                    "error": {"kind": "state", "message": "no scored run\ndetail"}}
+    coverage = read_outcome(["coverage", "--json"], _text(coverage_doc), 5)
+    worklist = read_outcome(["worklist", "--json"], _text(worklist_doc), 1)
+
+    assert "exit" not in coverage.error
+    assert "exit" not in worklist.error
+    assert comment.coverage_line(coverage) == "`crapkit coverage` exited 5: every lane failed (2 of 2)."
+    assert comment.worklist_gap(worklist) == "`crapkit worklist` exited 1: no scored run."

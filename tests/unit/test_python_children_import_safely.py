@@ -80,7 +80,7 @@ def test_an_mcp_tool_call_runs_crapkit_and_never_the_repos_crapkit_py(tmp_path):
 
     assert _ran(marker) == []
     assert answer["isError"] is False, answer
-    assert json.loads(answer["content"][0]["text"])["schema"] == 1, answer
+    assert json.loads(answer["content"][0]["text"])["schema"] == 2, answer
 
 
 def test_the_watch_rescores_with_crapkit_and_never_the_repos_crapkit_py(tmp_path, monkeypatch,

@@ -74,7 +74,7 @@ def test_an_mcp_call_in_a_repo_holding_a_planted_crapkit_py_answers_from_crapkit
     call = replies[2]["result"]
     assert call["isError"] is False, call
     report = json.loads(call["content"][0]["text"])
-    assert (report["schema"], report["problems"]) == (1, []), report
+    assert (report["schema"], report["status"], report["exit"], report["problems"]) == (2, "ok", 0, []), report
 
 
 # --- the lines a reader runs in the repo root --------------------------------------------

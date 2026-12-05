@@ -91,7 +91,9 @@ def test_an_untracked_file_argument_is_listed_dirty(measured, capsys, argv):
     error = printed["error"]
 
     assert code == 3, err
-    assert (error["exit"], error["kind"]) == (3, "config")
+    assert (printed["schema"], printed["status"], printed["exit"], error["kind"]) == (
+        2, "error", 3, "config")
+    assert "exit" not in error
     assert error["unread_files"] == [{"path": SHOWN, "reason": REASON, "dirty": True}]
 
 
@@ -244,6 +246,8 @@ def test_an_mcp_tool_handed_such_a_path_answers_the_clis_refusal(measured, tool)
     result = mcp_server._call_tool(measured, tool, {"path": NAME, "name": "knotty"})
 
     assert result["isError"] is True
-    error = json.loads(result["content"][0]["text"])["error"]
-    assert (error["exit"], error["kind"]) == (3, "config")
+    doc = json.loads(result["content"][0]["text"])
+    error = doc["error"]
+    assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (2, "error", 3, "config")
+    assert "exit" not in error
     assert error["unread_files"] == [{"path": SHOWN, "reason": REASON, "dirty": True}]

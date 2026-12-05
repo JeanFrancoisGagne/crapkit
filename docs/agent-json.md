@@ -10,11 +10,30 @@ Jump to [packets](#brief), [verification](#verify), [errors](#errors),
 
 ## The `schema` field
 
-Every `--json` payload carries `schema`, currently `1`.
+Every `--json` payload (and `next-item`, `brief --batch` and `--version --json`) carries
+the schema 2 outcome envelope at the top level: `schema` (currently `2`), `status`
+(`"ok"`, `"fail"` or `"error"`) and `exit` (the process exit code).
 
 ```json
-{"...": "...", "schema": 1}
+{"...": "...", "exit": 0, "schema": 2, "status": "ok"}
 ```
+
+| `status` | Meaning |
+|---|---|
+| `ok` | The command answered and returned exit `0`. |
+| `fail` | The command answered with a nonzero verdict exit carrying its payload. |
+| `error` | The command raised a `CrapkitError`, or returned any other nonzero exit (such as a partial `coverage --json` summary at exit `5`, or `doctor --json` at exit `1`). |
+
+Exit-to-status mapping by command:
+
+| Command | `ok` | `fail` (returned payload) | `error` |
+|---|---|---|---|
+| `verify --json` | `0` | `3` (unreadable name), `6`, `7`, `8`, `9` | raised (any exit, e.g. `3` config) or `5` |
+| `rescore --gate --json` | `0` | `3` (unreadable name), `6` | raised or any other nonzero exit |
+| `ratchet report --enforce --json` | `0` | `1` | raised or any other nonzero exit |
+| `coverage --json` | `0` | none | `5` (partial summary keeps its fields, or raised when every lane failed) or any other nonzero exit |
+| `doctor --json` | `0` | none | `1` (FAIL findings) or raised (e.g. `3` no config) |
+| every other `--json` command, `next-item`, `--version --json` | `0` | none | raised or any nonzero exit |
 
 | Change | Bumps `schema`? |
 |---|---|
@@ -33,7 +52,7 @@ Two more house rules that hold across every payload:
   envelope fields such as `run_id`; compare row content when comparing measurements.
 - **stdout carries exactly one JSON object.** Warnings, progress, lane chatter and gate
   findings all go to stderr, so `crapkit ... --json 2>/dev/null` is always parseable. A
-  command that dies prints one object too: see [Errors](#errors).
+  command that dies prints one error envelope too: see [Errors](#errors).
 
 `next-item` has no `--json`: it prints its payload as JSON. On an error it prints nothing on
 stdout and the reason on stderr, with no error object, so read its exit code before parsing.
@@ -46,8 +65,7 @@ measurement numbers functions sharing a start line from 1 in source creation ord
 including functions with different names. `0` means an older row has no such position.
 Use `(path, long_name or function, start, occurrence)` to distinguish rows within a
 run. The raw function signature stays unchanged. This field appears in `next-item`,
-`worklist`, `brief.scored`, `brief.file_functions` and `rescore.functions`; adding it
-does not change JSON schema 1.
+`worklist`, `brief.scored`, `brief.file_functions` and `rescore.functions`.
 
 ---
 
@@ -426,6 +444,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
   ],
   "est_splits": 2,
   "est_uncovered_paths": 4,
+  "exit": 0,
   "file_functions": [
     {"ccn": 11, "crap": 15.481481481481483, "end": 17,
      "function": "parse_row( text , strict , sep , header )", "occurrence": 1,
@@ -459,7 +478,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
   "regrowth": {"history": [[1, 11], [2, 7], [3, 11], [4, 11]], "regrown": true},
   "remedy": "decompose",
   "run_id": 4,
-  "schema": 1,
+  "schema": 2,
   "scored": {
     "ccn": 11, "ccn_mod": 11, "ccn_std": 11, "cognitive": 11, "cov": 0.6666666666666666,
     "crap": 15.481481481481483, "end": 17, "flag": "measured",
@@ -471,6 +490,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
   "source": "def parse_row(text, strict, sep, header):\n    fields = _split(text, sep)\n    if header and fields and fields[0] == \"id\":\n        return None\n    if strict and len(fields) < 3:\n        raise ValueError(\"short row\")\n    if not strict and not fields:\n        return []\n    out = []\n    for field in fields:\n        if field == \"\":\n            out.append(None)\n        elif field.isdigit():\n            out.append(int(field))\n        else:\n            out.append(field.strip())\n    return out",
   "shallow": false,
   "stale": false,
+  "status": "ok",
   "target": 6,
   "uncovered_lines": [6, 8, 12, 14],
   "unmeasured": false,
@@ -693,23 +713,25 @@ $ crapkit brief --batch 3 --json
 {
   "commands": {"refresh": "crapkit coverage --reuse-unchanged"},
   "commit": "9c7eed1a91d12a4b84b51ecefbbf9e1f5551d216",
+  "exit": 0,
   "packets": [{"function": "parse_line( text , strict , sep , header )", "...": "..."},
               {"function": "parse_row( text , strict , sep , header )", "...": "..."}],
   "run_id": 4,
-  "schema": 1,
+  "schema": 2,
   "scored_changes": 0,
   "shallow": false,
-  "stale": false
+  "stale": false,
+  "status": "ok"
 }
 ```
 
 | Key | Meaning |
 |---|---|
-| `packets` | Up to N packets, in `next-item` order (`crap` descending), skipping every function an open claim holds, as `next-item` does. Each one is the object above without `schema`; it keeps its own `run_id`, `commit`, `stale`, `scored_changes` and `shallow`. |
+| `packets` | Up to N packets, in `next-item` order (`crap` descending), skipping every function an open claim holds, as `next-item` does. Each one is the object above without `schema`, `status` and `exit`; it keeps its own `run_id`, `commit`, `stale`, `scored_changes` and `shallow`. |
 | `run_id`, `commit`, `stale`, `scored_changes`, `shallow` | Repeated on the envelope, because every packet in one call comes from one run and one checkout. The shallow-clone line goes to stderr once per call. |
 | `commands` | `{refresh}`, as on `next-item`. |
 | `skipped_claimed` | Present only when an open claim hid a queue row: how many it hid, the count `next-item` prints under the same key. Absent, never `0`. |
-| `schema` | `1`, as everywhere. |
+| `schema` | `2`, as everywhere. |
 
 `--batch` takes no `FILE` or `NAME`: the queue picks the functions. It exists so an
 orchestrator pays the store, churn-log and ratchet-file reads once for a whole fleet
@@ -885,6 +907,7 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
   "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": null},
   "dirty_failures": [],
   "dirty_findings": 1,
+  "exit": 6,
   "findings": [
     {
       "ccn": 8,
@@ -946,7 +969,8 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
   "ratchet_source_sha256": null,
   "retried_passes": [],
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
+  "status": "fail",
   "tool_versions": {"analysis_version": "14", "crapkit": "<version>", "lizard": "1.24.0"},
   "unmarked_over_target": 1,
   "unreadable_names": [],
@@ -1418,8 +1442,8 @@ These fields report policy; they are not configuration keys or memory limits.
 ### `clean --json`
 
 `clean --dry-run --json` previews temporary mutation recovery. Removing
-`--dry-run` performs the eligible recoveries. The response has `schema: 1`,
-`dry_run`, `test_runs` and `temporary_mutations`.
+`--dry-run` performs the eligible recoveries. The response has `schema: 2`,
+`status`, `exit`, `dry_run`, `test_runs` and `temporary_mutations`.
 
 | Field | Shape |
 |---|---|
@@ -1737,12 +1761,17 @@ names rather than a spelling that joins to nothing.
 
 ## Errors
 
-Under `--json`, a command that dies still prints one object on stdout, so a wrapper reads
-the sentence that names the fix instead of an empty stream:
+Under `--json`, a command that raises prints the schema 2 error envelope on stdout, with
+`status: "error"`, `exit` at the top level and `error` holding `kind` and `message`:
 
 ```json
-{"error": {"exit": 5, "kind": "tool", "message": "every lane failed (2 of 2); the errors are above"}, "schema": 1}
+{"error": {"kind": "tool", "message": "every lane failed (2 of 2); the errors are above"}, "exit": 5, "schema": 2, "status": "error"}
 ```
+
+`error` appears only when the command raised. Read `status` (`"ok"`, `"fail"` or
+`"error"`), never the presence of `error`: a partial `coverage --json` summary at exit `5`
+or `doctor --json` at exit `1` carries its normal fields stamped `status: "error"` with no
+`error` object.
 
 | `exit` | `kind` | Raised when |
 |---|---|---|
@@ -1771,12 +1800,12 @@ kind `unreadable_name` ([verify](#a-scoped-file-whose-name-is-not-utf-8)). The s
 names the first file and counts the rest; `unread_files` lists every one:
 
 ```json
-{"error": {"exit": 3, "kind": "config", "message": "src/caf\\xe9.py (and 1 more) is in scope 'src', but git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; a file a scope takes is refused, not left out, so no gate passes it unread: rename it (git mv) to a UTF-8 name", "unread_files": [{"dirty": false, "path": "src/caf\\xe9.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}, {"dirty": true, "path": "src/o\\x92brien.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}]}, "schema": 1}
+{"error": {"kind": "config", "message": "src/caf\\xe9.py (and 1 more) is in scope 'src', but git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; a file a scope takes is refused, not left out, so no gate passes it unread: rename it (git mv) to a UTF-8 name", "unread_files": [{"dirty": false, "path": "src/caf\\xe9.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}, {"dirty": true, "path": "src/o\\x92brien.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}]}, "exit": 3, "schema": 2, "status": "error"}
 ```
 
 Verdict exits are not errors: `verify`'s 3 and 6 to 9 and `rescore --gate`'s 3 and 6
-print their own payloads, with the verdict inside. Without `--json`, stdout stays empty
-on an error.
+print their own payloads stamped `status: "fail"` and `exit` set to the exit code. Without
+`--json`, stdout stays empty on an error.
 
 To tell a failure from a verdict, hand the argv, stdout and exit code to
 `crapkit.payload.read_outcome` ([public API](public-api.md#crapkitpayloadread_outcome)).
@@ -1786,8 +1815,8 @@ carrying its payload. The argv is the words after `crapkit`:
 
 | argv | stdout | exit | Outcome |
 |---|---|---|---|
-| `rescore --gate --json -- src/a.py` | `{"gate": {"ok": false, ...}, "schema": 1}` | 6 | `kind="payload"`, `failed=False` |
-| `brief --json -- src/a.py f` | `{"error": {"exit": 1, "kind": "state", ...}, "schema": 1}` | 1 | `kind="error"`, `failed=True` |
+| `rescore --gate --json -- src/a.py` | `{"exit": 6, "gate": {"ok": false, ...}, "schema": 2, "status": "fail"}` | 6 | `kind="payload"`, `failed=False` |
+| `brief --json -- src/a.py f` | `{"error": {"kind": "state", ...}, "exit": 1, "schema": 2, "status": "error"}` | 1 | `kind="error"`, `failed=True` |
 | `runs list` | `run   1 @ 2ffd9efede7 ... inventory ...` | 0 | `kind="prose"`, `failed=False` |
 | `worklist` | empty, the refusal on stderr | 1 | `kind="nothing"`, `failed=True` |
 
@@ -2216,7 +2245,7 @@ A field shorter than 500 characters, such as a path or a commit, is never cut. A
 non-zero, and then the text is what the CLI printed: for `doctor` that is still the JSON
 report (it exits 1 on any FAIL, so a failing `doctor` answers JSON text with `isError: true`
 and no `structuredContent`); for the other `--json` tools it is the [error object](#errors)
-the CLI prints, `{"error": {"exit", "kind", "message"}, "schema": 1}`, whose `message` is
+the CLI prints, `{"error": {"kind", "message"}, "exit": N, "schema": 2, "status": "error"}`, whose `message` is
 the stderr line; `get_next_item`, which has no `--json` flag, answers the stderr line itself.
 `check_gate` is the one exception to the exit rule: its exit 6 is the verdict, so a breach answers
 `isError: false` with `structuredContent` attached and `gate.ok` false, while exits 3, 4 and 5

@@ -447,11 +447,11 @@ def test_the_readme_says_what_scored_changes_and_stale_each_answer():
 
 
 def test_agents_names_the_batch_envelope_the_command_builds():
-    line = next(ln for ln in _page("AGENTS.md").splitlines() if ln.startswith('`{"schema": 1, "run_id"'))
+    line = next(ln for ln in _page("AGENTS.md").splitlines() if ln.startswith('`{"schema": 2, "status"'))
     named = set(re.findall(r'"(\w+)":', line)) - {"refresh"}
     envelope = _queue().RunFreshness(False, []).envelope()
 
-    assert named == {"schema", "run_id", "commit", "packets", *envelope}
+    assert named == {"schema", "status", "exit", "run_id", "commit", "packets", *envelope}
     assert envelope["commands"] == {"refresh": "crapkit coverage --reuse-unchanged"}
 
 

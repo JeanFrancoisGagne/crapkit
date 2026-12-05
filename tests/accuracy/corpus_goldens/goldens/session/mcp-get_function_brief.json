@@ -20,6 +20,7 @@
   "duplication_twins": [],
   "est_splits": 2,
   "est_uncovered_paths": 3,
+  "exit": 0,
   "file_functions": [
    {
     "ccn": 4,
@@ -140,7 +141,7 @@
   },
   "remedy": "decompose",
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
   "scored": {
    "ccn": 8,
    "ccn_mod": 8,
@@ -164,6 +165,7 @@
   "shallow": false,
   "source": "def curve(scores, mode, floor, ceiling, skip_none):\n    result = []\n    for score in scores:\n        if score is None and skip_none:\n            continue\n        if score is None:\n            score = floor\n        if mode == \"sqrt\":\n            score = int((score / 100) ** 0.5 * 100)\n        elif mode == \"flat\":\n            score = score + 5\n        if score > ceiling:\n            score = ceiling\n        result.append(score)\n    return result",
   "stale": false,
+  "status": "ok",
   "target": 6,
   "uncovered_lines": [
    22,
@@ -198,6 +200,7 @@
   "duplication_twins": [],
   "est_splits": 2,
   "est_uncovered_paths": 3,
+  "exit": 0,
   "file_functions": [
    {
     "ccn": 4,
@@ -318,7 +321,7 @@
   },
   "remedy": "decompose",
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
   "scored": {
    "ccn": 8,
    "ccn_mod": 8,
@@ -342,6 +345,7 @@
   "shallow": false,
   "source": "def curve(scores, mode, floor, ceiling, skip_none):\n    result = []\n    for score in scores:\n        if score is None and skip_none:\n            continue\n        if score is None:\n            score = floor\n        if mode == \"sqrt\":\n            score = int((score / 100) ** 0.5 * 100)\n        elif mode == \"flat\":\n            score = score + 5\n        if score > ceiling:\n            score = ceiling\n        result.append(score)\n    return result",
   "stale": false,
+  "status": "ok",
   "target": 6,
   "uncovered_lines": [
    22,

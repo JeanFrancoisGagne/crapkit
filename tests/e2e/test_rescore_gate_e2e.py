@@ -347,9 +347,9 @@ def test_a_scoped_name_that_is_not_utf8_is_refused_at_the_argument(tmp_path: Pat
     assert (text.returncode, text.stdout, text.stderr) == (3, "", f"crapkit: {REFUSAL}\n")
     assert (as_json.returncode, as_json.stderr) == (3, f"crapkit: {REFUSAL}\n")
     assert json.loads(as_json.stdout) == {"error": {
-        "exit": 3, "kind": "config", "message": REFUSAL,
+        "kind": "config", "message": REFUSAL,
         "unread_files": [{"path": "src/caf\\xe9.py", "reason": UNREAD_NAME_REASON, "dirty": True}]},
-        "schema": 1}
+        "exit": 3, "schema": 2, "status": "error"}
 
 
 @POSIX_NAME

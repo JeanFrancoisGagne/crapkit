@@ -50,6 +50,7 @@
  "dirty": false,
  "empty_scopes": {},
  "excluded": 1,
+ "exit": 0,
  "files": 72,
  "functions": 435,
  "grade": "C",
@@ -93,8 +94,9 @@
  "no_lane": 2,
  "over_target": 33,
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "skipped_max_bytes": 0,
+ "status": "ok",
  "unmeasured_scopes": [],
  "unreadable_names": [],
  "untested": 10

@@ -13,6 +13,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 Kind = Literal["payload", "error", "prose", "nothing"]
+Status = Literal["ok", "fail", "error"]
+
+SCHEMA_VERSION = 2  # bumped whenever a --json field is removed or retyped
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,20 @@ def _verdict_codes(argv: Sequence[str]) -> frozenset[int]:
     command = next((word for word in words if word in _VERDICT_EXITS), "")
     needs, exits = _VERDICT_EXITS.get(command, _NO_ROW)
     return exits() if set(needs) <= set(words) else frozenset()
+
+
+def _status(argv: Sequence[str], exit_code: int, raised: bool) -> Status:
+    """Outcome status for one command's ending."""
+    if raised:
+        return "error"
+    if exit_code == 0:
+        return "ok"
+    return "fail" if exit_code in _verdict_codes(argv) else "error"
+
+
+def stamp(argv: Sequence[str], exit_code: int, raised: bool) -> dict:
+    """The schema 2 envelope keys for one JSON payload."""
+    return {"schema": SCHEMA_VERSION, "status": _status(argv, exit_code, raised), "exit": exit_code}
 
 
 def _parsed(stdout: str) -> tuple[Kind, dict | None]:

@@ -93,10 +93,12 @@
  "commit": "3a5b8707669e101c283dc165b65f37364f4b74e3",
  "dormant_count": 0,
  "dormant_top": [],
+ "exit": 0,
  "floor": 5,
  "run_id": 3,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }
