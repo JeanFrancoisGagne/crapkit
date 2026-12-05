@@ -2813,7 +2813,8 @@ def test_displayed_cov_and_crap_match_worklist_json_and_worklist_text_and_null_d
         "[[scope]]\nname = \"app\"\npaths = [\"app\"]\nlanguages = [\"python\"]\n\n"
         "[[lane]]\nname = \"py\"\n"
         f"command = \"{sys.executable.replace(chr(92), '/')} -m pytest -q --cov=app --cov-branch --cov-report=json:cov.json\"\n"
-        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n",
+        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n"
+        "container_ok = true\n",
         encoding="utf-8",
         newline="\n",
     )
