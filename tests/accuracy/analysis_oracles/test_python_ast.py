@@ -238,7 +238,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Per-scope and repo-wide complexity, coverage and CRAP limits and goals in
 # config_contract and config (thresholds-01) added 14, and the landing into
 # 090/integration met at 4,713.
-SRC_DEFS = 4713
+# Enforcing per-scope ccn_max and coverage_min in gate, verify, hook-precommit,
+# rescore --gate, claude-hook and invariants (thresholds-02) added 26, for 4,739.
+SRC_DEFS = 4739
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

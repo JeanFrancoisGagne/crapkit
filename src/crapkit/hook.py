@@ -67,6 +67,9 @@ class Violation(NamedTuple):
     # The high end of the CRAP bound the gate judged it on, ccn^2 + ccn or ccn
     # in a cc-only scope: the mark an override grant writes.
     high: float | None = None
+    # The per-scope ccn_max limit exceeded when this violation is a ccn_limit
+    # breach; None for a CRAP ceiling violation.
+    ccn_max: int | None = None
 
 
 class StagedGate(NamedTuple):

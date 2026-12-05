@@ -463,14 +463,17 @@ def _claimed_lines(name) -> list[str]:
             "the commit gate refuses such a file (exit 3); rename it to a UTF-8 name"]
 
 
-def _check_advisory(breaches: list, ceiling: int, in_scope: dict, cfg) -> None:
+def _check_advisory(breaches: list, ceiling: int, in_scope: dict, cfg,
+                    ccn_limits=()) -> None:
     """The breaches and the ceiling the head line prints, against the parsed
     config (`invariants.check_advisory`). A number past its bound stops the
     advisory before it prints; the catch-all turns that stop into the silent
     exit 0 every internal failure here gets."""
     from ..invariants import check_advisory
 
-    check_advisory(breaches, ceiling, in_scope, cfg.ceiling_of)
+    check_advisory(breaches, ceiling, in_scope, cfg.ceiling_of,
+                   ccn_limits=[b.function.record for b in ccn_limits],
+                   ccn_max_of=cfg.ccn_max_of)
 
 
 def _config(root: Path):
@@ -624,9 +627,9 @@ def _answer(root: Path, cfg, in_scope: dict, rel: str, records: list, ranges) ->
     scope = _scope_name(in_scope)
     change = _change(cfg, scope, rel, records, ranges)
     result = judge([change], cfg.ceiling_of, lambda: _marks_for(root / cfg.ratchet_file, rel, records),
-                   _base_ccn(root, ranges))
+                   _base_ccn(root, ranges), ccn_max=cfg.ccn_max_of)
     ceiling = cfg.ceiling_of(scope)
-    _check_advisory(_records_of(result, _BREACH_KINDS), ceiling, in_scope, cfg)
+    _check_advisory(_records_of(result, _BREACH_KINDS), ceiling, in_scope, cfg, result.ccn_limit)
     return _worded(rel, result, ceiling)
 
 
@@ -666,16 +669,32 @@ def _change(cfg, scope: str, rel: str, records: list, ranges):
 
 def _worded(rel: str, result, ceiling: int | None) -> list[str]:
     """The advisory for the gate's findings on one edited file: a claimed name
-    or an unread file alone, else the unmarked block, the marked block and the
-    warn block, each present only when its kind is. A pardoned or unproven
-    function says nothing: the commit gate passes it without a warn. [] when
-    there is nothing to say; `_deliver` decides where the lines go."""
+    or an unread file alone, else the unmarked block, the ccn_max block, the
+    marked block and the warn block, each present only when its kind is. A
+    pardoned or unproven function says nothing: the commit gate passes it
+    without a warn. [] when there is nothing to say; `_deliver` decides where
+    the lines go."""
     if result.unreadable_name:
         return _claimed_lines(result.unreadable_name[0])
     if result.unread:
         return _unread_advisory(rel, result.unread[0].reason)
-    return [*_over_lines(rel, result.over_ceiling, ceiling), *_past_mark_lines(rel, result.marked_rise),
+    return [*_over_lines(rel, result.over_ceiling, ceiling),
+            *_ccn_limit_lines(rel, result.ccn_limit),
+            *_past_mark_lines(rel, result.marked_rise),
             *_rise_lines(rel, result.unproven_rise)]
+
+
+def _ccn_limit_lines(rel: str, breaches) -> list[str]:
+    """The ccn_max block: each touched function over its scope's `ccn_max`, worst first."""
+    if not breaches:
+        return []
+    worst = sorted(breaches, key=lambda b: (-b.function.record.ccn, b.function.record.start))
+    head = (f"crapkit advisory: {len(worst)} function(s) over ccn_max {worst[0].ccn_max} "
+            f"in {rel} (the edit landed; nothing was blocked)")
+    rows = [f"  ccn {b.function.record.ccn} > ccn_max {b.ccn_max}  {rel}:{b.function.record.start}  "
+            f"{b.function.record.long_name}" for b in worst]
+    closing = "the commit gate enforces ccn_max; decompose it before committing"
+    return [head, *rows, closing]
 
 
 # Every kind of breach the gate finds; each is held to its ceiling before the advisory prints.

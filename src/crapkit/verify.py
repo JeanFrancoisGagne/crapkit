@@ -145,6 +145,32 @@ class GateViolation(NamedTuple):
     mark_ambiguity: str | None = None
 
 
+class CcnLimitViolation(NamedTuple):
+    """A touched function whose ccn exceeds its scope's `ccn_max` limit."""
+    path: str
+    long_name: str
+    start: int
+    ccn: int
+    ccn_max: int
+    cov: float
+    crap: float
+    dirty: bool = False
+    key_name: str = ""
+
+
+class CoverageLimitViolation(NamedTuple):
+    """A touched measured function whose coverage % falls below `coverage_min`."""
+    path: str
+    long_name: str
+    start: int
+    ccn: int
+    cov: float
+    coverage_min: float
+    crap: float
+    dirty: bool = False
+    key_name: str = ""
+
+
 class Carried(NamedTuple):
     """A function over its ceiling that the mark recorded under another key of
     its file pardons: `carried_from` names that key and `mark` its value."""
@@ -576,7 +602,7 @@ class Verdict(NamedTuple):
     # the gate violations and crossings an --override granted.
     forgiven_failures: tuple[str, ...] = ()
     retried_passes: tuple[str, ...] = ()
-    overridden: tuple[GateViolation | Crossing, ...] = ()
+    overridden: tuple[GateViolation | Crossing | CcnLimitViolation | CoverageLimitViolation, ...] = ()
     # Changed files no reader could read: the run scores each as zero
     # functions, and the gate judged none of them, so it refuses the file.
     unread_files: tuple[Unread, ...] = ()
@@ -595,6 +621,9 @@ class Verdict(NamedTuple):
     suppressions: tuple[Suppression, ...] = ()
     # Ratchet marks the branch added since the baseline commit: reported only.
     added_marks: tuple[AddedMark, ...] = ()
+    # Touched functions over ccn_max or below coverage_min: exit 6, overridable.
+    ccn_limit_violations: tuple[CcnLimitViolation, ...] = ()
+    coverage_limit_violations: tuple[CoverageLimitViolation, ...] = ()
 
     @classmethod
     def passing(cls) -> Verdict:
@@ -751,6 +780,22 @@ def gate_line(v, dirty: bool, unmeasured: bool = False) -> str:
             f"{v.path}:{v.start}  {v.long_name}  -> {v.remedy}{ambiguity}{_dirty_tag(dirty)}")
 
 
+def _pct(value: float) -> str:
+    return f"{value:g}%"
+
+
+def ccn_limit_line(v: CcnLimitViolation, dirty: bool) -> str:
+    """One touched function whose ccn exceeds its scope's `ccn_max` limit."""
+    return (f"  CCN LIMIT  ccn {v.ccn:>3} > ccn_max {v.ccn_max}  "
+            f"{v.path}:{v.start}  {v.long_name}{_dirty_tag(dirty)}")
+
+
+def coverage_limit_line(v: CoverageLimitViolation, dirty: bool) -> str:
+    """One touched measured function whose coverage falls below `coverage_min`."""
+    return (f"  COVERAGE LIMIT  cov {v.cov * 100.0:.1f}% < coverage_min {_pct(v.coverage_min)}  "
+            f"{v.path}:{v.start}  {v.long_name}{_dirty_tag(dirty)}")
+
+
 def _unread_file_line(u: Unread, dirty: bool) -> str:
     """One changed file a gate refused because no reader could read it; every
     gate prints it the same way."""
@@ -885,6 +930,14 @@ def _gate_message(v: GateViolation) -> str:
     return f"{v.long_name}: CRAP {v.crap:.1f} (ccn {v.ccn}, cov {v.cov:.0%}) -> {v.remedy}"
 
 
+def _ccn_limit_message(v: CcnLimitViolation) -> str:
+    return f"{v.long_name}: ccn {v.ccn} exceeds ccn_max {v.ccn_max}"
+
+
+def _coverage_limit_message(v: CoverageLimitViolation) -> str:
+    return f"{v.long_name}: coverage {v.cov * 100.0:.1f}% below coverage_min {_pct(v.coverage_min)}"
+
+
 def _unread_message(u: Unread) -> str:
     return f"no reader could read this file, so the gate judged none of its functions: {u.reason}"
 
@@ -938,6 +991,17 @@ FINDING_KINDS: tuple[FindingKind, ...] = (
                 sarif=Sarif("crapkit/gate", "touched function over the complexity gate",
                             "error", _gate_start, _gate_message),
                 rule="complexity gate", item=_own_fields),
+    FindingKind(kind="ccn_limit", field="ccn_limit_violations", exit=6, granted=True,
+                refusal=None, dirty=_own_flags, text=each(ccn_limit_line), stream="stdout",
+                sarif=Sarif("crapkit/ccn-limit", "touched function over the scope ccn_max limit",
+                            "error", _gate_start, _ccn_limit_message),
+                rule="ccn limit", item=_own_fields),
+    FindingKind(kind="coverage_limit", field="coverage_limit_violations", exit=6, granted=True,
+                refusal=None, dirty=_own_flags, text=each(coverage_limit_line), stream="stdout",
+                sarif=Sarif("crapkit/coverage-limit",
+                            "touched function below the scope coverage_min limit",
+                            "error", _gate_start, _coverage_limit_message),
+                rule="coverage limit", item=_own_fields),
     FindingKind(kind="unread_file", field="unread_files", exit=6, granted=False,
                 refusal=Refusal(2, "unread file", _unread_cause, UNREAD_ADVICE),
                 dirty=_own_flags, text=each(_unread_file_line), stream="stdout",
@@ -1155,13 +1219,33 @@ def _unread_files(unread: Mapping[str, str], changed_ranges: dict[str, list[tupl
 
 
 def _judged(fresh, changed_ranges, unread, dirty, ratchet, target, scope_targets,
-            allow_carry: bool) -> GateResult:
+            allow_carry: bool, ccn_max=None, coverage_min=None) -> GateResult:
     """The gate module's findings on the change: the marks are read only when a
     touched function is over its ceiling."""
     targets = scope_targets or {}
     return judge(_changed_functions(fresh, changed_ranges) + _unread_files(unread, changed_ranges, dirty),
                  lambda scope: targets.get(scope, target), lambda: MarkIndex(ratchet),
-                 allow_carry=allow_carry)
+                 allow_carry=allow_carry, ccn_max=ccn_max, coverage_min=coverage_min)
+
+
+def _ccn_limit_violations(judged: GateResult, dirty: set[str]) -> tuple[CcnLimitViolation, ...]:
+    """Touched functions over their scope's `ccn_max`, highest ccn first."""
+    items = [CcnLimitViolation(b.path, b.function.record.long_name, b.function.record.start,
+                               b.function.record.ccn, b.ccn_max, b.function.record.cov,
+                               b.function.record.crap, b.path in dirty, b.key_name)
+             for b in judged.ccn_limit]
+    items.sort(key=lambda v: (-v.ccn, v.path, v.start))
+    return tuple(items)
+
+
+def _coverage_limit_violations(judged: GateResult, dirty: set[str]) -> tuple[CoverageLimitViolation, ...]:
+    """Touched measured functions below their scope's `coverage_min`, lowest coverage first."""
+    items = [CoverageLimitViolation(b.path, b.function.record.long_name, b.function.record.start,
+                                    b.function.record.ccn, b.function.record.cov, b.coverage_min,
+                                    b.function.record.crap, b.path in dirty, b.key_name)
+             for b in judged.coverage_limit]
+    items.sort(key=lambda v: (v.cov, v.path, v.start))
+    return tuple(items)
 
 
 def _gate_violations(judged: GateResult, fresh: list[ScoredRow], dirty: set[str]) -> list[GateViolation]:
@@ -1349,6 +1433,8 @@ def evaluate(
     allow_carry: bool = True,
     baseline_rows: Sequence[ScoredRow] = (),
     lane_drops: Mapping[str, tuple[str, int | None]] | None = None,
+    ccn_max: Callable[[str], int | None] | None = None,
+    coverage_min: Callable[[str], float | None] | None = None,
 ) -> Verdict:
     """`unread` is {path: why} for each file no reader could read; the gate
     refuses the ones the change or an uncommitted edit touched.
@@ -1357,7 +1443,7 @@ def evaluate(
     dropped since the baseline)."""
     dirty = dirty_paths or set()
     judged = _judged(fresh, changed_ranges, unread or {}, dirty, ratchet, target, scope_targets,
-                     allow_carry)
+                     allow_carry, ccn_max, coverage_min)
     regressions, crossings, changed = _ratchet_check(
         _check_input(fresh, ratchet, target, scope_targets, allow_carry), baseline_rows,
         _Scope(changed_ranges, dirty, lane_drops or {}))
@@ -1374,6 +1460,8 @@ def evaluate(
         carried=tuple(carried_of(breach, breach.path in dirty) for breach in judged.carried),
         crossings=tuple(crossings),
         changed_functions=tuple(changed),
+        ccn_limit_violations=_ccn_limit_violations(judged, dirty),
+        coverage_limit_violations=_coverage_limit_violations(judged, dirty),
     ))
 
 

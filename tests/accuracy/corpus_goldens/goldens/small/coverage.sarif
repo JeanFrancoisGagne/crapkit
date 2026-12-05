@@ -655,6 +655,18 @@
        }
       },
       {
+       "id": "crapkit/ccn-limit",
+       "shortDescription": {
+        "text": "touched function over the scope ccn_max limit"
+       }
+      },
+      {
+       "id": "crapkit/coverage-limit",
+       "shortDescription": {
+        "text": "touched function below the scope coverage_min limit"
+       }
+      },
+      {
        "id": "crapkit/unread",
        "shortDescription": {
         "text": "a changed file no reader could read, so the gate judged none of it"

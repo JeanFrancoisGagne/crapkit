@@ -147,6 +147,7 @@
 <!-- /0.9.0:hash-cost -->
 
 - `crapkit.toml` gains five optional threshold keys on `[crapkit]` and `[[scope]]`: `ccn_max` and `coverage_min` (limits, off when absent) plus `crap_goal`, `ccn_goal` and `coverage_goal` (steering goals that never fail a gate, off when absent), with `0..100` schema bounds, `coverage_optional` scope checks, and contradictory limit/goal refusals at load (exit 3). [`[crapkit]`](docs/configuration.md#crapkit)
+- Per-scope `ccn_max` and `coverage_min` limits are enforced across `hook-precommit`, `claude-hook`, `rescore --gate`, and `verify`: touched functions over `ccn_max` fail with exit 6 (and `claude-hook` exit 2), touched measured functions below `coverage_min` fail `verify` and `rescore --gate` with exit 6 (never `hook-precommit` or `cc-only` scopes), `verify --json` gains overridable `ccn_limit` and `coverage_limit` finding kinds, `--sarif` adds `crapkit/ccn-limit` and `crapkit/coverage-limit` rules, and `--override` / `CRAPKIT_OVERRIDE_REASON` grant both with full audit; repos without those keys behave unchanged (accuracy change C200). [Per-scope limits](docs/ratchet.md#per-scope-ccn_max-and-coverage_min-limits)
 
 ## 0.8.2 — unreleased
 

@@ -169,34 +169,37 @@ _ADDED = (
                "digest of the marks verify judged against; null when there were no marks"),
     AgentField("verify --json", "findings", ("array",),
                "every finding once: the kinds in exit order (unreadable_name, gate_violation, "
-               "unread_file, ratchet_regression, crossing, new_failure, diff_uncovered, "
-               "overridden, carried, suppression, added_mark, changed_function), each kind's "
-               "items in the order its own list gives them; diff_uncovered lists at most 50, and "
-               "counts.diff_uncovered_count counts them all"),
+               "ccn_limit, coverage_limit, unread_file, ratchet_regression, crossing, new_failure, "
+               "diff_uncovered, overridden, carried, suppression, added_mark, changed_function), "
+               "each kind's items in the order its own list gives them; diff_uncovered lists at "
+               "most 50, and counts.diff_uncovered_count counts them all"),
     AgentField("verify --json", "findings[].kind", ("string",),
-               "unreadable_name, gate_violation, unread_file, ratchet_regression, crossing, "
-               "new_failure, diff_uncovered, overridden, carried, suppression, added_mark or "
-               "changed_function; the fields beside the common six are the kind's own"),
+               "unreadable_name, gate_violation, ccn_limit, coverage_limit, unread_file, "
+               "ratchet_regression, crossing, new_failure, diff_uncovered, overridden, carried, "
+               "suppression, added_mark or changed_function; the fields beside the common six are "
+               "the kind's own"),
     AgentField("verify --json", "findings[].fails", ("boolean",),
                "true when this item fails the verdict: its kind fires an exit code and the "
                "verdict holds it; a diff_uncovered item fails only past diff_uncovered_max, and "
                "an overridden, carried, suppression, added_mark or changed_function one never does"),
     AgentField("verify --json", "findings[].exit_code", ("integer", "null"),
-               "the exit code the item fires when it fails: 3 unreadable_name, 6 gate_violation "
-               "and unread_file, 7 ratchet_regression and crossing, 8 new_failure, 9 diff_uncovered; null when "
-               "fails is false. The first failing item's exit_code is verify's exit"),
+               "the exit code the item fires when it fails: 3 unreadable_name, 6 gate_violation, "
+               "ccn_limit, coverage_limit and unread_file, 7 ratchet_regression and crossing, "
+               "8 new_failure, 9 diff_uncovered; null when fails is false. The first failing "
+               "item's exit_code is verify's exit"),
     AgentField("verify --json", "findings[].overridable", ("boolean",),
-               "true for a gate_violation and a crossing, the kinds an --override can grant; an "
-               "override still grants nothing while an item of a kind that refuses one is present "
-               "(unreadable_name, unread_file, ratchet_regression, new_failure)"),
+               "true for a gate_violation, a ccn_limit, a coverage_limit and a crossing, the kinds "
+               "an --override can grant; an override still grants nothing while an item of a kind "
+               "that refuses one is present (unreadable_name, unread_file, ratchet_regression, "
+               "new_failure)"),
     AgentField("verify --json", "findings[].dirty", ("boolean",),
                "true when the item's file has uncommitted edits or git does not track it; for a "
                "new_failure, when its test id names such a file"),
     AgentField("verify --json", "findings[].rule", ("string",),
                "the label of the item's rule: complexity gate (gate_violation, unread_file), "
-               "ratchet regressions, ceiling crossings, new test failures, diff-coverage ceiling, "
-               "unreadable name, override, carried mark, coverage suppressions, marks added on "
-               "this branch or changed functions"),
+               "ccn limit, coverage limit, ratchet regressions, ceiling crossings, new test "
+               "failures, diff-coverage ceiling, unreadable name, override, carried mark, coverage "
+               "suppressions, marks added on this branch or changed functions"),
     AgentField("verify --json", "findings[].mark_ambiguity", ("string", "null"), _AMBIGUITY),
     AgentField("verify --json", "findings[].carried_from", ("string", "null"),
                f"{_CARRIED_DESCRIPTIONS['carried_from']}; ratchet_regression: the key the mark "
@@ -1805,6 +1808,11 @@ _FINDING_FIELDS = {
     "setting": {"type": ["string", "null"],
                 "description": ("suppression: the coverage setting an edit changed, or the file "
                                 "path when a side could not be read; null for a comment")},
+    "ccn_max": {"type": "integer",
+                "description": "ccn_limit: the scope's maximum CCN limit that the function exceeded"},
+    "coverage_min": {"type": "number",
+                     "description": ("coverage_limit: the scope's minimum coverage percentage "
+                                     "that the function fell below")},
     "held_at_baseline": {"type": "boolean",
                          "description": ("added_mark: true when the baseline commit's tree "
                                          "already held the function under the current languages "
@@ -1815,12 +1823,15 @@ _FINDING = {
     "type": "object",
     "description": ("one finding: kind, fails, exit_code, overridable, dirty and rule, then its "
                     "kind's own fields (gate_violation: path, long_name, start, ccn, cov, crap, "
-                    "remedy, key_name, mark_ambiguity; unread_file: path, reason; "
+                    "remedy, key_name, mark_ambiguity; ccn_limit: path, long_name, start, ccn, "
+                    "ccn_max, cov, crap, key_name; coverage_limit: path, long_name, start, ccn, "
+                    "cov, coverage_min, crap, key_name; unread_file: path, reason; "
                     "ratchet_regression: path, long_name, recorded, fresh_crap, carried_from; "
                     "crossing: path, long_name, key_name, start, baseline_crap, crap, ccn, cov, "
                     "tests_dropped; new_failure: "
                     "test; diff_uncovered: path, line; unreadable_name: path, scope, reason; "
-                    "overridden: the fields of the gate_violation or crossing it granted; "
+                    "overridden: the fields of the gate_violation, ccn_limit, coverage_limit or "
+                    "crossing it granted; "
                     "carried: path, long_name, key_name, carried_from, mark; suppression: path, "
                     "line, marker, text, setting; added_mark: path, long_name, key_name, mark, "
                     "held_at_baseline, reason; changed_function: "
