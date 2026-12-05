@@ -235,7 +235,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # -15, -16, -17 (+78 defs), and the landing into 090/integration met at 4,683.
 # The Python reader ending an f-string where PEP 701 ends it (hash-cost-07)
 # added 16, and the landing into 090/integration met at 4,699.
-SRC_DEFS = 4699
+# Per-scope and repo-wide complexity, coverage and CRAP limits and goals in
+# config_contract and config (thresholds-01) added 14, and the landing into
+# 090/integration met at 4,713.
+SRC_DEFS = 4713
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

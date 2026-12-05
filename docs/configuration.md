@@ -25,7 +25,7 @@ Four tables hold them: `[crapkit]`, `[[scope]]`, `[[lane]]`, `[exclude]`.
 ```
 $ crapkit doctor
 resources: up to 8 analysis worker(s) per pool, 8 shared slot(s); lane log limit 16777216 bytes per file
-FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, churn_window_months, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, step_coverage, target, tighten_max_jump, worklist_floor, worklist_top
+FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, ccn_goal, ccn_max, churn_window_months, coverage_goal, coverage_min, crap_goal, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, step_coverage, target, tighten_max_jump, worklist_floor, worklist_top
 doctor: 1 problem(s)
 ```
 
@@ -219,6 +219,11 @@ says how.
 | `analysis_worker_budget` | int >= 0 | `0` | Shared pool slot ceiling for crapkit processes running as the same user on this host. `0` uses available CPUs. Admission never waits: a busy pool gives up slots, falling back to the calling process when none are free. See [resource policies](resources.md). |
 | `log_max_bytes` | int >= 0 | `16777216` | Maximum bytes in each current and previous lane log, 16 MiB by default. Rotation keeps recent output and preserves no-progress accounting. `0` retains unlimited direct logs. |
 | `tighten_max_jump` | number >= 1 | `2.0` | How far a function's CRAP may move between two runs of the **same commit** and still tighten its mark. Past this factor, `verify` holds the mark and prints one `NO TIGHTEN` line on stderr naming the function and both values. One commit measured twice cannot have improved, so a jump that size is the measurement talking, not the code. See [ratchet.md](ratchet.md#damping-a-measurement-that-bounces). |
+| `ccn_max` | int >= 1 | absent | Repo-wide maximum cyclomatic complexity per function; fails the gate at exit 6 like `target` when set, off when absent. A `[[scope]]` may override it. |
+| `coverage_min` | number 0..100 | absent | Repo-wide minimum line/branch coverage percentage per function (`0` to `100`); fails the gate at exit 6 like `target` when set, off when absent. Ignored for `coverage_optional = true` scopes. A `[[scope]]` may override it. |
+| `crap_goal` | number >= 1 | absent | Repo-wide steering CRAP goal per function; never fails any gate, off when absent. Must not exceed `target` for any scope. A `[[scope]]` may override it. |
+| `ccn_goal` | int >= 1 | absent | Repo-wide steering cyclomatic complexity goal per function; never fails any gate, off when absent. Must not exceed `ccn_max` when `ccn_max` is set. A `[[scope]]` may override it. |
+| `coverage_goal` | number 0..100 | absent | Repo-wide steering coverage percentage goal per scope (`0` to `100`); never fails any gate, off when absent. Ignored for `coverage_optional = true` scopes. Must not be below `coverage_min` when `coverage_min` is set. A `[[scope]]` may override it. |
 
 `test_retention_days` and `test_retention_count` are deprecated and ignored. Only
 crapkit's own development runner writes test evidence, so retention moved to it:
@@ -278,6 +283,11 @@ still apply.
 | `target` | int >= 1 | no | the repo `target` | This scope's CRAP ceiling, with the same rule as the repo `target`. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
 | `coverage_optional` | bool | no | `false` | Code no test can reach, or a scope init writes no live lane for. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
+| `ccn_max` | int >= 1 | no | the repo `ccn_max` | Per-scope maximum cyclomatic complexity per function; fails the gate at exit 6 like `target` when set. |
+| `coverage_min` | number 0..100 | no | the repo `coverage_min` | Per-scope minimum line/branch coverage percentage per function (`0` to `100`); fails the gate at exit 6 like `target` when set. Refused at load (exit 3) when `coverage_optional = true`. |
+| `crap_goal` | number >= 1 | no | the repo `crap_goal` | Per-scope steering CRAP goal per function; never fails any gate. Refused at load (exit 3) when above the scope's `target`. |
+| `ccn_goal` | int >= 1 | no | the repo `ccn_goal` | Per-scope steering cyclomatic complexity goal per function; never fails any gate. Refused at load (exit 3) when above the scope's `ccn_max`. |
+| `coverage_goal` | number 0..100 | no | the repo `coverage_goal` | Per-scope steering coverage percentage goal per scope (`0` to `100`); never fails any gate. Refused at load (exit 3) when `coverage_optional = true` or below the scope's `coverage_min`. |
 
 Twenty languages, six coverage formats. A lane's `parser` names the format its runner
 writes, and each serves these languages:

@@ -44,6 +44,11 @@ class Scope(NamedTuple):
     # Code no test can reach (production-only scripts, generated shims): scored
     # cc-only, and no lane has to claim it.
     coverage_optional: bool = False
+    ccn_max: int | None = None
+    coverage_min: float | None = None
+    crap_goal: float | None = None
+    ccn_goal: int | None = None
+    coverage_goal: float | None = None
 
 
 class Lane(NamedTuple):
@@ -208,6 +213,40 @@ class Config(NamedTuple):
         judged at the repo ceiling."""
         return self.scope_targets.get(scope, self.target)
 
+    def _named_scope(self, scope: str) -> Scope | None:
+        return next((s for s in self.scopes if s.name == scope), None)
+
+    def _scope_threshold(self, scope: str, field: str):
+        found = self._named_scope(scope)
+        own = None if found is None else getattr(found, field)
+        return getattr(self, field) if own is None else own
+
+    def _coverage_threshold(self, scope: str, field: str) -> float | None:
+        found = self._named_scope(scope)
+        if found is not None and found.coverage_optional:
+            return None
+        return self._scope_threshold(scope, field)
+
+    def ccn_max_of(self, scope: str) -> int | None:
+        """Per-scope or repo-wide maximum CCN limit, or None when off."""
+        return self._scope_threshold(scope, "ccn_max")
+
+    def coverage_min_of(self, scope: str) -> float | None:
+        """Per-scope or repo-wide minimum coverage %, or None when off or cc-only."""
+        return self._coverage_threshold(scope, "coverage_min")
+
+    def crap_goal_of(self, scope: str) -> float | None:
+        """Per-scope or repo-wide steering CRAP goal, or None when off."""
+        return self._scope_threshold(scope, "crap_goal")
+
+    def ccn_goal_of(self, scope: str) -> int | None:
+        """Per-scope or repo-wide steering CCN goal, or None when off."""
+        return self._scope_threshold(scope, "ccn_goal")
+
+    def coverage_goal_of(self, scope: str) -> float | None:
+        """Per-scope or repo-wide steering coverage goal %, or None when off or cc-only."""
+        return self._coverage_threshold(scope, "coverage_goal")
+
     @property
     def ceilings(self) -> dict[str, int]:
         """The ceilings in force, as a summary labels them: `default` and only
@@ -282,6 +321,11 @@ class Config(NamedTuple):
     # Only the scopes that wrote one, so a scope with nothing to say costs a
     # payload no key. A plain dict, because these end up in --json output.
     scope_notes: dict[str, tuple[str, ...]] = {}
+    ccn_max: int | None = None
+    coverage_min: float | None = None
+    crap_goal: float | None = None
+    ccn_goal: int | None = None
+    coverage_goal: float | None = None
 
 
 def load_config_text(text: str, *, root: str | os.PathLike | None = None) -> Config:
@@ -324,15 +368,36 @@ def _path(key: str, raw: str, root: str | os.PathLike | None = None, owner: str 
         raise ConfigError(f"{owner}{quoted_path(raw)} {exc}") from None
 
 
+def _optional_float(value) -> float | None:
+    return None if value is None else float(value)
+
+
+def _refuse_cc_only_coverage_thresholds(name: str, row: dict) -> None:
+    if not row.get("coverage_optional", False):
+        return
+    for key in ("coverage_min", "coverage_goal"):
+        if key in row:
+            raise ConfigError(
+                f"scope {name!r}: {key} cannot be set when coverage_optional = true; "
+                "a cc-only scope has no coverage to measure")
+
+
 def _parse_scope(row: dict, root: str | os.PathLike | None = None) -> Scope:
+    name = row["name"]
+    _refuse_cc_only_coverage_thresholds(name, row)
     languages = tuple(row.get("languages", ()))
     scope_target = row.get("target")
-    return Scope(name=row["name"],
-                 paths=tuple(_path("scope.paths", p, root, f"scope {row.get('name')!r}: path ")
+    return Scope(name=name,
+                 paths=tuple(_path("scope.paths", p, root, f"scope {name!r}: path ")
                              for p in row["paths"]),
                  languages=languages,
                  target=scope_target,
-                 coverage_optional=row.get("coverage_optional", False))
+                 coverage_optional=row.get("coverage_optional", False),
+                 ccn_max=row.get("ccn_max"),
+                 coverage_min=_optional_float(row.get("coverage_min")),
+                 crap_goal=_optional_float(row.get("crap_goal")),
+                 ccn_goal=row.get("ccn_goal"),
+                 coverage_goal=_optional_float(row.get("coverage_goal")))
 
 
 def _parse_scopes(rows, root: str | os.PathLike | None = None
@@ -499,6 +564,25 @@ def _scope_templates(main: dict, table: str) -> tuple[tuple[str, str], ...]:
                         for name, template in main.get(table, {}).items()))
 
 
+def _refuse_goal_over_limit(scope: str, goal_key: str, goal, limit_key: str, limit) -> None:
+    if goal is not None and limit is not None and goal > limit:
+        raise ConfigError(f"scope {scope!r}: {goal_key} ({goal}) cannot exceed {limit_key} ({limit})")
+
+
+def _refuse_goal_below_limit(scope: str, goal_key: str, goal, limit_key: str, limit) -> None:
+    if goal is not None and limit is not None and goal < limit:
+        raise ConfigError(f"scope {scope!r}: {goal_key} ({goal}) cannot be below {limit_key} ({limit})")
+
+
+def _validate_thresholds(config: Config) -> None:
+    for scope in config.scopes:
+        name = scope.name
+        _refuse_goal_over_limit(name, "crap_goal", config.crap_goal_of(name), "target", config.ceiling_of(name))
+        _refuse_goal_over_limit(name, "ccn_goal", config.ccn_goal_of(name), "ccn_max", config.ccn_max_of(name))
+        _refuse_goal_below_limit(
+            name, "coverage_goal", config.coverage_goal_of(name), "coverage_min", config.coverage_min_of(name))
+
+
 def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
     scopes, scope_notes = _parse_scopes(raw["scope"], root)
     scope_names = {s.name for s in scopes}
@@ -506,7 +590,7 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
     lanes = [lane._replace(log_max_bytes=main.get("log_max_bytes", 16777216))
              for lane in _unique_lanes(raw.get("lane", []), scope_names, root)]
     _reject_shared_artifacts(lanes, root)
-    return Config(
+    config = Config(
         target=main.get("target", DEFAULT_TARGET),
         scopes=scopes,
         exclude_globs=tuple(_path("exclude.globs", glob)
@@ -533,4 +617,11 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
         log_max_bytes=main.get("log_max_bytes", 16777216),
         notes=tuple(main.get("notes", ())),
         scope_notes=scope_notes,
+        ccn_max=main.get("ccn_max"),
+        coverage_min=_optional_float(main.get("coverage_min")),
+        crap_goal=_optional_float(main.get("crap_goal")),
+        ccn_goal=main.get("ccn_goal"),
+        coverage_goal=_optional_float(main.get("coverage_goal")),
     )
+    _validate_thresholds(config)
+    return config
