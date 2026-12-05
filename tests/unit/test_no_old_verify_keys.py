@@ -438,11 +438,14 @@ _JSON_TOKEN = re.compile(r'"((?:[^"\\\n]|\\.)*)"(\s*:)?|[{}\[\]]')
 def old_json_keys(text: str) -> list[tuple[int, str | None, str]]:
     """(line, the key its object sits under, the key) for each old key a JSON
     object in text holds, unless that object is another one's. An object in an
-    array sits under the array's key; one at the top sits under None."""
+    array sits under the array's key; a JSON Schema `properties` block sits
+    under its enclosing object's key; one at the top sits under None."""
     found, owners, pending = [], [], None
     for token in _JSON_TOKEN.finditer(text):
         string, is_key, mark = token.group(1), token.group(2), token.group()
         owner = owners[-1] if owners else None
+        if owner == "properties" and len(owners) >= 2:
+            owner = owners[-2]
         if is_key and string in OLD_KEYS and not another_objects(owner, string):
             found.append((text.count("\n", 0, token.start()) + 1, owner, string))
         if mark in ("{", "["):
@@ -490,6 +493,17 @@ def test_the_json_scan_flags_verify_s_old_keys_and_passes_the_other_objects():
     assert old_json_keys(pretty) == [(2, None, "diff_uncovered_count"), (4, None, "overridden")]
     assert old_json_keys(line) == [(2, None, "new_failures"), (2, None, "unread_files")]
     assert old_json_keys(others) == [(1, "verdicts", "gate_violations")]
+
+
+def test_the_json_scan_resolves_json_schema_properties_to_their_enclosing_object():
+    """In a JSON Schema (such as tool_listing.json), `properties` holds the
+    enclosing object's fields: gate and gate_rule pass, outputSchema flags."""
+    schema = ('{"outputSchema": {"properties": {'
+              '"gate_rule": {"properties": {"diff_uncovered_max": {"type": ["integer", "null"]}}}, '
+              '"gate": {"properties": {"unread_files": {"type": "array"}}}, '
+              '"gate_violations": {"type": "array"}}}}')
+
+    assert old_json_keys(schema) == [(1, "outputSchema", "gate_violations")]
 
 
 def test_the_fixture_scan_reads_the_verify_goldens_and_no_python():
