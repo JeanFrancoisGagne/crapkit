@@ -71,7 +71,8 @@ def test_every_language_init_writes_no_live_lane_for_is_cc_only():
     The set is the code's answer to that table, so the two cannot drift."""
     assert LIVE_LANE_LANGUAGES == frozenset({"python", "javascript", "typescript", "tsx", "vue"})
     assert SUPPORTED_LANGUAGES - LIVE_LANE_LANGUAGES == frozenset({
-        "swift", "go", "rust", "shell", "powershell", "cpp", "objectivec", "java", "zig"})
+        "swift", "go", "rust", "shell", "powershell", "cpp", "objectivec", "java", "zig",
+        "csharp", "php", "kotlin", "ruby", "lua", "scala"})
 
 
 def test_every_live_lane_language_is_a_language_crapkit_supports():

@@ -243,28 +243,39 @@ Run `python tools/docs/generate.py` to update the editor schema. Nothing in
 `plugin/hooks/hooks.json` changes: it registers one `Edit|Write` handler and lists no
 extension, and `claude-hook` screens each edit by `languages.LANGUAGE_EXTENSIONS`, so the
 advisory reads the new suffixes once the map has them. Name the language in the README
-intro and the handbook standfirst, give it a `cc-only` row in the handbook's language
-table (`<table id="languages">`) listing its suffixes, and add its display name to
-`DISPLAY` in `tests/unit/test_polyglot_constants.py`, whose tests pin all four to the
-language set. Bump `ANALYSIS_VERSION` in `analyze.py` so existing stores re-analyze. A new
-language's scopes declare `coverage_optional = true` until a lane's runner writes one of the
-six coverage formats crapkit reads (`coverage_format._FORMATS`). Adding a seventh format
-follows the steps in `src/crapkit/coverage_format.py`'s module docstring.
+intro, the README's `## Languages` table and the handbook standfirst, give it a `cc-only`
+row in the handbook's language table (`<table id="languages">`) listing its suffixes, add
+it to the `languages` cell and the extensions table in `docs/configuration.md` and to the
+list in `.github/ISSUE_TEMPLATE/language_request.yml`, and raise the language count on
+every page that states one. `tests/unit/test_language_docs_contract.py` holds each of
+those lists and counts to `languages.LANGUAGE_EXTENSIONS`, and each failure names the file
+and the entry to add. A language whose display name differs from its label also gets an
+entry in that test's `DISPLAY_NAMES`.
+Add the language to `analyze.ANALYSIS_VERSIONS` at `FIRST_ANALYSIS_VERSION`, the start
+value every language shares, and raise no number: a new language moves no existing
+function's score, and the analysis cache keys each file on its own language's number.
+A new language's scopes declare `coverage_optional = true` until a lane's runner writes one
+of the six coverage formats crapkit reads (`coverage_format._FORMATS`). Adding a seventh
+format follows the steps in `src/crapkit/coverage_format.py`'s module docstring.
 
-Bumping `ANALYSIS_VERSION` touches `analyze.py`, which `calcs.tsv` rows name, so declare
+The new `ANALYSIS_VERSIONS` entry touches `analyze.py`, which `calcs.tsv` rows name, so declare
 the change: `python tools/accuracy/change_control.py declare <id> --kind feature --calcs
 "<the calcs declare lists as moved>" --reason "<language> support"`. It regenerates the
-goldens, appends the `metric-digests.tsv` row for the new version and prints the
-CHANGELOG line. Re-measure `GOLDEN_RECORDS` and set `GOLDEN_ANALYSIS_VERSION` in
-`tests/unit/test_analysis_cache_identity.py`. A new reader module also gets a
+goldens and prints the CHANGELOG line. A function that starts to score in a file crapkit
+did not read before moves no function that was there, so when the small corpus holds files
+of the new language, declare adds a second `metric-digests.tsv` row under the running
+version and raises nothing. A new reader module also gets a
 `calcs.tsv` row in `tests/accuracy/analysis_oracles` naming the module, its functions
 and an independent test; then run `python tools/docs/generate.py`.
 
-`mutate.py` needs nothing unless the language spells its operators differently. Anything
-unnamed there falls through to the C-family table, which is right for Swift, Go, Vue, Zig,
-C, C++, Objective-C and Java. Add an entry only for a real difference, and add a
-`UNMUTABLE` reason when the operators mean something else entirely, as `<` and `>` do in
-shell and PowerShell.
+A new language goes in `mutate.UNMUTABLE`, with the reason a user reads, until its
+operator table has three independent checks. `mutate.py` routes every suffix in the map to
+its own language, and a language with no `_OPS` entry takes the C-family table, so without
+the refusal its mutants would come from a table nobody checked for it, and a mutant that
+does not compile counts as a kill no test made. Once three independent checks agree on how
+the language spells its comparisons and connectives, take it out of `UNMUTABLE` and add an
+`_OPS` entry only where its spelling differs from the C-family table. Shell and PowerShell
+stay in `UNMUTABLE`: `<` and `>` are redirections there.
 
 **lizard reads it wrong, or not at all.** Use the existing readers and extension as examples:
 
@@ -278,6 +289,9 @@ shell and PowerShell.
 | `lizardjava.py` | lizard's Java reader hid every method after an annotated local variable, an enum constant with a body or an annotation element with a default, read a second annotation with arguments as the method, and named a method nested in a method with its class twice (`A::A::go.run`). Same class name as lizard's, same reason. |
 | `lizardshell.py` | lizard ships no shell reader, and answers `.sh` with `CLikeReader` rather than a failure, so the numbers were plausible and wrong. |
 | `lizardpowershell.py` | same for `.ps1` and `.psm1`, plus a cp1252 decode fallback. |
+| `lizardkotlin.py` | lizard's Kotlin reader records only brace-bodied functions (lizard #493), so `fun sign(x: Int) = if (x > 0) 1 else 0` had no row and its decisions landed nowhere; it read an extension function's receiver as its name, and named every property getter `get`. This one ends an expression body where the expression ends, names an extension function `Int.sign` and a getter after its property. A test pins the stock reader's answer, so the module retires the day upstream fixes it. |
+| `lizardruby.py` | lizard's Ruby reader lists no endless method, `def sign(x) = x > 0 ? 1 : 0`, outside a class and runs its span to the class's `end` inside one; it counts no `unless` and no `case ... in` arm, counts `ensure`, and ends a method at its first `case` or `until` block. This one ends an endless method where its expression ends and corrects the rest. A test pins the stock reader's answers, so each correction retires the day upstream fixes it. |
+| `lizardlua.py` | lizard's Lua reader stops reading a function's name at `:`, so `function M:foo()` and `function M:bar()` both read `M` and key by file order. This one keeps `Table:method` (`A.B:m` for a nested table) while leaving every ccn equal to stock lizard's. A test pins the stock reader's answer, so the module retires the day upstream fixes it. |
 
 Import a new reader inside the `deferred_pygments()` block at the top of `analyze.py`
 and register it at module scope beside the existing readers. That module scope is what a `ProcessPoolExecutor` child imports; register

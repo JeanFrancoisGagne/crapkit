@@ -17,6 +17,7 @@ import re
 import pytest
 
 from crapkit import coverage_format
+from crapkit.config import SUPPORTED_LANGUAGES
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE_SUFFIXES = {".md", ".html", ".yml", ".yaml", ".json", ".toml", ".txt"}
@@ -96,8 +97,24 @@ def _paragraph(text: str, start: str) -> str:
     return re.sub(r"\s+", " ", found.group(0))
 
 
-COUNT_LINES = [("README.md", "14 languages,"), ("docs/configuration.md", "Fourteen languages,"),
-               ("docs/handbook.html", "<p>Fourteen languages,")]
+_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+         "fourteen fifteen sixteen seventeen eighteen nineteen").split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def _spelled(n: int) -> str:
+    """The English word for 0 to 99, as a page writes a count."""
+    if n < 20:
+        return _ONES[n]
+    tens, ones = divmod(n, 10)
+    return _TENS[tens - 2] + (f"-{_ONES[ones]}" if ones else "")
+
+
+# Each count line opens with the language count, so a language a ticket adds moves it here too.
+_LANGUAGES = len(SUPPORTED_LANGUAGES)
+COUNT_LINES = [("README.md", f"{_LANGUAGES} languages,"),
+               ("docs/configuration.md", f"{_spelled(_LANGUAGES).capitalize()} languages,"),
+               ("docs/handbook.html", f"<p>{_spelled(_LANGUAGES).capitalize()} languages,")]
 
 
 @pytest.mark.parametrize(("rel", "start"), COUNT_LINES, ids=[rel for rel, _ in COUNT_LINES])
@@ -115,6 +132,6 @@ def test_a_seventh_reader_fails_the_count_and_the_intro(monkeypatch):
     monkeypatch.setitem(coverage_format._FORMATS, "no-such-format", object())
 
     with pytest.raises(AssertionError):
-        test_the_count_lines_name_the_registry_count("README.md", "14 languages,")
+        test_the_count_lines_name_the_registry_count(*COUNT_LINES[0])
     with pytest.raises(AssertionError, match="DISPLAY names each _FORMATS key"):
         test_the_readme_intro_names_each_format_the_registry_reads()

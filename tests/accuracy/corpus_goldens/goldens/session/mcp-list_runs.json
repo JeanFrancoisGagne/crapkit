@@ -4,7 +4,7 @@
   "runs": [
    {
     "baseline": false,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,
@@ -15,7 +15,7 @@
    },
    {
     "baseline": true,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,
@@ -34,7 +34,7 @@
   "runs": [
    {
     "baseline": false,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,
@@ -45,7 +45,7 @@
    },
    {
     "baseline": true,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,

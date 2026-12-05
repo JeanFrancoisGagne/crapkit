@@ -150,7 +150,13 @@
                 "vue",
                 "java",
                 "zig",
-                "powershell"
+                "powershell",
+                "csharp",
+                "php",
+                "kotlin",
+                "ruby",
+                "lua",
+                "scala"
               ]
             },
             "minItems": 1

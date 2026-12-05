@@ -1,0 +1,86 @@
+id	file	function	metric	expected	lizard	source	gap
+equivalence-straight	equivalence.lua	straight	start	3		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+equivalence-straight	equivalence.lua	straight	end	6		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+equivalence-straight	equivalence.lua	straight	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-straight	equivalence.lua	straight	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-straight	equivalence.lua	straight	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-straight	equivalence.lua	straight	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+equivalence-four_deep	equivalence.lua	four_deep	start	8		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+equivalence-four_deep	equivalence.lua	four_deep	end	19		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+equivalence-four_deep	equivalence.lua	four_deep	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-four_deep	equivalence.lua	four_deep	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-four_deep	equivalence.lua	four_deep	cognitive	10		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-four_deep	equivalence.lua	four_deep	nesting	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+equivalence-nested_loops	equivalence.lua	nested_loops	start	21		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+equivalence-nested_loops	equivalence.lua	nested_loops	end	31		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+equivalence-nested_loops	equivalence.lua	nested_loops	ccn_std	4	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-nested_loops	equivalence.lua	nested_loops	ccn_mod	4		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-nested_loops	equivalence.lua	nested_loops	cognitive	6		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-nested_loops	equivalence.lua	nested_loops	nesting	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+equivalence-flat_seven	equivalence.lua	flat_seven	start	33		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+equivalence-flat_seven	equivalence.lua	flat_seven	end	43		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+equivalence-flat_seven	equivalence.lua	flat_seven	ccn_std	8	8	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-flat_seven	equivalence.lua	flat_seven	ccn_mod	8		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+equivalence-flat_seven	equivalence.lua	flat_seven	cognitive	7		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-flat_seven	equivalence.lua	flat_seven	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	start	4		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	end	15		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	cognitive	10		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	nesting	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	start	17		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	end	30		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	cognitive	6		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	nesting	2	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	LZ-LUA-END-BLOCKS
+gap_method_names-foo	gap_method_names.lua	foo	start	5		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+gap_method_names-foo	gap_method_names.lua	foo	end	8		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+gap_method_names-foo	gap_method_names.lua	foo	ccn_std	2	missing	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-LUA-COLON-NAME
+gap_method_names-foo	gap_method_names.lua	foo	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_method_names-foo	gap_method_names.lua	foo	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_method_names-foo	gap_method_names.lua	foo	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_method_names-bar	gap_method_names.lua	bar	start	10		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+gap_method_names-bar	gap_method_names.lua	bar	end	13		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+gap_method_names-bar	gap_method_names.lua	bar	ccn_std	2	missing	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-LUA-COLON-NAME
+gap_method_names-bar	gap_method_names.lua	bar	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_method_names-bar	gap_method_names.lua	bar	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_method_names-bar	gap_method_names.lua	bar	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-if_only	kinds.lua	if_only	start	6		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+kinds-if_only	kinds.lua	if_only	end	11		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+kinds-if_only	kinds.lua	if_only	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-if_only	kinds.lua	if_only	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-if_only	kinds.lua	if_only	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-if_only	kinds.lua	if_only	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-else_if	kinds.lua	else_if	start	13		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+kinds-else_if	kinds.lua	else_if	end	21		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+kinds-else_if	kinds.lua	else_if	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-else_if	kinds.lua	else_if	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-else_if	kinds.lua	else_if	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-else_if	kinds.lua	else_if	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-loops	kinds.lua	loops	start	23		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+kinds-loops	kinds.lua	loops	end	38		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+kinds-loops	kinds.lua	loops	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-loops	kinds.lua	loops	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-loops	kinds.lua	loops	cognitive	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-loops	kinds.lua	loops	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-logic	kinds.lua	logic	start	40		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+kinds-logic	kinds.lua	logic	end	42		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+kinds-logic	kinds.lua	logic	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-logic	kinds.lua	logic	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-logic	kinds.lua	logic	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-logic	kinds.lua	logic	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-make	kinds.lua	make	start	44		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+kinds-make	kinds.lua	make	end	46		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+kinds-make	kinds.lua	make	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-make	kinds.lua	make	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-make	kinds.lua	make	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-make	kinds.lua	make	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-twice	kinds.lua	twice	start	48		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+kinds-twice	kinds.lua	twice	end	50		Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+kinds-twice	kinds.lua	twice	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-twice	kinds.lua	twice	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+kinds-twice	kinds.lua	twice	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+kinds-twice	kinds.lua	twice	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_method_names-T	gap_method_names.lua	T	rows	0	2	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: the functions the file declares under this name	LZ-LUA-COLON-NAME

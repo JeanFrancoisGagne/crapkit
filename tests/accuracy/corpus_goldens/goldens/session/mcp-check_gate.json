@@ -1,7 +1,7 @@
 {
  "isError": false,
  "structuredContent": {
-  "baseline_commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+  "baseline_commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
   "baseline_run": 2,
   "functions": [
    {
@@ -95,7 +95,7 @@
   "schema": 1
  },
  "text": {
-  "baseline_commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+  "baseline_commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
   "baseline_run": 2,
   "functions": [
    {

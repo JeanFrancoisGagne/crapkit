@@ -66,6 +66,39 @@ def test_the_next_command_uvx_prints_runs_as_printed(box, templates):
     box.script(printed, cwd=repo, expect=0)
 
 
+# A Laravel-shaped repo built here rather than as a shared template, so the
+# go-rust-shell template the other cells check out keeps its three languages.
+ROUTER_PHP = ("<?php\nclass Router\n{\n    public function route($code, $force)\n    {\n"
+              "        if ($code == 1) { return 'one'; }\n"
+              "        if ($code == 2 && $force) { return 'two'; }\n"
+              "        return '';\n    }\n}\n")
+
+
+def _php_repo(box) -> Path:
+    repo = box.root / "php-start"
+    (repo / "app" / "Http").mkdir(parents=True)
+    (repo / "app" / "Http" / "Router.php").write_text(ROUTER_PHP, encoding="utf-8", newline="\n")
+    box.run(["git", "init", "-q", "-b", "main"], cwd=repo, expect=0)
+    box.run(["git", "add", "-A"], cwd=repo, expect=0)
+    box.run(["git", "commit", "-q", "-m", "a php app"], cwd=repo, env=box.commit_env(), expect=0)
+    return repo
+
+
+@cell("lin-uvx-php-start", channel="uvx", harness="none",
+      scenario="fresh: 'A repo that is not Python' on a php-only repo; init writes the php scope",
+      use_cases="uvx start, cc-only coverage", os="linux", image="core", cadence="push")
+def test_uvx_scores_a_php_only_repo(box):
+    repo = _php_repo(box)
+    init, coverage, worklist = (box.script(line, cwd=repo, expect=0)
+                                for line in installers.fence_commands(README, NOT_PYTHON))
+
+    config = (repo / "crapkit.toml").read_text(encoding="utf-8")
+    assert CC_ONLY in said(init) and 'languages = ["php"]' in config
+    assert "coverage_optional = true" in config
+    assert re.search(r": 1 functions scored: 1 cc-only", said(coverage))
+    assert "app/Http/Router.php" in said(worklist)
+
+
 # --- the Python extra into a venv that pins older coverage --------------------------------
 
 # pytest-cov 6 needs coverage 7.5 or newer, so a venv on coverage 7.4 holds pytest-cov 5.

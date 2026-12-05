@@ -872,18 +872,20 @@ def _doctor_scope_files(files_by_scope: dict, cfg, show_files: bool) -> list[Fin
     return out
 
 
-def _doctor_unclaimed(unclaimed: tuple[str, ...]) -> list[Finding]:
+def _doctor_unclaimed(unclaimed: tuple[str, ...], unlisted: tuple[Finding, ...]) -> list[Finding]:
     """Tracked source in a declared language that no scope path owns. It is
     analyzed by nothing and gated by nothing, and it says so nowhere else.
 
     The paths ride the finding itself rather than trailing it as loose lines, so
-    the machine report names them too.
+    the machine report names them too. The ok line needs `unlisted` empty as
+    well: a file in a language no scope lists goes unscored the same way.
     """
-    if not unclaimed:
-        return [Finding("ok", "every tracked source file belongs to a scope")]
-    return [Finding("FAIL", f"{len(unclaimed)} tracked file(s) match a scope language but "
-                            f"no scope path: {', '.join(unclaimed)} - add a [[scope]] "
-                            "claiming them, or an [exclude] glob (docs/configuration.md)")]
+    found = list(unlisted)
+    if unclaimed:
+        found.insert(0, Finding("FAIL", f"{len(unclaimed)} tracked file(s) match a scope language "
+                                        f"but no scope path: {', '.join(unclaimed)} - add a [[scope]] "
+                                        "claiming them, or an [exclude] glob (docs/configuration.md)"))
+    return found or [Finding("ok", "every tracked source file belongs to a scope")]
 
 
 def _covered_scope_names(cfg) -> set[str]:
@@ -962,10 +964,12 @@ def _init_files(root: Path) -> list[str]:
 
 
 def _doctor_scopes(root: Path, cfg, files: list[str], show_files: bool) -> list[Finding]:
+    from ..doctor import unlisted_language_files
+
     universe = _scan(root, files, cfg)
     _say_left_out(universe.unreadable)
     return (_doctor_scope_files(universe.by_scope, cfg, show_files)
-            + _doctor_unclaimed(universe.unclaimed)
+            + _doctor_unclaimed(universe.unclaimed, unlisted_language_files(files, cfg))
             + _doctor_uncovered(cfg)
             + _doctor_oversized(universe.oversized)
             + _doctor_utf16_sources(root, universe.by_scope))

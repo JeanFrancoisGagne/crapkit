@@ -29,9 +29,10 @@ SRC = Path(analyze.__file__).resolve().parent
 
 # (ANALYSIS_VERSION, ANALYSIS_VERSIONS, READER_VERSIONS) as this tree ships them.
 PINNED = (13,
-          {"cpp": 13, "go": 13, "java": 13, "javascript": 13, "objectivec": 13,
-           "powershell": 13, "python": 13, "rust": 13, "shell": 13, "swift": 13, "tsx": 13,
-           "typescript": 13, "vue": 13, "zig": 13},
+          {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 13, "kotlin": 13,
+           "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 13, "ruby": 13,
+           "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 13, "typescript": 13,
+           "vue": 13, "zig": 13},
           {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1,
            "lcov": 1})
 FIRSTS = {"ANALYSIS_VERSIONS": 13, "READER_VERSIONS": 1}
@@ -79,18 +80,18 @@ def _moved(revision: int = 0, languages: dict | None = None, readers: dict | Non
 
 
 @pytest.mark.parametrize("moved", [
-    _moved(languages={"kotlin": 13}),
+    _moved(languages={"erlang": 13}),
     _moved(readers={"gocover": 1}),
-    _moved(languages={"kotlin": 13, "csharp": 13}, readers={"gocover": 1, "cobertura": 1}),
+    _moved(languages={"erlang": 13, "elixir": 13}, readers={"gocover": 1, "llvmcov": 1}),
 ], ids=["language", "reader", "both"])
 def test_a_key_added_at_its_first_number_passes_with_the_revision_unchanged(moved):
     assert pin_breaks(PINNED, moved) == []
 
 
 @pytest.mark.parametrize("moved, broken", [
-    (_moved(languages={"kotlin": 14}), "ANALYSIS_VERSIONS['kotlin'] enters at 14, not 13"),
+    (_moved(languages={"erlang": 14}), "ANALYSIS_VERSIONS['erlang'] enters at 14, not 13"),
     (_moved(readers={"gocover": 2}), "READER_VERSIONS['gocover'] enters at 2, not 1"),
-    (_moved(revision=1, languages={"kotlin": 13}), "ANALYSIS_VERSION is 14, pinned 13"),
+    (_moved(revision=1, languages={"erlang": 13}), "ANALYSIS_VERSION is 14, pinned 13"),
     (_moved(languages={"go": 14}), "ANALYSIS_VERSIONS['go'] is 14, pinned 13"),
     (_moved(revision=1, languages={"go": 14}), "ANALYSIS_VERSIONS['go'] is 14, pinned 13"),
     (_moved(readers={"istanbul": 2}), "READER_VERSIONS['istanbul'] is 2, pinned 1"),

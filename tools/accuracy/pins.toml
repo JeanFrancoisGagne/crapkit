@@ -354,6 +354,60 @@ url = "https://files.pythonhosted.org/packages/5c/97/75967b81460e0ce999de4736b9a
 sha256 = "da24db16df92f7fcfa34448e06a14b637b1ff985f7ce2ee19183c489e187a92e"
 version_line = "1.1.2"
 
+[oracle.tree-sitter-c-sharp]
+kind = "python"
+tier = "nightly"
+package = "tree-sitter-c-sharp"
+version = "0.23.5"
+url = "https://files.pythonhosted.org/packages/9f/fb/7e2962bc1901daf264e7ce263b168e0139304a5f8f66c9b2baf20e550f87/tree_sitter_c_sharp-0.23.5.tar.gz"
+sha256 = "2635c7d5ec93e59f2e831b571bed99c4cc68a5d183a0994020aa769e1b990a71"
+version_line = "0.23.5"
+
+[oracle.tree-sitter-kotlin]
+kind = "python"
+tier = "nightly"
+package = "tree-sitter-kotlin"
+version = "1.1.0"
+url = "https://files.pythonhosted.org/packages/58/bb/bdab3665eeca21246130eec79c76e42456cfa72d59606266ecdbf37f9a96/tree_sitter_kotlin-1.1.0.tar.gz"
+sha256 = "322a35bdae75e25ae64dae6027be609c5422fab282084117816c4ebcda6168da"
+version_line = "1.1.0"
+
+[oracle.tree-sitter-lua]
+kind = "python"
+tier = "nightly"
+package = "tree-sitter-lua"
+version = "0.5.0"
+url = "https://files.pythonhosted.org/packages/94/07/98d7c5f60c9a79a1d40f85e59b7c25a0102d2eebcc5a83608c7c308edf22/tree_sitter_lua-0.5.0.tar.gz"
+sha256 = "0e46356038ccb8ce1049289104c56230003448309a335f2e353f1edc7b373552"
+version_line = "0.5.0"
+
+[oracle.tree-sitter-php]
+kind = "python"
+tier = "nightly"
+package = "tree-sitter-php"
+version = "0.23.9"
+url = "https://files.pythonhosted.org/packages/82/80/8847524fa52db064c7743c230786a2a4f1bf15946f365baa863c43510d27/tree_sitter_php-0.23.9.tar.gz"
+sha256 = "61189167e47dddf8b4186b590169a96e132580f7a883254b2e4dc74b0c628f68"
+version_line = "0.23.9"
+
+[oracle.tree-sitter-ruby]
+kind = "python"
+tier = "nightly"
+package = "tree-sitter-ruby"
+version = "0.23.1"
+url = "https://files.pythonhosted.org/packages/09/5b/6d24be4fde4743481bd8e3fd24b434870cb6612238c8544b71fe129ed850/tree_sitter_ruby-0.23.1.tar.gz"
+sha256 = "886ed200bfd1f3ca7628bf1c9fefd42421bbdba70c627363abda67f662caa21e"
+version_line = "0.23.1"
+
+[oracle.tree-sitter-scala]
+kind = "python"
+tier = "nightly"
+package = "tree-sitter-scala"
+version = "0.26.2"
+url = "https://files.pythonhosted.org/packages/50/1b/7c6eab24034b4b0ed5f5af47b210e5e91e58ad885425e1a8e8404fcf951c/tree_sitter_scala-0.26.2.tar.gz"
+sha256 = "2f6c38288c08f8c69bcbd87f4c6904287651e3d2ff4d7730d7154177e9115fda"
+version_line = "0.26.2"
+
 [oracle."coverage-7.10.6"]
 kind = "producer"
 tier = "nightly"

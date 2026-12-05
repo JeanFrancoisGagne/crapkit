@@ -26,4 +26,10 @@ LANGUAGE_EXTENSIONS = {
     "java": (".java",),
     "zig": (".zig",),
     "powershell": (".ps1", ".psm1"),
+    "csharp": (".cs",),
+    "php": (".php",),
+    "kotlin": (".kt", ".kts"),
+    "ruby": (".rb",),
+    "lua": (".lua",),
+    "scala": (".scala",),
 }

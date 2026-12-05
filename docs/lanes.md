@@ -267,8 +267,8 @@ report. `istanbul` reads `coverage-final.json`, which vitest, jest and every oth
 istanbul-shaped runner write. `lcov` reads an lcov tracefile, so Rust (cargo-llvm-cov), Swift,
 Objective-C, C and C++ (`llvm-cov export`, or gcov through geninfo) get a lane ([lcov](#lcov)), `cobertura` reads Cobertura XML, so C and C++ through gcovr get one too ([Cobertura](#cobertura)), `jacoco` reads JaCoCo XML, so Java through Gradle or Maven gets one ([JaCoCo](#jacoco)), and `coverprofile` reads the profile `go test -coverprofile` writes, so Go gets one ([coverprofile](#coverprofile)).
 
-Anything else has no lane to declare today,
-and no config key unlocks one.
+Anything else has no lane to declare today. crapkit reads no other format, PHPUnit's
+Clover XML among them, and no config key unlocks one.
 Somebody writing the parser is the only thing that changes that.
 
 **Those scopes run cc-only, which is a real answer, not a failure.** Complexity, the

@@ -264,6 +264,7 @@ lin-sys-python-start = { packet = "deploy-channels", cadence = "push", os = "lin
 lin-pyextra-quickstart-py313 = { packet = "deploy-channels", cadence = "push", os = "linux", image = "core" }
 lin-uvtool-ts-quickstart = { packet = "deploy-channels", cadence = "push", os = "linux", image = "core" }
 lin-uvx-polyglot-start = { packet = "deploy-channels", cadence = "push", os = "linux", image = "core" }
+lin-uvx-php-start = { packet = "deploy-channels", cadence = "push", os = "linux", image = "core" }
 lin-pipx-agent-loop = { packet = "deploy-channels", cadence = "push", os = "linux", image = "core" }
 lin-mcp-all-tools = { packet = "deploy-channels", cadence = "push", os = "linux", image = "core" }
 lin-claude-plugin-fresh = { packet = "deploy-plugins", cadence = "push", os = "linux", image = "core" }

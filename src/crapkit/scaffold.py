@@ -54,6 +54,9 @@ DEFAULT_EXCLUDES = (
     # suite does use are already covered by `**/*.test.*` and `**/*.spec.*`.
     # runner config files the docs themselves tell users to create
     "**/*.config.ts", "**/*.config.js", "**/*.config.mts",
+    # Gradle build scripts are build configuration, as runner configs are; a
+    # kotlin scope over a module would otherwise score app/build.gradle.kts.
+    "**/*.gradle.kts",
 )
 
 _MATCH_DEFAULT_EXCLUDE = exclude_matcher(DEFAULT_EXCLUDES)

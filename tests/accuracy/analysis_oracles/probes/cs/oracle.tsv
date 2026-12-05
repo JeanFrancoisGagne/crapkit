@@ -1,0 +1,106 @@
+id	file	function	metric	expected	lizard	source	gap
+Equivalence-Straight	Equivalence.cs	Straight	start	5		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Equivalence-Straight	Equivalence.cs	Straight	end	9		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Equivalence-Straight	Equivalence.cs	Straight	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-Straight	Equivalence.cs	Straight	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-Straight	Equivalence.cs	Straight	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-Straight	Equivalence.cs	Straight	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-FourDeep	Equivalence.cs	FourDeep	start	11		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Equivalence-FourDeep	Equivalence.cs	FourDeep	end	27		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Equivalence-FourDeep	Equivalence.cs	FourDeep	ccn_std	5	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-FourDeep	Equivalence.cs	FourDeep	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-FourDeep	Equivalence.cs	FourDeep	cognitive	10		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-FourDeep	Equivalence.cs	FourDeep	nesting	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-NestedLoops	Equivalence.cs	NestedLoops	start	29		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Equivalence-NestedLoops	Equivalence.cs	NestedLoops	end	43		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Equivalence-NestedLoops	Equivalence.cs	NestedLoops	ccn_std	4	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-NestedLoops	Equivalence.cs	NestedLoops	ccn_mod	4		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-NestedLoops	Equivalence.cs	NestedLoops	cognitive	6		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-NestedLoops	Equivalence.cs	NestedLoops	nesting	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Equivalence-FlatSeven	Equivalence.cs	FlatSeven	start	45		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Equivalence-FlatSeven	Equivalence.cs	FlatSeven	end	56		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Equivalence-FlatSeven	Equivalence.cs	FlatSeven	ccn_std	8	8	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Equivalence-FlatSeven	Equivalence.cs	FlatSeven	ccn_mod	8		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Equivalence-FlatSeven	Equivalence.cs	FlatSeven	cognitive	7		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Equivalence-FlatSeven	Equivalence.cs	FlatSeven	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapGetterIf-Sign	GapGetterIf.cs	Sign	start	8		C# language specification, Methods and Properties: a function starts on the line holding its name	
+GapGetterIf-Sign	GapGetterIf.cs	Sign	end	18		C# language specification, Methods and Properties: a function ends on the last line of its body	
+GapGetterIf-Sign	GapGetterIf.cs	Sign	ccn_std	2	missing	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-CS-GETTER-IF
+GapGetterIf-Sign	GapGetterIf.cs	Sign	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapGetterIf-Sign	GapGetterIf.cs	Sign	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapGetterIf-Sign	GapGetterIf.cs	Sign	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapSwitchInBlock-Name	GapSwitchInBlock.cs	Name	start	6		C# language specification, Methods and Properties: a function starts on the line holding its name	
+GapSwitchInBlock-Name	GapSwitchInBlock.cs	Name	end	16		C# language specification, Methods and Properties: a function ends on the last line of its body	
+GapSwitchInBlock-Name	GapSwitchInBlock.cs	Name	ccn_std	4	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-CS-SWITCH-IN-BLOCK
+GapSwitchInBlock-Name	GapSwitchInBlock.cs	Name	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapSwitchInBlock-Name	GapSwitchInBlock.cs	Name	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapSwitchInBlock-Name	GapSwitchInBlock.cs	Name	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapSwitchMember-Sign	GapSwitchMember.cs	Sign	start	7		C# language specification, Methods and Properties: a function starts on the line holding its name	
+GapSwitchMember-Sign	GapSwitchMember.cs	Sign	end	12		C# language specification, Methods and Properties: a function ends on the last line of its body	
+GapSwitchMember-Sign	GapSwitchMember.cs	Sign	ccn_std	3	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-CS-SWITCH-MEMBER
+GapSwitchMember-Sign	GapSwitchMember.cs	Sign	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapSwitchMember-Sign	GapSwitchMember.cs	Sign	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapSwitchMember-Sign	GapSwitchMember.cs	Sign	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapSwitchMember-Twice	GapSwitchMember.cs	Twice	start	14		C# language specification, Methods and Properties: a function starts on the line holding its name	
+GapSwitchMember-Twice	GapSwitchMember.cs	Twice	end	17		C# language specification, Methods and Properties: a function ends on the last line of its body	
+GapSwitchMember-Twice	GapSwitchMember.cs	Twice	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapSwitchMember-Twice	GapSwitchMember.cs	Twice	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapSwitchMember-Twice	GapSwitchMember.cs	Twice	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapSwitchMember-Twice	GapSwitchMember.cs	Twice	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-Kinds	Kinds.cs	Kinds	start	10		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-Kinds	Kinds.cs	Kinds	end	13		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-Kinds	Kinds.cs	Kinds	ccn_std	1	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-Kinds	Kinds.cs	Kinds	ccn_mod	1		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-Kinds	Kinds.cs	Kinds	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-Kinds	Kinds.cs	Kinds	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-If	Kinds.cs	If	start	17		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-If	Kinds.cs	If	end	24		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-If	Kinds.cs	If	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-If	Kinds.cs	If	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-If	Kinds.cs	If	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-If	Kinds.cs	If	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-ElseIf	Kinds.cs	ElseIf	start	26		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-ElseIf	Kinds.cs	ElseIf	end	40		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-ElseIf	Kinds.cs	ElseIf	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-ElseIf	Kinds.cs	ElseIf	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-ElseIf	Kinds.cs	ElseIf	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-ElseIf	Kinds.cs	ElseIf	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-Loops	Kinds.cs	Loops	start	42		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-Loops	Kinds.cs	Loops	end	62		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-Loops	Kinds.cs	Loops	ccn_std	5	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	LZ-CS-FOREACH
+Kinds-Loops	Kinds.cs	Loops	ccn_mod	5		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-Loops	Kinds.cs	Loops	cognitive	4		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-Loops	Kinds.cs	Loops	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-Cases	Kinds.cs	Cases	start	64		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-Cases	Kinds.cs	Cases	end	75		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-Cases	Kinds.cs	Cases	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-Cases	Kinds.cs	Cases	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-Cases	Kinds.cs	Cases	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-Cases	Kinds.cs	Cases	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-Logic	Kinds.cs	Logic	start	77		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-Logic	Kinds.cs	Logic	end	80		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-Logic	Kinds.cs	Logic	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-Logic	Kinds.cs	Logic	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-Logic	Kinds.cs	Logic	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-Logic	Kinds.cs	Logic	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-Ternary	Kinds.cs	Ternary	start	82		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-Ternary	Kinds.cs	Ternary	end	85		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-Ternary	Kinds.cs	Ternary	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-Ternary	Kinds.cs	Ternary	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-Ternary	Kinds.cs	Ternary	cognitive	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-Ternary	Kinds.cs	Ternary	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-Coalesce	Kinds.cs	Coalesce	start	87		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-Coalesce	Kinds.cs	Coalesce	end	90		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-Coalesce	Kinds.cs	Coalesce	ccn_std	2	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-Coalesce	Kinds.cs	Coalesce	ccn_mod	2		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-Coalesce	Kinds.cs	Coalesce	cognitive	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-Coalesce	Kinds.cs	Coalesce	nesting	0		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-Catches	Kinds.cs	Catches	start	92		C# language specification, Methods and Properties: a function starts on the line holding its name	
+Kinds-Catches	Kinds.cs	Catches	end	106		C# language specification, Methods and Properties: a function ends on the last line of its body	
+Kinds-Catches	Kinds.cs	Catches	ccn_std	3	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-Catches	Kinds.cs	Catches	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-Catches	Kinds.cs	Catches	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-Catches	Kinds.cs	Catches	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapSwitchMember-global	GapSwitchMember.cs	*global*	rows	0	1	C# language specification, Methods and Properties: the functions the file declares under this name	LZ-CS-SWITCH-MEMBER
+GapGetterIf-if	GapGetterIf.cs	if	rows	0	1	C# language specification, Methods and Properties: the functions the file declares under this name	LZ-CS-GETTER-IF
+GapGetterIf-Sign	GapGetterIf.cs	Sign	rows	1	0	C# language specification, Methods and Properties: the functions the file declares under this name	LZ-CS-GETTER-IF

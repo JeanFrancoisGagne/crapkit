@@ -219,7 +219,16 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # coverage.py lane's settings and tests for an unseen Python child
 # (mission-9-07), and 3,942 once init folded many top-level packages into one
 # scope per language (mission-9-08); landing into 090/integration met at 4,472.
-SRC_DEFS = 4472
+# 090/mission-2 reached 4,023 once doctor warned on tracked files in a
+# language no scope lists (mission-2-05), and its sync met at 4,078. The
+# Kotlin reader correction, lizardkotlin (mission-2-18), added 23, and the
+# sync met at 4,271. Ruby's end-closed block rule (mission-2-09) added 12,
+# and the landing met at 4,283. Lua's end-closed block rule (mission-2-10)
+# added 7. The Ruby reader correction, lizardruby (mission-2-15), added 30.
+# Scala's case blocks and end markers in the modified and cognitive counts
+# (mission-2-11) added 49, and the sync met at 4,380. The Lua reader correction,
+# lizardlua (mission-2-16), added 4; landing into 090/integration met at 4,603.
+SRC_DEFS = 4603
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

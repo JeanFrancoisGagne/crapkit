@@ -11,10 +11,12 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from .coverage_format import lane_format
+from .gitpaths import readable
 from .named import first_few
 from .repotext import lenient
+from .scaffold import DEFAULT_EXCLUDES
 from .toolchain import command_spells
-from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, is_test_file, scopes_with_tests
+from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, excluded, is_test_file, scopes_with_tests
 
 from .config_contract import known_keys
 
@@ -365,6 +367,60 @@ def backslash_names(tracked: list[str]) -> tuple[Finding, ...]:
                             "does not support: crapkit.toml, coverage reports and JUnit ids read "
                             "\\ as a directory separator, so such a file cannot be measured: "
                             f"{', '.join(named)}; rename each without the \\"),)
+
+
+_UNLISTED = (
+    "{count} tracked file(s) are in a language no scope lists, so nothing scores them: "
+    "{groups}; add {languages} to a scope's languages = [...] (docs/configuration.md#scope)"
+)
+
+_SUFFIX_LANGUAGE = {suffix: language for language, suffixes in LANGUAGE_EXTENSIONS.items()
+                    for suffix in suffixes}
+
+_PATHS_NAMED = 5  # paths the warning names per extension before it counts the rest
+
+
+def _unlisted_suffixes(scopes) -> dict[str, list[str]]:
+    """An empty path list per suffix of each language no scope lists, in the
+    order LANGUAGE_EXTENSIONS gives them."""
+    listed = {language for scope in scopes for language in scope.languages}
+    return {suffix: [] for suffix, language in _SUFFIX_LANGUAGE.items() if language not in listed}
+
+
+def _countable(tracked: list[str], exclude_globs: tuple[str, ...]) -> list[str]:
+    """The tracked paths a scope listing their language would score: UTF-8
+    names outside test and dot-directories, the [exclude] globs and the trees
+    init excludes by default."""
+    match_glob = exclude_matcher((*exclude_globs, *DEFAULT_EXCLUDES))
+    return [path for path in tracked if readable(path) and not excluded(path, match_glob)]
+
+
+def _named_paths(paths: list[str]) -> str:
+    rest = len(paths) - _PATHS_NAMED
+    named = ", ".join(paths[:_PATHS_NAMED])
+    return f"{named} and {rest} more" if rest > 0 else named
+
+
+def _unlisted_text(groups: dict[str, list[str]]) -> str:
+    named = ", ".join(f"{suffix} {len(paths)} ({_named_paths(paths)})"
+                      for suffix, paths in groups.items())
+    languages = ", ".join(dict.fromkeys(_SUFFIX_LANGUAGE[suffix] for suffix in groups))
+    count = sum(len(paths) for paths in groups.values())
+    return _UNLISTED.format(count=count, groups=named, languages=languages)
+
+
+def unlisted_language_files(tracked: list[str], cfg) -> tuple[Finding, ...]:
+    """Tracked files in a language crapkit measures but no scope lists. WARN.
+
+    The scan only sees extensions a scope's languages claim, so these files
+    are scored by nothing and named nowhere else. The extension folds case,
+    as lizard's reader choice does. A file in a listed language that no scope
+    path owns is the scan's unclaimed FAIL, not this warning."""
+    found = _unlisted_suffixes(cfg.scopes)
+    for path in _countable(tracked, cfg.exclude_globs):
+        found.get(os.path.splitext(path)[1].lower(), []).append(path)
+    groups = {suffix: paths for suffix, paths in found.items() if paths}
+    return (Finding("WARN", _unlisted_text(groups)),) if groups else ()
 
 
 _PLAIN_FILE_MODE = "100644"  # git's non-executable file; 100755 is the armed one
