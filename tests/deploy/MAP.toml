@@ -2145,7 +2145,8 @@ headings = ["Coverage lanes", "The refusals, as they print", "What doctor does w
             "The artifact a failed attempt left behind is refused", "The kill takes the whole process tree",
             "Flake retest", "A junit that says the run did not finish", "Under `--reuse-artifacts` it is a warning",
             "The test count is the second check", "What a failed lane does to scoring",
-            "An artifact that measured a different tree", "The same tree, spelled absolutely"]
+            "An artifact that measured a different tree", "The same tree, spelled absolutely",
+            "Several lanes on one file"]
 exclude = "reference: how a lane is read and refused; tests/e2e drives each case on a fixture repo"
 
 [[doc]]

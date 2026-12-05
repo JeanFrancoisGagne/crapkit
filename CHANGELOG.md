@@ -114,6 +114,7 @@
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
+- docs/lanes.md shows how to combine two coverage.py runs into one artifact when several lanes measure one file.
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->

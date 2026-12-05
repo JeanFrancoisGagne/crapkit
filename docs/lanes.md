@@ -1144,6 +1144,51 @@ narrowing: `pytest tests` under `testpaths = ["tests", "integration"]` runs half
 bare `pytest` runs and is refused, and so is `tests/unit` under `testpaths = ["tests"]`. A
 lane without a positional reads none of those files.
 
+### Several lanes on one file
+
+Two setups measure one file in two runs. A suite split by testpath is one: both lanes
+above name `impl`, so the `conform` tests and the `impl` tests each measure the files in it.
+Platform-only code measured on two machines is the other: the Windows branch runs on one
+machine and the Linux branch on the other. Each lane feeds crapkit its own record of the
+file, and crapkit joins the records.
+
+To keep one report that holds what both runs ran, combine the raw coverage.py data before
+crapkit reads it. Run each half with `COVERAGE_FILE` set to its own data file, merge the
+two files with [`coverage combine`](https://coverage.readthedocs.io/en/7.16.1/commands/cmd_combine.html#cmd-combine),
+write the result as JSON to the artifact of the lane that scores the file, here
+`.crapkit/cov/py.json`, and let crapkit read that artifact without running the lane:
+
+```
+COVERAGE_FILE=.coverage.py-conform python -m pytest conform --cov --cov-branch
+COVERAGE_FILE=.coverage.py-impl python -m pytest impl --cov --cov-branch
+coverage combine .coverage.py-conform .coverage.py-impl
+coverage json -o .crapkit/cov/py.json
+crapkit verify --reuse-artifacts
+```
+
+`coverage combine` writes `.coverage`, which `coverage json` reads, and deletes the two
+files it merged. `verify` judges the run against your baseline as usual. A repo with no
+run yet records one first with `crapkit coverage --reuse-artifacts`, which reads the same
+file; a plain `crapkit coverage` runs the lane and writes over it.
+
+PowerShell takes no `NAME=value` prefix. Set the variable on a line of its own before each
+half, `$env:COVERAGE_FILE = ".coverage.py-conform"` and then `".coverage.py-impl"`, and
+run `Remove-Item Env:COVERAGE_FILE` before the combine. Left set, it makes the combine
+write into the last half's file, and that half's measurements are lost.
+
+On two machines the checkouts sit at different paths, and coverage.py records each file
+under the absolute path it ran from. Copy the other machine's data file into this checkout
+and give coverage.py a [`[paths]`](https://coverage.readthedocs.io/en/7.16.1/config.html#config-paths)
+section before the combine, so the same file under two paths merges into one:
+
+```toml
+[tool.coverage.paths]
+impl = ["impl/", "/home/user/repo/impl/", "C:\\work\\repo\\impl\\"]
+```
+
+The first entry is the directory in the checkout that runs the combine; the others are
+where the other runs stood.
+
 ### Test attribution for `explain --tests`
 
 `crapkit explain FILE NAME --tests` lists the tests that covered a function, from coverage.py
