@@ -67,8 +67,9 @@ _LOW, _HIGH = 1.0 - _REL, 1.0 + _REL
 # README "Grade and CRAP load": A under 2%, B under 5%, C under 10%, D under 20%.
 _BANDS = ((2, "A"), (5, "B"), (10, "C"), (20, "D"))
 # README "Exit codes": verify reports the first of these that fires.
-_PRECEDENCE = ((6, "gate_violations"), (6, "unread_files"), (7, "ratchet_regressions"),
-               (7, "crossings"),
+_PRECEDENCE = ((6, "gate_violations"), (6, "ccn_limit_violations"),
+               (6, "coverage_limit_violations"), (6, "unread_files"),
+               (7, "ratchet_regressions"), (7, "crossings"),
                (8, "new_failures"), (9, "uncovered_violations"))
 
 COST: dict[str, list[int]] = {}
@@ -506,31 +507,64 @@ def _check_over(violations, ceiling_of_path, site: str) -> None:
                   f"{v.path}:{v.long_name} (ccn {v.ccn}, ceiling {ceiling}, {site})", PRINTED)
 
 
-def check_violations(violations, in_scope: dict, ceiling_of) -> None:
+def _limit_lookup(scope_of: dict, limit_of):
+    """Map a file path to its scope's threshold, or None when no lookup was given."""
+    return None if limit_of is None else (lambda path: limit_of(scope_of[path]))
+
+
+def _check_ccn_limits(violations, ccn_max_of_path, site: str) -> None:
+    for v in violations:
+        limit = None if ccn_max_of_path is None else ccn_max_of_path(v.path)
+        if limit is None or not v.ccn > limit:
+            _stop("a ccn_limit violation has ccn over its file's ccn_max",
+                  f"{v.path}:{v.long_name} (ccn {v.ccn}, ccn_max {limit}, {site})", PRINTED)
+
+
+def _check_coverage_limits(violations, coverage_min_of_path, site: str) -> None:
+    for v in violations:
+        limit = None if coverage_min_of_path is None else coverage_min_of_path(v.path)
+        if limit is None or not v.cov * 100.0 + _REL < limit:
+            _stop("a coverage_limit violation has coverage below its file's coverage_min",
+                  f"{v.path}:{v.long_name} (cov {v.cov!r}, coverage_min {limit}, {site})", PRINTED)
+
+
+def check_violations(violations, in_scope: dict, ceiling_of, *,
+                     ccn_limits=(), ccn_max_of=None) -> None:
     """hook's violation list: `in_scope` maps each scope to its files, and
     `ceiling_of(scope)` is the parsed config's ceiling rule."""
     began = perf_counter_ns()
     scope_of = _scopes(in_scope)
     _check_over(violations, lambda path: ceiling_of(scope_of[path]), "hook-precommit")
+    if ccn_limits:
+        _check_ccn_limits(ccn_limits, _limit_lookup(scope_of, ccn_max_of), "hook-precommit")
     _spent("hook", began)
 
 
-def check_advisory(breaches, ceiling: int, in_scope: dict, ceiling_of) -> None:
+def check_advisory(breaches, ceiling: int, in_scope: dict, ceiling_of, *,
+                   ccn_limits=(), ccn_max_of=None) -> None:
     """claude-hook's advisory: one file, the ceiling its head line prints."""
     began = perf_counter_ns()
     scope = next(scope for scope, paths in in_scope.items() if paths)
     if ceiling != ceiling_of(scope):
         _stop("the advisory names its scope's ceiling", f"scope {scope}, ceiling {ceiling}", PRINTED)
     _check_over(breaches, lambda path: ceiling, "claude-hook")
+    if ccn_limits:
+        limit_of_path = None if ccn_max_of is None else (lambda _path: ccn_max_of(scope))
+        _check_ccn_limits(ccn_limits, limit_of_path, "claude-hook")
     _spent("advisory", began)
 
 
-def check_gate(overlay, breaches, ceiling_of) -> None:
-    """rescore --gate: the rescored rows, then the breaches against their scopes' ceilings."""
+def check_gate(overlay, breaches, ceiling_of, *, ccn_limits=(), coverage_limits=(),
+               ccn_max_of=None, coverage_min_of=None) -> None:
+    """rescore --gate: the rescored rows, then the breaches against their scopes' limits."""
     began = perf_counter_ns()
     check_rows(overlay, ceiling_of, kept=PRINTED, site="gate")
     scope_of = {row.path: row.scope for row in overlay}
     _check_over(breaches, lambda path: ceiling_of(scope_of[path]), "rescore --gate")
+    if ccn_limits:
+        _check_ccn_limits(ccn_limits, _limit_lookup(scope_of, ccn_max_of), "rescore --gate")
+    if coverage_limits:
+        _check_coverage_limits(coverage_limits, _limit_lookup(scope_of, coverage_min_of), "rescore --gate")
     _spent("gate", began)
 
 

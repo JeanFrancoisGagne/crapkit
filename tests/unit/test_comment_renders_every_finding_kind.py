@@ -30,6 +30,7 @@ BASELINE = {"id": 1, "commit": "a" * 40}
 # type a new row brings with a field missing here fails at construction.
 SAMPLE = {"path": "src/m.py", "long_name": "late( v )", "start": 12, "ccn": 9, "cov": 0.25,
           "crap": 52.3, "remedy": "decompose", "key_name": "late( v )",
+          "ccn_max": 3, "coverage_min": 90.0,
           "reason": "src/m.py:12: arrow refused", "recorded": 8.0, "fresh_crap": 9.5,
           "scope": "src", "line": 14, "dirty": False, "mark_ambiguity": None,
           "carried_from": "late( u )", "mark": 60.0, "baseline_crap": 5.5, "tests_dropped": 2,

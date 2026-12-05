@@ -1319,7 +1319,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
                        allow_carry=allow_carry,
                        baseline_rows=baseline_rows,
-                       lane_drops=_lane_drops(cfg.visible_lanes, baseline, provenance))
+                       lane_drops=_lane_drops(cfg.visible_lanes, baseline, provenance),
+                       ccn_max=cfg.ccn_max_of, coverage_min=cfg.coverage_min_of)
     verdict = verdict._replace(
         suppressions=_added_suppressions(
             patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)),
@@ -1681,7 +1682,8 @@ def _judge_hook(root: Path, cfg, gate):
     from ..hook import ccn_at
 
     base_ccn = None if gate.basis is None else (lambda keys: ccn_at(root, gate.basis, keys))
-    return judge(gate.changes, cfg.ceiling_of, _hook_marks(root, cfg, gate.records), base_ccn)
+    return judge(gate.changes, cfg.ceiling_of, _hook_marks(root, cfg, gate.records), base_ccn,
+                 ccn_max=cfg.ccn_max_of)
 
 
 def _violation(breach):
@@ -1694,6 +1696,15 @@ def _violation(breach):
     record = breach.function.record
     return Violation(breach.path, record.long_name, record.start, record.ccn,
                      breach.carried_from or breach.key_name, breach.ceiling, breach.function.bound.high)
+
+
+def _ccn_limit_violation(breach):
+    """A ccn_max breach as the row the hook prints and grants."""
+    from ..hook import Violation
+
+    record = breach.function.record
+    return Violation(breach.path, record.long_name, record.start, record.ccn,
+                     breach.key_name, None, breach.function.bound.high, breach.ccn_max)
 
 
 def _breach_scopes(breaches) -> dict[str, list[str]]:
@@ -1710,23 +1721,28 @@ class _Refused(NamedTuple):
     violations: list  # hook.Violation rows over the ceiling that no mark covers
     rises: list  # gate.Breach rows whose ccn alone passed their mark
     carried: int
-    paths: set  # the files of both lists, for the note on a fix never staged
+    paths: set  # the files of refused lists, for the note on a fix never staged
     ambiguous: dict  # keys' sentence for each (path, key name) no mark could carry to
+    ccn_limits: list = []  # hook.Violation rows over their scope's ccn_max
 
 
 def _refused_violations(cfg, result) -> _Refused:
     """The breaches the commit is refused for and how many a mark carries.
-    Every breach is held to its scope's ceiling first."""
+    Every breach is held to its scope's ceiling or ccn_max first."""
     from operator import attrgetter
 
     from ..invariants import check_violations
 
     refused, carried = _of_kinds(result, ("over_ceiling", "marked_rise")), _of_kinds(result, _CARRIED)
     breaches = refused + carried + list(result.unproven_rise)
-    check_violations(list(map(_violation, breaches)), _breach_scopes(breaches), cfg.ceiling_of)
+    ccn_limits = list(map(_ccn_limit_violation, _worst_first(result.ccn_limit)))
+    check_violations(list(map(_violation, breaches)),
+                     _breach_scopes(breaches + list(result.ccn_limit)),
+                     cfg.ceiling_of, ccn_limits=ccn_limits, ccn_max_of=cfg.ccn_max_of)
     ambiguous = {(b.path, b.key_name): b.mark_ambiguity for b in result.over_ceiling if b.mark_ambiguity}
+    paths = set(map(attrgetter("path"), refused)) | set(map(attrgetter("path"), ccn_limits))
     return _Refused(list(map(_violation, _worst_first(result.over_ceiling))), _worst_first(result.marked_rise),
-                    len(carried), set(map(attrgetter("path"), refused)), ambiguous)
+                    len(carried), paths, ambiguous, ccn_limits)
 
 
 def _of_kinds(result, kinds: tuple) -> list:
@@ -1948,13 +1964,24 @@ def _say_carried(carried) -> None:
 
 
 def _print_refused(root: Path, cfg, gate, refused: _Refused, shown: str) -> None:
-    """The breaches no mark covers, then the marked rises, then, inside a
-    commit, each of their files whose fix was never staged."""
+    """The breaches no mark covers, then ccn_max breaches, then the marked rises,
+    then, inside a commit, each of their files whose fix was never staged."""
     if refused.violations:
         _print_breaches(refused.violations, cfg.target, shown, _judged(gate), refused.ambiguous)
+    if refused.ccn_limits:
+        _print_ccn_limits(refused.ccn_limits, shown, _judged(gate))
     if refused.rises:
         _print_rises(refused.rises, shown, _judged(gate))
     _note_unstaged_fix(root, gate, refused.paths, shown)
+
+
+def _print_ccn_limits(violations: list, shown: str, judged: str) -> None:
+    """Each touched function exceeding its scope's `ccn_max` limit."""
+    limits = [v.ccn_max for v in violations]
+    of = f"of {limits[0]}" if len(set(limits)) == 1 else "of their scope"
+    print(f"crapkit gate: {len(violations)} {judged} function(s) exceed ccn_max {of}:")
+    for v in violations:
+        print(f"  ccn {v.ccn:>3} > ccn_max {v.ccn_max}  {shown}{v.path}:{v.start}  {v.long_name}")
 
 
 def _note_unstaged_fix(root: Path, gate, paths: set, shown: str) -> None:
@@ -2050,10 +2077,9 @@ def _refuse_tracked() -> int:
 def _grant_or_refuse(root: Path, cfg, refused: _Refused, records, whole: bool = False) -> int:
     """CRAPKIT_OVERRIDE_REASON is not a bypass: it routes through the full
     three-record audit and the gate holds unless all three land. A marked
-    rise joins the grant, which keeps its mark (`raise_marks=False`), so the
-    next `verify` still reports the rise. Outside a commit nothing is
+    rise or ccn_max breach joins the grant. Outside a commit nothing is
     granted: the breach is already committed."""
-    violations = refused.violations + list(map(_violation, refused.rises))
+    violations = refused.violations + list(map(_violation, refused.rises)) + refused.ccn_limits
     if not violations:
         return 0
     reason = _env_override_reason()
@@ -2062,7 +2088,16 @@ def _grant_or_refuse(root: Path, cfg, refused: _Refused, records, whole: bool = 
         return 0
     if refused.rises:
         return _refuse_rises(refused.violations, whole)
-    return _refuse_breaches(whole)
+    if refused.violations:
+        return _refuse_breaches(whole)
+    return _refuse_ccn_limits(whole)
+
+
+def _refuse_ccn_limits(whole: bool) -> int:
+    """The fix for ccn_max limit breaches."""
+    where = "and commit the split" if whole else "before committing"
+    print(f"decompose {where} (ccn exceeds the scope ccn_max limit).")
+    return 6
 
 
 def _refuse_breaches(whole: bool) -> int:

@@ -1027,8 +1027,8 @@ def _changed_since_head(root: Path) -> dict:
 # judged (3); a breach or a changed file no reader could read fails the gate
 # (6). A breach whose mark sits between its fresh ccn and its stale CRAP is
 # unproven, and nothing pardons it. A pardoned breach is no finding.
-_GATE_EXITS = (("unreadable_name", 3), ("over_ceiling", 6), ("marked_rise", 6), ("unproven", 6),
-               ("unread", 6))
+_GATE_EXITS = (("unreadable_name", 3), ("over_ceiling", 6), ("ccn_limit", 6),
+               ("coverage_limit", 6), ("marked_rise", 6), ("unproven", 6), ("unread", 6))
 # The exits check_gate answers as a verdict when they carry the gate payload.
 GATE_VERDICT_EXITS = tuple(sorted({code for _, code in _GATE_EXITS}))
 
@@ -1038,12 +1038,12 @@ def gate_exit(result: GateResult) -> int:
     return next((code for kind, code in _GATE_EXITS if getattr(result, kind)), 0)
 
 
-def _gate_function(row) -> Function:
+def _gate_function(row, unmeasured: bool = False) -> Function:
     """A rescored row as the gate judges it. rescore knows the fresh ccn, which
     no CRAP sits under, and the CRAP over the baseline's stale coverage: the
     ceiling reads the ccn, and a mark pardons only at or above that CRAP."""
     return Function(row.long_name, row.start, row.end, CrapBound(row.ccn, row.crap), row.scope,
-                    row.occurrence, row)
+                    row.occurrence, row, unmeasured)
 
 
 def _gate_spans(path: str, ranges: dict, untracked: set[str]):
@@ -1063,12 +1063,13 @@ def _unread_changes(unread: dict[str, str], ranges: dict, untracked: set[str]) -
             for path, why in sorted(unread.items())]
 
 
-def _gate_changes(overlay, ranges: dict, untracked: set[str], unread: dict[str, str]) -> list[ChangedFile]:
+def _gate_changes(overlay, ranges: dict, untracked: set[str], unread: dict[str, str],
+                  unjoined: set | frozenset = frozenset()) -> list[ChangedFile]:
     """The rescored files as the gate reads the change since HEAD, each with
     every rescored function in it, so the gate keys a twin over its whole file."""
     functions: dict[str, list[Function]] = {}
     for row in overlay:
-        functions.setdefault(row.path, []).append(_gate_function(row))
+        functions.setdefault(row.path, []).append(_gate_function(row, row in unjoined))
     read = [ChangedFile(path, _gate_spans(path, ranges, untracked), tuple(found))
             for path, found in functions.items()]
     return read + _unread_changes(unread, ranges, untracked)
@@ -1127,6 +1128,30 @@ class _RescoreGate(NamedTuple):
     ceilings: dict[str, int]
     untracked: list[str]
     unmeasured: frozenset = frozenset()
+    ccn_limits: tuple = ()
+    coverage_limits: tuple = ()
+
+
+def _ccn_limits(result: GateResult) -> tuple:
+    from ..verify import CcnLimitViolation
+
+    items = [CcnLimitViolation(b.path, b.function.record.long_name, b.function.record.start,
+                               b.function.record.ccn, b.ccn_max, b.function.record.cov,
+                               b.function.record.crap, False, b.key_name)
+             for b in result.ccn_limit]
+    items.sort(key=lambda v: (-v.ccn, v.path, v.start))
+    return tuple(items)
+
+
+def _coverage_limits(result: GateResult) -> tuple:
+    from ..verify import CoverageLimitViolation
+
+    items = [CoverageLimitViolation(b.path, b.function.record.long_name, b.function.record.start,
+                                    b.function.record.ccn, b.function.record.cov, b.coverage_min,
+                                    b.function.record.crap, False, b.key_name)
+             for b in result.coverage_limit]
+    items.sort(key=lambda v: (v.cov, v.path, v.start))
+    return tuple(items)
 
 
 def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
@@ -1144,12 +1169,18 @@ def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
 
     first = overlay_of({})
     untracked = _untracked_of(root, {r.path for r in first.rows} | set(unread))
-    judged = _judging(root, cfg, first.rows, untracked, unread)
-    result, view = _carried_judgement(judged, first, overlay_of)
+    current = [first]
+    judged = _judging(root, cfg, first.rows, untracked, unread, lambda: current[0].unjoined)
+    result, view = _carried_judgement(
+        judged, first, lambda stale: current.__setitem__(0, overlay_of(stale)) or current[0])
     breaches = _gate_breaches(result, view.rows)
-    check_gate(view.rows, breaches, cfg.ceiling_of)
+    ccn_limits, coverage_limits = _ccn_limits(result), _coverage_limits(result)
+    check_gate(view.rows, breaches, cfg.ceiling_of,
+               ccn_limits=ccn_limits, coverage_limits=coverage_limits,
+               ccn_max_of=cfg.ccn_max_of, coverage_min_of=cfg.coverage_min_of)
     unmeasured = _unmeasured_keys(view.rows, view.unjoined)
-    return _RescoreGate(result, breaches, ceilings, sorted(untracked), unmeasured), view
+    return _RescoreGate(result, breaches, ceilings, sorted(untracked), unmeasured,
+                        ccn_limits, coverage_limits), view
 
 
 def _rescore_marks(root: Path, cfg, overlay: list) -> tuple[MarkIndex, bool]:
@@ -1160,13 +1191,15 @@ def _rescore_marks(root: Path, cfg, overlay: list) -> tuple[MarkIndex, bool]:
     return MarkIndex(entries or ()), proved
 
 
-def _judging(root: Path, cfg, overlay: list, untracked: set[str], unread: dict[str, str]):
+def _judging(root: Path, cfg, overlay: list, untracked: set[str], unread: dict[str, str],
+             unjoined=frozenset):
     """The gate module's judgement of rescored rows against the change since
     HEAD, the marks read at most once however often it judges."""
     ranges = _changed_since_head(root)
     loaded = cache(lambda: _rescore_marks(root, cfg, overlay))
-    return lambda rows: judge(_gate_changes(rows, ranges, untracked, unread), cfg.ceiling_of,
-                              lambda: loaded()[0], allow_carry=lambda: loaded()[1])
+    return lambda rows: judge(_gate_changes(rows, ranges, untracked, unread, unjoined()),
+                              cfg.ceiling_of, lambda: loaded()[0], allow_carry=lambda: loaded()[1],
+                              ccn_max=cfg.ccn_max_of, coverage_min=cfg.coverage_min_of)
 
 
 def _carried_judgement(judged, view: _Overlay, overlay_of) -> tuple[GateResult, _Overlay]:
@@ -1246,7 +1279,36 @@ def _report_gate(verdict: _RescoreGate, as_json: bool) -> int:
         return 0
     _print_unread({u.path: u.reason for u in verdict.result.unread}, "changed", file=sys.stderr)
     _print_breaches(verdict.breaches, verdict.ceilings, verdict.unmeasured)
+    _print_ccn_limit_breaches(verdict.ccn_limits)
+    _print_coverage_limit_breaches(verdict.coverage_limits)
     return code
+
+
+def _print_ccn_limit_breaches(violations: tuple) -> None:
+    """Rescored functions exceeding their scope's `ccn_max`, printed on stderr."""
+    if not violations:
+        return
+    from ..verify import ccn_limit_line
+
+    limits = [v.ccn_max for v in violations]
+    of = f"of {limits[0]}" if len(set(limits)) == 1 else "of their scope"
+    print(f"crapkit gate: {len(violations)} rescored function(s) exceed ccn_max {of}:", file=sys.stderr)
+    for v in violations:
+        print(ccn_limit_line(v, False), file=sys.stderr)
+
+
+def _print_coverage_limit_breaches(violations: tuple) -> None:
+    """Rescored functions falling below their scope's `coverage_min`, printed on stderr."""
+    if not violations:
+        return
+    from ..verify import coverage_limit_line
+
+    limits = [v.coverage_min for v in violations]
+    of = f"of {limits[0]:g}%" if len(set(limits)) == 1 else "of their scope"
+    print(f"crapkit gate: {len(violations)} rescored function(s) fall below coverage_min {of}:",
+          file=sys.stderr)
+    for v in violations:
+        print(coverage_limit_line(v, False), file=sys.stderr)
 
 
 def refusal_head(judged: str, ceilings: list[int], no_coverage: bool) -> str:
