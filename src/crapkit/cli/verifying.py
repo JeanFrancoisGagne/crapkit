@@ -1105,13 +1105,15 @@ def cmd_verify(args: argparse.Namespace) -> int:
     ratchet = judged.marks.entries
     key_version = _check_ratchet_identity(judged.marks.text or "", root, cfg.ratchet_file,
                                           scored, store, entries=ratchet)
+    allow_carry = key_version != 0
 
     behind = _RunsBehind(store, git, baseline)
     found = lane_results.baseline_failures(baseline, provenance, behind)
     verdict = evaluate(fresh=scored, changed_ranges=ranges, ratchet=ratchet,
                        baseline_failures=set(found.carried), fresh_failures=fresh_failures,
                        target=cfg.target, scope_targets=cfg.scope_targets, dirty_paths=dirty,
-                       test_files=_test_files(root, fresh_failures), unread=run.corpus.unread)
+                       test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
+                       allow_carry=allow_carry)
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)
     _warn_suite_shrink(baseline, provenance, behind)
@@ -1122,7 +1124,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     uncovered = diff_uncovered(ranges, missing_by_path(root, cfg, folded=run.dead_lines),
                                scored) if ranges else []
     _warn_diff_uncovered(uncovered)
-    unmarked = unmarked_over_ceiling(scored, ratchet, cfg.target, cfg.scope_targets)
+    unmarked = unmarked_over_ceiling(scored, ratchet, cfg.target, cfg.scope_targets,
+                                     allow_carry=allow_carry)
     _warn_standing_debt(unmarked)
     verdict = with_diff_coverage(verdict, uncovered, cfg.diff_uncovered_max, dirty)
     _warn_diff_cover_breach(verdict, cfg.diff_uncovered_max)

@@ -113,6 +113,35 @@ def test_a_function_that_carries_a_mark_is_no_unmarked_debt():
     assert [row.long_name for row in rows] == ["grade( x )"]
 
 
+def test_unproved_key_identity_carries_nothing_in_verify():
+    """With allow_carry=False (key_version 0), a signature edit refuses the gate,
+    carries no ratchet regression, and stays unmarked debt."""
+    marks = [RatchetEntry(GRADE, OLD, 7.0)]
+    fresh = [scored(GRADE, NEW, crap=7.0, ccn=7)]
+
+    gated = evaluate(fresh=fresh, changed_ranges={GRADE: [(1, 9)]}, ratchet=marks,
+                     baseline_failures=set(), fresh_failures=set(), target=6, allow_carry=False)
+    risen = evaluate(fresh=[scored(GRADE, NEW, crap=8.0, ccn=7)], changed_ranges={}, ratchet=marks,
+                     baseline_failures=set(), fresh_failures=set(), target=6, allow_carry=False)
+    unmarked = unmarked_over_ceiling(fresh, marks, target=6, allow_carry=False)
+
+    assert not gated.ok and gated.carried == ()
+    assert [(v.long_name, v.mark_ambiguity) for v in gated.gate_violations] == [(NEW, None)]
+    assert risen.ok and risen.ratchet_regressions == []
+    assert [row.long_name for row in unmarked] == [NEW]
+
+
+def test_ratchet_regressions_default_allows_carry():
+    """Direct _ratchet_regressions and evaluate calls default to allow_carry=True."""
+    marks = [RatchetEntry(GRADE, OLD, 7.0)]
+    (regression,) = verify._ratchet_regressions([scored(GRADE, NEW, crap=8.0, ccn=7)], marks, set())
+    carried = evaluate(fresh=[scored(GRADE, NEW, crap=7.0, ccn=7)], changed_ranges={GRADE: [(1, 9)]},
+                       ratchet=marks, baseline_failures=set(), fresh_failures=set(), target=6)
+
+    assert (regression.long_name, regression.carried_from) == (NEW, OLD)
+    assert carried.ok and [(c.key_name, c.carried_from) for c in carried.carried] == [(NEW, OLD)]
+
+
 def test_ratchet_improvement_is_not_a_regression():
     entry = RatchetEntry(path="src/a.ts", long_name="f( )", crap=40.0)
     v = evaluate(fresh=[scored(ccn=5, cov=0.5)], changed_ranges={},
