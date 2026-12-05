@@ -23,14 +23,14 @@ def test_score_and_portable_baseline_keep_occurrence():
     parsed = parse_baseline_tsv(text)
     assert parsed.rows == [r._replace(cov_reason=None, cov_floor=None) for r in rows]
     assert "".join(baseline_tsv_lines(parsed.commit, parsed.kind, parsed.rows)) == text
-    assert text.splitlines()[1] == OLD_HEADER + "\toccurrence"
+    assert text.splitlines()[1] == OLD_HEADER + "\toccurrence\tcriterion"
 
 
 def test_legacy_scored_header_and_row_read_with_unknown_occurrence():
     rows = parse_scored_tsv(OLD_HEADER + "\n" + OLD_LINE + "\n")
     assert len(rows) == 1
     assert rows[0].occurrence == 0
-    assert "".join(scored_tsv_lines(rows)).splitlines()[1] == OLD_LINE + "\t0"
+    assert "".join(scored_tsv_lines(rows)).splitlines()[1] == OLD_LINE + "\t0\t"
 
 
 @pytest.mark.parametrize("suffix", ["-1", "bad", "1.0", ""])

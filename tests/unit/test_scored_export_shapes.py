@@ -312,5 +312,6 @@ def test_corpus_scored_tsv_golden_reads_and_reemits_identical_bytes(rel):
     parsed = parse_scored_export(raw)
 
     assert parsed.fields == {}
-    assert all(row.cov_reason is None and row.cov_floor is None for row in parsed.rows)
+    assert all(row.cov_floor is None for row in parsed.rows)
+    assert any(row.cov_reason in ("branch", "statement", "invoked") for row in parsed.rows)
     assert "".join(scored_tsv_lines(parsed.rows)) == raw

@@ -1,0 +1,19 @@
+[crapkit]
+target = 6
+
+[[scope]]
+name = "py"
+paths = ["src"]
+languages = ["python"]
+
+[exclude]
+globs = ["cov.json"]
+
+[[lane]]
+name = "py"
+command = "pytest"
+artifact = "cov.json"
+parser = "coveragepy"
+scopes = ["py"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true

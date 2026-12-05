@@ -312,12 +312,11 @@ class ScoredRow(NamedTuple):
 
 _FIELD_TYPES = (str, str, str, int, int, int, int, int, int, int, int,
                 float, str, float, str, int, int)
-# The export's columns end at occurrence, as the inventory export's do
-# (snapshot.INVENTORY_COLUMNS), and brief's `scored` object publishes the same
-# seventeen.
+# The 17 base fields of a scored row; EXPORT_COLUMNS adds criterion for TSV
+# exports, portable baselines and brief's `scored` object.
 SCORED_COLUMNS = ScoredRow._fields[:ScoredRow._fields.index("inline_body")]
-_BASE_COLUMNS = (*SCORED_COLUMNS, "criterion")
-_SCORED_HEADER = "\t".join(SCORED_COLUMNS)
+EXPORT_COLUMNS = (*SCORED_COLUMNS, "criterion")
+_SCORED_HEADER = "\t".join(EXPORT_COLUMNS)
 _TAIL_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 _VALID_CRITERIA = frozenset(("", *CRITERIA))
 
@@ -328,13 +327,22 @@ class ScoredExport(NamedTuple):
     fields: dict[tuple[str, str, int, int], dict[str, str]]
 
 
+def export_values(row: ScoredRow) -> tuple:
+    """One row's values in EXPORT_COLUMNS order; criterion is None when unrecorded."""
+    return (
+        row.scope, row.path, row.long_name, row.start, row.end,
+        row.ccn_std, row.ccn_mod, row.ccn, row.nloc, row.params, row.nesting,
+        row.cov, row.flag, row.crap, row.remedy, row.cognitive, row.occurrence,
+        criterion(row),
+    )
+
+
 def scored_tsv_lines(rows: list[ScoredRow]) -> Iterator[str]:
     """Header then one newline-terminated line per row. With no rows the header
     is the empty string, so the file stays the single newline it always was."""
     yield (_SCORED_HEADER if rows else "") + "\n"
-    width = len(SCORED_COLUMNS)
     for r in rows:
-        yield encode_record(r[:width]) + "\n"
+        yield encode_record(tuple("" if v is None else v for v in export_values(r))) + "\n"
 
 
 def parse_scored_row(line: str) -> ScoredRow:
@@ -368,8 +376,8 @@ def _validate_tail(name: str, line_no: int, col: int, seen: set[str]) -> None:
 
 
 def _check_header_column(cols: list[str], index: int, line_no: int) -> None:
-    if len(cols) > index and cols[index] != _BASE_COLUMNS[index]:
-        expected = _BASE_COLUMNS[index]
+    if len(cols) > index and cols[index] != EXPORT_COLUMNS[index]:
+        expected = EXPORT_COLUMNS[index]
         raise ValueError(
             f"line {line_no}, column {index + 1}: unexpected header {cols[index]!r}, "
             f"expected {expected!r}; re-emit the export with {expected!r} in column {index + 1}")
@@ -378,7 +386,7 @@ def _check_header_column(cols: list[str], index: int, line_no: int) -> None:
 def _parse_scored_header(line: str, line_no: int) -> tuple[int, tuple[str, ...]] | None:
     """Parse a scored-export header into (column count, tail names), or None for a data row."""
     cols = line.split("\t")
-    if tuple(cols[:16]) != _BASE_COLUMNS[:16]:
+    if tuple(cols[:16]) != EXPORT_COLUMNS[:16]:
         return None
     _check_header_column(cols, 16, line_no)
     _check_header_column(cols, 17, line_no)
@@ -420,7 +428,7 @@ def _cast_field(cast, part: str, index: int, line_no: int):
     try:
         return cast(part)
     except ValueError as exc:
-        name = _BASE_COLUMNS[index]
+        name = EXPORT_COLUMNS[index]
         raise ValueError(
             f"line {line_no}, column {index + 1} ({name}): invalid {cast.__name__} {part!r}; "
             "re-emit the file or fix the value") from exc
