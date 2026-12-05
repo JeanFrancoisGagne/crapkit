@@ -29,6 +29,12 @@ def test_override_writes_all_three_records(tmp_path):
     entries = load_ratchet((tmp_path / "ratchet.tsv").read_text(encoding="utf-8"))
     assert entries[0].crap == 90.0
     assert store.read_overrides(run_id) == [("src/a.ts", "f( )", 90.0, "2am hotfix")]
+    from crapkit.ratchetfile import REASONS_FILE, ReasonsFile
+
+    reasons = ReasonsFile.read(tmp_path / REASONS_FILE).entries
+    assert [(r.path, r.long_name, r.crap, r.reason) for r in reasons] == [
+        ("src/a.ts", "f( )", 90.0, "2am hotfix"),
+    ]
 
 
 def test_failed_alert_grants_nothing(tmp_path):
@@ -40,6 +46,7 @@ def test_failed_alert_grants_nothing(tmp_path):
                         alert_command=bad_alert, violations=[VIOLATION], reason="x",
                         metric=FIXED)
     assert not (tmp_path / "ratchet.tsv").is_file()
+    assert not (tmp_path / "crapkit-reasons.tsv").is_file()
     assert store.read_overrides(run_id) == []
 
 
@@ -116,8 +123,97 @@ def test_a_hook_grant_that_only_keeps_marks_leaves_the_file_byte_identical(tmp_p
                     raise_marks=False, key_version=1, metric=FIXED)
 
     assert (tmp_path / "ratchet.tsv").read_bytes() == before
+    assert not (tmp_path / "crapkit-reasons.tsv").exists()
     assert store.read_overrides(run_id) == [("src/a.ts", "f( )", 90.0, "prod down")]
     assert "src/a.ts:3 f( )" in log.read_text(encoding="utf-8")
+
+
+def test_hook_grant_keeping_marks_leaves_existing_reasons_sidecar_byte_identical(tmp_path):
+    """A marked refusal adds no mark, so it writes no row and leaves an existing
+    sidecar untouched."""
+    from crapkit.ratchetfile import REASONS_FILE, ReasonEntry, dump_reasons
+
+    store = SnapshotStore(tmp_path / "db.sqlite")
+    run_id = store.write_run(commit="c", tool_versions={}, rows=[])
+    (tmp_path / "ratchet.tsv").write_text(KEPT_MARKS, encoding="utf-8", newline="\n")
+    before_reasons = dump_reasons([ReasonEntry("src/a.ts", "f( )", 12.0, "original", "2026-12-01")]).encode("utf-8")
+    (tmp_path / REASONS_FILE).write_bytes(before_reasons)
+    alert_cmd, _ = ok_alert(tmp_path)
+
+    record_override(store=store, run_id=run_id, root=tmp_path, ratchet_file="ratchet.tsv",
+                    alert_command=alert_cmd, violations=[VIOLATION], reason="prod down",
+                    raise_marks=False, key_version=1, metric=FIXED)
+
+    assert (tmp_path / REASONS_FILE).read_bytes() == before_reasons
+
+
+def test_override_follows_existing_sidecar_and_refuses_unreadable_sidecar_before_alert(tmp_path):
+    """An override grant keeps existing sidecar rows in step (dropping orphans),
+    adds only newly granted marks, and refuses an unreadable sidecar before the alert."""
+    from crapkit.ratchetfile import REASONS_FILE, ReasonEntry, ReasonsFile, dump_reasons
+
+    store = SnapshotStore(tmp_path / "db.sqlite")
+    run_id = store.write_run(commit="c", tool_versions={}, rows=[])
+    (tmp_path / "ratchet.tsv").write_text(
+        f"{stamp_lines(FIXED, 1, 'ratchet.tsv')}path\tlong_name\tcrap\nsrc/b.ts\tg( )\t12.0000\n",
+        encoding="utf-8", newline="\n",
+    )
+    (tmp_path / REASONS_FILE).write_text(
+        dump_reasons([
+            ReasonEntry("src/b.ts", "g( )", 12.0, "existing debt", "2026-12-01"),
+            ReasonEntry("src/gone.ts", "orphan( )", 10.0, "stale row", "2026-12-01"),
+        ]),
+        encoding="utf-8", newline="\n",
+    )
+    alert_cmd, _ = ok_alert(tmp_path)
+
+    record_override(store=store, run_id=run_id, root=tmp_path, ratchet_file="ratchet.tsv",
+                    alert_command=alert_cmd, violations=[VIOLATION], reason="hotfix",
+                    metric=FIXED)
+
+    rows = ReasonsFile.read(tmp_path / REASONS_FILE).entries
+    assert [(r.path, r.long_name, r.reason) for r in rows] == [
+        ("src/a.ts", "f( )", "hotfix"),
+        ("src/b.ts", "g( )", "existing debt"),
+    ]
+
+    # A raise_marks=True call that adds no mark follows the sidecar without creating one if absent.
+    (tmp_path / REASONS_FILE).unlink()
+    record_override(store=store, run_id=run_id, root=tmp_path, ratchet_file="ratchet.tsv",
+                    alert_command=alert_cmd, violations=[VIOLATION], reason="no new mark",
+                    raise_marks=True, metric=FIXED)
+    assert not (tmp_path / REASONS_FILE).exists()
+
+    # And when present, a raise_marks=True call adding no mark still follows and drops orphans.
+    (tmp_path / REASONS_FILE).write_text(
+        dump_reasons([
+            ReasonEntry("src/b.ts", "g( )", 12.0, "existing debt", "2026-12-01"),
+            ReasonEntry("src/gone.ts", "orphan( )", 10.0, "stale row", "2026-12-01"),
+        ]),
+        encoding="utf-8", newline="\n",
+    )
+    record_override(store=store, run_id=run_id, root=tmp_path, ratchet_file="ratchet.tsv",
+                    alert_command=alert_cmd, violations=[VIOLATION], reason="no new mark",
+                    raise_marks=True, metric=FIXED)
+    assert [(r.path, r.long_name, r.reason) for r in ReasonsFile.read(tmp_path / REASONS_FILE).entries] == [
+        ("src/b.ts", "g( )", "existing debt"),
+    ]
+
+    # Unreadable cp1252 byte in sidecar refuses BEFORE firing the alert or storing the override.
+    bad_sidecar = b"path\tlong_name\tcrap\treason\tdate\nsrc/b.ts\tg( )\t12.0000\tcaf\xe9\t2026-12-01\n"
+    (tmp_path / REASONS_FILE).write_bytes(bad_sidecar)
+    run2 = store.write_run(commit="c2", tool_versions={}, rows=[])
+    alert2, log2 = ok_alert(tmp_path / "sub")
+    (tmp_path / "sub").mkdir()
+    fresh_v = GateViolation("src/c.ts", "h( )", 1, 9, 0.0, 90.0, "decompose")
+
+    with pytest.raises(ConfigError, match="U\\+FFFD"):
+        record_override(store=store, run_id=run2, root=tmp_path, ratchet_file="ratchet.tsv",
+                        alert_command=alert2, violations=[fresh_v], reason="hotfix2",
+                        metric=FIXED)
+    assert not log2.exists()
+    assert store.read_overrides(run2) == []
+    assert (tmp_path / REASONS_FILE).read_bytes() == bad_sidecar
 
 
 def test_an_override_reads_a_marks_file_that_starts_with_a_bom(tmp_path):

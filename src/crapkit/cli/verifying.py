@@ -620,13 +620,17 @@ def _write_marks_if_changed(saved, prior: list[RatchetEntry], updated: list[Ratc
     SCORED are the rows the tighten read, which name each re-keyed mark's
     carrier for the counts.
     """
+    from ..keys import MarkIndex, carried_keys, rows_by_key
     from ..ratchet import ratchet_delta, running_stamp
+    from ..ratchetfile import ReasonsFile, reasons_path
 
     if saved.blank:
         return None
     text = saved.measured(updated, running_stamp(cfg), marked_scopes(prior, cfg), keys=key_version)
     if not saved.publish(text):
         return None
+    ReasonsFile.read(reasons_path(saved.path)).follow(
+        prior, updated, carried_keys(rows_by_key(scored), MarkIndex(prior).keys()))
     return ratchet_delta(prior, updated, scored)
 
 
@@ -1581,7 +1585,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
     from ..gitio import head_commit
     from ..override import record_override
     from ..ratchet import running_stamp
-    from ..ratchetfile import RatchetFile
+    from ..ratchetfile import RatchetFile, ReasonsFile, reasons_path
     from ..verify import GateViolation
     from ._shared import _check_ratchet_identity
 
@@ -1594,6 +1598,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
             db_path.parent.mkdir(parents=True, exist_ok=True)
         store = SnapshotStore(db_path)
         saved = RatchetFile.read(root / cfg.ratchet_file)
+        sidecar = ReasonsFile.read(reasons_path(saved.path))
         key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, records, store)
         run_id = store.write_run(commit=head_commit(root), tool_versions={}, rows=[],
                                  lanes={"_hook_override": {"staged": True}}, kind="hook")
@@ -1615,6 +1620,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
         raise ToolError(_STORE_FAULT.format(store=db_path.relative_to(root).as_posix(), cause=exc,
                                             state=fault[0], fix=fault[1])) from exc
     _stage_if_written(root, cfg.ratchet_file, saved)
+    _stage_if_written(root, reasons_path(Path(cfg.ratchet_file)).as_posix(), sidecar)
     print(f"crapkit: override granted with full audit ({reason}).")
     _print_kept_marks(saved, gate)
     _print_clear_the_reason()
@@ -1637,9 +1643,8 @@ def _stage_if_written(root: Path, rel: str, saved) -> None:
     grant that only kept marks leaves the file's bytes alone, and staging it
     then would carry any unstaged edit of the marks into the commit."""
     from ..gitio import stage_path
-    from ..ratchetfile import RatchetFile
 
-    if RatchetFile.read(root / rel).sha256 != saved.sha256:
+    if type(saved).read(root / rel).sha256 != saved.sha256:
         stage_path(root, rel)
 
 

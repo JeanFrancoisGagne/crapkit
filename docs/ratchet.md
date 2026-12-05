@@ -809,6 +809,12 @@ calc/grading.py	audit( rows , strict , cap , floor , verbose )	132.0000
 The count is marks, and the parenthesis names the renames they followed, `old -> new`, up
 to three and then `and N more`.
 
+When `crapkit-reasons.tsv` sits beside the marks file, `prune` keeps it in step: dropping a
+mark drops its reason row, and following a file rename re-paths the row to the new path. A
+passing `verify` tighten updates `crapkit-reasons.tsv` the same way, re-keying a carried
+mark's row and dropping the row of a repaid mark. Neither creates `crapkit-reasons.tsv` when
+it is absent.
+
 ### When the first run's commit is gone
 
 The rename diff starts at the store's first run, so git has to hold that commit. A clone
@@ -925,6 +931,10 @@ $ crapkit ratchet move --function calc/grade.py "classify( z )" classify
 crapkit: ratchet move --function: no mark named classify( z ) in calc/grade.py; its marks are "classify( a , b )"; name one of them as OLD
 EXIT=3
 ```
+
+When `crapkit-reasons.tsv` is present, `ratchet move OLD NEW` re-paths each moved mark's
+reason row and `ratchet move --function` re-keys its reason row, preserving the original
+reason and date. Neither form creates `crapkit-reasons.tsv` when it is absent.
 
 ---
 
@@ -1096,6 +1106,11 @@ different key-format versions; stamps that merge are not enough.
 
 `ratchet merge` runs with no `crapkit.toml` in sight, because git invokes it from a temp
 directory. It is the one ratchet subcommand that needs no config.
+
+`crapkit-reasons.tsv` does not use the marks merge driver. Add `crapkit-reasons.tsv
+merge=union` to `.gitattributes` so git keeps reason rows added on both branches, and the
+next marks write (`prune`, `move`, tighten or override) sorts the sidecar and keeps its rows
+in step with `crapkit-ratchet.tsv`.
 
 ### A signature change on one branch, a tighten on the other
 
@@ -1622,6 +1637,13 @@ has no reader proof, and every later reader would refuse the file (see
 [same-line function identity](#same-line-function-identity)). So the hook refuses that grant
 and writes no alert line, no store row and no mark. The grant is refused until
 `crapkit coverage` and `crapkit ratchet seed` restamp the file.
+
+An override that adds marks (`verify --override REASON` or the hook's
+`CRAPKIT_OVERRIDE_REASON`) writes one row per added mark with the override's reason to
+`crapkit-reasons.tsv`, creating the sidecar when it is absent, and keeps existing rows in
+step with the marks file. The hook's grant stages `crapkit-reasons.tsv` beside
+`crapkit-ratchet.tsv`. A marked refusal's grant adds no mark, so it writes no reason row and
+leaves both files untouched and unstaged.
 
 An empty or blank reason is refused with exit 3 before any lane runs, so it records no run.
 Runs an override names are pinned in the store: `runs prune`

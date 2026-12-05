@@ -296,6 +296,36 @@ def dump_reasons(entries: Iterable[ReasonEntry]) -> str:
     return "\n".join([_REASONS_HEADER, *rows]) + "\n"
 
 
+def _follow_moves(prior: set[tuple[str, str]], written: set[tuple[str, str]],
+                  moves) -> dict[tuple[str, str], tuple[str, str]]:
+    """Explicit `(old, new)` moves plus same-file `keys.pair_moves` pairings."""
+    from .keys import pair_moves
+
+    dest = dict(moves)
+    dropped = prior - written - dest.keys()
+    added = written - prior - set(dest.values())
+    for path in sorted({key[0] for key in dropped} & {key[0] for key in added}):
+        dest.update(pair_moves(path, dropped, added).pairs)
+    return dest
+
+
+def _follow_rows(entries: list[ReasonEntry], written: set[tuple[str, str]],
+                 move_map: dict[tuple[str, str], tuple[str, str]]) -> dict[tuple[str, str], ReasonEntry]:
+    """Keep rows still in `written`, re-key rows mapped into `written`, drop the rest."""
+    from .keys import MarkIndex
+
+    out: dict[tuple[str, str], ReasonEntry] = {}
+    moved: list[tuple[tuple[str, str], ReasonEntry]] = []
+    for key, entry in MarkIndex(entries).working_copy().items():
+        if key in written:
+            out[key] = entry
+        elif (dest := move_map.get(key)) in written:
+            moved.append((dest, entry._replace(path=dest[0], long_name=dest[1])))
+    for dest, entry in moved:
+        out.setdefault(dest, entry)
+    return out
+
+
 @dataclass(frozen=True)
 class ReasonsFile:
     """`crapkit-reasons.tsv` beside `RatchetFile`, decoded through `marks_text`
@@ -343,6 +373,38 @@ class ReasonsFile:
         from .keys import MarkIndex
 
         by_key = MarkIndex(self.entries).working_copy()
+        for key, entry in MarkIndex(added).working_copy().items():
+            by_key[key] = ReasonEntry(entry.path, entry.long_name, entry.crap, reason, date)
+        text = dump_reasons(by_key.values())
+        if _digest(_lf(text).encode("utf-8")) != self.sha256:
+            _refuse_replaced((self,))
+        return text
+
+    def _followed_rows(self, prior_entries: Iterable[RatchetEntry],
+                       written_entries: Iterable[RatchetEntry],
+                       moves=()) -> dict[tuple[str, str], ReasonEntry]:
+        from .keys import MarkIndex
+
+        prior = set(MarkIndex(prior_entries).keys())
+        written = set(MarkIndex(written_entries).keys())
+        return _follow_rows(self.entries, written, _follow_moves(prior, written, moves))
+
+    def follow(self, prior_entries: Iterable[RatchetEntry],
+               written_entries: Iterable[RatchetEntry], moves=()) -> bool:
+        """Keep existing sidecar rows in step after a marks publish; never creates the sidecar."""
+        if self.text is None:
+            return False
+        rows = self._followed_rows(prior_entries, written_entries, moves)
+        return self.publish(dump_reasons(rows.values()))
+
+    def follow_merged(self, prior_entries: Iterable[RatchetEntry],
+                      written_entries: Iterable[RatchetEntry],
+                      added: Iterable[RatchetEntry], reason: str, date: str,
+                      moves=()) -> str:
+        """Followed existing rows merged with one row per added mark, sorted by key."""
+        from .keys import MarkIndex
+
+        by_key = self._followed_rows(prior_entries, written_entries, moves) if self.text is not None else {}
         for key, entry in MarkIndex(added).working_copy().items():
             by_key[key] = ReasonEntry(entry.path, entry.long_name, entry.crap, reason, date)
         text = dump_reasons(by_key.values())
