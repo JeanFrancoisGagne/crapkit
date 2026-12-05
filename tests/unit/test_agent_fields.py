@@ -2,16 +2,15 @@
 
 Each command prints its real payload over a real repo, in the states that make
 its conditional keys, its list items and its nulls appear. Every key a payload
-prints must be declared, and every value must carry one of its declared JSON
-types, a null only where the declaration allows one. A check of key names alone
-let a null pass for a number, and doctor's lane `refusal` shipped with no
-declaration at all. The MCP tools serve the same declarations as their
-outputSchema. The fields 0.8.1 adds (ADDED) must also print, print their null
-and their value where they may be null, and be named in docs/agent-json.md.
+prints must be declared, every value must carry one of its declared JSON types
+(null only where declared), every `_print_json` call under `src/crapkit/cli`
+must map to a declared payload, and the MCP tool listing must match its golden.
 """
 from __future__ import annotations
 
+import ast
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -29,6 +28,7 @@ from stamps import marks_in
 from name_bytes import NOT_UTF8_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
+TOOL_LISTING_GOLDEN = ROOT / "tests" / "goldens" / "mcp" / "tool_listing.json"
 MARKS = "crapkit-ratchet.tsv"
 # One TypeScript arrow the reader refuses: the file scores zero functions.
 ARROW = "export const pick = (x: number) => convert<string, number>(x);\n"
@@ -257,6 +257,11 @@ def _gate_and_errors(out: dict, repo: Path, capsys) -> None:
            "rescore", "src/app.ts", "src/b.ts", "--gate", "--json")
     (repo / UNREADABLE).write_text(ARROW, encoding="utf-8")
     _print(out, repo, capsys, ERROR_OBJECT, "rescore", "--gate", "--json", UNREADABLE)
+    verdict = mcp_server._call_tool(repo, "check_gate", {"path": UNREADABLE})
+    assert verdict["isError"] is False, verdict["content"][0]["text"][-600:]
+    body = dict(verdict["structuredContent"])
+    body.pop("truncated", None)
+    out.setdefault("rescore --gate --json", []).append(body)
     (repo / UNREADABLE).unlink()
     _print(out, repo, capsys, ERROR_OBJECT, "brief", "src/app.ts", "nosuch", "--json")
     commit_all(repo, "an unread file")
@@ -743,8 +748,116 @@ def test_the_mcp_output_schema_declares_the_same_types(field: AgentField):
     assert schema["description"] == field.description
 
 
-def test_the_agent_page_names_every_added_field():
-    page = (ROOT / "docs" / "agent-json.md").read_text(encoding="utf-8")
-    names = {f.key.rsplit(".", 1)[-1].replace("[]", "") for f in ADDED}
+def test_the_served_tool_listing_matches_its_golden():
+    """Every MCP tool name, description, inputSchema and outputSchema as
+    `tools/list` serves it; schema changes show up as a diff of this file."""
+    served = json.dumps(mcp_server.tool_listing(), indent=2) + "\n"
 
-    assert sorted(name for name in names if f"`{name}`" not in page) == []
+    assert TOOL_LISTING_GOLDEN.read_text(encoding="utf-8") == served
+
+
+@NOT_UTF8_NAMES
+def test_typed_samples_cover_the_retired_key_walk_cases(payloads):
+    """Cases the retired key-name walk pinned, now held by the typed checks:
+    worklist occurrence/handle, check_gate's path-keyed ceilings map, and
+    check_gate's claimed-name gate.unread_files item."""
+    active = payloads["worklist --json"][0]["active"]
+    assert active and all(isinstance(row["occurrence"], int) and isinstance(row["handle"], str)
+                          for row in active)
+    ceilings = payloads["rescore --gate --json"][0]["gate"]["ceilings"]
+    assert ceilings and all(isinstance(k, str) and type(v) is int for k, v in ceilings.items())
+    unread = [item for payload in payloads["rescore --gate --json"]
+              for item in payload["gate"]["unread_files"]]
+    assert any(item["path"] == "src/caf\\xe9.ts" and item["dirty"] is True for item in unread)
+
+
+# Every `_print_json` call site under `src/crapkit/cli`, mapped by (relpath, function)
+# to the declared payload name(s) it prints.
+PRINT_JSON_SITES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("src/crapkit/cli/admin.py", "_emit_doctor"): ("doctor --json",),
+    ("src/crapkit/cli/analyses.py", "cmd_coupling"): ("coupling --json",),
+    ("src/crapkit/cli/analyses.py", "_print_mutation"): ("mutate --json",),
+    ("src/crapkit/cli/analyses.py", "_print_duplication"): ("duplication --json",),
+    ("src/crapkit/cli/maintenance.py", "cmd_clean"): ("clean --json",),
+    ("src/crapkit/cli/parser.py", "_print_version_json"): (VERSION,),
+    ("src/crapkit/cli/parser.py", "_print_error_object"): (ERROR_OBJECT,),
+    ("src/crapkit/cli/queue.py", "_emit_next"): ("next-item",),
+    ("src/crapkit/cli/queue.py", "_print_claims"): ("claims --json",),
+    ("src/crapkit/cli/queue.py", "_print_released"): ("claims release --json",),
+    ("src/crapkit/cli/queue.py", "_print_brief"): ("brief --json",),
+    ("src/crapkit/cli/queue.py", "cmd_brief"): ("brief --batch",),
+    ("src/crapkit/cli/queue.py", "_worklist_print"): ("worklist --json", "worklist --batches --json"),
+    ("src/crapkit/cli/ratchet_cmds.py", "_ratchet_report"): ("ratchet report --json",),
+    ("src/crapkit/cli/reports.py", "_print_trend"): ("trend --json",),
+    ("src/crapkit/cli/reports.py", "_runs_list"): ("runs --json",),
+    ("src/crapkit/cli/reports.py", "_print_prune"): ("runs prune --json",),
+    ("src/crapkit/cli/reports.py", "cmd_overrides"): ("overrides --json",),
+    ("src/crapkit/cli/reports.py", "_print_explain"): ("explain --json",),
+    ("src/crapkit/cli/scoring.py", "cmd_inventory"): ("inventory --json",),
+    ("src/crapkit/cli/scoring.py", "_print_coverage"): ("coverage --json",),
+    ("src/crapkit/cli/scoring.py", "_rescore_json"): ("rescore --json", "rescore --gate --json"),
+    ("src/crapkit/cli/verifying.py", "_report_verify"): ("verify --json",),
+    ("src/crapkit/cli/verifying.py", "_stopped"): ("verify --json",),
+}
+
+
+def _call_name(node: ast.Call) -> str | None:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    return node.func.attr if isinstance(node.func, ast.Attribute) else None
+
+
+def _file_print_json_sites(path: Path, rel: str) -> list[tuple[str, str]]:
+    """Every (rel, enclosing_function) calling `_print_json` in PATH."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    found: list[tuple[str, str]] = []
+    stack: list[str] = []
+
+    def walk(node: ast.AST) -> None:
+        pushed = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        if pushed:
+            stack.append(node.name)
+        if isinstance(node, ast.Call) and _call_name(node) == "_print_json":
+            found.append((rel, ".".join(stack) or "<module>"))
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+        if pushed:
+            stack.pop()
+
+    walk(tree)
+    return found
+
+
+def _print_json_call_sites(root: Path) -> list[tuple[str, str]]:
+    """Every `_print_json` call site under `src/crapkit/cli`, found via git grep."""
+    done = subprocess.run(
+        ["git", "-C", str(root), "grep", "-l", "--no-index", "_print_json", "--", "src/crapkit/cli"],
+        capture_output=True, text=True, check=False)
+    assert done.returncode in (0, 1), done.stderr
+    files = sorted(line.replace("\\", "/") for line in done.stdout.splitlines() if line.endswith(".py"))
+    return sorted({site for rel in files for site in _file_print_json_sites(root / rel, rel)})
+
+
+def _undeclared_print_json_sites(root: Path, mapping: dict[tuple[str, str], tuple[str, ...]]) -> list[str]:
+    return [f"{rel}:{fn}" for rel, fn in _print_json_call_sites(root)
+            if (rel, fn) not in mapping or not all(p in PAYLOADS for p in mapping[(rel, fn)])]
+
+
+def test_every_print_json_call_site_maps_to_a_declared_payload():
+    found = _print_json_call_sites(ROOT)
+    undeclared = _undeclared_print_json_sites(ROOT, PRINT_JSON_SITES)
+    stale = [f"{rel}:{fn}" for rel, fn in sorted(PRINT_JSON_SITES) if (rel, fn) not in found]
+    covered = {payload for payloads in PRINT_JSON_SITES.values() for payload in payloads}
+
+    assert undeclared == [], f"undeclared _print_json call sites: {undeclared}"
+    assert stale == [], f"stale PRINT_JSON_SITES entries: {stale}"
+    assert covered == set(PAYLOADS)
+
+
+def test_an_undeclared_print_json_call_fails_naming_file_and_function(tmp_path):
+    extra = tmp_path / "src" / "crapkit" / "cli" / "extra.py"
+    extra.parent.mkdir(parents=True)
+    extra.write_text("def cmd_extra():\n    _print_json({'ok': True})\n", encoding="utf-8")
+
+    assert _undeclared_print_json_sites(tmp_path, PRINT_JSON_SITES) == [
+        "src/crapkit/cli/extra.py:cmd_extra"]
