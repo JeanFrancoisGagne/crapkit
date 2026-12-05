@@ -1123,8 +1123,9 @@ The rows are the ranked worklist for the files the pull request changed, worst f
 `top` of them, with the rows a finding names listed first. `risk` is ccn times churn
 weight, the number `crapkit worklist` ranks on, and `remedy` is the run's own verdict for
 that function: `decompose`, `split-lines`, `add-tests` or `ok`. `(accepted debt)` marks a function the
-committed ratchet carries a mark for, so an untouched `legacy_router` does not read like
-the pull request's own new function. A pull request that touches no ranked function gets
+committed ratchet carried before this branch, so an untouched `legacy_router` does not read
+like the pull request's own new function; `(marked on this branch)` marks a row that an
+`added_mark` finding names, beside one `marks added on this branch` bullet per added mark. A pull request that touches no ranked function gets
 the heading and `No ranked function in these files.` When `crapkit worklist` wrote no
 ranking, the table's place says why rather than reading as an empty one: the error it
 printed (`` `crapkit worklist` exited 1: no snapshot in ...: run `crapkit coverage` first. ``),
@@ -1747,6 +1748,7 @@ table of cases pushed into parametrized tests. Commit the fix, then:
 $ crapkit verify
 verify OK @ 8d10c13303d vs baseline fae4db93108 (5 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: calc/grade.py, .gitignore, crapkit-ratchet.tsv and 2 more
+  MARKED ON THIS BRANCH  calc/grade.py  classify( score , attempts , late , bonus ) 38.5 (held at the baseline commit)
   CHANGED  new      crap - -> 6.0  calc/grade.py:14  _adjusted( score , attempts , late , bonus )
   CHANGED  new      crap - -> 6.0  calc/grade.py:23  _band( adjusted , attempts )
   CHANGED  new      crap - -> 3.0  calc/grade.py:8  _validate( score )
@@ -1960,6 +1962,7 @@ verify FAILED @ 0296156ff21 vs baseline 8bfbe613fcd (6 changed files)
   GATE  crap     17.8  ccn   5 cov 20%  src/grade.ts:38  demote ( letter , row Row )  -> add-tests  [dirty]
   GATE  crap     12.4  ccn   5 cov 33%  src/grade.ts:22  band ( score )  -> add-tests  [dirty]
   GATE  crap     10.8  ccn   4 cov 25%  src/grade.ts:8  penalty ( attempts , late )  -> add-tests  [dirty]
+  MARKED ON THIS BRANCH  src/grade.ts  classify ( row Row ) 52.4344 (held at the baseline commit)  [dirty]
   findings: 0 committed / 3 dirty (uncommitted edits and untracked files)
 ```
 
@@ -1971,6 +1974,7 @@ Commit the fix and its tests, then:
 $ crapkit verify
 verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (7 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: src/grade.ts, .gitignore, crapkit-ratchet.tsv and 4 more
+  MARKED ON THIS BRANCH  src/grade.ts  classify ( row Row ) 52.4344 (held at the baseline commit)
   CHANGED  new      crap - -> 5.0  src/grade.ts:22  band ( score )
   CHANGED  new      crap - -> 5.0  src/grade.ts:38  demote ( letter , row Row )
   CHANGED  new      crap - -> 4.0  src/grade.ts:8  penalty ( attempts , late )

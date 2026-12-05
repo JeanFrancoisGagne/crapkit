@@ -257,6 +257,56 @@ class Suppression(NamedTuple):
     dirty: bool = False
 
 
+class AddedMark(NamedTuple):
+    """A ratchet mark the branch added since the baseline commit: reported only,
+    never fails. `held_at_baseline` says whether the baseline commit's tree
+    already held the function under the current languages and extensions;
+    `reason` stays None until recorded."""
+    path: str
+    long_name: str
+    key_name: str
+    mark: float
+    held_at_baseline: bool
+    reason: str | None = None
+    dirty: bool = False
+
+
+def _marks_view(marks):
+    """A mapping or MarkIndex of `(path, key name) -> mark`."""
+    if marks is None:
+        return {}
+    return marks if isinstance(marks, (MarkIndex, Mapping)) else MarkIndex(marks)
+
+
+def _carried_baseline(baseline_keys: Iterable[tuple[str, str]],
+                      moves: Iterable) -> set[tuple[str, str]]:
+    """Keys the baseline's marks sit under after replaying `moves` in order:
+    a move from a carried key advances that key; a move of a branch-added mark
+    carries nothing."""
+    carried = set(baseline_keys)
+    for move in moves:
+        old, new = (move.old_key, move.new_key) if hasattr(move, "old_key") else move
+        if old in carried:
+            carried.remove(old)
+            carried.add(new)
+    return carried
+
+
+def added_marks(baseline_marks, judged_marks, moves, held, *,
+                dirty: Collection[str] = ()) -> list[AddedMark]:
+    """One AddedMark per judged mark the baseline commit's marks lack after
+    replaying `moves`, sorted by `(path, key_name)`. `held` names the
+    `(path, key_name)` functions the baseline commit's tree already held."""
+    from .keys import split_ordinal
+
+    carried = _carried_baseline(_marks_view(baseline_marks).keys(), moves)
+    judged = _marks_view(judged_marks)
+    held_set = set(held)
+    return [AddedMark(path, split_ordinal(key_name)[0], key_name, judged.get((path, key_name)),
+                      (path, key_name) in held_set, None, path in dirty)
+            for path, key_name in sorted(judged.keys() - carried)]
+
+
 # coverage.py's default exclude and partial-branch pragmas (coverage.config's
 # DEFAULT_EXCLUDE[0] and DEFAULT_PARTIAL[0]). coverage.py reads a source line as
 # text, so a pragma inside a string literal excludes that line too.
@@ -540,6 +590,8 @@ class Verdict(NamedTuple):
     changed_functions: tuple[ChangedFunction, ...] = ()
     # Coverage-suppression comments the change adds: reported only.
     suppressions: tuple[Suppression, ...] = ()
+    # Ratchet marks the branch added since the baseline commit: reported only.
+    added_marks: tuple[AddedMark, ...] = ()
 
     @classmethod
     def passing(cls) -> Verdict:
@@ -730,6 +782,11 @@ def _suppression_line(s: Suppression, dirty: bool) -> str:
         return f"  SUPPRESSION  {s.path}:{s.line}  {s.marker} (added; a suppression is not a fix){_dirty_tag(dirty)}"
     shown = f"  {s.text}" if s.text else ""
     return f"  SUPPRESSION  {s.setting}{shown} ({s.marker}; a suppression is not a fix){_dirty_tag(dirty)}"
+
+
+def _added_mark_line(a: AddedMark, dirty: bool) -> str:
+    origin = "held at the baseline commit" if a.held_at_baseline else "new function"
+    return f"  MARKED ON THIS BRANCH  {a.path}  {a.key_name} {a.mark} ({origin}){_dirty_tag(dirty)}"
 
 
 def _failure_line(test_id: str, dirty: bool) -> str:
@@ -926,6 +983,11 @@ FINDING_KINDS: tuple[FindingKind, ...] = (
                 refusal=None, dirty=_own_flags, text=each(_suppression_line), stream="stdout",
                 sarif=None, rule="coverage suppressions", item=_own_fields,
                 text_cap=SUPPRESSION_LINES),
+    # Marks added since the baseline commit: reported so new debt never passes
+    # unseen as accepted debt, never fails verify.
+    FindingKind(kind="added_mark", field="added_marks", exit=None, granted=False,
+                refusal=None, dirty=_own_flags, text=each(_added_mark_line), stream="stdout",
+                sarif=None, rule="marks added on this branch", item=_own_fields),
     # What the change did to each function it touched, on a pass and a failure
     # alike: the JSON lists every one, the text the first CHANGED_LINES.
     FindingKind(kind="changed_function", field="changed_functions", exit=None, granted=False,

@@ -299,6 +299,49 @@ def _too_old(found: dict, max_age_months: int | None) -> list[str]:
             if row["age_days"] > max_age_months * 30]
 
 
+def show_marks(root: Path, rev: str, path: str) -> dict[tuple[str, str], Decimal]:
+    """Marks `rev` holds at `path`, read with plain `git show` and decoded by
+    the past-revision rule; {} when `rev` holds no file at `path`."""
+    import hang_guard
+    from .history_git import environment
+
+    done = hang_guard.run(["git", "show", f"{rev}:./{path}"], cwd=root, env=environment())
+    return read_marks(decode(done.stdout)) if done.returncode == 0 else {}
+
+
+def added_marks(before: dict, after: dict,
+                move_pairs: list[tuple[tuple[str, str], tuple[str, str]]]) -> set[tuple[str, str]]:
+    """Keys in `after` not originating in `before` after replaying `move_pairs`
+    in order. Pure oracle check over keys."""
+    carried = set(before)
+    for old, new in move_pairs:
+        if old in carried:
+            carried.remove(old)
+            carried.add(new)
+    return set(after) - carried
+
+
+def added_since(root: Path, base: str, name: str,
+                base_name: str | None = None) -> set[tuple[str, str]]:
+    """Keys the working tree's marks file added since `base`, reading `base` and
+    each commit in `base..HEAD` with plain `git show` and pairing moves with
+    `moves()`."""
+    path = base_name or name
+    baseline = show_marks(root, base, path)
+    prev = baseline
+    pairs: list[tuple[tuple[str, str], tuple[str, str]]] = []
+    commits = text(root, "rev-list", "--reverse", f"{base}..HEAD").splitlines()
+    for sha in commits:
+        curr = show_marks(root, sha, name) or (show_marks(root, sha, path) if path != name else {})
+        if curr != prev:
+            pairs.extend(moves(prev, curr).items())
+            prev = curr
+    working = _on_disk(root / name)
+    if working != prev:
+        pairs.extend(moves(prev, working).items())
+    return added_marks(baseline, working, pairs)
+
+
 def _stalled(found: dict, min_repaid_30d: int | None) -> list[str]:
     if min_repaid_30d is None or not found["open"]:
         return []

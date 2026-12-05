@@ -265,6 +265,7 @@ ENTRY = {
                        "classify( a , b , c = None )", "classify( a , b )", 7.0),
     "suppression": verify.Suppression("calc/grade.py", 12, "# pragma: no cover",
                                       "    if total == 0:  # pragma: no cover"),
+    "added_mark": verify.AddedMark("calc/new.py", "fresh( a , b )", "fresh( a , b )", 72.0, False),
     "changed_function": verify.ChangedFunction("app/calc.py", "route( a , b )", "route( a , b )", 40,
                                                3.0, 5.8, "worse"),
 }

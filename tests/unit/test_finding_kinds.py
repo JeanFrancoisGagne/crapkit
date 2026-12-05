@@ -23,7 +23,7 @@ from accuracy.verdict_model import model_verdict as model
 from crapkit import invocation, sarif, universe, verify
 from crapkit.cli import _shared, verifying
 from crapkit.merge import UNREAD_ADVICE
-from crapkit.verify import (FINDING_KINDS, Carried, ChangedFunction, Crossing, FindingKind,
+from crapkit.verify import (FINDING_KINDS, AddedMark, Carried, ChangedFunction, Crossing, FindingKind,
                             GateViolation, RatchetRegression, Refusal, Sarif, Suppression,
                             UncoveredViolation, UnreadableName, Unread, Verdict)
 
@@ -40,6 +40,7 @@ CARRIED = Carried("calc/grade.py", NEW_KEY, NEW_KEY, "classify( a , b )", 7.0)
 CROSSED = Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4, 1 / 6, 3, "py")
 CHANGED = ChangedFunction("app/calc.py", "route( a , b )", "route( a , b )", 40, 3.0, 5.8, "worse")
 SUPPRESSED = Suppression("calc/grade.py", 12, "# pragma: no cover", "    if total == 0:  # pragma: no cover")
+ADDED = AddedMark("calc/new.py", "fresh( a , b )", "fresh( a , b )", 72.0, False)
 
 # One entry per kind, a second one its file's uncommitted edits make dirty,
 # and the Verdict field it lives in.
@@ -54,6 +55,7 @@ KINDS = {
     "overridden": ("overridden", GATE, GATE._replace(start=30, dirty=True)),
     "carried": ("carried", CARRIED, CARRIED._replace(path="calc/rank.py", dirty=True)),
     "suppression": ("suppressions", SUPPRESSED, SUPPRESSED._replace(path="calc/rank.py", dirty=True)),
+    "added_mark": ("added_marks", ADDED, ADDED._replace(path="calc/old.py", held_at_baseline=True, dirty=True)),
     "changed_function": ("changed_functions", CHANGED, CHANGED._replace(path="app/edge.py", dirty=True)),
 }
 ORDER = list(KINDS)
@@ -86,10 +88,10 @@ def row(kind: str) -> FindingKind:
 def test_the_table_lists_every_kind_in_exit_order():
     """3 first, then 6, 7, 8, 9; gate_violation before unread_file, both exit 6;
     ratchet_regression before crossing, both exit 7; overridden, carried,
-    suppression and changed_function fail nothing and come last."""
+    suppression, added_mark and changed_function fail nothing and come last."""
     assert [r.kind for r in FINDING_KINDS] == ORDER
-    assert [r.exit for r in FINDING_KINDS] == [3, 6, 6, 7, 7, 8, 9, None, None, None, None]
-    assert [r.fails for r in FINDING_KINDS] == [True] * 7 + [False] * 4
+    assert [r.exit for r in FINDING_KINDS] == [3, 6, 6, 7, 7, 8, 9, None, None, None, None, None]
+    assert [r.fails for r in FINDING_KINDS] == [True] * 7 + [False] * 5
     assert [r.field for r in FINDING_KINDS] == [KINDS[k][0] for k in ORDER]
 
 
@@ -99,9 +101,9 @@ def test_each_row_labels_its_findings_items_with_its_rule():
     assert [r.rule for r in FINDING_KINDS] == [
         "unreadable name", "complexity gate", "complexity gate", "ratchet regressions",
         "ceiling crossings", "new test failures", "diff-coverage ceiling", "override",
-        "carried mark", "coverage suppressions", "changed functions"]
-    assert [r.cap for r in FINDING_KINDS] == [None] * 6 + [50] + [None] * 4
-    assert [r.text_cap for r in FINDING_KINDS] == [None] * 9 + [verify.SUPPRESSION_LINES,
+        "carried mark", "coverage suppressions", "marks added on this branch", "changed functions"]
+    assert [r.cap for r in FINDING_KINDS] == [None] * 6 + [50] + [None] * 5
+    assert [r.text_cap for r in FINDING_KINDS] == [None] * 9 + [verify.SUPPRESSION_LINES, None,
                                                                  verify.CHANGED_LINES]
 
 
@@ -114,7 +116,7 @@ def test_every_row_names_a_verdict_field_and_the_verdict_names_no_kind_twice():
 
 EXITS = {"unreadable_name": 3, "gate_violation": 6, "unread_file": 6, "ratchet_regression": 7,
          "crossing": 7, "new_failure": 8, "diff_uncovered": 9, "overridden": 0, "carried": 0,
-         "suppression": 0, "changed_function": 0}
+         "suppression": 0, "added_mark": 0, "changed_function": 0}
 
 
 @pytest.mark.parametrize("kind", ORDER)
@@ -246,6 +248,7 @@ LINES = {
                 f"classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move "
                 f'--function calc/grade.py "classify( a , b )" "{NEW_KEY}"'],
     "suppression": ["  SUPPRESSION  calc/grade.py:12  # pragma: no cover (added; a suppression is not a fix)"],
+    "added_mark": ["  MARKED ON THIS BRANCH  calc/new.py  fresh( a , b ) 72.0 (new function)"],
     "changed_function": ["  CHANGED  worse    crap 3.0 -> 5.8  app/calc.py:40  route( a , b )"],
 }
 
@@ -274,6 +277,8 @@ DIRTY_LINES = {
     "carried": [*_clean("carried"), _clean("carried")[0].replace("calc/grade.py", "calc/rank.py")],
     "suppression": [LINES["suppression"][0],
                     LINES["suppression"][0].replace("calc/grade.py", "calc/rank.py") + "  [dirty]"],
+    "added_mark": [LINES["added_mark"][0],
+                   "  MARKED ON THIS BRANCH  calc/old.py  fresh( a , b ) 72.0 (held at the baseline commit)  [dirty]"],
     "changed_function": [LINES["changed_function"][0],
                          LINES["changed_function"][0].replace("app/calc.py", "app/edge.py") + "  [dirty]"],
 }
@@ -537,3 +542,24 @@ def test_a_suppression_item_is_a_report_that_no_override_grants_and_sarif_never_
               "text": "    if total == 0:  # pragma: no cover", "setting": None}
     assert payload["findings"] == [{**common, "dirty": False, "path": "calc/grade.py"},
                                    {**common, "dirty": True, "path": "calc/rank.py"}]
+
+
+def test_an_added_mark_item_is_a_report_that_no_override_grants_and_sarif_never_names():
+    """The added_mark row: no exit code, never fails, never overridable, dirty
+    from its own file, its line on stdout, its rule label and no SARIF result;
+    its item gives key_name, mark, held_at_baseline and a null reason."""
+    verdict = holding("added_mark", dirty=True)
+    payload = verifying._verify_result(verdict, 1, {"id": 1, "commit": "a" * 40}, "a" * 40,
+                                       {}, [], None, 0)
+
+    assert (row("added_mark").exit, row("added_mark").granted) == (None, False)
+    assert (verify.exit_code(verdict), verdict.ok, verify.dirty_counts(verdict)) == (0, True, (0, 0))
+    assert verify.override_refusal(verdict) is None and verify.override_grants(verdict) == ()
+    assert verify.sarif_results(verdict) == []
+    common = {"kind": "added_mark", "fails": False, "exit_code": None, "overridable": False,
+              "rule": "marks added on this branch", "long_name": "fresh( a , b )",
+              "key_name": "fresh( a , b )", "mark": 72.0, "reason": None}
+    assert payload["findings"] == [
+        {**common, "dirty": False, "path": "calc/new.py", "held_at_baseline": False},
+        {**common, "dirty": True, "path": "calc/old.py", "held_at_baseline": True},
+    ]

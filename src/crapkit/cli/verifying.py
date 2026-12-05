@@ -1185,6 +1185,44 @@ def _added_suppressions(patch: str, cfg, dirty: set[str],
     return tuple(added_suppressions(added, claimed, dirty, configs, root=root))
 
 
+def _read_added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _JudgedMarks,
+                      judged_dict: dict, dirty: set[str]) -> tuple:
+    """Compute the marks added since `base_commit` against `judged_dict`."""
+    from ..marks_history import MarksRevision, baseline_history, held_functions, revision_moves
+    from ..verify import added_marks
+
+    base_marks, head_marks, moved = baseline_history(root, base_commit, ratchet_file)
+    if judged.commit is None:
+        moved = [*moved, *revision_moves(MarksRevision("", 0, judged_dict, head_marks))]
+    candidates = added_marks(base_marks, judged_dict, moved, ())
+    if not candidates:
+        return ()
+    held = held_functions(root, base_commit, {item.path for item in candidates})
+    return tuple(added_marks(base_marks, judged_dict, moved, held, dirty=dirty))
+
+
+def _added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _JudgedMarks,
+                 dirty: set[str]) -> tuple:
+    """Marks the branch added since `base_commit`, against `judged.marks` (the
+    committed stand-in included). A failed git read prints one stderr line
+    naming the commit and gitio's shallow fix and lists none (report-only)."""
+    from ..errors import GitError
+    from ..gitio import shallow_fix
+    from ..ratchet_report import crap_by_key
+
+    judged_dict = crap_by_key(judged.marks.entries)
+    if not judged_dict:
+        return ()
+    try:
+        return _read_added_marks(root, base_commit, ratchet_file, judged, judged_dict, dirty)
+    except GitError as exc:
+        fix = shallow_fix(root)
+        tail = "" if fix in str(exc) else fix
+        print(f"warning: cannot read marks added since {base_commit[:11]}: {exc}{tail}",
+              file=sys.stderr)
+        return ()
+
+
 def _refuse_failed_lanes(run) -> None:
     if run.lane_errors:
         raise ToolError(f"verify cannot conclude with failed lanes: {'; '.join(run.lane_errors)}")
@@ -1245,8 +1283,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
                        baseline_rows=baseline_rows,
                        lane_drops=_lane_drops(cfg.lanes, baseline, provenance))
-    verdict = verdict._replace(suppressions=_added_suppressions(
-        patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)))
+    verdict = verdict._replace(
+        suppressions=_added_suppressions(
+            patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)),
+        added_marks=_added_marks(root, baseline["commit"], cfg.ratchet_file, judged, dirty))
     verdict = _damped(store, cfg, verdict, (commit, baseline["commit"]))
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)
