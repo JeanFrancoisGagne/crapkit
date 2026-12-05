@@ -292,19 +292,63 @@ def _repo_out_path(root: Path, out: str, flag: str = "--out") -> Path:
     return path
 
 
+def _can_create_in(folder: Path) -> bool:
+    """Create and immediately delete a probe file so Windows NTFS deny-write
+    ACLs (which `os.access` ignores) refuse before analysis runs."""
+    probe = folder / f".crapkit-probe-{os.getpid()}-{os.urandom(6).hex()}"
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_TEMPORARY", 0)
+    try:
+        fd = os.open(probe, flags, 0o600)
+    except OSError:
+        return False
+    try:
+        os.close(fd)
+    finally:
+        probe.unlink(missing_ok=True)
+    return True
+
+
+def _folder_writable(folder: Path) -> bool:
+    """Whether `folder` allows creating a file."""
+    return os.access(folder, os.W_OK | os.X_OK) and _can_create_in(folder)
+
+
+def _file_writable(path: Path) -> bool:
+    """Whether an existing target file can be opened for writing without
+    truncating or altering its bytes."""
+    try:
+        fd = os.open(path, os.O_WRONLY)
+    except OSError:
+        return False
+    os.close(fd)
+    return True
+
+
+def _check_out_parent(path: Path, out: str, flag: str) -> None:
+    """Refuse when the nearest existing ancestor of `path` is not a writable
+    directory."""
+    ancestors = (path.parent, *path.parent.parents)
+    ancestor = next(filter(os.path.lexists, ancestors), ancestors[-1])
+    if not os.path.isdir(ancestor):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"{quoted_path(ancestor)} is not a directory")
+    if not _folder_writable(ancestor):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"folder {quoted_path(ancestor)} is not writable")
+
+
 def _out_target(root: Path, out: str, flag: str) -> Path:
     """The file `flag` names, or the refusal of one crapkit cannot write: a
-    relative path that climbs out of the tree, a directory, or a path whose
-    nearest existing parent folder is not writable."""
+    relative path that climbs out of the tree, a directory, a path through a
+    non-directory, an unwritable ancestor folder, or a read-only target."""
     named = typed_path(out)
     path = named if rooted(named) else _inside_the_tree(root, named, out)
     if os.path.isdir(path):
         raise ConfigError(f"{flag} {quoted_path(out)} is a directory; name a file to write")
-    ancestors = (path.parent, *path.parent.parents)
-    ancestor = next(filter(os.path.exists, ancestors), ancestors[-1])
-    if not os.access(ancestor, os.W_OK | os.X_OK):
+    _check_out_parent(path, out, flag)
+    if os.path.isfile(path) and not _file_writable(path):
         raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
-                          f"folder {quoted_path(ancestor)} is not writable")
+                          f"file {quoted_path(path)} is not writable")
     return path
 
 

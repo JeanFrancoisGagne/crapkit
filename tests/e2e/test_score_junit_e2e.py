@@ -7,6 +7,7 @@ report with ElementTree and reads it back through crapkit's own JUnit reader.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 import subprocess
 import sys
@@ -139,8 +140,38 @@ def test_a_directory_junit_path_refuses_as_sarif_does_before_any_analysis(tmp_pa
     assert not (repo / ".crapkit").exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32" or getattr(os, "geteuid", lambda: 0)() == 0,
-                    reason="a read-only folder stops only a POSIX user who is not root")
+@contextmanager
+def _read_only_dir(folder: Path):
+    """Make `folder` unwritable on POSIX (chmod 0555) or Windows (NTFS icacls
+    deny-write), and always restore it so tmp_path teardown succeeds."""
+    if sys.platform == "win32":
+        user = subprocess.run(["whoami"], capture_output=True, text=True, check=True).stdout.strip()
+        # (AD,WD) denies adding files and subfolders without denying SYNCHRONIZE,
+        # which Windows SetCurrentDirectoryW needs when cwd is the read-only tree.
+        subprocess.run(["icacls", str(folder), "/deny", f"{user}:(AD,WD)"],
+                       check=True, capture_output=True)
+        try:
+            yield
+        finally:
+            subprocess.run(["icacls", str(folder), "/remove:d", user],
+                           check=True, capture_output=True)
+    else:
+        folder.chmod(0o555)
+        try:
+            yield
+        finally:
+            folder.chmod(0o755)
+
+
+def _with_crapkit_toml(repo: Path) -> None:
+    (repo / "crapkit.toml").write_text('[[scope]]\nname = "py"\npaths = ["src"]\nlanguages = ["python"]\n'
+                                       '[[lane]]\nname = "unit"\ncommand = "true"\n'
+                                       'artifact = "lcov.info"\nparser = "lcov"\nscopes = ["py"]\n',
+                                       encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "win32" and getattr(os, "geteuid", lambda: 1)() == 0,
+                    reason="root bypasses POSIX directory permissions")
 @pytest.mark.parametrize("where", ["read-only tree", "in the tree", "nested", "outside the tree"])
 def test_a_read_only_junit_folder_refuses_before_any_analysis(tmp_path, where):
     """The report went to a folder crapkit cannot write: score printed the report,
@@ -157,11 +188,9 @@ def test_a_read_only_junit_folder_refuses_before_any_analysis(tmp_path, where):
         folder = repo / "ro"
         folder.mkdir()
         out = "ro/j.xml" if where == "in the tree" else "ro/nested/j.xml"
-    folder.chmod(0o555)
-    try:
+    before = {p.name for p in folder.iterdir()}
+    with _read_only_dir(folder):
         res = run_cli(repo, "score", "src", "--coverage", "lcov.info", "--junit", out)
-    finally:
-        folder.chmod(0o755)
 
     assert "Traceback" not in res.stderr, res.stderr
     assert res.returncode == 3, res.stderr
@@ -169,29 +198,78 @@ def test_a_read_only_junit_folder_refuses_before_any_analysis(tmp_path, where):
     assert out in res.stderr, res.stderr
     assert str(folder.resolve()) in res.stderr, res.stderr
     assert res.stdout == ""
+    assert {p.name for p in folder.iterdir()} == before
 
 
-@pytest.mark.skipif(sys.platform == "win32" or getattr(os, "geteuid", lambda: 0)() == 0,
-                    reason="a read-only folder stops only a POSIX user who is not root")
+@pytest.mark.skipif(sys.platform != "win32" and getattr(os, "geteuid", lambda: 1)() == 0,
+                    reason="root bypasses POSIX directory permissions")
 def test_a_read_only_sarif_folder_refuses_before_any_analysis(tmp_path):
     """`coverage --sarif` shares the same pre-check and refuses an unwritable
     parent folder before touching the store."""
     repo = _repo(tmp_path)
-    (repo / "crapkit.toml").write_text('[[scope]]\nname = "py"\npaths = ["src"]\nlanguages = ["python"]\n'
-                                       '[[lane]]\nname = "unit"\ncommand = "true"\n'
-                                       'artifact = "lcov.info"\nparser = "lcov"\nscopes = ["py"]\n',
-                                       encoding="utf-8")
+    _with_crapkit_toml(repo)
     folder = repo / "ro"
     folder.mkdir()
-    folder.chmod(0o555)
-    try:
+    with _read_only_dir(folder):
         res = run_cli(repo, "coverage", "--reuse-artifacts", "--sarif", "ro/nested/out.sarif")
-    finally:
-        folder.chmod(0o755)
 
     assert "Traceback" not in res.stderr, res.stderr
     assert res.returncode == 3, res.stderr
     assert "--sarif" in res.stderr, res.stderr
     assert "ro/nested/out.sarif" in res.stderr, res.stderr
     assert str(folder.resolve()) in res.stderr, res.stderr
+    assert not (repo / ".crapkit").exists()
+    assert list(folder.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32" and getattr(os, "geteuid", lambda: 1)() == 0,
+                    reason="root bypasses POSIX file permissions")
+@pytest.mark.parametrize("flag", ["--junit", "--sarif"])
+def test_a_read_only_target_file_refuses_before_any_analysis(tmp_path, flag):
+    """An existing read-only target file refuses at exit 3 before score prints
+    or coverage creates `.crapkit`, leaving the file untouched."""
+    repo = _repo(tmp_path)
+    _with_crapkit_toml(repo)
+    name = "ro.xml" if flag == "--junit" else "ro.sarif"
+    target = repo / name
+    target.write_bytes(b"older")
+    target.chmod(0o444)
+    argv = (["score", "src", "--coverage", "lcov.info", "--junit", name] if flag == "--junit"
+            else ["coverage", "--reuse-artifacts", "--sarif", name])
+    try:
+        res = run_cli(repo, *argv)
+    finally:
+        target.chmod(0o644)
+
+    assert "Traceback" not in res.stderr, res.stderr
+    assert res.returncode == 3, res.stderr
+    assert flag in res.stderr, res.stderr
+    assert name in res.stderr, res.stderr
+    assert str(target.resolve()) in res.stderr, res.stderr
+    assert res.stdout == ""
+    assert not (repo / ".crapkit").exists()
+    assert target.read_bytes() == b"older"
+
+
+@pytest.mark.parametrize("flag", ["--junit", "--sarif"])
+def test_a_file_as_parent_component_refuses_before_any_analysis(tmp_path, flag):
+    """An existing regular file (even executable) in the parent chain refuses at
+    exit 3 before score prints or coverage creates `.crapkit`."""
+    repo = _repo(tmp_path)
+    _with_crapkit_toml(repo)
+    blocker = repo / "run.sh"
+    blocker.write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
+    blocker.chmod(0o755)
+    out = "run.sh/out.xml" if flag == "--junit" else "run.sh/out.sarif"
+    argv = (["score", "src", "--coverage", "lcov.info", "--junit", out] if flag == "--junit"
+            else ["coverage", "--reuse-artifacts", "--sarif", out])
+    res = run_cli(repo, *argv)
+
+    assert "Traceback" not in res.stderr, res.stderr
+    assert res.returncode == 3, res.stderr
+    assert flag in res.stderr, res.stderr
+    assert out in res.stderr, res.stderr
+    assert str(blocker.resolve()) in res.stderr, res.stderr
+    assert "not a directory" in res.stderr, res.stderr
+    assert res.stdout == ""
     assert not (repo / ".crapkit").exists()
