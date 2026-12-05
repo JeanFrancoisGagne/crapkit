@@ -172,8 +172,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 3, and the sync met at 4,243. score reading a report under the directory
 # that holds its keys (m1-readers-11: _placed, _prefixes) added 2. The
 # unproved-key guard's Marks index (mission-4-03b repair) added 1, and
-# _rescore_marks (mission-4-03a repair) added 1.
-SRC_DEFS = 4247
+# _rescore_marks (mission-4-03a repair) added 1. Excluding rising scopes
+# from seed's refused marks and kept-marks line (mission-4-07 repair:
+# _drop_rising_refused, _in_scopes) added 2.
+SRC_DEFS = 4249
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
