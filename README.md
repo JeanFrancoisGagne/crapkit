@@ -1835,13 +1835,16 @@ table of cases pushed into parametrized tests. Commit the fix, then:
 
 ```
 $ crapkit verify
-verify OK @ 8d10c13303d vs baseline fae4db93108 (5 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
-  changed files: calc/grade.py, .gitignore, crapkit-ratchet.tsv and 2 more
-  MARKED ON THIS BRANCH  calc/grade.py  classify( score , attempts , late , bonus ) 38.5 (held at the baseline commit)
+verify OK @ 8d10c13303d vs baseline fae4db93108 (6 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
+  changed files: calc/grade.py, .gitattributes, .gitignore and 3 more
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml scope calc paths  calc (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml lane py --cov  --cov --cov-branch --cov-report=json:.crapkit/cov/py.json (added; a suppression is not a fix)
+  MARKED ON THIS BRANCH  calc/grade.py  grade( score , attempts , late , bonus ) 38.5 (held at the baseline commit)
   CHANGED  new      crap - -> 6.0  calc/grade.py:14  _adjusted( score , attempts , late , bonus )
   CHANGED  new      crap - -> 6.0  calc/grade.py:23  _band( adjusted , attempts )
   CHANGED  new      crap - -> 3.0  calc/grade.py:8  _validate( score )
-  CHANGED  improved crap 38.5 -> 2.0  calc/grade.py:33  classify( score , attempts , late , bonus )
+  CHANGED  improved crap 38.5 -> 2.0  calc/grade.py:33  grade( score , attempts , late , bonus )
 
 $ crapkit coverage
 run 3 @ 8d10c13303d: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load 19.0, grade A+
@@ -1849,12 +1852,11 @@ run 3 @ 8d10c13303d: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load
 ```
 
 Each `CHANGED` line is a function the fix touched, highest score first: its CRAP in the
-baseline run, then now. `classify` went from 38.5 to 2.0, and the three pieces it calls
+baseline run, then now. `grade` went from 38.5 to 2.0, and the three pieces it calls
 read `new`, with `-` for the score they never had. The lines report; they never change
-the verdict. On 0.9.0, this `verify` also prints `SUPPRESSION` lines for `crapkit.toml`
-(`[exclude]` globs, scope `paths` and the lane's `--cov` words) because `crapkit.toml` was
-committed in step 5, after run 1's baseline commit; they report only and never fail the
-verdict.
+the verdict. The `SUPPRESSION` lines appear for `crapkit.toml` (`[exclude]` globs, scope
+`paths` and the lane's `--cov` words) because `crapkit.toml` was committed in step 5, after
+run 1's baseline commit; they report only and never fail the verdict.
 
 CRAP load 41.0 to 19.0, grade F to A+. `verify` reruns the lanes and checks three things
 against the trusted baseline: every function the diff touched sits at or under its
@@ -2113,12 +2115,12 @@ verdict, one for changed lines no test covers and one for debt no mark signs:
 
 ```
 $ crapkit verify
-verify FAILED @ 0296156ff21 vs baseline 8bfbe613fcd (6 changed files)
-  changed files: src/grade.ts, .gitignore, crapkit-ratchet.tsv and 3 more
+verify FAILED @ 0296156ff21 vs baseline 8bfbe613fcd (7 changed files)
+  changed files: src/grade.ts, .gitattributes, .gitignore and 4 more
   GATE  crap     17.8  ccn   5 cov 20%  src/grade.ts:38  demote ( letter , row Row )  -> add-tests  [dirty]
   GATE  crap     12.4  ccn   5 cov 33%  src/grade.ts:22  band ( score )  -> add-tests  [dirty]
   GATE  crap     10.8  ccn   4 cov 25%  src/grade.ts:8  penalty ( attempts , late )  -> add-tests  [dirty]
-  MARKED ON THIS BRANCH  src/grade.ts  classify ( row Row ) 52.4344 (held at the baseline commit)  [dirty]
+  MARKED ON THIS BRANCH  src/grade.ts  grade ( score , attempts , late , bonus ) 52.4344 (held at the baseline commit)  [dirty]
   findings: 0 committed / 3 dirty (uncommitted edits and untracked files)
 ```
 
@@ -2128,32 +2130,33 @@ Commit the fix and its tests, then:
 
 ```
 $ crapkit verify
-verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (7 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
-  changed files: src/grade.ts, .gitignore, crapkit-ratchet.tsv and 4 more
-  MARKED ON THIS BRANCH  src/grade.ts  classify ( row Row ) 52.4344 (held at the baseline commit)
+verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (8 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
+  changed files: src/grade.ts, .gitattributes, .gitignore and 5 more
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml scope src paths  src (added; a suppression is not a fix)
+  MARKED ON THIS BRANCH  src/grade.ts  grade ( score , attempts , late , bonus ) 52.4344 (held at the baseline commit)
   CHANGED  new      crap - -> 5.0  src/grade.ts:22  band ( score )
   CHANGED  new      crap - -> 5.0  src/grade.ts:38  demote ( letter , row Row )
   CHANGED  new      crap - -> 4.0  src/grade.ts:8  penalty ( attempts , late )
-  CHANGED  improved crap 52.4344 -> 4.0  src/grade.ts:48  classify ( row Row )
+  CHANGED  improved crap 52.4344 -> 4.0  src/grade.ts:48  grade ( score , attempts , late , bonus )
 
 $ crapkit coverage
 run 3 @ 2af3433d979: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load 22.0, grade A+
 -> next: crapkit worklist
 ```
 
-The `CHANGED` lines show what the split did to each function it touched: `classify` went
+The `CHANGED` lines show what the split did to each function it touched: `grade` went
 from run 1's 52.4344 to 4.0, and `penalty`, `band` and `demote` are `new`. A score prints
-to the 4 places a ratchet mark holds. On 0.9.0, this `verify` also prints `SUPPRESSION`
-lines for `crapkit.toml` (`[exclude]` globs and scope `paths`) because `crapkit.toml` was
-committed in step 4, after run 1's baseline commit; they report only and never fail the
-verdict.
+to the 4 places a ratchet mark holds. The `SUPPRESSION` lines appear for `crapkit.toml`
+(`[exclude]` globs and scope `paths`) because `crapkit.toml` was committed in step 4, after
+run 1's baseline commit; they report only and never fail the verdict.
 
 CRAP load 56.68 to 22.0, grade F to A+, and the mark seeded in step 4 is gone: `verify`
-dropped it once `classify` scored under the ceiling, rewriting the tracked
+dropped it once `grade` scored under the ceiling, rewriting the tracked
 `crapkit-ratchet.tsv` in place. Commit it as a follow-up. Marks only ever fall.
 Run 3 measured the commit, so it is the next `verify`'s baseline.
 
-The seven changed files are everything since run 1's commit: the three files step 4
+The eight changed files are everything since run 1's commit: the four files step 4
 committed, the `package.json` and `package-lock.json` that step 2's install changed, and
 the two files steps 5 and 6 edited.
 

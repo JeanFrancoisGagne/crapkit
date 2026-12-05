@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Iterator, NamedTuple
 
+from .score import FLAGS as _FLAGS
+
 # The MCP tool that returns each payload, for the payloads a tool returns.
 MCP_TOOLS = {"worklist --json": "list_worklist", "next-item": "get_next_item",
              "brief --json": "get_function_brief", "ratchet report --json": "get_ratchet_report",
@@ -441,7 +443,7 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
  'flag': {'type': 'string',
           'description': 'measured, untested, excluded, no-lane or cc-only: whether a lane '
                          'artifact could measure this span',
-          'enum': ('measured', 'untested', 'excluded', 'no-lane', 'cc-only')},
+          'enum': _FLAGS},
  'crap': {'type': 'number', 'description': 'the score: ' + _CRAP_DESCRIPTION},
  'remedy': _REMEDY,
  'target': {'type': 'integer',
@@ -490,7 +492,7 @@ _WORKLIST_ITEM = {'type': 'object',
                 'flag': {'type': ('string', 'null'),
                          'description': 'measured, untested, excluded, no-lane or cc-only; null '
                                         'on an inventory-only run',
-                         'enum': ('measured', 'untested', 'excluded', 'no-lane', 'cc-only', None)},
+                         'enum': (*_FLAGS, None)},
                 'remedy': {'type': ('string', 'null'),
                            'description': 'decompose, split-lines, add-tests or ok, as the run '
                                           'judged it; null on an inventory-only run. A row a '
@@ -818,7 +820,7 @@ _BRIEF = {
                 "type": "string",
                 "description": ("measured, untested, excluded, no-lane or cc-only: whether a "
                 "lane artifact could measure this span"),
-                "enum": ("measured", "untested", "excluded", "no-lane", "cc-only")},
+                "enum": _FLAGS},
             "crap": {
                 "type": "number",
                 "description": "the score: " + _CRAP_DESCRIPTION},
@@ -1168,8 +1170,7 @@ _EXPLAIN = {
                                 "type": ("string", "null"),
                                 "description": ("measured, untested, excluded, no-lane or "
                                 "cc-only; null on an inventory-only run"),
-                                "enum": ("measured", "untested", "excluded", "no-lane",
-                                         "cc-only", None)}}}},
+                                "enum": (*_FLAGS, None)}}}},
                 "ratchet_mark": {
                     "type": ("number", "null"),
                     "description": ("the committed ratchet mark, its own or the one a signature "
@@ -1503,7 +1504,7 @@ _RESCORE_GATE = {
                     "type": "string",
                     "description": ("measured, untested, excluded, no-lane or cc-only: whether a "
                     "lane artifact could measure this span"),
-                    "enum": ("measured", "untested", "excluded", "no-lane", "cc-only")},
+                    "enum": _FLAGS},
                 "crap": {
                     "type": "number",
                     "description": ("score from fresh ccn and baseline cov: "

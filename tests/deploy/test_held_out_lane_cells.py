@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -104,14 +106,21 @@ def _harness_cells(prefix: str, scenario: str) -> list:
         for key, spec in sorted(HARNESSES.items())]
 
 
+def _container_config(config: str) -> str:
+    """In a container, mark every [[lane]] with container_ok = true so N-1's
+    and the candidate's container guards admit both unit and hidden."""
+    if not profiles.in_container():
+        return config
+    return config.replace("[[lane]]\n", f"[[lane]]\n{profiles.CONTAINER_KEY}\n")
+
+
 def _repo(box, config: str, *, cov: str = MAKE_COV, source: str = SOURCE, name: str = "repo") -> Path:
     """The fixture repo with `config`, its lane script `cov` and src/app.py, committed."""
     repo = box.root / name
     (repo / "src").mkdir(parents=True)
-    state.write(repo, {"crapkit.toml": config, ".gitignore": ".crapkit/\ncov-*.json\nruns.log\n",
+    state.write(repo, {"crapkit.toml": _container_config(config),
+                       ".gitignore": ".crapkit/\ncov-*.json\nruns.log\n",
                        "src/app.py": source, "make_cov.py": cov})
-    if profiles.in_container():
-        profiles.allow_container_lane(repo)
     box.run(["git", "init", "-q", "-b", "main"], cwd=repo, expect=0)
     profiles.commit(box, repo, "base")
     return repo
@@ -147,7 +156,7 @@ def assert_hidden_runs_only_by_name(box, repo: Path) -> None:
 
 
 def _add_the_role(box, repo: Path) -> None:
-    (repo / "crapkit.toml").write_text(CONFIG + ROLE, encoding="utf-8")
+    (repo / "crapkit.toml").write_text(_container_config(CONFIG + ROLE), encoding="utf-8")
     profiles.commit(box, repo, "hold out the hidden lane")
 
 
@@ -254,7 +263,7 @@ def assert_agents_read_nothing_of_hidden(box, repo: Path) -> None:
     doctor = box.script("crapkit doctor", shell="sh", cwd=repo)
     box.script("crapkit coverage", shell="sh", cwd=repo, expect=0)
     declared = (repo / "crapkit.toml").read_text(encoding="utf-8")
-    (repo / "crapkit.toml").write_text(UNIT_ONLY, encoding="utf-8")
+    (repo / "crapkit.toml").write_text(_container_config(UNIT_ONLY), encoding="utf-8")
     without = _operator_answers(box, repo)
     (repo / "crapkit.toml").write_text(declared, encoding="utf-8")
     box.script("crapkit coverage --lane hidden --json", shell="sh", cwd=repo, expect=0)
@@ -286,7 +295,7 @@ def _readers_upgraded(box, candidate, record_property, key) -> Path:
     repo = _repo(box, UNIT_ONLY, cov=READERS_COV, source=READERS_SOURCE)
     box.run(["crapkit", "coverage"], cwd=repo, expect=0)
     state.upgrade_to(box, repo, candidate, state.upgrade_line(PIP))
-    (repo / "crapkit.toml").write_text(CONFIG + ROLE, encoding="utf-8")
+    (repo / "crapkit.toml").write_text(_container_config(CONFIG + ROLE), encoding="utf-8")
     profiles.commit(box, repo, "declare the held-out lane")
     _in_the_harness_shell(box, key)
     return repo
@@ -325,6 +334,7 @@ TOOL_CALLS = (
 KNOT = "\n\ndef knot(a):\n" + "".join(f"    if a == {n}:\n        return {n}\n" for n in range(8)) \
     + "    return a\n"
 _TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?")
+_DURATION_KEY = re.compile(r'("[a-z_]*(?:seconds|duration|elapsed|_ms|_s)\\*"): -?\d+(?:\.\d+)?')
 _RUN_ID = re.compile(r'("(?:run_id|baseline_run|id)\\*": |\brun #?)(\d+)\b')
 _SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 
@@ -339,14 +349,16 @@ def _property_cells(prefix: str, scenario: str) -> list:
 
 
 def _masked(box, repo: Path, text: str) -> str:
-    """`text` with the repo path and timestamps masked, run ids renumbered by
-    position among the runs agents read and shas by position in history."""
+    """`text` with the repo path, timestamps and durations masked, run ids
+    renumbered by position among the runs agents read and shas by position in
+    history."""
     runs = json.loads(box.run(["crapkit", "runs", "--visible-only", "--json"], cwd=repo, expect=0).stdout)
     positions = {run["id"]: n for n, run in enumerate(runs["runs"])}
     commits = box.run(["git", "rev-list", "--all"], cwd=repo, expect=0).stdout.split()
     for form in {str(repo), repo.as_posix(), json.dumps(str(repo))[1:-1]}:
         text = text.replace(form, "<repo>")
-    text = re.sub(r'(size_bytes\\*"): \d+', r"\1: 0", _TIME.sub("<time>", text))
+    text = _DURATION_KEY.sub(r"\1: 0", _TIME.sub("<time>", text))
+    text = re.sub(r'(size_bytes\\*"): \d+', r"\1: 0", text)
     text = _RUN_ID.sub(lambda m: m[1] + (f"<id{positions[int(m[2])]}>" if int(m[2]) in positions else m[2]), text)
     return _SHA.sub(lambda m: next((f"<commit {n}>" for n, sha in enumerate(commits) if sha.startswith(m[0])),
                                    m[0]), text)
@@ -413,7 +425,7 @@ def _property_upgraded(box, candidate, record_property, key) -> tuple[Path, Path
         box.run(["crapkit", "coverage"], cwd=repo, expect=0)
     state.upgrade_to(box, held, candidate, state.upgrade_line(PIP))
     for repo, config in ((held, CONFIG + ROLE), (plain, UNIT_ONLY + "# no held-out lane\n")):
-        (repo / "crapkit.toml").write_text(config, encoding="utf-8")
+        (repo / "crapkit.toml").write_text(_container_config(config), encoding="utf-8")
         profiles.commit(box, repo, "after the upgrade")
     _in_the_harness_shell(box, key)
     return held, plain
@@ -431,3 +443,46 @@ def test_held_out_lane_property_fresh(box, templates, key):
                                 "MCP tool and the claude-hook advisory answer as in the same repo without it"))
 def test_held_out_lane_property_upgrade(box, candidate, record_property, key):
     assert_no_agent_answer_changes(box, *_property_upgraded(box, candidate, record_property, key))
+
+
+@pytest.mark.kit
+def test_held_out_repo_and_role_mark_every_lane_container_ok(tmp_path, monkeypatch):
+    """In a container, every declared lane carries container_ok = true before
+    and after _add_the_role rewrites crapkit.toml; outside one, none does."""
+    box = SimpleNamespace(root=tmp_path, run=lambda *args, **kwargs: None)
+    monkeypatch.setattr(profiles, "commit", lambda *args, **kwargs: None)
+
+    monkeypatch.setattr(profiles, "in_container", lambda: True)
+    repo = _repo(box, CONFIG, name="in-container")
+    before = tomllib.loads((repo / "crapkit.toml").read_text(encoding="utf-8"))["lane"]
+    assert [(lane["name"], lane.get("container_ok")) for lane in before] == [("unit", True), ("hidden", True)]
+
+    _add_the_role(box, repo)
+    after = tomllib.loads((repo / "crapkit.toml").read_text(encoding="utf-8"))["lane"]
+    assert [(lane["name"], lane.get("container_ok"), lane.get("role")) for lane in after] == [
+        ("unit", True, None), ("hidden", True, "held_out")]
+
+    monkeypatch.setattr(profiles, "in_container", lambda: False)
+    host = _repo(box, CONFIG, name="on-host")
+    on_host = tomllib.loads((host / "crapkit.toml").read_text(encoding="utf-8"))["lane"]
+    assert [(lane["name"], lane.get("container_ok")) for lane in on_host] == [("unit", None), ("hidden", None)]
+
+
+@pytest.mark.kit
+def test_masked_zeros_lane_seconds_in_check_config_payload(tmp_path):
+    """_masked zeros numeric seconds in both structuredContent and content text
+    so held vs plain runs differing by 0.1s still compare equal."""
+    def fake_run(argv, **_kwargs):
+        return SimpleNamespace(stdout='{"runs": []}' if argv[0] == "crapkit" else "")
+
+    box = SimpleNamespace(run=fake_run)
+
+    def answer(seconds: float) -> str:
+        payload = {"lanes": [{"name": "unit", "seconds": seconds}, {"name": "other", "seconds": None}]}
+        return json.dumps({"content": [{"type": "text", "text": json.dumps(payload, sort_keys=True) + "\n"}],
+                           "isError": False, "structuredContent": payload}, sort_keys=True)
+
+    masked_a, masked_b = _masked(box, tmp_path, answer(0.1)), _masked(box, tmp_path, answer(0.2))
+    assert masked_a == masked_b
+    assert '"seconds": 0' in masked_a and '"seconds": null' in masked_a
+    assert "0.1" not in masked_a and "0.2" not in masked_b

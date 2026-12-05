@@ -111,7 +111,7 @@
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
-- Breaking: JSON payloads move to `schema: 2`; every payload carries `status` (`ok`, `fail` or `error`) and `exit` (the process exit code), and a failed command prints an error envelope with `exit` at the top level instead of inside `error` (accuracy change C199); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
+- Breaking: JSON payloads move to `schema: 2`; every payload carries `status` (`ok`, `fail` or `error`) and `exit` (the process exit code), and a failed command prints an error envelope with `exit` at the top level instead of inside `error` (accuracy change C201); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->

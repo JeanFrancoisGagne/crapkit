@@ -74,7 +74,8 @@ _CODE_DDL = """CREATE TABLE IF NOT EXISTS {table} (
 # stores that met the same names in a different order hold different integers,
 # and a store is a file people copy between machines. A name from outside this
 # list is still stored, at a code minted after these.
-_CODE_SEEDS = {"flags": ("measured", "untested", "no-lane", "cc-only", "excluded"),
+_FLAG_CODES = {"measured": 1, "untested": 2, "no-lane": 3, "cc-only": 4, "excluded": 5}
+_CODE_SEEDS = {"flags": tuple(name for name, _ in sorted(_FLAG_CODES.items(), key=itemgetter(1))),
                "remedies": ("ok", "add-tests", "decompose", "split-lines")}
 
 # One run's shingle index, for brief's twins and for duplication: the marker
