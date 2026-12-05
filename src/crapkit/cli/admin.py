@@ -674,6 +674,18 @@ def _unreadable_repo_file(filename: str, raw: bytes, entries: list[str]) -> str:
             f"and add {', '.join(entries)}")
 
 
+def _write_init_file(path: Path, data: bytes | str) -> None:
+    """Write `data` to `path` for `init`, turning OS write failures into
+    ToolError (exit 5) naming the file and cause."""
+    try:
+        if isinstance(data, bytes):
+            path.write_bytes(data)
+        else:
+            path.write_text(data, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        raise ToolError(f"cannot write {path.name}: {exc}") from exc
+
+
 def _extend_repo_file(root: Path, filename: str, *, ancestor_check, update,
                       entries: list[str]) -> _RepoFileStep:
     """Append entries to a git-read dotfile (`filename`) as bytes.
@@ -691,7 +703,7 @@ def _extend_repo_file(root: Path, filename: str, *, ancestor_check, update,
         return _RepoFileStep(filename, [], _unreadable_repo_file(filename, raw, entries))
     extended, added = _extended_repo_bytes(raw, update)
     if added:
-        path.write_bytes(extended)
+        _write_init_file(path, extended)
     return _RepoFileStep(filename, added)
 
 
@@ -813,7 +825,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     refuse_lint(root, written.lanes)
     gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
     gitattributes = _extend_gitattributes(root)
-    toml_path.write_text(text, encoding="utf-8", newline="\n")
+    _write_init_file(toml_path, text)
     _print_init_summary(scopes, lanes, packages, markers)
     _print_folds(cut.paths)
     _warn_first_run(root, written.lanes, PackageMap(packages, {}))

@@ -28,9 +28,38 @@ import sys
 from pathlib import Path
 
 from crapkit.named import first_few
-from crapkit.payload import Outcome, read_outcome
 from crapkit.plaintext import strip_escapes, strip_junit_escapes
 from crapkit.repotext import lenient, plain_utf8, utf8_head
+
+try:
+    from crapkit.payload import Outcome, read_outcome
+except ModuleNotFoundError:  # pre-0.9.0 crapkit on PYTHONPATH lacks crapkit.payload
+    from collections import namedtuple
+
+    _LEGACY_VERIFY_EXITS = frozenset({6, 7, 8, 9})
+    _LEGACY_ERROR_KEY = "error"
+    Outcome = namedtuple("Outcome", ("kind", "failed", "exit_code", "payload", "error"))
+
+    def _legacy_parse(stdout: str) -> tuple[str, dict | None, dict | None]:
+        if not stdout.strip():
+            return "nothing", None, None
+        try:
+            parsed = json.loads(stdout)
+        except ValueError:
+            return "prose", None, None
+        if not isinstance(parsed, dict):
+            return "prose", None, None
+        err = parsed.get(_LEGACY_ERROR_KEY)
+        if isinstance(err, dict):
+            return "error", parsed, err
+        return "payload", parsed, None
+
+    def read_outcome(argv, stdout: str, exit_code: int) -> Outcome:
+        kind, document, err = _legacy_parse(stdout)
+        verdict = kind == "payload" and "verify" in argv and exit_code in _LEGACY_VERIFY_EXITS
+        failed = kind == "error" or (exit_code != 0 and not verdict)
+        return Outcome(kind=kind, failed=failed, exit_code=exit_code,
+                       payload=document, error=err)
 
 # The line that makes the comment findable. The action greps for it to decide
 # between a POST and a PATCH, so a second spelling means a comment per push

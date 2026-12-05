@@ -238,7 +238,11 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Per-scope and repo-wide complexity, coverage and CRAP limits and goals in
 # config_contract and config (thresholds-01) added 14, and the landing into
 # 090/integration met at 4,713.
-SRC_DEFS = 4718
+# Catching init file write OSErrors in cli/admin.py (lanes-visible-10) added 1,
+# and the landing into 090/integration met at 4,714.
+# Recording and reading stored coverage floor and reason (criterion-02, -03)
+# added 5 on 090/criterion, and the sync met at 4,719.
+SRC_DEFS = 4719
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

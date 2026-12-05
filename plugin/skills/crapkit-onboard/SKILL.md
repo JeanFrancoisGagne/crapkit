@@ -27,6 +27,7 @@ install line at the repo's vitest major; run it, then doctor again, before cover
     wrote crapkit.toml with 1 scope(s): calc
     detected 1 lane(s) from this repo's own files: py - next: run `crapkit coverage`
     added to .gitignore: .crapkit/, .coverage, __pycache__/
+    added to .gitattributes: crapkit-reasons.tsv merge=union
 
 A detected lane comes out with its test-results file already wired, `--junitxml` on the
 command and `results_artifact` on the lane, because without one the crashed-worker check
