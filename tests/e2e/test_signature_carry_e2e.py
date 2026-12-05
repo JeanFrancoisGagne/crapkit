@@ -674,6 +674,20 @@ def test_an_unproved_marks_file_prunes_and_seeds_by_the_exact_key(seeded):
     assert kept_lines(seeded_res.stdout + pruned.stdout) == []
 
 
+def test_an_unproved_marks_file_seed_reports_no_raised_mark_past_an_old_key(seeded):
+    """Key version 0 carries nothing: seeding an edited function whose CRAP
+    exceeds the old key's mark adds the new mark without reporting a rise."""
+    repo = measured_edit(unproved(seeded), "def classify(a, b, c=None):\n" + body(8))
+
+    res = run_cli(repo, "ratchet", "seed", env_extra=NO_REASON)
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stdout.startswith(f"{MARKS}: added 1, tightened 0 - 2 mark(s)"), res.stdout
+    assert "raised" not in res.stdout, res.stdout
+    assert mark_lines(repo) == [f"calc/grade.py\t{OLD}\t7.0000", f"calc/grade.py\t{NEW}\t9.0000"]
+    assert kept_lines(res.stdout) == []
+
+
 def test_a_seed_that_flips_the_scope_to_measured_re_keys_the_carried_mark_at_the_run_s_value(seeded):
     """A seed that flips a scope from cc-only to measured replaces the scope's
     marks with the run's values, a carried mark included."""
