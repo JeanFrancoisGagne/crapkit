@@ -9,10 +9,13 @@ join a configured lane feeds. Nothing here writes a file.
 """
 from __future__ import annotations
 
+import posixpath
 import re
+from collections import Counter
 from typing import TYPE_CHECKING
 
-from . import coverage_cobertura, coverage_istanbul, coverage_lcov, coverage_py
+from . import (coverage_cobertura, coverage_gocover, coverage_istanbul, coverage_jacoco,
+               coverage_lcov, coverage_py)
 from .config import Scope, load_config_text
 from .coverage_format import _FORMATS, READER_VERSIONS, lane_format
 from .errors import ConfigError, ToolError
@@ -24,26 +27,30 @@ from .universe import LANGUAGE_EXTENSIONS, owning_scope, scope_matchers
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from .config import Config
+    from .config import Config, Lane
     from .score import InventoryRow, ScoredRow
 
 LANE = "score"
 # Enough of a file to hold an lcov record tag, or a coverage.py report's meta
 # and the "files" key after it, or istanbul's first statementMap, or a
-# Cobertura report's <sources> or <packages>.
+# Cobertura report's <sources> or <packages>, or a JaCoCo report's first child.
 HEAD_BYTES = 65536
 _BOM = b"\xef\xbb\xbf"
 _ALL_LANGUAGES = tuple(LANGUAGE_EXTENSIONS)
 
 # One rule per reader, tried in this order and keyed by its adapter, so a
 # format's name is spelled only in coverage_format's registry
-# (tests/unit/test_parser_strings_live_in_one_module.py). A format whose
-# reader has not landed has no rule, so its file reads as unrecognized.
+# (tests/unit/test_parser_strings_live_in_one_module.py). Every reader in
+# _FORMATS has a rule (tests/unit/test_one_shot.py reads the registry).
 _SNIFFS = (
     (coverage_lcov, re.compile(rb"^(?:TN|SF):", re.MULTILINE)),
     (coverage_py, re.compile(rb'\A\s*\{(?=.*"meta"\s*:)(?=.*"files"\s*:)', re.DOTALL)),
     (coverage_istanbul, re.compile(rb'\A\s*\{(?=.*"statementMap"\s*:)', re.DOTALL)),
     (coverage_cobertura, re.compile(rb"<coverage[\s>](?=.*?<(?:sources|packages)[\s/>])", re.DOTALL)),
+    # A multi-module report's <group> holds its <package> elements.
+    (coverage_jacoco, re.compile(rb"<report[\s>](?=.*?<(?:sessioninfo|package)[\s/>])", re.DOTALL)),
+    # The Go reader refuses a profile whose first line is not its mode line.
+    (coverage_gocover, re.compile(rb"\Amode:")),
 )
 _NAME_OF = {adapter: name for name, adapter in _FORMATS.items()}
 
@@ -52,7 +59,9 @@ def sniff_format(head: bytes) -> str | None:
     """The format a coverage file's first bytes name: `TN:` or `SF:` lines are
     an lcov tracefile, a JSON object with "meta" and "files" a coverage.py
     report, one whose values hold "statementMap" an istanbul report, a
-    <coverage> element followed by <sources> or <packages> a Cobertura report.
+    <coverage> element followed by <sources> or <packages> a Cobertura report,
+    a <report> element followed by <sessioninfo> or <package> a JaCoCo
+    report, and a first line that starts `mode:` a Go coverprofile.
     None for anything else."""
     text = head.removeprefix(_BOM)
     return next((_NAME_OF[adapter] for adapter, rule in _SNIFFS if rule.search(text)), None)
@@ -167,12 +176,43 @@ def _examples(measured: list[str]) -> str:
     return f"; it reports paths like {first_few(measured)}" if measured else ""
 
 
+def _placed(lane: Lane, root: Path, files: set[str], artifact: Path) -> Lane:
+    """The lane with path_prefix set to the directory under which the largest
+    number of the report's keys name a file in `files`, when its reader joins
+    a prefix and no key names one as written. score has no path_prefix flag, and a
+    JaCoCo report keys package paths, which sit under a source root such as
+    src/main/java and never at the repo root. The probe reads the report once
+    more through `missing`, which prints none of the notes `read` prints about
+    keys that name no file; analyzing the tree costs far more."""
+    adapter = lane_format(lane)
+    if not adapter.TAKES_PATH_PREFIX:
+        return lane
+    keys = adapter.missing(lane, root, artifact).keys()
+    if keys & files:
+        return lane
+    votes = Counter(_prefixes(keys, files))
+    return lane._replace(path_prefix=votes.most_common(1)[0][0]) if votes else lane
+
+
+def _prefixes(keys, files):
+    """Each directory under which a key names a file in `files`, once per such
+    file, keys and files sorted, so a tie goes the same way on every run."""
+    by_name: dict[str, list[str]] = {}
+    for path in sorted(files):
+        by_name.setdefault(posixpath.basename(path), []).append(path)
+    for key in sorted(keys):
+        tail = "/" + key
+        yield from (path[:-len(tail)] for path in by_name.get(posixpath.basename(key), ())
+                    if path.endswith(tail))
+
+
 def scored_rows(root: Path, cfg: Config, files, rows: list[InventoryRow],
                 artifact: Path) -> list[ScoredRow]:
     """The inventory scored against the coverage file through the lane's
     reader and score.score_rows, as `crapkit coverage` scores a lane's
-    artifact; exit 5 when the file measured none of `files`."""
-    lane = cfg.lanes[0]
+    artifact; exit 5 when the file measured none of `files`, read as written
+    or under the directory that holds the most of its keys."""
+    lane = _placed(cfg.lanes[0], root, set(files), artifact)
     coverage, evidence, _ = lane_format(lane).read(lane, root, artifact)
     _refuse_wrong_tree(cfg, coverage, files)
     return score_rows(rows, coverage, lane_scopes=set(lane.scopes), target=cfg.target,

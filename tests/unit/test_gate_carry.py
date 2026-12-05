@@ -213,3 +213,89 @@ def test_a_carried_function_rises_as_it_would_under_its_own_key(bound, base, mar
     assert [len(getattr(carried, kind)) for kind in kinds] == [len(getattr(own, kind)) for kind in kinds]
     assert (len(carried.carried), [b.base_ccn for b in carried.unproven + carried.unproven_rise]) == \
         (len(own.pardoned), [b.base_ccn for b in own.unproven + own.unproven_rise])
+
+
+# --- an unproved marks file carries nothing --------------------------------------
+
+@pytest.mark.parametrize("way", ["flag", "marks"])
+def test_unproved_key_identity_carries_nothing_and_still_pardons_exact_marks(way):
+    """Both `carry=False` and `gate.Marks(..., False)` disable carrying and
+    ambiguity refusals while keeping exact-key marks in force."""
+    entries = [RatchetEntry(PATH, OLD, 7.0), RatchetEntry(PATH, "kept( a )", 7.0)]
+    change = ChangedFile(PATH, WHOLE, (Function(NEW, 1, 6, CrapBound(7.0, 7.0)),
+                                       Function("kept( a )", 11, 16, CrapBound(7.0, 7.0))))
+    if way == "flag":
+        result = gate.judge([change], lambda scope: CEILING, lambda: MarkIndex(entries), carry=False)
+    else:
+        result = gate.judge([change], lambda scope: CEILING, lambda: gate.Marks(entries, False))
+
+    assert [(b.key_name, b.mark, b.mark_ambiguity) for b in result.over_ceiling] == [(NEW, None, None)]
+    assert [(b.key_name, b.mark) for b in result.pardoned] == [("kept( a )", 7.0)]
+    assert result.carried == ()
+
+
+def test_gate_marks_carries_by_default():
+    entries = [RatchetEntry(PATH, OLD, 7.0)]
+    change = ChangedFile(PATH, WHOLE, (Function(NEW, 1, 6, CrapBound(7.0, 7.0)),))
+
+    result = gate.judge([change], lambda scope: CEILING, lambda: gate.Marks(entries))
+
+    assert [(b.key_name, b.carried_from, b.mark) for b in result.carried] == [(NEW, OLD, 7.0)]
+    assert result.over_ceiling == ()
+
+
+@pytest.mark.parametrize("allow_carry", [False, lambda: False], ids=["bool-false", "callable-false"])
+def test_unproved_key_identity_carries_nothing_and_refuses_as_unmarked(allow_carry):
+    """A marks file whose key identity is unproved (key_version 0) carries
+    nothing: the signature edit refuses as an unmarked breach with no ambiguity."""
+    change = ChangedFile(PATH, WHOLE, functions_of({NEW}, NEW, CrapBound(7.0, 7.0)))
+    fetch = Marks({(PATH, OLD): 7.0})
+
+    result = gate.judge([change], lambda scope: CEILING, fetch, allow_carry=allow_carry)
+
+    (breach,) = result.over_ceiling
+    assert (breach.key_name, breach.mark, breach.carried_from, breach.mark_ambiguity) == (NEW, None, None, None)
+    assert (result.carried, result.pardoned, fetch.calls) == ((), (), 1)
+
+
+def test_unproved_key_identity_still_pardons_an_exact_mark():
+    change = ChangedFile(PATH, WHOLE, functions_of({OLD}, OLD, CrapBound(7.0, 7.0)))
+    fetch = Marks({(PATH, OLD): 7.0})
+
+    result = gate.judge([change], lambda scope: CEILING, fetch, allow_carry=False)
+
+    (pardoned,) = result.pardoned
+    assert (pardoned.key_name, pardoned.mark, pardoned.carried_from) == (OLD, 7.0, None)
+    assert (result.carried, result.over_ceiling) == ((), ())
+
+
+def test_unproved_key_identity_does_not_attach_carry_ambiguity_to_twins():
+    """With carry disallowed, twins refuse as plain unmarked breaches, not a carry refusal."""
+    change = ChangedFile(PATH, WHOLE, functions_of({NEW, TWIN}, TWIN, CrapBound(7.0, 7.0)))
+    fetch = Marks({(PATH, NEW): 7.0, (PATH, OLD): 7.0})
+
+    result = gate.judge([change], lambda scope: CEILING, fetch, allow_carry=False)
+
+    (breach,) = result.over_ceiling
+    assert (breach.key_name, breach.mark, breach.mark_ambiguity) == (TWIN, None, None)
+    assert result.carried == ()
+
+
+def test_allow_carry_callable_is_evaluated_only_when_a_breach_needs_a_pardon():
+    calls = 0
+
+    def proved() -> bool:
+        nonlocal calls
+        calls += 1
+        return True
+
+    under = ChangedFile(PATH, WHOLE, functions_of({NEW}, NEW, CrapBound(5.0, 5.0)))
+    over = ChangedFile(PATH, WHOLE, functions_of({NEW}, NEW, CrapBound(7.0, 7.0)))
+    idle = Marks({(PATH, OLD): 7.0})
+    used = Marks({(PATH, OLD): 7.0})
+
+    clean = gate.judge([under], lambda scope: CEILING, idle, allow_carry=proved)
+    assert (clean, idle.calls, calls) == (gate.GateResult(judged=1), 0, 0)
+
+    carried = gate.judge([over], lambda scope: CEILING, used, allow_carry=proved)
+    assert (len(carried.carried), used.calls, calls) == (1, 1, 1)

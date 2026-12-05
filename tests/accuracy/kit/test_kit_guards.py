@@ -33,6 +33,24 @@ def test_a_skip_fails(probe_session):
 
 
 @pytest.mark.process
+def test_a_named_missing_producer_skip_is_allowed(probe_session):
+    assert "SKIPPED [1] " in probe_session.stdout
+    assert ("producer toolchain missing: clang++ is not on PATH; llvm-cov-19.1.7 records with "
+            "'clang version 19.1.7'") in probe_session.stdout
+    assert ("FAILED tests/accuracy/kit/test_kit_guard_probes.py::"
+            "test_probe_skips_missing_producer") not in probe_session.stdout
+    assert ("PASSED tests/accuracy/kit/test_kit_guard_probes.py::"
+            "test_probe_skips_missing_producer") not in probe_session.stdout
+
+
+@pytest.mark.process
+def test_a_producer_skip_without_a_named_tool_still_fails(probe_session):
+    assert ("FAILED tests/accuracy/kit/test_kit_guard_probes.py::"
+            "test_probe_skips_with_bare_producer_prefix") in probe_session.stdout
+    assert "tests/accuracy never skips" in probe_session.stdout
+
+
+@pytest.mark.process
 def test_an_xfail_outside_a_ruling_fails(probe_session):
     assert ("FAILED tests/accuracy/kit/test_kit_guard_probes.py::"
             "test_probe_xfails_without_a_ruling") in probe_session.stdout
@@ -92,3 +110,15 @@ def test_a_skip_is_a_problem_and_an_xfail_is_not():
     assert "never skips" in guards.skip_problem(skipped=True, wasxfail=False)
     assert guards.skip_problem(skipped=True, wasxfail=True) is None
     assert guards.skip_problem(skipped=False, wasxfail=False) is None
+
+
+def test_only_a_named_missing_producer_skip_passes_the_skip_guard():
+    named = (f"Skipped: {guards.PRODUCER_SKIP_PREFIX}"
+             "gcovr is not on PATH; gcovr-7.2 records with 'gcovr 7.2'")
+    assert guards.skip_problem(skipped=True, wasxfail=False, reason=named) is None
+    assert "never skips" in guards.skip_problem(skipped=True, wasxfail=False,
+                                                reason=f"Skipped: {guards.PRODUCER_SKIP_PREFIX}   ")
+    assert "never skips" in guards.skip_problem(skipped=True, wasxfail=False,
+                                                reason="Skipped: arbitrary reason")
+    with pytest.raises(ValueError, match="missing tool and version"):
+        guards.skip_missing_producer("   ")

@@ -349,6 +349,39 @@ def test_a_utf16_marks_file_carries_the_same_way(seeded):
     assert len(carried_lines(hook.stderr)) == 1
 
 
+def test_an_unproved_marks_file_carries_nothing_on_both_hooks(seeded):
+    """A marks file with no key stamp carries nothing: both hooks refuse the
+    signature edit as unmarked debt, as on 0.8.1."""
+    repo = edited(unproved(seeded), SIGNED)
+
+    hook = run_cli(repo, "hook-precommit", env_extra=NO_REASON)
+    advisory = claude_hook(repo)
+
+    assert (hook.returncode, advisory.returncode) == (6, 2), hook.stdout + hook.stderr + advisory.stderr
+    assert carried_lines(hook.stderr) == [] and "carry a ratchet mark" not in hook.stderr
+    assert NEW in hook.stdout and "mark 7.0000" not in hook.stdout and "ratchet move --function" not in hook.stdout
+    assert NEW in advisory.stderr and "mark the debt" in advisory.stderr
+    assert "ratchet move --function" not in advisory.stderr
+
+
+def test_an_unproved_marks_file_still_pardons_an_exact_mark_on_both_hooks(seeded):
+    """Unproved key identity blocks only carrying: an exact mark in the same
+    file still pardons its function while the signature edit is refused."""
+    kept = "kept( a , b )"
+    marks = seeded / MARKS
+    marks.write_text(marks.read_text(encoding="utf-8") + f"calc/grade.py\t{kept}\t7.0000\n",
+                     encoding="utf-8", newline="\n")
+    repo = edited(unproved(seeded), f"def kept(a, b):\n{body(6)}\n\n{SIGNED}")
+
+    hook = run_cli(repo, "hook-precommit", env_extra=NO_REASON)
+    advisory = claude_hook(repo)
+
+    assert (hook.returncode, advisory.returncode) == (6, 2), hook.stdout + hook.stderr + advisory.stderr
+    assert NEW in hook.stdout and kept not in hook.stdout
+    assert carried_lines(hook.stderr) == [] and "1 staged function(s) carry a ratchet mark" in hook.stderr
+    assert NEW in advisory.stderr and kept not in advisory.stderr and "mark the debt" in advisory.stderr
+
+
 def test_two_marks_leaving_one_bare_name_refuse_and_name_both(seeded):
     marks = seeded / MARKS
     marks.write_text(marks.read_text(encoding="utf-8") + "calc/grade.py\tclassify( x )\t9.0000\n",
@@ -401,6 +434,60 @@ def test_a_measured_carry_past_its_mark_fails_rescore_gate_and_verify(measured):
     assert (gate.returncode, asked["ok"], verified.returncode) == (6, False, 6)
     (breach,) = json.loads(gate.stdout)["gate"]["breaches"]
     assert (breach["cov"], breach["crap"], breach["mark_ambiguity"]) == (1.0, 8.0, None)
+    assert carried_lines(gate.stderr) == carried_lines(verified.stderr) == []
+
+
+def strip_key_stamp(repo: Path) -> Path:
+    """Remove `# crapkit-keys=1` so the marks file's key identity is unproved."""
+    marks = repo / MARKS
+    kept = [line for line in marks.read_text(encoding="utf-8").splitlines(keepends=True)
+            if not line.startswith("# crapkit-keys=")]
+    marks.write_text("".join(kept), encoding="utf-8", newline="")
+    git_commit_all(repo, "unproved key identity")
+    return repo
+
+
+def test_an_unproved_marks_file_carries_nothing_on_rescore_check_gate_and_verify(seeded):
+    """Without `# crapkit-keys=1` (checked_key_version == 0), a signature edit
+    carries nothing and refuses at exit 6 across rescore --gate, check_gate and verify."""
+    repo = edited(strip_key_stamp(seeded), SIGNED)
+
+    gate = run_cli(repo, "rescore", "calc/grade.py", "--gate", "--json", env_extra=NO_REASON)
+    asked = check_gate(repo)
+    verified = run_cli(repo, "verify", "--json", env_extra=NO_REASON)
+
+    assert (gate.returncode, asked["ok"], verified.returncode) == (6, False, 6), gate.stderr + verified.stderr
+    gate_block = json.loads(gate.stdout)["gate"]
+    assert gate_block["carried"] == asked["carried"] == []
+    assert [(b["key_name"], b["mark_ambiguity"]) for b in gate_block["breaches"]] == [(NEW, None)]
+    assert [(b["key_name"], b["mark_ambiguity"]) for b in asked["breaches"]] == [(NEW, None)]
+    findings = json.loads(verified.stdout)["findings"]
+    assert [f for f in findings if f["kind"] == "carried"] == []
+    assert [(f["key_name"], f["mark_ambiguity"]) for f in findings if f["kind"] == "gate_violation"] == [(NEW, None)]
+    assert carried_lines(gate.stderr) == carried_lines(verified.stderr) == []
+
+
+def test_an_unproved_marks_file_still_pardons_an_exact_key_body_edit(seeded):
+    """Stripping `# crapkit-keys=1` blocks carry only; an exact-key mark still pardons."""
+    repo = edited(strip_key_stamp(seeded), "def classify(a, b):\n    # comment\n" + body(6))
+
+    gate = run_cli(repo, "rescore", "calc/grade.py", "--gate", "--json", env_extra=NO_REASON)
+    verified = run_cli(repo, "verify", "--json", env_extra=NO_REASON)
+
+    assert (gate.returncode, verified.returncode) == (0, 0), gate.stderr + verified.stderr
+    assert json.loads(gate.stdout)["gate"]["carried"] == []
+    assert [f for f in json.loads(verified.stdout)["findings"] if f["kind"] == "carried"] == []
+
+
+def test_an_unproved_marks_file_carries_nothing_in_a_measured_scope(measured):
+    repo = edited(strip_key_stamp(measured), SIGNED)
+
+    gate = run_cli(repo, "rescore", "calc/grade.py", "--gate", "--json", env_extra=NO_REASON)
+    asked = check_gate(repo)
+    verified = run_cli(repo, "verify", env_extra=NO_REASON)
+
+    assert (gate.returncode, asked["ok"], verified.returncode) == (6, False, 6), gate.stderr + verified.stderr
+    assert json.loads(gate.stdout)["gate"]["carried"] == asked["carried"] == []
     assert carried_lines(gate.stderr) == carried_lines(verified.stderr) == []
 
 
@@ -601,3 +688,23 @@ def test_a_seed_that_flips_the_scope_to_measured_re_keys_the_carried_mark_at_the
                                  f"(first calc/grade.py {NEW} 7.0000 -> 8.0000) - 1 mark(s)"), res.stdout
     assert mark_lines(repo) == [f"calc/grade.py\t{NEW}\t8.0000"]
     assert kept_lines(res.stdout) == []
+
+
+def test_a_seed_that_flips_the_scope_with_twins_drops_the_old_mark_and_prints_no_kept_line(seeded):
+    """Coverage flip with twins where one twin sits under ceiling: the old
+    mark leaves instead of staying beside the new one, and no kept line prints."""
+    (seeded / "gen_cov.py").write_text(GEN_COV.replace("dict.fromkeys(lines, 1)",
+                                                       "dict.fromkeys(lines, 0)"), encoding="utf-8")
+    (seeded / "crapkit.toml").write_text(MEASURED_TOML, encoding="utf-8")
+    twins = f"def classify(a, b, c=None):\n{body(6)}\n\ndef classify(a, b, c=None):\n{body(1)}"
+    repo = measured_edit(seeded, twins)
+
+    res = run_cli(repo, "ratchet", "seed", "--scope", "calc", env_extra=NO_REASON)
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stdout.startswith(f"{MARKS}: scope calc: added 1, tightened 0 - 1 mark(s)"), res.stdout
+    assert mark_lines(repo) == [f"calc/grade.py\t{NEW}\t56.0000"]
+    assert kept_lines(res.stdout) == []
+    git_commit_all(repo, "flip")
+    verified = run_cli(repo, "verify", env_extra=NO_REASON)
+    assert verified.returncode == 0, verified.stdout + verified.stderr

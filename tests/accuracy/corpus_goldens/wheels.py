@@ -1,7 +1,9 @@
 """This checkout's crapkit package zipped as a wheel, with an optional plant.
 
-A plant is (file name, text, replacement): the one change a test wants the
-candidate side to carry. zipped() refuses a plant whose text the file does not
+A plant is (path in the package, text, replacement): the one change a test
+wants the candidate side to carry. The path is relative to the package root,
+`/` between directories, so `score.py` names crapkit/score.py and not
+crapkit/cli/score.py. zipped() refuses a plant whose text the file does not
 hold, so a source edit cannot turn a planted test into a no-op.
 """
 from __future__ import annotations
@@ -33,9 +35,9 @@ def planted_count(name: str) -> int:
     return (source_tree.root() / file_name).read_bytes().decode("utf-8").count(line)
 
 
-def _text(path: Path, plant: tuple | None) -> str:
+def _text(path: Path, rel: str, plant: tuple | None) -> str:
     text = path.read_bytes().decode("utf-8")
-    if plant is None or path.name != plant[0]:
+    if plant is None or rel != plant[0]:
         return text
     assert plant[1] in text, f"{plant[0]} no longer holds the planted line {plant[1]!r}"
     return text.replace(plant[1], plant[2])
@@ -45,5 +47,6 @@ def zipped(dest: Path, plant: tuple | None = None) -> Path:
     source = source_tree.root()
     with zipfile.ZipFile(dest, "w") as archive:
         for path in sorted(source.rglob("*.py")):
-            archive.writestr("crapkit/" + path.relative_to(source).as_posix(), _text(path, plant))
+            rel = path.relative_to(source).as_posix()
+            archive.writestr("crapkit/" + rel, _text(path, rel, plant))
     return dest

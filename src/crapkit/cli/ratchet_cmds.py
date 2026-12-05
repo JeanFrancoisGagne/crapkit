@@ -591,12 +591,15 @@ def _rekeyed_note(prior: list, entries: list, fresh: list) -> str:
     return f", re-keyed {rekeyed}" if rekeyed else ""
 
 
-def _print_kept(name: str, entries: list, fresh: list) -> None:
+def _print_kept(name: str, entries: list, fresh: list, *, exclude=None) -> None:
     """One line per file whose marks no single function carries, naming them
-    and the command that re-keys one."""
+    and the command that re-keys one. Paths `exclude` admits (rising scopes on
+    a coverage flip) print no line."""
     from ..ratchet import ambiguous_marks
 
     for path, kept in ambiguous_marks(entries, fresh).items():
+        if exclude and exclude(path):
+            continue
         print(f"{name}: kept {len(kept)} mark(s) in {path} that no single function carries: "
               f"{', '.join(kept)}; run {_self()} ratchet move --function {path} OLD NEW")
 
@@ -875,16 +878,17 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     # prune read each mark under its own key, as 0.8.1 did.
     carry = key_version == KEY_VERSION
     if action == "seed":
-        entries, note, text = _seed(saved, _SeedRead(work, fresh, key_version), cfg, scope)
+        entries, note, text, exclude = _seed(saved, _SeedRead(work, fresh, key_version), cfg, scope)
     else:
         entries, note = _pruned(root, store, marks, fresh, carry)
         text = saved.kept(entries, keys=key_version, new_file_stamp=running_stamp(cfg))
+        exclude = None
     _publish_checked(saved, text, entries, fresh, latest["tool_versions"])
     # A scoped seed refused a run that measured its scope under other rules.
     metric_note = "" if scope else _metric_note(work, action, cfg, created=saved.text is None)
     print(f"{cfg.ratchet_file}: {note} - {len(entries)} mark(s) vs run {latest['id']} "
           f"({latest['commit'][:11]}){_skip_note(work.skipped, work.newer)}{metric_note}")
-    _print_kept(cfg.ratchet_file, entries if carry else [], fresh)
+    _print_kept(cfg.ratchet_file, entries if carry else [], fresh, exclude=exclude)
     _print_seed_next(action, cfg.ratchet_file, metric_note)
     return 0
 
@@ -989,10 +993,11 @@ class _SeedRead(NamedTuple):
     key_version: int
 
 
-def _seed(saved, read: _SeedRead, cfg, scope: str | None) -> tuple[list, str, str]:
-    """seed's marks, the counts its line prints, and the text it writes. A
-    scope whose stamp moved in a way `ratchet.SEED_RAISES` lets rise takes the
-    run's values; every other mark only falls."""
+def _seed(saved, read: _SeedRead, cfg, scope: str | None) -> tuple[list, str, str, object]:
+    """seed's marks, the counts its line prints, the text it writes, and the
+    path predicate for rising scopes whose kept-marks lines seed omits. A scope
+    whose stamp moved in a way `ratchet.SEED_RAISES` lets rise takes the run's
+    values; every other mark only falls."""
     from ..ratchet import KEY_VERSION
 
     rising = _rising(saved, read.work.run, cfg)
@@ -1000,7 +1005,19 @@ def _seed(saved, read: _SeedRead, cfg, scope: str | None) -> tuple[list, str, st
     _refuse_unkeyable_twins(cfg.ratchet_file, read.work, saved.entries, entries, read.fresh,
                             read.key_version)
     run_stamps = _signed_stamps(saved, read.work, cfg, scope)
-    return entries, note, saved.reseeded(entries, run_stamps, scope=scope, keys=read.key_version)
+    flipped = rising if scope is None else rising & {scope}
+    return (entries, note, saved.reseeded(entries, run_stamps, scope=scope, keys=read.key_version),
+            _in_scopes(cfg, flipped))
+
+
+def _in_scopes(cfg, scopes: frozenset[str]):
+    """Path predicate for SCOPES, or None when SCOPES is empty."""
+    from ..universe import owning_scope, scope_matchers
+
+    if not scopes:
+        return None
+    matchers = scope_matchers(cfg.scopes)
+    return lambda path: owning_scope(path, matchers) in scopes
 
 
 def _rising(saved, run: dict, cfg) -> frozenset[str]:
@@ -1067,11 +1084,9 @@ def _seeded(prior: list, fresh: list, cfg, scope: str | None, rising: frozenset,
     places there, the marks in `rising` scopes take the run's values, and
     `carry` False reads each mark under its own key only."""
     from ..ratchet import raised_marks, seed_ratchet
-    from ..universe import owning_scope, scope_matchers
 
-    matchers = scope_matchers(cfg.scopes)
-    admits = None if scope is None else (lambda path: owning_scope(path, matchers) == scope)
-    rises = (lambda path: owning_scope(path, matchers) in rising) if rising else None
+    admits = None if scope is None else _in_scopes(cfg, frozenset({scope}))
+    rises = _in_scopes(cfg, rising)
     entries, added, tightened = seed_ratchet(prior, fresh, target=cfg.target, scope_targets=cfg.scope_targets,
                                              scope=admits, raises=rises, carry=carry)
     head = "" if scope is None else f"scope {scope}: "

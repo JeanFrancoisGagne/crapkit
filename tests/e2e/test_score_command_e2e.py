@@ -1,9 +1,11 @@
 """`crapkit score` end to end, from coverage files committed beside the source.
 
 One repo per format: the Rust crate and the tracefile cargo-llvm-cov 0.9.1
-wrote for it (tests/fixtures/coverage/lcov), a coverage.py JSON report and an
-istanbul JSON report written here. Each case runs the CLI with no crapkit.toml
-and checks the exit, the lines, and that the work tree is byte-identical.
+wrote for it (tests/fixtures/coverage/lcov), the Java project and Maven's JaCoCo
+report (jacoco), the Go module and its set-mode profile (coverprofile), and a
+coverage.py JSON report and an istanbul JSON report written here. Each case
+runs the CLI with no crapkit.toml and checks the exit, the lines, and that the
+work tree is byte-identical.
 """
 from __future__ import annotations
 
@@ -21,6 +23,22 @@ from crapkit import coverage_format
 run_cli = cli_runner(encoding="utf-8", errors="replace")
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "coverage" / "lcov"
+JACOCO = FIXTURE.parent / "jacoco"
+GO = FIXTURE.parent / "coverprofile"
+# grade (ccn 8) runs none of its lines: CRAP 64 + 8. logical (ccn 3) runs 1 of
+# its 4: CRAP 9 * (3/4)^3 + 3 = 6.80.
+MAVEN_LINES = [
+    "crap    72.00  ccn   8  cov   0%  src/main/java/com/acme/Shapes.java:34  "
+    "Shapes::grade( int score , boolean curved , boolean late)",
+    "crap     6.80  ccn   3  cov  25%  src/main/java/com/acme/Shapes.java:14  "
+    "Shapes::logical( int a , int b)",
+    "8 functions, 2 over 6"]
+# Each ccn-3 function the set-mode run never entered: CRAP 9 + 3.
+GO_LINES = [
+    "crap    12.00  ccn   3  cov   0%  internal/calc/calc.go:6  Mul a , b int",
+    "crap    12.00  ccn   3  cov   0%  internal/calc/calc_test.go:5  TestDiv t * testing . T",
+    "crap    12.00  ccn   3  cov   0%  shapes_test.go:5  TestClassify t * testing . T",
+    "13 functions, 3 over 6"]
 
 PY = """def pick(a, b):
     if a:
@@ -154,6 +172,31 @@ def test_an_istanbul_report_is_sniffed_and_scored(tmp_path):
     assert res.stdout.splitlines() == [
         "crap    30.00  ccn   5  cov   0%  src/calc.js:1  five ( a , b , c , d )",
         "1 functions, 1 over 6"]
+
+
+def _fixture_repo(tmp_path: Path, project: Path, report: Path, at: str) -> Path:
+    files: dict[str, str | bytes] = {p.relative_to(project).as_posix(): p.read_bytes()
+                                     for p in project.rglob("*") if p.is_file()}
+    files[at] = report.read_bytes()
+    return _repo(tmp_path, files)
+
+
+def test_a_jacoco_report_in_a_maven_layout_is_sniffed_and_scored_from_the_project_root(tmp_path):
+    # The report keys package paths (com/acme/Shapes.java); score reads them
+    # under src/main/java, where they name tracked files, as the lane init
+    # writes for Maven does with path_prefix.
+    repo = _fixture_repo(tmp_path, JACOCO / "java-repo", JACOCO / "maven-3.9.9.xml",
+                         "target/site/jacoco/jacoco.xml")
+    res = _score(repo, ".", "--coverage", "target/site/jacoco/jacoco.xml")
+    assert (res.returncode, res.stderr) == (0, "")
+    assert res.stdout.splitlines() == MAVEN_LINES
+
+
+def test_a_go_coverprofile_is_sniffed_and_scored(tmp_path):
+    repo = _fixture_repo(tmp_path, GO / "go-repo", GO / "go-1.26.8-set.out", "cover.out")
+    res = _score(repo, ".", "--coverage", "cover.out")
+    assert (res.returncode, res.stderr) == (0, "")
+    assert res.stdout.splitlines() == GO_LINES
 
 
 def test_format_overrides_the_sniff_and_an_unknown_file_exits_3(tmp_path):

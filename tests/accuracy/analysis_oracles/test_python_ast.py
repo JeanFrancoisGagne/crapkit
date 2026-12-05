@@ -169,7 +169,14 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # stamp only ever read (metric-stamp-11) added 1, and the sync met at 4,240.
 # The unread-def net's record of the defs lizard ends and of those it never
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
-# 3, and the sync met at 4,243.
+# 3, and the sync met at 4,243. score reading a report under the directory
+# that holds its keys (m1-readers-11: _placed, _prefixes) added 2. The
+# unproved-key guard's Marks index (mission-4-03b repair) added 1, and
+# _rescore_marks (mission-4-03a repair) added 1. Excluding rising scopes
+# from seed's refused marks and kept-marks line (mission-4-07 repair:
+# _drop_rising_refused, _in_scopes) added 2. `_out_target` checking
+# non-directory ancestors, Windows folder writability, and read-only
+# targets (m1-readers-12 repair) added 4, and the sync met at 4,253.
 # 090/mission-2 reached 4,023 once doctor warned on tracked files in a
 # language no scope lists (mission-2-05), and its sync met at 4,078. The
 # Kotlin reader correction, lizardkotlin (mission-2-18), added 23, and the
@@ -177,8 +184,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the landing met at 4,283. Lua's end-closed block rule (mission-2-10)
 # added 7. The Ruby reader correction, lizardruby (mission-2-15), added 30.
 # Scala's case blocks and end markers in the modified and cognitive counts
-# (mission-2-11) added 49.
-SRC_DEFS = 4370
+# (mission-2-11) added 49, and the sync met at 4,380.
+SRC_DEFS = 4380
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

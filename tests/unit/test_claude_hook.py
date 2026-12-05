@@ -498,6 +498,18 @@ def test_a_repo_with_no_marks_file_carries_no_marks(tmp_path):
     assert list(_marks_for(tmp_path / "crapkit-ratchet.tsv", "calc/grade.py").keys()) == []
 
 
+@pytest.mark.parametrize(("stamp", "expected"), [("", False), ("# crapkit-keys=1\n", True)],
+                         ids=["unproved", "proved"])
+def test_marks_for_carries_only_when_key_identity_is_proved(tmp_path, stamp, expected):
+    marks = tmp_path / "crapkit-ratchet.tsv"
+    marks.write_text(f"# crapkit-analysis=13 lizard=1.24.0\n{stamp}path\tlong_name\tcrap\n"
+                     "calc/grade.py\tclassify( a , b )\t7.0000\n", encoding="utf-8")
+
+    loaded = _marks_for(marks, "calc/grade.py", [record("classify( a , b , c = None )", 7)])
+
+    assert (loaded.carry, loaded.mark(("calc/grade.py", "classify( a , b )"))) == (expected, 7.0)
+
+
 PAST_MARK = ["crapkit advisory: 1 marked function(s) rose past their ratchet mark in calc/grade.py "
              "(the edit landed; nothing was blocked)",
              "  ccn 8  calc/grade.py:1  sprawl( n )  mark 3.0000",
