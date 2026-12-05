@@ -39,7 +39,7 @@ def diff_uncovered(changed_ranges: dict, missing: dict,
     A file no lane artifact mentions is one nothing imported, so none of it ran:
     every line of its `untested` functions counts. Its module-level lines do not,
     since no artifact says which of them are statements."""
-    dead_by_path = {**_silent_file_lines(rows, missing, changed_ranges), **missing}
+    dead_by_path = {**_silent_file_lines(rows, changed_ranges), **missing}
     out = []
     for path, ranges in sorted(changed_ranges.items()):
         dead = dead_by_path.get(path)
@@ -55,15 +55,12 @@ def diff_uncovered(changed_ranges: dict, missing: dict,
     return out
 
 
-def _silent_file_lines(rows: Iterable[ScoredRow], missing: dict,
+def _silent_file_lines(rows: Iterable[ScoredRow],
                        changed_ranges: dict) -> dict[str, set[int]]:
-    """The lines of `untested` functions in changed files no artifact mentions.
-
-    The flag alone is not enough: a measured file's one-line def floors to
-    untested although the artifact saw its line run."""
+    """The lines of functions in changed files scored with `cov_reason == 'silent-file'`."""
     out: dict[str, set[int]] = {}
     for row in rows:
-        if row.flag == "untested" and row.path in changed_ranges and row.path not in missing:
+        if row.cov_reason == "silent-file" and row.path in changed_ranges:
             out.setdefault(row.path, set()).update(range(row.start, row.end + 1))
     return out
 

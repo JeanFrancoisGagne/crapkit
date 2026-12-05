@@ -9,6 +9,7 @@ as rows of this same table.
 from __future__ import annotations
 
 from array import array
+import ast
 import json
 from pathlib import Path
 import subprocess
@@ -16,6 +17,7 @@ import sys
 
 import pytest
 
+from crapkit import packet
 from crapkit.analyze import analyze_source
 from crapkit.coverage_istanbul import parse_istanbul_both_file
 from crapkit.coverage_py import parse_coveragepy_both_file
@@ -378,6 +380,24 @@ def _build_verdict_cases(tmp_path: Path) -> list[tuple[str, ScoredRow, tuple, di
         ("overlay-body-moved-onto-signature-line", ov_scored["f( a , b )"],
          (0.0, "untested", "no-evidence", "def-line", None), {"remedy": "split-lines"}),
     ])
+
+    # 20. Packet rejudge of a marked inline-body def (moved from
+    # test_a_body_on_the_signature_line_scores_as_uncovered.py): stored verdict
+    # and pre-0.9.0 fallback both rejudge to split-lines without a file read.
+    def _refuse(path: str):
+        raise AssertionError(f"the mark answers without a read of {path}")
+
+    marked_stored = ScoredRow("src", "src/app.py", "multi( a , b )", 30, 31, 1, 1, 1, 2, 2, 0,
+                              0.0, "untested", 2.0, "ok", 0, 1, inline_body=1,
+                              cov_reason="no-evidence", cov_floor="def-line")
+    marked_legacy = ScoredRow("src", "src/app.py", "multi_legacy( a , b )", 30, 31, 1, 1, 1, 2, 2, 0,
+                              0.0, "untested", 2.0, "ok", 0, 1, inline_body=1)
+    cases.extend([
+        ("packet-rejudge-marked-def-stored", packet.rejudged(marked_stored, 1, _refuse),
+         (0.0, "untested", "no-evidence", "def-line", None), {"remedy": "split-lines"}),
+        ("packet-rejudge-marked-def-legacy", packet.rejudged(marked_legacy, 1, _refuse),
+         (0.0, "untested", None, None, None), {"remedy": "split-lines"}),
+    ])
     return cases
 
 
@@ -493,3 +513,36 @@ def test_seed_corpus_lane_order_and_independent_cov_floor():
     assert forward == backward
     assert [r.cov_floor for r in forward] == _independent_floor(rows, lane_scopes, cc_only)
     assert all(r.cov_reason in REASONS for r in forward)
+
+
+def test_only_score_imports_floor_helpers_and_packet_drops_span_helpers():
+    """Guard: no module under src/crapkit other than score.py imports
+    shares_its_def_line or _shared_source_spans, and packet.py defines neither
+    _shares_span nor _same_span."""
+    src_root = Path(__file__).resolve().parents[2] / "src" / "crapkit"
+    forbidden_imports = {"shares_its_def_line", "_shared_source_spans"}
+    forbidden_packet_defs = {"_shares_span", "_same_span"}
+    bad_imports: list[tuple[str, str]] = []
+    bad_defs: list[str] = []
+
+    for py_file in sorted(src_root.rglob("*.py")):
+        rel = py_file.relative_to(src_root).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+        if rel != "score.py":
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        if alias.name in forbidden_imports:
+                            bad_imports.append((rel, alias.name))
+                elif isinstance(node, ast.Attribute) and node.attr in forbidden_imports:
+                    bad_imports.append((rel, node.attr))
+        if rel == "packet.py":
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if node.name in forbidden_packet_defs:
+                        bad_defs.append(node.name)
+
+    assert bad_imports == [], f"unexpected imports of floor helpers: {bad_imports}"
+    assert bad_defs == [], f"deleted helpers still defined in packet.py: {bad_defs}"
+    assert not hasattr(packet, "_shares_span")
+    assert not hasattr(packet, "_same_span")

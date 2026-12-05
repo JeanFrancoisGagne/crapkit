@@ -763,6 +763,33 @@ def _cov_floor(row, verdict, shared: dict) -> str | None:
     return "def-line" if shares_its_def_line(row) else None
 
 
+def cov_floor_for(row, rows_of) -> str | None:
+    """The row's coverage floor: the stored `cov_floor` when the run recorded
+    `cov_reason`, else derived for a pre-0.9.0 row without calling `rows_of`
+    unless the file's stored rows are needed for a shared-span check."""
+    if row.cov_reason is not None:
+        return row.cov_floor
+    return _legacy_cov_floor(row, rows_of)
+
+
+def _legacy_cov_floor(row, rows_of) -> str | None:
+    """Pre-0.9.0 floor derivation through shares_its_def_line and _shared_source_spans."""
+    if unjoined(row.flag) or row.remedy == "add-tests":
+        return None
+    if shares_its_def_line(row):
+        return "def-line"
+    if row.remedy == "split-lines":
+        return "shared-span"
+    return _shared_in_file(row, rows_of(row.path))
+
+
+def _shared_in_file(row, file_rows) -> str | None:
+    """Whether another joinable row in the file declares `row`'s source span."""
+    joinable = [r for r in (row, *file_rows) if not unjoined(r.flag)]
+    shared = _shared_source_spans(joinable, {r.scope for r in joinable}, ())
+    return "shared-span" if (row.path, row.start, row.end) in shared else None
+
+
 def _rows_by_path(rows, paths) -> dict[str, list[InventoryRow]]:
     by_path: dict[str, list[InventoryRow]] = {}
     for row in rows:
