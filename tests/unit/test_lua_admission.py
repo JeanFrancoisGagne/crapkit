@@ -1,7 +1,8 @@
 """Lua enters the file universe as a cc-only language, opt-in per scope.
 
-A scope lists `lua` in its `languages` and its `.lua` files score cc-only. lizard's
-LuaReader finds the functions and counts ccn; crapkit's cognitive pass reads the
+A scope lists `lua` in its `languages` and its `.lua` files score cc-only. crapkit's
+correction of lizard's LuaReader (`lizardlua`) finds the functions, keeps colon-method
+names (`Table:method`), and counts ccn; crapkit's cognitive pass reads the
 blocks, which close with `end` or `until` (lizardcognitive._lua_keywords). Each
 expected value below is a hand count: ccn from NIST SP 500-235 sec. 4.1, cognitive
 and nesting from Sonar's Cognitive Complexity v1.7.
@@ -15,7 +16,7 @@ from crapkit import analyze, mutate
 from crapkit.analyze import analyze_source
 from crapkit.config import Config, Scope, load_config_text
 from crapkit.doctor import unlisted_language_files
-from crapkit.keys import key_name
+from crapkit.keys import bare_name, key_name
 from crapkit.universe import scan_files
 
 PROBES = Path(__file__).resolve().parents[1] / "accuracy" / "analysis_oracles" / "probes"
@@ -393,26 +394,24 @@ def test_a_function_lizard_keeps_in_its_row_raises_the_nesting():
     assert _rows(HEADER_FUNCTION) == {"wait": (4, 5, 2)}
 
 
-# --- the named limit: lizard names a colon method after its table -----------------------
+# --- colon methods, read by lizardlua (AO-LUA-COLON-NAME) -------------------------------
 
 COLON = PROBES / "lua" / "gap_method_names.lua"
 
 
-def test_colon_methods_are_named_after_their_table_and_keyed_in_file_order(capsys):
-    """LZ-LUA-COLON-NAME: `T:foo` and `T:bar` both read `T`; crapkit keys them `T`
-    and `T#2` and prints its twin note. The dot form keeps its name (above)."""
+def test_colon_methods_keep_their_own_names_with_no_twin_note(capsys):
+    """AO-LUA-COLON-NAME: `T:foo` and `T:bar` keep their own names and print no
+    twin note; `bare_name` reduces each long name to `Table:method`."""
     rows = analyze_source("lua/probe/methods.lua", COLON.read_text(encoding="utf-8"))
 
-    assert [(r.long_name, r.start, r.ccn_std) for r in rows] == [("T", 5, 2), ("T", 10, 2)]
-    assert [key_name(r.long_name, ordinal) for ordinal, r in enumerate(rows, 1)] == ["T", "T#2"]
-    assert "defines T more than once" in capsys.readouterr().err
+    assert [(bare_name(r.long_name), r.start, r.ccn_std) for r in rows] == [
+        ("T:foo", 5, 2), ("T:bar", 10, 2)]
+    assert [key_name(r.long_name, 1) for r in rows] == [r.long_name for r in rows]
+    assert capsys.readouterr().err == ""
 
 
 # --- check 1: crapkit against every hand value of mission-2-04's grammar probes ---------
 
-# The file whose functions lizard names after their table (LZ-LUA-COLON-NAME), so
-# crapkit finds none of them by its own name; the test above pins that file.
-NAMED_LIMIT = COLON.name
 METRICS = ("start", "end", "ccn_std", "ccn_mod", "cognitive", "nesting")
 
 
@@ -425,24 +424,25 @@ def _measured() -> dict[tuple[str, str], object]:
     found = {}
     for path in sorted((PROBES / "lua").glob("*.lua")):
         for r in analyze_source(f"probes/{path.name}", path.read_text(encoding="utf-8")):
-            found[(path.name, r.long_name.split(" ")[0].split(".")[-1])] = r
+            short = r.long_name.split(" ")[0].replace(":", ".").split(".")[-1]
+            found[(path.name, short)] = r
     return found
 
 
 @pytest.mark.parametrize("metric", METRICS)
 def test_crapkit_reads_every_hand_value_the_grammar_probes_record(metric):
     measured = _measured()
-    rows = [row for row in _oracle_rows() if row["metric"] == metric and row["file"] != NAMED_LIMIT]
+    rows = [row for row in _oracle_rows() if row["metric"] == metric]
 
-    assert len(rows) == 12
+    assert len(rows) == 14
     assert [(row["id"], getattr(measured[(row["file"], row["function"])], metric))
             for row in rows if str(getattr(measured[(row["file"], row["function"])], metric))
             != row["expected"]] == []
 
 
 def test_ccn_std_equals_stock_lizard_on_every_lua_row():
-    """Every Lua ccn row the probes record stock lizard's reading for: crapkit
-    reads lizard's own LuaReader, so the two agree on each function it finds."""
+    """Every Lua ccn row the probes record stock lizard's reading for: lizardlua
+    changes names only, so ccn_std equals stock lizard on every function."""
     measured = _measured()
     rows = [row for row in _oracle_rows() if row["metric"] == "ccn_std"
             and row["lizard"] not in ("", "missing")]

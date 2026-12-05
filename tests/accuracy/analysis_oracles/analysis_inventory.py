@@ -39,7 +39,7 @@ from accuracy.kit import drive, repos, tiers
 # Every language key crapkit's config accepts (README "Languages").
 LANGUAGES = ("python", "typescript", "tsx", "javascript", "vue", "swift", "go", "rust",
              "shell", "cpp", "objectivec", "java", "zig", "powershell", "csharp", "php",
-             "kotlin", "ruby", "scala")
+             "kotlin", "ruby", "lua", "scala")
 MARKER = "@crapkit-record-v1"
 MARKER_PREFIX = "@crapkit-record-"
 INTS = ("start", "end", "ccn_std", "ccn_mod", "ccn", "nloc", "params", "nesting", "cognitive",
@@ -55,7 +55,7 @@ SUFFIX_LANGUAGE = {
     ".ps1": "powershell", ".psm1": "powershell", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp",
     ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".m": "objectivec", ".mm": "objectivec",
     ".java": "java", ".zig": "zig", ".cs": "csharp", ".php": "php", ".kt": "kotlin",
-    ".kts": "kotlin", ".rb": "ruby", ".scala": "scala",
+    ".kts": "kotlin", ".rb": "ruby", ".lua": "lua", ".scala": "scala",
 }
 
 

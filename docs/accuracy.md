@@ -72,7 +72,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|---:|---:|---:|
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
-| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 9 | 35 | 37 |
+| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 9 | 34 | 38 |
 | Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
@@ -691,7 +691,7 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 185 | 72 | 186 |
+| `analysis_oracles` | 185 | 71 | 187 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
@@ -1130,7 +1130,7 @@ what either side says fails, whichever side moved.
 | AO-RB-ENSURE | ccn_std, ccn_mod and gated ccn | `ensure` counts nothing in ccn, since it runs on every path: begin, rescue holding an if, else, ensure (pinned in tests/unit/test_ruby_admission.py) | 3 | hand: NIST SP 500-235 sec. 4.1 | 3 | fixed | paper: NIST SP 500-235 sec. 4.1 |
 | AO-RB-CASE-ARMS | ccn_mod and gated ccn | a `case` with two `when`s and an `else`: ccn_mod counts each `when`, as crapkit counts each Rust match arm, where -m counts the case once (probe rb kinds.rb cases) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | docs/configuration.md#per-language-gotchas |
 | AO-RB-END-LINES | NLOC | the equivalence shape four_deep: Ruby writes an `end` line per block and one for the method, code lines Python does not write, so nloc and the span's end differ while ccn_std, ccn_mod, params, cognitive and nesting agree | 12 | crapkit's reading of the same shape in py/equivalence.py | 7 | definition | https://docs.ruby-lang.org/en/3.3/syntax/control_expressions_rdoc.html |
-| AO-LUA-COLON-NAME | Function discovery and spans | two colon methods, `function T:foo()` and `function T:bar()`: both read `T`, so crapkit keys them `T` and `T#2` in file order and prints its twin note (probe lua gap_method_names.lua T, rows; pinned in tests/unit/test_lua_admission.py) | 2 | hand: Lua 5.4 reference manual sec. 3.4.11 | 0 | defect | https://www.lua.org/manual/5.4/manual.html#3.4.11 |
+| AO-LUA-COLON-NAME | Function discovery and spans | two colon methods, `function T:foo()` and `function T:bar()`: rows named after their table `T` (probe lua gap_method_names.lua T, rows) | 0 | hand: Lua 5.4 reference manual sec. 3.4.11 | 0 | fixed | https://www.lua.org/manual/5.4/manual.html#3.4.11 |
 | AO-LUA-DO-BLOCK | Cognitive complexity | an if inside a standalone Lua `do ... end` block: crapkit raises the nesting level one level, as it does inside a Ruby `do ... end` block (AO-RB-DO-BLOCK), where the Sonar paper raises none for a plain block (pinned in tests/unit/test_lua_admission.py, do-block) | 2 | hand: Sonar paper | 1 | definition | src/crapkit/lizardcognitive.py#L10 |
 | AO-LUA-END-LINES | NLOC | the equivalence shape four_deep: Lua writes an `end` line per block and one for the function, code lines Python does not write, so nloc and the span's end differ while ccn_std, ccn_mod, params, cognitive and nesting agree | 12 | crapkit's reading of the same shape in py/equivalence.py | 7 | definition | https://www.lua.org/manual/5.4/manual.html#3.3.4 |
 | AO-SCALA-STD-WILDCARD | ccn_std, ccn_mod and gated ccn | a Scala match's `case _` arm in ccn_std (probe scala GapCases-matched) | 4 | hand: NIST SP 500-235 sec. 4.1 | 3 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |

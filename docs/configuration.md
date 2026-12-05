@@ -419,12 +419,12 @@ block. lizard's reader still reads some Ruby another way:
 level from their keyword, a loop from its `do`, so a loop's header sits at the depth outside
 it. A standalone `do ... end` block holds a level and costs nothing. `elseif` and `else` cost
 a flat point. A nested function, an anonymous one passed as an argument included, is a row of
-its own, as in JavaScript. lizard 1.24.0 names some Lua functions another way today:
+its own, as in JavaScript. crapkit's correction of lizard's Lua reader keeps each colon
+method's own name (`M:foo`, `A.B:m`), so `function M:foo()` and `function M:bar()` score
+under their own keys and marks stay on their methods when the two trade places. Every `ccn`
+equals stock lizard's, and a test pins stock lizard's answer so the correction retires when
+upstream fixes it. lizard 1.24.0 still names one Lua form another way:
 
-- A colon method, `function M:foo()`, is named after its table: `M:foo` and `M:bar` both
-  read `M`, so crapkit keys them `M` and `M#2` in file order and prints its twin note, and
-  reordering the two moves their ratchet marks from one to the other. Write the dot form,
-  `function M.foo(self)`, and the method keeps its own name, `M.foo`.
 - A function assigned to a field, `M.x = function(y) ... end`, is named after the field, `x`.
 
 **`scala` reads a `match` once, as a `switch`.** lizard counts each `case` arm in `ccn_std`,

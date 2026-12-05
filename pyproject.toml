@@ -257,6 +257,7 @@ paths_to_mutate = [
     "src/crapkit/lizardjava.py",
     "src/crapkit/lizardkotlin.py",
     "src/crapkit/lizardlinecomment.py",
+    "src/crapkit/lizardlua.py",
     "src/crapkit/lizardpowershell.py",
     "src/crapkit/lizardpython.py",
     "src/crapkit/lizardruby.py",
