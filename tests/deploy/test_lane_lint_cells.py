@@ -16,13 +16,13 @@ candidate, and the narrowing lane is added after the upgrade.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
 
 from kit import profiles, state, wheels
 from kit.cells import cell
+from kit.mcp_client import McpClient
 
 PACKET = "lanes-visible-10"
 ROW = "lanes-visible-10"
@@ -113,15 +113,9 @@ def _in_the_harness_shell(box, key: str) -> None:
 
 def _served(box, repo: Path) -> dict:
     """The server's replies to list_worklist, get_next_item and check_config."""
-    calls = ["list_worklist", "get_next_item", "check_config"]
-    frames = [{"jsonrpc": "2.0", "id": 0, "method": "initialize",
-               "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}]
-    frames += [{"jsonrpc": "2.0", "id": at, "method": "tools/call",
-                "params": {"name": name, "arguments": {}}} for at, name in enumerate(calls, 1)]
-    served = box.run(["crapkit", "mcp", "--repo", str(repo)], cwd=repo, expect=0,
-                     input="\n".join(map(json.dumps, frames)) + "\n")
-    replies = {m["id"]: m["result"] for m in map(json.loads, served.stdout.strip().splitlines())}
-    return {name: replies[at] for at, name in enumerate(calls, 1)}
+    with McpClient.in_box(box, ["crapkit", "mcp"], cwd=repo) as client:
+        client.initialize()
+        return {name: client.call(name, {}) for name in ("list_worklist", "get_next_item", "check_config")}
 
 
 def assert_only_coverage_stops(box, repo: Path) -> None:

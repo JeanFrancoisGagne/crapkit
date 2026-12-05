@@ -1,5 +1,6 @@
 """End-to-end: `crapkit init` sniffs a starter config; `crapkit doctor` checks that
 config and repo still agree; `crapkit ratchet seed/prune` manage marks first-class."""
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -1130,4 +1131,86 @@ def test_second_init_upgrades_pre_090_repo_with_only_gitattributes(bare_repo: Pa
     assert "added to .gitattributes: crapkit-reasons.tsv merge=union" in res.stdout
     assert "added to .gitignore" not in res.stdout
     assert "crapkit-reasons.tsv merge=union" in (bare_repo / ".gitattributes").read_text(encoding="utf-8")
+
+
+@contextmanager
+def _read_only_dir(folder: Path):
+    """Make `folder` unwritable on POSIX (chmod 0555) or Windows (NTFS icacls
+    deny-write), and always restore it so tmp_path teardown succeeds."""
+    if sys.platform == "win32":
+        user = subprocess.run(["whoami"], capture_output=True, text=True, check=True).stdout.strip()
+        # (AD,WD) denies adding files and subfolders without denying SYNCHRONIZE,
+        # which Windows SetCurrentDirectoryW needs when cwd is the read-only tree.
+        subprocess.run(["icacls", str(folder), "/deny", f"{user}:(AD,WD)"],
+                       check=True, capture_output=True)
+        try:
+            yield
+        finally:
+            subprocess.run(["icacls", str(folder), "/remove:d", user],
+                           check=True, capture_output=True)
+    else:
+        folder.chmod(0o555)
+        try:
+            yield
+        finally:
+            folder.chmod(0o755)
+
+
+def test_init_refuses_to_write_when_emitted_lane_fails_lint(pytest_repo: Path, monkeypatch):
+    """init's self-check calls refuse_lint on the lanes it is about to write:
+    a lane failing lane_command.lint exits 3 and writes no crapkit.toml,
+    .gitignore or .gitattributes."""
+    from crapkit import scaffold
+
+    real_starter = scaffold.starter_toml
+
+    def narrowing_starter(*args, **kwargs):
+        text = real_starter(*args, **kwargs)
+        narrowed = text.replace(" -m pytest ", " -m pytest tests ", 1)
+        assert narrowed != text
+        return narrowed
+
+    monkeypatch.setattr(scaffold, "starter_toml", narrowing_starter)
+
+    res = run_cli(pytest_repo, "init", spawn=False)
+
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "lane 'py': positional argument 'tests' narrows a full-suite coverage run" in res.stderr
+    for name in ("crapkit.toml", ".gitignore", ".gitattributes"):
+        assert not (pytest_repo / name).exists(), f"{name} must not be written when lint refuses"
+
+
+@pytest.mark.skipif(sys.platform != "win32" and getattr(os, "geteuid", lambda: 1)() == 0,
+                    reason="root bypasses POSIX permissions")
+@pytest.mark.parametrize("case, expected_file", [
+    ("read-only-dir", ".gitignore"),
+    ("read-only-gitignore", ".gitignore"),
+    ("read-only-dir-dotfiles-ready", "crapkit.toml"),
+], ids=["dir", "gitignore", "toml"])
+def test_init_stops_with_tool_error_on_read_only_repo(bare_repo: Path, case: str, expected_file: str):
+    """On a read-only repo or dotfile, init stops cleanly at exit 5 naming the
+    file and OS cause instead of dying with an uncaught PermissionError traceback."""
+    if case == "read-only-dir-dotfiles-ready":
+        (bare_repo / ".gitignore").write_text(".crapkit/\n", encoding="utf-8")
+        (bare_repo / ".gitattributes").write_text("crapkit-reasons.tsv merge=union\n", encoding="utf-8")
+        _git_commit_all(bare_repo, "dotfiles")
+    elif case == "read-only-gitignore":
+        (bare_repo / ".gitignore").write_text("build/\n", encoding="utf-8")
+        _git_commit_all(bare_repo, "gitignore")
+
+    if case == "read-only-gitignore":
+        target = bare_repo / ".gitignore"
+        target.chmod(0o444)
+        try:
+            res = run_cli(bare_repo, "init")
+        finally:
+            target.chmod(0o644)
+    else:
+        with _read_only_dir(bare_repo):
+            res = run_cli(bare_repo, "init")
+
+    assert res.returncode == 5, res.stdout + res.stderr
+    assert "Traceback" not in res.stderr, res.stderr
+    assert f"cannot write {expected_file}:" in res.stderr, res.stderr
+    assert not (bare_repo / "crapkit.toml").exists()
 
