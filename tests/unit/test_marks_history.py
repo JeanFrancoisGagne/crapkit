@@ -891,6 +891,29 @@ def test_a_depth_one_clone_of_a_renamed_file_reads_its_one_commit(history, tmp_p
     assert _same_events_both_ways(shallow, "debt.tsv") == mark_events(read)
 
 
+def test_a_rename_with_no_older_revisions_and_no_base_reads_as_created_there(
+        tmp_path, monkeypatch):
+    """When a full-history walk follows a rename and the old name yields no
+    older revisions (a shallow boundary with no parent to read), _opened keeps
+    the renaming revision untouched instead of reading commit^."""
+    from crapkit import marks_history as mh
+
+    git(tmp_path, "init", "-q", "-b", "main")
+    commit_file(tmp_path, MARKS, marks(9.0), "seed", "2026-05-01T12:00:00+00:00")
+    git(tmp_path, "mv", MARKS, "debt.tsv")
+    commit_file(tmp_path, "README", "r2\n", "rename", RENAMED)
+    real_revisions = mh.file_revisions
+    monkeypatch.setattr(mh, "file_revisions",
+                        lambda r, p, rev=None: [] if p == MARKS else real_revisions(r, p, rev))
+    monkeypatch.setattr(mh, "_blob", lambda *a: (_ for _ in ()).throw(AssertionError("read parent")))
+
+    read = marks_history(tmp_path, "debt.tsv")
+
+    assert len(read) == 1
+    assert (read[0].time, read[0].before, read[0].marks) == (
+        stamp(RENAMED), None, {("src/a.py", "hot( n )"): 9.0})
+
+
 # A past revision reads by the marks file's own rule and is never refused:
 # the file it came from may be gone, so "save it as UTF-8" names nothing the
 # user can open. The newest revision here holds the 10.0 mark in each encoding.
