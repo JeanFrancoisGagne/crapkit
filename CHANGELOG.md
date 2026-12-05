@@ -81,6 +81,11 @@
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->
+- doctor FAILs a vitest lane with no @vitest/coverage-v8 or @vitest/coverage-istanbul in node_modules and quotes the install line at your vitest major. A vitest lane whose node_modules is missing, or holds no vitest, FAILs naming the install step. init prints the same lines as notes. Before, the first sign was `crapkit coverage` exiting 5. [Getting an artifact out of vitest](docs/lanes.md#getting-an-artifact-out-of-vitest)
+- doctor WARNs when the installed vitest coverage provider was built for another vitest major, and names the install line at your vitest major. doctor's exit stays 0, init prints the line as a note, and check_config returns it in `warnings`. [v8 or istanbul](docs/lanes.md#v8-or-istanbul)
+- doctor FAILs a jest lane when no node_modules at or above it holds jest, naming the install step; init prints the same line. jest bundles its coverage, so a jest lane gets no provider check. [jest](docs/lanes.md#jest)
+- doctor warns when a coverage.py lane's tests start Python subprocesses that coverage cannot see, and names `patch = ["subprocess"]` (#71). The WARN names the key as the settings file coverage reads spells it and `coverage>=7.13.1`; doctor's exit stays 0, and check_config returns it in `warnings`. [A suite that spawns subprocesses](docs/lanes.md#a-suite-that-spawns-subprocesses)
+- `crapkit init` writes one scope per language once a repo has more than 12 top-level packages of it, and `--scopes per-package` keeps the old layout. [Cut fewer, broader scopes first](docs/adoption.md#cut-fewer-broader-scopes-first)
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->

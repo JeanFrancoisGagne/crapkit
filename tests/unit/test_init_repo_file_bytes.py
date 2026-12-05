@@ -49,6 +49,17 @@ def _repo(tmp_path, files: dict[bytes, bytes], config: dict[str, str] | None = N
     return root
 
 
+def _installed(root: Path) -> Path:
+    """`root` with vitest and its coverage provider in node_modules, as an
+    install leaves them: init's vitest row has nothing to say about the lane,
+    so stderr holds only what the package.json read printed (mission-9-03)."""
+    for name in ("vitest", "@vitest/coverage-v8"):
+        path = root / "node_modules" / name / "package.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(f'{{"name": "{name}", "version": "2.1.9"}}', encoding="utf-8")
+    return root
+
+
 def _init(root: Path, capsys):
     code = main(["init", "--repo", str(root)])
     return code, capsys.readouterr()
@@ -75,7 +86,7 @@ READABLE = [
 def test_init_reads_a_package_json_the_way_npm_does(tmp_path, capsys, body):
     """A UTF-8 BOM used to cost the js lane in silence: json.loads refused the
     BOM and the reader took the refusal for an empty file."""
-    root = _repo(tmp_path, {b"package.json": body})
+    root = _installed(_repo(tmp_path, {b"package.json": body}))
 
     code, out = _init(root, capsys)
 
@@ -144,8 +155,8 @@ def test_init_skips_a_nested_package_json_it_cannot_read_with_one_warning(
         tmp_path, capsys, body, named):
     """A fixture's package.json describes nobody's test runner, and a
     Latin-1 one ended init for the whole repo."""
-    root = _repo(tmp_path, {b"package.json": _package("Rene"),
-                            b"tests/fixtures/package.json": body})
+    root = _installed(_repo(tmp_path, {b"package.json": _package("Rene"),
+                                       b"tests/fixtures/package.json": body}))
 
     code, out = _init(root, capsys)
 

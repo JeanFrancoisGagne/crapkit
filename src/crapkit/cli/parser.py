@@ -621,6 +621,12 @@ def build_parser() -> argparse.ArgumentParser:
     ini.add_argument("--repo", default=None,
                      help="directory to write crapkit.toml in (default: the current directory; "
                           "init never walks up)")
+    ini.add_argument("--scopes", choices=("per-package", "per-language"), default=None,
+                     help="per-package writes one scope per top-level source directory, "
+                          "per-language one scope per language over them; without the flag, "
+                          "a language with more than 12 top-level packages gets one scope and "
+                          "the rest one per package. A directory holding a workspace that "
+                          "names its own test runner keeps its own scope in every layout")
     ini.set_defaults(func=_Handler("admin", "cmd_init"))
 
     doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo",

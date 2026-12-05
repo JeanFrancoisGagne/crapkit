@@ -12,6 +12,7 @@ callers cannot import `cli._shared`: the advisory hook (its module scope opens
 the snapshot store) and `override` (core never imports the CLI). The CLI name
 is the same function, not a copy.
 """
+import ast
 import codecs
 import fnmatch
 import io
@@ -50,6 +51,44 @@ def test_the_utf8_sig_decode_is_written_once():
                    if _DECODE.search(p.read_text(encoding="utf-8")))
 
     assert homes == ["repotext.py"], homes
+
+
+_JSON_LOAD = re.compile(r"\bjson\.loads?\(")
+# doctor's plugin-manifest read answers for Claude Code's reader, not npm's: a
+# byte that is not UTF-8 reads as U+FFFD and a BOM is the JSON error Node sees.
+_OWN_JSON_READS = {"cli/admin.py": {"_plugin_json"}}
+
+
+def _json_loads_outside(rel: str) -> list[str]:
+    """Each line of `rel` that calls json.load or json.loads outside the
+    functions _OWN_JSON_READS exempts."""
+    text = (SRC / rel).read_text(encoding="utf-8")
+    exempt = _OWN_JSON_READS.get(rel, set())
+    spans = [range(node.lineno, node.end_lineno + 1) for node in ast.walk(ast.parse(text))
+             if isinstance(node, ast.FunctionDef) and node.name in exempt]
+    return [f"{rel}:{number}" for number, line in enumerate(text.splitlines(), 1)
+            if _JSON_LOAD.search(line) and not any(number in span for span in spans)]
+
+
+def test_package_json_is_parsed_by_repo_json_alone():
+    """init and doctor read a package.json through repotext.repo_json, by way of
+    cli.admin._read_package. A json.loads beside it is a second reader that
+    takes a BOM, a UTF-16 file or a list as something else."""
+    found = [hit for rel in ("cli/admin.py", "scaffold.py", "doctor.py")
+             for hit in _json_loads_outside(rel)]
+
+    assert found == [], found
+
+
+@pytest.mark.parametrize("call", ["json.load(handle)", "json.loads(text)"])
+def test_the_guard_finds_a_json_read_outside_the_exempt_function(tmp_path, monkeypatch, call):
+    module = tmp_path / "cli" / "admin.py"
+    module.parent.mkdir()
+    module.write_text(f"def _plugin_json(text):\n    return json.loads(text)\n\n\n"
+                      f"def _package(handle, text):\n    return {call}\n", encoding="utf-8")
+    monkeypatch.setitem(globals(), "SRC", tmp_path)
+
+    assert _json_loads_outside("cli/admin.py") == ["cli/admin.py:6"]
 
 
 def test_plain_utf8_reads_as_written(tmp_path):

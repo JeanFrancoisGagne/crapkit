@@ -1238,15 +1238,17 @@ _DOCTOR = {
         "description": "payload schema version, 1"},
     "problems": {
         "type": "array",
-        "description": ("FAIL findings as sentences naming the fix; non-empty is exit 1 and "
-        "the result carries isError true"),
+        "description": ("FAIL findings as sentences naming the fix, among them a vitest lane "
+        "whose node_modules holds no coverage provider or no vitest, with the install line; "
+        "non-empty is exit 1 and the result carries isError true"),
         "items": {
             "type": "string"}},
     "warnings": {
         "type": "array",
         "description": ("WARN findings: unmeasured directories, scopes with a lane but no "
         "scoped_tests template, artifacts written outside .crapkit, lanes "
-        "without results_artifact; exit stays 0"),
+        "without results_artifact, a vitest coverage provider built for another vitest "
+        "major, with the install line at vitest's; exit stays 0"),
         "items": {
             "type": "string"}},
     "versions": {

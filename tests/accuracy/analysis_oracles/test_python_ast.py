@@ -210,7 +210,16 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (lanes-visible-10) added 10, and the merge met at 4,276. Each lane's line
 # verdict in worklist, next-item and brief (lanes-visible-09) added 6, and
 # the merge met at 4,282; landing into 090/integration met at 4,415.
-SRC_DEFS = 4415
+# 090/mission-9 reached 3,852 once doctor and init picked each lane's first-run
+# probe from one table keyed by toolchain (mission-9-02), 3,867 once doctor
+# read a vitest lane's node_modules for its coverage provider (mission-9-03),
+# 3,868 once it WARNed on a provider built for another vitest major
+# (mission-9-04), and 3,872 once a jest lane got the install-step check
+# (mission-9-05). The mission-9 sync met at 3,908, 3,934 once doctor read a
+# coverage.py lane's settings and tests for an unseen Python child
+# (mission-9-07), and 3,942 once init folded many top-level packages into one
+# scope per language (mission-9-08); landing into 090/integration met at 4,472.
+SRC_DEFS = 4472
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

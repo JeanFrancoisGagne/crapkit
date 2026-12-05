@@ -178,22 +178,26 @@ def test_a_lane_running_another_python_than_this_doctor_warns(monkeypatch):
     assert sys.executable in findings[1].text, "name both, so the reader knows which is which"
 
 
-def test_only_a_lane_that_spells_pytest_with_cov_is_probed(monkeypatch):
+def test_only_a_lane_that_spells_pytest_with_cov_is_probed(monkeypatch, tmp_path):
+    """A vitest lane gets the node probe, never the pytest-cov one: under a
+    directory holding no node_modules that is the install-step FAIL."""
     def boom(spec, lane):
         raise AssertionError("this lane must not be probed")
 
     monkeypatch.setattr(admin, "_lane_first_run_note", boom)
 
-    assert admin._doctor_lane_probes(Path.cwd(), [_lane(command="npx vitest run --coverage", parser="istanbul"),
-                                      _lane(command="python -m pytest"),
-                                      _lane(command="make cov")]) == []
+    findings = admin._doctor_lane_probes(tmp_path, [_lane(command="npx vitest run --coverage", parser="istanbul"),
+                                                    _lane(command="python -m pytest"),
+                                                    _lane(command="make cov")])
+
+    assert [(f.level, f.text.split(" and ")[0]) for f in findings] == [("FAIL", "lane 'py' runs vitest")]
 
 
 @pytest.mark.parametrize("command", ["uv run pytest --cov", "python -m pytest --cov"])
 def test_a_lane_that_spells_pytest_with_cov_is_probed_whatever_its_parser(command):
     lanes = [_lane(command=command, parser=parser) for parser in ("coveragepy", "istanbul")]
 
-    assert admin._probed_lanes(tuple(lanes)) == lanes
+    assert [lane for lane, _ in admin._first_run_probes(tuple(lanes), admin.NO_PACKAGES)] == lanes
 
 
 def test_doctor_probes_a_pytest_its_package_json_script_names(monkeypatch):

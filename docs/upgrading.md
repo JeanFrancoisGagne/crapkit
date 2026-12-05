@@ -372,6 +372,22 @@ only the missing `crapkit-reasons.tsv merge=union` line to `.gitattributes`
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->
+### doctor FAILs a vitest lane with no coverage provider
+
+0.9.0's doctor reads each vitest lane's `node_modules` and exits 1 where 0.8.x exited 0 when it holds
+no `@vitest/coverage-v8` or `@vitest/coverage-istanbul`, or no vitest at all. That lane was going to
+fail its first `crapkit coverage` with exit 5. The fix is the line doctor prints: the provider
+install at your vitest major (`npm i -D "@vitest/coverage-v8@5"`, or the pnpm, yarn or bun form your
+lockfile shows), or the install step itself (`npm ci`). A CI job that runs `crapkit doctor` before
+its install step now fails there: move the install first. A Yarn Plug'n'Play repo, and a lane
+whose command runs `cd` ahead of vitest, get a note and keep exit 0.
+
+### doctor FAILs a jest lane with no installed jest
+
+0.9.0's doctor also reads each jest lane's `node_modules` and exits 1 where 0.8.x exited 0 when no
+`node_modules` at or above the lane holds jest. The line names the install step your lockfile shows
+(`npm ci`, `pnpm install`, `yarn install` or `bun install`). jest bundles its coverage, so no
+provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->

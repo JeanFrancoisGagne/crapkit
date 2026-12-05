@@ -9,7 +9,7 @@ follow the format, so a pytest lane writing Cobertura has neither.
 import pytest
 
 from crapkit import lanes
-from crapkit.cli.admin import NO_PACKAGES, _junit_hint, _probed_lanes
+from crapkit.cli.admin import NO_PACKAGES, _FIRST_RUN_PROBES, _first_run_probes, _junit_hint
 from crapkit.config import load_config_text
 from crapkit.doctor import _coverage_data_files
 from crapkit.errors import ConfigError, ToolError
@@ -42,7 +42,7 @@ def test_the_container_refusal_fires_without_container_ok(parser, monkeypatch):
 def test_doctor_probes_pytest_cov_for_the_lane(parser):
     cfg = _config(parser)
 
-    assert _probed_lanes(cfg.lanes) == list(cfg.lanes)
+    assert _first_run_probes(cfg.lanes, NO_PACKAGES) == [(cfg.lanes[0], _FIRST_RUN_PROBES["pytest"])]
 
 
 @pytest.mark.parametrize("parser", PARSERS)

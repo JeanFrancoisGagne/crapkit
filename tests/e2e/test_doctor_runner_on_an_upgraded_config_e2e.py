@@ -41,7 +41,11 @@ OLD_GROUP_PROBE_FAILS = sys.platform == "darwin"
 run_cli = cli_runner(encoding="utf-8", errors="replace")
 
 # Each repo shape 0.7.6's init writes one lane for, and the runner line this
-# tree's doctor prints for that lane.
+# tree's doctor prints for that lane. The js shape's node_modules holds vitest
+# and its coverage provider, written after the commit as an install leaves
+# them: this tree's doctor FAILs a vitest lane with no provider or no install
+# (mission-9-03) where 0.7.6's exits 0, and the exit codes are compared on a
+# repo where nothing else separates the two.
 SHAPES = {
     "py": {
         "files": {"pylib/mod.py": "def g(x):\n    return x or 0\n",
@@ -53,6 +57,9 @@ SHAPES = {
         "files": {"src/app.ts": "export function f(a: number) { return a ? 1 : 2; }\n",
                   "package.json": json.dumps({"scripts": {"test": "vitest run"},
                                               "devDependencies": {"vitest": "^2.0.0"}})},
+        "installed": {"node_modules/vitest/package.json": json.dumps({"name": "vitest", "version": "2.1.9"}),
+                      "node_modules/@vitest/coverage-v8/package.json": json.dumps(
+                          {"name": "@vitest/coverage-v8", "version": "2.1.9"})},
         "line": "ok   lane 'js': runs vitest (named in package.json script \"test\")",
         "toolchain": {"name": "vitest", "source": "script"},
     },
@@ -83,11 +90,16 @@ def run_old(old_src: Path, repo: Path, *args: str) -> subprocess.CompletedProces
 def repo_of(tmp_path: Path, shape: str) -> Path:
     (tmp_path / shape).mkdir()
     repo = git_init_repo(tmp_path / shape)
-    for name, text in SHAPES[shape]["files"].items():
+    _write(repo, SHAPES[shape]["files"])
+    git_commit_all(repo, "init")
+    _write(repo, SHAPES[shape].get("installed", {}))
+    return repo
+
+
+def _write(repo: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(text, encoding="utf-8", newline="\n")
-    git_commit_all(repo, "init")
-    return repo
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))

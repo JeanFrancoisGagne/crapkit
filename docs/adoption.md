@@ -26,6 +26,22 @@ One lane can measure several scopes, so ten scopes do not require ten commands.
 Each measured scope also needs a `scoped_tests` template for the edit loop. Start
 with the scope boundaries your coverage commands and test routing can support.
 
+`crapkit init` writes one scope per top-level source directory until a language has more
+than N = 12 of them. Past that it writes one scope for the language, named after it, whose
+`paths` list each of those directories. Three repos set N, the smallest count that folds the
+first and neither of the others:
+
+| Repo | Top-level packages | Scopes `init` writes |
+|---|---|---|
+| a layered repo, one python package per layer | 100 | 1 (`python`) |
+| a python library | 3 | 3 |
+| a python monorepo | 12 | 12 |
+
+`crapkit init --scopes per-package` keeps one scope per directory at any count, and
+`--scopes per-language` folds at any count. A directory holding a workspace whose
+`package.json` names its own test runner keeps its own scope in every layout, since a lane
+runs there. Over an existing `crapkit.toml`, `init` changes no scope.
+
 Splitting later is cheap. Ratchet marks are keyed by path and function name with no scope
 in the key, so re-cutting scopes leaves every recorded mark exactly where it was. Start
 coarse, and split a scope the day you actually want a different ceiling or a different test
@@ -81,11 +97,15 @@ own paths hold a test file, the whole-suite form where they do not (naming the r
 directory unless pytest's `testpaths` already collects it), a workspace's own
 `npm run test -w <dir>`, or the runner's related-tests mode. Live where the repo's own
 files prove the command and commented everywhere else, so uncommenting is usually the
-whole job. `doctor` then repeats `init`'s lane probe: it names the interpreter and the
-pytest and pytest-cov versions each coverage.py lane resolves to, fails a lane whose python
-cannot import pytest-cov, prints a `note` for a lane an environment manager heads (`uv run
-python -m pytest`), which it does not probe, and fails a `{files}` template on a scope
-holding no test file.
+whole job. `doctor` then repeats `init`'s lane probe for each lane that runs `pytest --cov`,
+in its command or in the package.json script it runs: it names the interpreter and the
+pytest and pytest-cov versions the lane resolves to, fails a lane whose python cannot import
+pytest-cov, and prints a `note` for a lane an environment manager heads (`uv run python -m
+pytest`), which it does not probe. It fails a `{files}` template on a scope holding no test
+file, and WARNs on a coverage.py lane whose tracked tests start a Python subprocess
+(`sys.executable -m`, `-m` a scored package, or a `[project.scripts]` name) while the
+coverage settings it reads carry no `patch = ["subprocess"]`: under pytest-cov 7 a function
+only the child runs scores 0%.
 
 Every python line it wrote names one launcher, the lockfile's where the repo has one:
 `uv run python -m pytest ...` on a `uv.lock` repo, in the lane command, in the entries

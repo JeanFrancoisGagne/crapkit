@@ -107,6 +107,7 @@ def test_each_doctor_report_closes_on_the_verdict_its_findings_print(page):
 
 RUNNER_LINE = re.compile(r"(ok  |note) lane '[^']*': (runs |runner unknown)")
 _TOML_BLOCK = re.compile(r"^```toml\n(.*?)^```", re.M | re.S)
+_JSON_BLOCK = re.compile(r"^```json\n(.*?)^```", re.M | re.S)
 
 
 def _printed(findings, capsys) -> list[str]:
@@ -144,17 +145,33 @@ def _config_above(lines: list[str], at: int):
     return load_config_text(scopes + body)
 
 
+def _packages_above(lines: list[str], at: int):
+    """The package.json the page shows above line `at`, as doctor's package map
+    for a root package: the last json block above it naming `scripts` or
+    `devDependencies`, the keys doctor reads a runner from. README's hook
+    settings are a json block too, so a block without those keys is not one.
+    A page that shows none reads as a repo with no package.json."""
+    from crapkit.cli.admin import NO_PACKAGES, PackageMap
+    from crapkit.scaffold import npm_package
+
+    shown = [block for block in _JSON_BLOCK.findall("\n".join(lines[:at]) + "\n")
+             if re.search(r'^\s*"(scripts|devDependencies)":', block, re.M)]
+    return PackageMap({"": npm_package(json.loads(shown[-1]))}, {}) if shown else NO_PACKAGES
+
+
 def test_every_doctor_report_that_lists_lanes_prints_each_lane_s_runner_line(capsys):
-    """README's quickstart and the lanes page show doctor over the lane the
-    page declares above the report. Each report carries the runner lines doctor
-    prints for that config, no more and no fewer."""
-    from crapkit.cli.admin import NO_PACKAGES, _doctor_runners
+    """README's quickstarts and the lanes page show doctor over the lane the
+    page declares above the report and the package.json it shows above it, if
+    any. Each report carries the runner lines doctor prints for that config, no
+    more and no fewer."""
+    from crapkit.cli.admin import _doctor_runners
 
     checked = []
     for page in DOCTOR_PAGES:
         lines = _page(page).splitlines()
         for at, report in _lane_reports(lines):
-            expected = _printed(_doctor_runners(_config_above(lines, at), NO_PACKAGES), capsys)
+            config, packages = _config_above(lines, at), _packages_above(lines, at)
+            expected = _printed(_doctor_runners(config, packages), capsys)
             checked.append((f"{page}:{at + 1}", [line for line in report if RUNNER_LINE.match(line)],
                             expected))
 

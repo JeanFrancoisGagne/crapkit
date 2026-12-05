@@ -542,8 +542,25 @@ Different formats, different files, both warm. This version never reads the file
 
 ## Getting an artifact out of vitest
 
-vitest ships **no coverage provider**. Without one, `crapkit init` writes a lane, `doctor`
-reports no problems, and `coverage` exits 5:
+vitest ships **no coverage provider**. `crapkit doctor` reads the lane's `node_modules` and
+FAILs a vitest lane that holds none, with the install line pinned to your vitest major:
+
+```
+FAIL lane 'js' runs vitest 5.0.1 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" in ., then `crapkit doctor`
+```
+
+`crapkit init` prints the same sentence as a `note:` line and exits 0. The line names the
+package manager the nearest lockfile shows (`pnpm add -D` for `pnpm-lock.yaml`, `yarn add
+-D` for `yarn.lock`, `bun add --dev` for `bun.lock`) and the directory of the lane's
+`package.json`. A lane whose `node_modules` is missing, or holds no vitest, FAILs naming
+the install step instead (`npm ci`, `pnpm install`, ...). doctor reads `node_modules` the
+way Node resolves a package, from the lane's cwd up to the filesystem root, through pnpm's
+symlinks and Windows junctions, and starts no process to do it. Two cases get a note and
+no FAIL: a `.pnp.cjs` at or above the lane (Yarn Plug'n'Play keeps no `node_modules`), and
+a command that runs `cd` ahead of vitest, since doctor read `node_modules` from the lane's
+cwd and not the directory the command enters.
+
+Skip doctor and `coverage` exits 5 on the same gap:
 
 ```
 crapkit: lane 'js' FAILED: lane 'js' produced no artifact at .crapkit/cov/js/coverage-final.json (command exit 1); lane log: /repo/.crapkit/lane-js.log; last output: $ npm run test -- --coverage --coverage.reportsDirectory=.crapkit/cov/js
@@ -578,6 +595,16 @@ vitest 5, the major `npm i -D vitest` installs today:
 
 ```
 npm i -D "@vitest/coverage-v8@5"
+```
+
+A provider from another major can still end up in `node_modules`: npm installs it past
+ERESOLVE under `--force` or `--legacy-peer-deps`, and upgrading vitest leaves the provider
+where it was. `crapkit doctor` WARNs on such a pair and prints the install line at your
+vitest major (below 1.0, at your vitest's major.minor, such as `@0.34`); its exit stays 0,
+and `crapkit init` prints the same line as a `note:`:
+
+```
+WARN lane 'js': @vitest/coverage-v8 4.1.0 is built for vitest 4, and vitest here is 5.0.1 - run npm i -D "@vitest/coverage-v8@5" in .
 ```
 
 ### The json reporter
@@ -713,6 +740,18 @@ the jest config or those two variables are the whole list, so without the `env` 
 drops `junit.xml` at the repo root. Without `jest-junit` at all, drop the reporter flags,
 the `results_artifact` and the `env`, and take the `doctor` WARN: the lane still measures
 coverage, with the crashed-worker check and no-new-failures off.
+
+jest itself has to be installed before the first run. `crapkit doctor` reads the lane's
+`node_modules` the way Node resolves a package, and a lane whose `node_modules` is missing,
+or holds no jest, FAILs naming the install step your lockfile shows. `init` prints the same
+line as a note:
+
+```
+FAIL lane 'js' runs jest and no node_modules at or above . holds it, so `crapkit coverage` will exit 5 - run npm ci in ., then `crapkit doctor`
+```
+
+jest bundles its coverage, so there is no provider to check. A `.pnp.cjs` at or above the
+lane, and a command that runs `cd` ahead of jest, get a note instead of the FAIL.
 
 ---
 
@@ -994,12 +1033,12 @@ patch = ["subprocess"]
 
 Without it, on pytest-cov 7 and later, a suite that drives its CLI through
 `subprocess.run` measures the parent only: every entry point reads 0% and every function
-behind one is scored as untested. Nothing warns. crapkit's own e2e suite is exactly that
-shape, and the key is in crapkit's pyproject.toml for exactly that reason. Note that
-coverage 7.9 and earlier answer the key with a warning and ignore it. Pin
-`coverage>=7.13.1` beside `pytest-cov` wherever the lane's environment is declared: it
-takes the key, and it writes the `start_line` crapkit
-[needs](#a-report-from-coverage-76-to-7130).
+behind one is scored as untested. `crapkit doctor` WARNs on such a coverage.py lane: a tracked
+test runs `sys.executable -m`, `-m` a scored package or a `[project.scripts]` name, and the
+settings coverage reads there name no subprocess patch. crapkit's own e2e suite is that shape,
+and the key is in its pyproject.toml. Pin `coverage>=7.13.1` beside `pytest-cov` wherever the
+lane's environment is declared: 7.9 and earlier ignore the key, and 7.13.1 writes the
+`start_line` crapkit [needs](#a-report-from-coverage-76-to-7130).
 
 **Prefer `--cov=<module>` over `--cov=<path>`.** The source has to resolve from the
 **child's** cwd, and a suite that runs its CLI in a tmp directory is not in the repo any

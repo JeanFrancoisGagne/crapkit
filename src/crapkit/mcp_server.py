@@ -217,15 +217,14 @@ TOOLS: tuple[dict, ...] = (
         "json_flag": True,
         "positional": (),
         "flags": {},
-        "description": ("Checks that crapkit.toml agrees with the repo and that the lanes agents "
-        "read can run: typo keys, empty scopes, "
-        "missing lane cwds, runners that fail to start. Run it first when any tool "
-        "answers strangely or the ranking misses a file, and list_runs when only the "
-        "history is in question. It needs no run, probes each runner once per lane "
-        "directory and environment, runs no "
-        "lane, and any problem arrives with isError true. repo can be any directory "
-        "under the checkout, and one with no crapkit.toml above it answers a pointer, "
-        "never a parent's config."),
+        "description": ("Checks that crapkit.toml agrees with the repo and visible lanes can run: "
+        "typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane "
+        "missing its coverage provider. Run it first when any tool answers strangely "
+        "or the ranking misses a file, and list_runs for run history. It needs no "
+        "run, probes each runner once per lane directory and env, runs no lane, and "
+        "any problem arrives with isError true. repo can be any directory under the "
+        "checkout, and one with no crapkit.toml above it answers a pointer, never a "
+        "parent's config."),
         "properties": {},
         "output": PAYLOADS["doctor --json"],
     },

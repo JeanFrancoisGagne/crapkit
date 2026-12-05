@@ -353,10 +353,19 @@ def test_doctor_passes_on_a_healthy_config(bare_repo: Path):
     assert "ok" in res.stdout
 
 
+def _node_modules(repo: Path, *names: str) -> None:
+    """node_modules as an install leaves it, untracked: each name at 2.1.9."""
+    for name in names:
+        path = repo / "node_modules" / name / "package.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"name": name, "version": "2.1.9"}), encoding="utf-8")
+
+
 @pytest.fixture()
 def vitest_repo(tmp_path: Path) -> Path:
     """A JS repo naming exactly one runner, which is what lets init route both
-    of that runner's output files under .crapkit/."""
+    of that runner's output files under .crapkit/. Its node_modules holds vitest
+    and its coverage provider, so the vitest row has nothing to say."""
     repo = _bare_git_repo(tmp_path, "vitest")
     (repo / "src").mkdir()
     (repo / "src" / "app.ts").write_text("export function f(a: number) { return a ? 1 : 2; }\n",
@@ -365,7 +374,24 @@ def vitest_repo(tmp_path: Path) -> Path:
         json.dumps({"scripts": {"test": "vitest run"}, "devDependencies": {"vitest": "^2.0.0"}}),
         encoding="utf-8")
     _git_commit_all(repo, "init")
+    _node_modules(repo, "vitest", "@vitest/coverage-v8")
     return repo
+
+
+def test_init_notes_a_vitest_lane_with_no_coverage_provider_and_exits_0(vitest_repo: Path):
+    """The provider is the step that stopped most TypeScript first runs: init
+    prints doctor's sentence as a note on stderr, after the summary on stdout,
+    and still exits 0 (mission-9-03)."""
+    shutil.rmtree(vitest_repo / "node_modules" / "@vitest")
+
+    res = run_cli(vitest_repo, "init")
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stdout.startswith("wrote crapkit.toml"), res.stdout
+    notes = [line for line in res.stderr.splitlines() if line.startswith("note: lane 'js' runs vitest 2.1.9")]
+    assert len(notes) == 1, res.stderr
+    assert ('coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@2" in ., then `'
+            in notes[0]), notes[0]
 
 
 def test_init_on_a_vitest_repo_writes_a_lane_doctor_does_not_warn_about(vitest_repo: Path):
@@ -869,8 +895,10 @@ def test_the_workspace_lane_reads_its_runner_from_the_package_in_its_cwd(workspa
 
 def test_doctor_has_nothing_to_say_about_the_workspace_lane(workspace_repo: Path):
     """Both WARNs the reporter got on this shape: no results_artifact, and a
-    coverage report written at the repo root."""
+    coverage report written at the repo root. The workspace's packages are
+    hoisted to the root's node_modules, vitest and its provider among them."""
     assert run_cli(workspace_repo, "init").returncode == 0
+    _node_modules(workspace_repo, "vitest", "@vitest/coverage-v8")
 
     res = run_cli(workspace_repo, "doctor")
 
