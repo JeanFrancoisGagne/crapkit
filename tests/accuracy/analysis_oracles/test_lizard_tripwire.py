@@ -11,7 +11,7 @@ long_name):
 
 - Every admitted language now runs on a reader crapkit wrote or corrected, so
   each is in PATCHES: a difference passes only when a patch covers its column
-  and its source shows the patch's construct. Swift, Kotlin, Ruby, the C family,
+  and its source shows the patch's construct. Swift, Kotlin, Ruby, Lua, the C family,
   Java, Go and Zig run on crapkit's readers, which find, name and count what stock lizard
   misses, so their patches excuse every column. Rust and the JavaScript family
   excuse a difference only near the constructs crapkit reads differently, except
@@ -22,10 +22,10 @@ long_name):
 - A language no patch names excuses nothing.
 
 Push reads the probe files, less the pending grammar probes (oracles/
-grammar_probes.py): stock lizard reads .lua, whose grammar probes are
-still pending, so each of its functions would be a row only one side
-lists. The nightly stock-language corpus check went with the
-last stock reader (Swift).
+grammar_probes.py): stock lizard reads pending suffix probes that crapkit does
+not admit yet, so each of their functions would be a row only one side lists.
+The nightly stock-language corpus check went with the last stock reader
+(Swift).
 """
 from __future__ import annotations
 
@@ -111,6 +111,10 @@ PATCHES = (
           "method, `def f(x) = expr`, as one function': endless methods lizard hid or ran on, "
           "unless and case ... in arms counted, ensure left out, and methods held open through "
           "a case or until block"),
+    Patch("TRIP-LUA", (".lua",), None, None,
+          "docs/configuration.md 'crapkit's correction of lizard's Lua reader keeps each colon "
+          "method's own name': colon methods named `Table:method` instead of their table, their "
+          "declared parameters, and nesting read off crapkit's cognitive pass"),
     Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None, r"=>|`|\?[^\n]*:",
           "README.md 'Expression arrows in arrays and argument lists are measured "
           "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "

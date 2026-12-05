@@ -11,7 +11,7 @@ body:
 
         Complexity comes from lizard, except where lizard is wrong or silent:
         crapkit ships its own readers for Rust match arms, Kotlin
-        expression bodies, Ruby's endless methods, shell and PowerShell. So "lizard does not read it" is a bigger job, not a
+        expression bodies, Ruby's endless methods, Lua's method names, shell and PowerShell. So "lizard does not read it" is a bigger job, not a
         refusal.
 
         Coverage comes from the report your test runner writes, in one of

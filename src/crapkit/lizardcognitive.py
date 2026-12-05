@@ -500,6 +500,16 @@ _JAVASCRIPT = _Dialect(counting=_C_FAMILY_COUNTING, goto=False, labels=_named_la
 # Ruby, under lizard's RubyReader and crapkit's CorrectedRubyReader alike.
 _RUBY = _Dialect(goto=False, labels=_no_label, end_blocks="ruby", word_ops=_AND_OR,
                  openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS)
+# Lua, under lizard's LuaReader and crapkit's CorrectedLuaReader alike: a `{`
+# builds a table and opens no block; `:` calls a method and ends no
+# logical-operator run; clause and statement words end a run on one line; `--`
+# opens line and block comments; dot-form table functions define a field rather
+# than a bare name; `goto` (Lua 5.2) pays +1.
+_LUA = _Dialect(labels=_no_label, end_blocks="lua", word_ops=_AND_OR,
+                openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS,
+                run_ends=_LUA_RUN_ENDS, applied=_APPLIED | {":"},
+                comments=_COMMENTS + ("--",),
+                member_access=frozenset({".", ":"}), self_only=True)
 # Kotlin and Scala: an `if` is a value, its arms can go without braces, a line
 # break ends a statement and a `,` ends an argument.
 _LIST_VALUES = _Dialect(braceless=True, line_statements=True, list_commas=True)
@@ -530,15 +540,8 @@ _DIALECTS = {
     "PythonSignatureReader": _PYTHON,
     "RubyReader": _RUBY,
     "CorrectedRubyReader": _RUBY,
-    # Lua: a `{` builds a table and opens no block; `:` calls a method and ends
-    # no logical-operator run; clause and statement words end a run on one line;
-    # `--` opens line and block comments; dot-form table functions define a
-    # field rather than a bare name; `goto` (Lua 5.2) pays +1.
-    "LuaReader": _Dialect(labels=_no_label, end_blocks="lua", word_ops=_AND_OR,
-                          openers=_PYTHON_OPENERS, closers=_PYTHON_CLOSERS,
-                          run_ends=_LUA_RUN_ENDS, applied=_APPLIED | {":"},
-                          comments=_COMMENTS + ("--",),
-                          member_access=frozenset({".", ":"}), self_only=True),
+    "LuaReader": _LUA,
+    "CorrectedLuaReader": _LUA,
     "ZigReader": _Dialect(counting=_ZIG_COUNTING, do_loops=frozenset(), goto=False,
                           labels=_zig_label, word_ops=_AND_OR, braceless=True, types=_zig_type,
                           list_commas=True),

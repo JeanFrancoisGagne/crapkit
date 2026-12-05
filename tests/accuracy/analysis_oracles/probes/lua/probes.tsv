@@ -1,0 +1,26 @@
+id	file	function	metric	expected	source	ruling
+gap_method_names-T	gap_method_names.lua	T	rows	0	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: the functions the file declares under this name	AO-LUA-COLON-NAME
+gap_method_names-foo	gap_method_names.lua	T:foo	rows	1	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a colon method keeps its own name	
+gap_method_names-foo	gap_method_names.lua	T:foo	start	5	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+gap_method_names-foo	gap_method_names.lua	T:foo	end	8	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+gap_method_names-foo	gap_method_names.lua	T:foo	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_method_names-foo	gap_method_names.lua	T:foo	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_method_names-foo	gap_method_names.lua	T:foo	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_method_names-foo	gap_method_names.lua	T:foo	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_method_names-bar	gap_method_names.lua	T:bar	rows	1	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a colon method keeps its own name	
+gap_method_names-bar	gap_method_names.lua	T:bar	start	10	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function starts on the line holding its name	
+gap_method_names-bar	gap_method_names.lua	T:bar	end	13	Lua 5.4 reference manual sec. 3.4.11, Function Definitions: a function ends on the last line of its body	
+gap_method_names-bar	gap_method_names.lua	T:bar	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_method_names-bar	gap_method_names.lua	T:bar	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+gap_method_names-bar	gap_method_names.lua	T:bar	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_method_names-bar	gap_method_names.lua	T:bar	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	cognitive	10	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_end_blocks-deep	gap_end_blocks.lua	deep	nesting	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	ccn_std	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	cognitive	6	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_end_blocks-mixed	gap_end_blocks.lua	mixed	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+equivalence-four_deep	equivalence.lua	four_deep	ccn_std	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+equivalence-four_deep	equivalence.lua	four_deep	cognitive	10	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+equivalence-four_deep	equivalence.lua	four_deep	nesting	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+kinds-make	kinds.lua	make	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+kinds-twice	kinds.lua	twice	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
