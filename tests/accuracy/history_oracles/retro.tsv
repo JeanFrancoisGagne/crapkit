@@ -10,3 +10,4 @@ R77	650d6c3db9e9	tests/accuracy/history_oracles/test_coupling_oracle.py::test_re
 R94	596172d4866c	tests/accuracy/history_oracles/test_churn_oracle.py::test_single_timestamp_weighs_one
 R101	feb5056da572	tests/accuracy/history_oracles/test_coupling_oracle.py::test_non_string_paths_pair
 R103	e3f42138fa82	tests/accuracy/history_oracles/test_churn_oracle.py::test_authors_match_window_after_carry
+R196	655f373a4fcb	tests/accuracy/history_oracles/test_burn_down.py::test_moves_keep_every_age_and_repay_nothing
