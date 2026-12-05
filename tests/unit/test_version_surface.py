@@ -115,8 +115,8 @@ def test_version_json_is_one_object_naming_the_commit_a_checkout_is_at(monkeypat
     _runs_from(monkeypatch, tmp_path / "src" / "crapkit")
 
     assert _version_json(capsys, *argv) == {
-        "analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": False, "schema": 1,
-        "version": _version_line().split()[1]}
+        "analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": False, "released": None,
+        "schema": 1, "version": _version_line().split()[1]}
 
 
 @pytest.mark.parametrize("change", ["edited", "staged", "untracked"])
@@ -300,10 +300,27 @@ def test_a_release_keeps_the_plain_line_and_names_its_commit_as_json(monkeypatch
     """The commit goes on the line of a build that is not a release; a
     release's line stays `crapkit X.Y.Z`, as the README shows it."""
     _runs_from(monkeypatch, _installed(tmp_path, json.dumps({"commit": SHA, "dirty": False,
-                                                             "release": True})))
+                                                             "release": True,
+                                                             "released": "2026-12-01"})))
 
-    assert _version_json(capsys, "--version", "--json")["commit"] == SHA
+    payload = _version_json(capsys, "--version", "--json")
+    assert payload["commit"] == SHA
+    assert payload["released"] == "2026-12-01"
     assert _line_on(monkeypatch, _Terminal()) == _version_line()
+
+
+@pytest.mark.parametrize("stamp", [
+    {"commit": SHA, "dirty": False, "release": False, "released": "2026-12-01"},
+    {"commit": SHA, "dirty": False, "release": True, "released": "not-a-date"},
+    {"commit": SHA, "dirty": False, "release": True, "released": "2026-02-30"},
+    {"commit": SHA, "dirty": False, "release": True, "released": 20261201},
+])
+def test_non_release_or_bad_released_date_reads_as_null(monkeypatch, capsys, tmp_path, stamp):
+    _runs_from(monkeypatch, _installed(tmp_path, json.dumps(stamp)))
+
+    payload = _version_json(capsys, "--version", "--json")
+    assert payload["commit"] == SHA
+    assert payload["released"] is None
 
 
 def test_the_package_is_looked_for_where_crapkit_runs_from():

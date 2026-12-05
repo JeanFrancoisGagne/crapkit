@@ -247,6 +247,10 @@ _ADDED = (
                "true when that checkout holds changes the commit does not (for an installed "
                "wheel, held them when it was built): staged or unstaged edits, or a file git "
                "neither tracks nor ignores; null when commit is null"),
+    AgentField(VERSION, "released", ("string", "null"),
+               "the tagged commit's committer date (YYYY-MM-DD, UTC) when this build is a "
+               "release, read from the build stamp; null for a build that is not a release, "
+               "such as an editable install or a dev wheel"),
     AgentField(VERSION, "analysis_version", ("integer",),
                "the revision of the analysis tables, raised whenever a language or reader "
                "number rises"),
@@ -1911,7 +1915,7 @@ _MUTATE = {
 
 _VERSION = {
     "schema": _SCHEMA,
-    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty",
+    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty", "released",
                                                 "analysis_version")}}
 
 _ERROR = {

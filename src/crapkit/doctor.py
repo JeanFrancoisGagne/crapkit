@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from functools import cache
 import os
 import re
@@ -1637,3 +1638,21 @@ def _module_start(text: str, names: frozenset[str]) -> str | None:
 def _script_start(text: str, scripts: re.Pattern) -> str | None:
     match = scripts.search(text)
     return f"the console script {match.group(1)}" if match else None
+
+
+RELEASES_URL = "https://github.com/JeanFrancoisGagne/crapkit/releases"
+
+
+def release_age_finding(version: str, released: str | None, today: date) -> Finding | None:
+    """One INFO finding naming this release's date, its age against `today` and
+    the releases page, or None for a build with no valid release date."""
+    if not released:
+        return None
+    try:
+        released_on = date.fromisoformat(released)
+    except ValueError:
+        return None
+    days = max(0, (today - released_on).days)
+    unit = "day" if days == 1 else "days"
+    return Finding("INFO", f"crapkit {version} was released on {released}, {days} {unit} ago; "
+                           f"newer releases: {RELEASES_URL}")

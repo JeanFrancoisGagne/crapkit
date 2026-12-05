@@ -249,7 +249,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # --coverage and lanes.read_artifact (protocol-2-step-25) added 10, with the
 # artifact overlay its first sync added, 44 over 090/integration, and the
 # slot's sync with 090/integration at 4,714 met at 4,758.
-SRC_DEFS = 4758
+# Release-date stamp parsing and doctor's release-age INFO line
+# (protocol-2-step-21) added 4, for 4,762.
+SRC_DEFS = 4762
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
