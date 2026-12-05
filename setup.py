@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STAMP = "_build.json"
+PLUGIN = "_plugin"
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _GIT_SECONDS = 30
 
@@ -95,9 +97,22 @@ def write_stamp(package: Path, stamp: dict | None) -> None:
     target.write_text(json.dumps(stamp, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def copy_plugin(package: Path, root: Path = ROOT) -> None:
+    """Copy `root/plugin` into `package/_plugin`, replacing any stale copy from
+    an earlier build. A tree with no `plugin/` directory leaves any carried copy
+    as it is."""
+    source = root / "plugin"
+    if not source.is_dir():
+        return
+    target = package / PLUGIN
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+
+
 def commands() -> dict:
-    """build_py and sdist, each writing the stamp into what it builds. An editable
-    install gets none: it runs from the checkout, which git answers for."""
+    """build_py and sdist, each writing the stamp and plugin copy into what it
+    builds. An editable install gets neither: it runs from the checkout."""
     from setuptools.command.build_py import build_py
     from setuptools.command.sdist import sdist
 
@@ -106,13 +121,17 @@ def commands() -> dict:
             stamp = tree_stamp()
             super().run()
             if not getattr(self, "editable_mode", False):
-                write_stamp(Path(self.build_lib) / "crapkit", stamp)
+                package = Path(self.build_lib) / "crapkit"
+                write_stamp(package, stamp)
+                copy_plugin(package)
 
     class StampedSdist(sdist):
         def make_release_tree(self, base_dir, files):
             stamp = tree_stamp()
             super().make_release_tree(base_dir, files)
-            write_stamp(Path(base_dir) / "src" / "crapkit", stamp)
+            package = Path(base_dir) / "src" / "crapkit"
+            write_stamp(package, stamp)
+            copy_plugin(package)
 
     return {"build_py": StampedBuildPy, "sdist": StampedSdist}
 

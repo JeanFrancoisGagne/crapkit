@@ -248,8 +248,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # store's fault translation (protocol-2-step-26) added 10, and rescore
 # --coverage and lanes.read_artifact (protocol-2-step-25) added 10, with the
 # artifact overlay its first sync added, 44 over 090/integration, and the
-# slot's sync with 090/integration at 4,714 met at 4,758.
-SRC_DEFS = 4758
+# slot's sync with 090/integration at 4,714 met at 4,758; init --skills in
+# cli/admin.py (protocol-2-step-14) added 16.
+SRC_DEFS = 4774
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

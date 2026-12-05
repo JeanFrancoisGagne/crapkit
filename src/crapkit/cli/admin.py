@@ -787,6 +787,172 @@ def _finish_init(root: Path) -> int:
     return 0
 
 
+_SKILLS_RECORD = ".crapkit-skills.json"
+
+
+def _skill_sha256(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def _checkout_skills() -> Path | None:
+    """`plugin/skills` beside `src/crapkit` in an editable or source checkout."""
+    package = Path(__file__).resolve().parents[1]
+    skills = package.parent.parent / "plugin" / "skills"
+    return skills if package.parent.name == "src" and skills.is_dir() else None
+
+
+def _skills_source():
+    """Packaged `_plugin/skills` via importlib.resources, else the checkout copy."""
+    from importlib import resources
+
+    packaged = resources.files("crapkit").joinpath("_plugin", "skills")
+    if packaged.is_dir():
+        return packaged
+    checkout = _checkout_skills()
+    if checkout is not None:
+        return checkout
+    raise ConfigError("packaged skills are missing from this crapkit install")
+
+
+def _walk_resource(node, prefix: str) -> list[tuple[str, bytes]]:
+    """Every file under a Traversable or Path, sorted by POSIX relative path."""
+    items: list[tuple[str, bytes]] = []
+    for child in sorted(node.iterdir(), key=lambda p: p.name):
+        rel = f"{prefix}/{child.name}" if prefix else child.name
+        if child.is_dir():
+            items.extend(_walk_resource(child, rel))
+        elif child.is_file():
+            items.append((rel, child.read_bytes()))
+    return items
+
+
+def _packaged_skills() -> dict[str, bytes]:
+    return dict(sorted(_walk_resource(_skills_source(), "")))
+
+
+def _skills_target(root: Path, raw: str) -> Path:
+    """Target directory for `--skills`: `.agents/skills` under root by default,
+    or the named directory (repo-relative, home-expanded, or absolute)."""
+    if not raw:
+        return root / ".agents" / "skills"
+    target = typed_path(os.path.expanduser(raw))
+    return target if target.is_absolute() else (root / target).resolve()
+
+
+def _display_skill_path(root: Path, path: Path) -> str:
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _skill_io(label: str, action: Callable[[], object]):
+    """Run one filesystem step for `--skills`, turning OSError into exit 3."""
+    try:
+        return action()
+    except OSError as exc:
+        raise ConfigError(f"cannot write skills to {label}: {exc.strerror or exc}") from None
+
+
+def _probe_writable_dir(target: Path) -> None:
+    """Verify `target` accepts new entries before writing any skill file."""
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(dir=target, prefix=".crapkit-skills-", delete=True):
+        pass
+
+
+def _read_skills_record(record_path: Path, label: str) -> dict:
+    from .. import repotext
+
+    if not record_path.is_file():
+        return {}
+    return repotext.repo_json(record_path, label)
+
+
+def _plan_skill_file(rel: str, want: bytes, target: Path, record: dict, overwrite: bool,
+                     root: Path) -> tuple[str, str]:
+    """Decide whether `target/rel` is unchanged (`keep`), safe to replace
+    (`write`), or a user edit (`edited`)."""
+    dest = target / rel
+    want_sha = _skill_sha256(want)
+    if not dest.exists():
+        return ("write", want_sha)
+    label = _display_skill_path(root, dest)
+    if dest.is_dir():
+        raise ConfigError(f"cannot write skill file {label}: it is a directory")
+    have = dest.read_bytes()
+    if have == want:
+        return ("keep", want_sha)
+    if overwrite or _skill_sha256(have) == record.get(rel):
+        return ("write", want_sha)
+    return ("edited", label)
+
+
+def _plan_skills(packaged: dict[str, bytes], target: Path, record: dict, overwrite: bool,
+                 root: Path) -> tuple[list[tuple[Path, bytes]], list[str], dict]:
+    to_write: list[tuple[Path, bytes]] = []
+    edited: list[str] = []
+    updated = dict(record)
+    for rel, data in packaged.items():
+        status, value = _plan_skill_file(rel, data, target, record, overwrite, root)
+        if status == "edited":
+            edited.append(value)
+        else:
+            updated[rel] = value
+            if status == "write":
+                to_write.append((target / rel, data))
+    return to_write, edited, updated
+
+
+def _check_skills_target(target: Path, label: str) -> None:
+    if target.exists() and not target.is_dir():
+        raise ConfigError(f"cannot write skills to {label}: it is not a directory")
+
+
+def _refuse_edited_skills(edited: list[str]) -> None:
+    if edited:
+        raise ConfigError(f"refused to overwrite edited skill file(s): {', '.join(edited)} "
+                          "- pass --overwrite-skills to replace them")
+
+
+def _write_skills_batch(target: Path, target_label: str, to_write: list[tuple[Path, bytes]],
+                        record_path: Path, updated: dict, root: Path) -> None:
+    import json
+
+    _skill_io(target_label, lambda: target.mkdir(parents=True, exist_ok=True))
+    _skill_io(target_label, lambda: _probe_writable_dir(target))
+    for dest, data in to_write:
+        _skill_io(target_label, lambda d=dest: d.parent.mkdir(parents=True, exist_ok=True))
+        _skill_io(target_label, lambda d=dest, b=data: d.write_bytes(b))
+    payload = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    _skill_io(target_label, lambda: record_path.write_bytes(payload))
+    for dest, _ in to_write:
+        print(f"wrote {_display_skill_path(root, dest)}")
+    if not to_write:
+        print("skills: nothing to do")
+
+
+def _install_skills(root: Path, raw_dir: str, overwrite: bool) -> int:
+    """Install the packaged skills under `raw_dir` (default `.agents/skills`),
+    recording each file's sha256 and refusing user edits unless `overwrite`."""
+    packaged = _packaged_skills()
+    target = _skills_target(root, raw_dir)
+    target_label = _display_skill_path(root, target)
+    _check_skills_target(target, target_label)
+    record_path = target / _SKILLS_RECORD
+    record = _read_skills_record(record_path, _display_skill_path(root, record_path))
+    to_write, edited, updated = _plan_skills(packaged, target, record, overwrite, root)
+    _refuse_edited_skills(edited)
+    if not to_write and updated == record:
+        print("skills: nothing to do")
+        return 0
+    _write_skills_batch(target, target_label, to_write, record_path, updated, root)
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     """Every read comes first, so a file init cannot read stops it before it
     writes anything. Then `.gitignore` and `.gitattributes`, then crapkit.toml."""
@@ -794,6 +960,10 @@ def cmd_init(args: argparse.Namespace) -> int:
                             sniff_scopes, starter_toml)
 
     root = _init_root(args.repo)  # init writes where the user stands; it adopts nothing
+    if args.skills is not None:
+        return _install_skills(root, args.skills, overwrite=args.overwrite_skills)
+    if args.overwrite_skills:
+        raise ConfigError("--overwrite-skills requires --skills")
     toml_path = root / "crapkit.toml"
     if toml_path.is_file():
         return _finish_init(root)

@@ -310,18 +310,22 @@ Every other agent takes the MCP server from its own config file, and
 | Harness | What it gets |
 |---|---|
 | Claude Code | the plugin: three skills, the MCP server, the advisory hook |
-| Codex | the plugin: three skills and the MCP server |
-| Continue | `crapkit mcp` from [its config](harnesses.md#continue), and the skills when you copy them into `.continue/skills`, `.claude/skills` or `~/.continue/skills` |
-| Zed | `crapkit mcp` from [its config](harnesses.md#zed), and the skills when you copy them into `~/.agents/skills` |
-| Cursor, GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([Cursor](harnesses.md#cursor), [GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools |
+| Codex | the plugin: three skills and the MCP server, or `crapkit init --skills` into `.agents/skills` (or `crapkit init --skills "$CODEX_HOME/skills"`) |
+| Continue | `crapkit mcp` from [its config](harnesses.md#continue), and the skills with `crapkit init --skills .continue/skills` (or `.claude/skills` or `~/.continue/skills`) |
+| Zed | `crapkit mcp` from [its config](harnesses.md#zed), and the skills with `crapkit init --skills ~/.agents/skills` |
+| Cursor, GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([Cursor](harnesses.md#cursor), [GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools; `crapkit init --skills` installs the three skills into `.agents/skills` |
+| pi | `crapkit init --skills` installs the three skills into `.agents/skills` |
+| Gemini CLI | `crapkit mcp` from [its config](harnesses.md#gemini-cli), and the skills with `crapkit init --skills ~/.gemini/skills` |
 | every other MCP client | `crapkit mcp` as a stdio server, from [its section](harnesses.md): twelve read-side tools, no skills, no hook; calls can write caches and store metadata |
 | Aider | `crapkit rescore --gate` as its [lint command](harnesses.md#aider) |
 | an agent-evaluation harness | its private suite declared as a lane with `role = "held_out"` and run by name, `crapkit coverage --lane NAME --json`; the agent it scores never sees the lane or its runs ([Held-out lanes](lanes.md#held-out-lanes)) |
 | anything else | the pre-commit hook and CI, which are git and shell and need no harness at all |
 
-A runtime with a skills directory but no marketplace can copy `plugin/skills/*` into it and
-get the skills alone: `~/.claude/skills` for Claude Code, `$CODEX_HOME/skills`
-(`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for Gemini CLI. Each lists
+A runtime with a skills directory but no marketplace runs `crapkit init --skills` (into
+`.agents/skills` by default, or `crapkit init --skills DIR` to install `plugin/skills/*`
+into its directory) and gets the skills alone: `~/.claude/skills` for Claude Code,
+`$CODEX_HOME/skills` (`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for
+Gemini CLI. Each lists
 `crapkit-onboard` to the model with the other two, and its description keeps it to a repo
 with no `crapkit.toml`; in Gemini CLI, `gemini skills disable crapkit-onboard --scope user`
 takes it out once the repo is adopted. Each agent reads its own MCP key and fields, and one agent's block starts
