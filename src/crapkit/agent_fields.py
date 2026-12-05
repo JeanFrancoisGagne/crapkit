@@ -1233,7 +1233,7 @@ _DOCTOR = {
         "type": "array",
         "description": ("FAIL findings as sentences naming the fix, among them a vitest lane "
         "whose node_modules holds no coverage provider or no vitest, with the install line; "
-        "non-empty is exit 1 and the result carries isError true"),
+        "non-empty is exit 1 with status fail"),
         "items": {
             "type": "string"}},
     "warnings": {
@@ -2025,6 +2025,8 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
     SchemaChange("*", "status", "added on every JSON payload: ok, fail or error"),
     SchemaChange("*", "exit", "added on every JSON payload: process exit code"),
     SchemaChange(ERROR_OBJECT, "error.exit", "moved from inside error to top-level exit"),
+    SchemaChange("doctor --json", "problems",
+                 "non-empty FAIL findings stamp status fail at exit 1 and check_config answers isError false"),
 )
 
 

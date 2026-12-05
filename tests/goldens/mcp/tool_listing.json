@@ -2326,7 +2326,7 @@
   },
   {
     "name": "check_config",
-    "description": "Checks that crapkit.toml agrees with the repo and visible lanes can run: typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane missing its coverage provider. Run it first when any tool answers strangely or the ranking misses a file, and list_runs for run history. It needs no run, probes each runner once per lane directory and env, runs no lane, and any problem arrives with isError true. repo can be any directory under the checkout, and one with no crapkit.toml above it answers a pointer, never a parent's config.",
+    "description": "Checks that crapkit.toml agrees with the repo and visible lanes can run: typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane missing its coverage provider. Run it first when a tool answers strangely or misses a file, and list_runs for run history. It needs no run, probes each runner once per lane dir and env, and runs no lane. isError true means the check could not run; a FAIL finding answers isError false with status fail. repo can be any directory under the checkout; none above it answers a pointer.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -2365,7 +2365,7 @@
         },
         "problems": {
           "type": "array",
-          "description": "FAIL findings as sentences naming the fix, among them a vitest lane whose node_modules holds no coverage provider or no vitest, with the install line; non-empty is exit 1 and the result carries isError true",
+          "description": "FAIL findings as sentences naming the fix, among them a vitest lane whose node_modules holds no coverage provider or no vitest, with the install line; non-empty is exit 1 with status fail",
           "items": {
             "type": "string"
           }

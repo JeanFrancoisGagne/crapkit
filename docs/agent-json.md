@@ -22,7 +22,7 @@ the schema 2 outcome envelope at the top level: `schema` (currently `2`), `statu
 |---|---|
 | `ok` | The command answered and returned exit `0`. |
 | `fail` | The command answered with a nonzero verdict exit carrying its payload. |
-| `error` | The command raised a `CrapkitError`, or returned any other nonzero exit (such as a partial `coverage --json` summary at exit `5`, or `doctor --json` at exit `1`). |
+| `error` | The command raised a `CrapkitError`, or returned any other nonzero exit (such as a partial `coverage --json` summary at exit `5`). |
 
 Exit-to-status mapping by command:
 
@@ -32,7 +32,7 @@ Exit-to-status mapping by command:
 | `rescore --gate --json` | `0` | `3` (unreadable name), `6` | raised or any other nonzero exit |
 | `ratchet report --enforce --json` | `0` | `1` | raised or any other nonzero exit |
 | `coverage --json` | `0` | none | `5` (partial summary keeps its fields, or raised when every lane failed) or any other nonzero exit |
-| `doctor --json` | `0` | none | `1` (FAIL findings) or raised (e.g. `3` no config) |
+| `doctor --json` | `0` | `1` (FAIL findings) | raised (e.g. `3` no config) or any other nonzero exit |
 | every other `--json` command, `next-item`, `--version --json` | `0` | none | raised or any nonzero exit |
 
 | Change | Bumps `schema`? |
@@ -1770,8 +1770,7 @@ Under `--json`, a command that raises prints the schema 2 error envelope on stdo
 
 `error` appears only when the command raised. Read `status` (`"ok"`, `"fail"` or
 `"error"`), never the presence of `error`: a partial `coverage --json` summary at exit `5`
-or `doctor --json` at exit `1` carries its normal fields stamped `status: "error"` with no
-`error` object.
+carries its normal fields stamped `status: "error"` with no `error` object.
 
 | `exit` | `kind` | Raised when |
 |---|---|---|
@@ -1803,9 +1802,10 @@ names the first file and counts the rest; `unread_files` lists every one:
 {"error": {"kind": "config", "message": "src/caf\\xe9.py (and 1 more) is in scope 'src', but git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; a file a scope takes is refused, not left out, so no gate passes it unread: rename it (git mv) to a UTF-8 name", "unread_files": [{"dirty": false, "path": "src/caf\\xe9.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}, {"dirty": true, "path": "src/o\\x92brien.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}]}, "exit": 3, "schema": 2, "status": "error"}
 ```
 
-Verdict exits are not errors: `verify`'s 3 and 6 to 9 and `rescore --gate`'s 3 and 6
-print their own payloads stamped `status: "fail"` and `exit` set to the exit code. Without
-`--json`, stdout stays empty on an error.
+Verdict exits are not errors: `verify`'s 3 and 6 to 9, `rescore --gate`'s 3 and 6,
+`ratchet report --enforce`'s 1 and `doctor --json`'s 1 print their own payloads stamped
+`status: "fail"` and `exit` set to the exit code. Without `--json`, stdout stays empty on
+an error.
 
 To tell a failure from a verdict, hand the argv, stdout and exit code to
 `crapkit.payload.read_outcome` ([public API](public-api.md#crapkitpayloadread_outcome)),
@@ -1822,8 +1822,9 @@ table. The argv is the words after `crapkit`:
 | `runs list` | `run   1 @ 2ffd9efede7 ... inventory ...` | 0 | `kind="prose"`, `status=None`, `failed=False` |
 | `worklist` | empty, the refusal on stderr | 1 | `kind="nothing"`, `status=None`, `failed=True` |
 
-`doctor --json` with `problems` exits 1 with `kind="payload"`, `status="error"` and
-`failed=True`: a `FAIL` finding stays a failure, as the `check_config` tool reports it.
+`doctor --json` with `problems` exits 1 with `kind="payload"`, `status="fail"` and
+`failed=False`: a `FAIL` finding is a verdict, so `check_config` answers `isError: false`
+with the payload in `structuredContent`.
 
 Text copied out of git's history is never an error. `explain --history --json` and the
 `get_function_history` tool list each commit that touched the function as `commits[]`,
@@ -2218,10 +2219,11 @@ can serve several checkouts.
 
 Results arrive as MCP text content, and every tool's text is the payload of the CLI's
 `--json` form: parse it, or read `structuredContent`, which carries the same object parsed
-whenever the call exited 0 and the client negotiated `2025-06-18`, the revision that defines
-the field. A client on `2024-11-05` or `2025-03-26` gets the text alone, and `tools/list`
-lists no `outputSchema` to it: a client that holds a result to a listed schema, such as one
-on the TypeScript SDK 1.12, would find no `structuredContent` to check.
+whenever the CLI printed a JSON object (error envelopes included) and the client negotiated
+`2025-06-18`, the revision that defines the field. A client on `2024-11-05` or `2025-03-26`
+gets the text alone, and `tools/list` lists no `outputSchema` to it: a client that holds a
+result to a listed schema, such as one on the TypeScript SDK 1.12, would find no
+`structuredContent` to check.
 
 One answer is 7,500 characters or shorter, counted as the text takes them inside a client's
 JSON of the result. Cline keeps 8,000 characters of that JSON and cuts the middle out, and a
@@ -2241,27 +2243,29 @@ that prints the whole answer:
 ```
 
 A field shorter than 500 characters, such as a path or a commit, is never cut. A failing
-`check_config`'s report is cut the same way and stays a tool error with no
-`structuredContent`.
-`isError` is true whenever the underlying CLI call exited
-non-zero, and then the text is what the CLI printed: for `doctor` that is still the JSON
-report (it exits 1 on any FAIL, so a failing `doctor` answers JSON text with `isError: true`
-and no `structuredContent`); for the other `--json` tools it is the [error object](#errors)
-the CLI prints, `{"error": {"kind", "message"}, "exit": N, "schema": 2, "status": "error"}`, whose `message` is
-the stderr line; `get_next_item`, which has no `--json` flag, answers the stderr line itself.
-`check_gate` is the one exception to the exit rule: its exit 6 is the verdict, so a breach answers
-`isError: false` with `structuredContent` attached and `gate.ok` false, while exits 3, 4 and 5
-(and 1, no scored run yet) stay tool errors. The one exit 3 it answers as a verdict is the
-refusal of a file a scope takes whose name is not UTF-8: the CLI's error object lists it in
-`unread_files`, and `check_gate` returns `gate.ok` false with that list. The server reaches
-that verdict itself and never puts the name on the CLI's command line, where Windows would
-hand the CLI U+FFFD in place of each byte that is not UTF-8. `get_function_brief` and
-`get_function_history` answer such a `path` the same way the CLI's `brief` and `explain`
-do, with the exit-3 error object and its `unread_files` (`isError: true`), which the server
-also builds without starting the CLI. `isError` is also
-true in the cases where no CLI call runs at all: the missing-config result above, an
-unknown tool name, and an argument the tool's own table refuses. A 0.5.x tool name is
-unknown too, and its answer names the tool 0.6.0 renamed it to:
+`check_config` report is cut the same way and keeps `structuredContent` attached.
+
+All 12 tools follow one `isError` rule: `isError` is true only when `status` is `"error"`
+or when the command printed no JSON, and every JSON object a CLI tool prints (payloads,
+verdicts and error envelopes alike) rides in `structuredContent` alongside the text.
+Verdict exits answer `isError: false` with `status: "fail"` and `structuredContent`
+attached: `check_config` on a `doctor` FAIL finding (exit 1, findings in `problems`), and
+`check_gate` on a breach (exit 6, `gate.ok` false) or a scope-taken file whose name is not
+UTF-8 (exit 3, listed in `gate.unread_files`). When a `--json` tool cannot answer (a config
+that does not parse at exit 3, an unscored store or missing function at exit 1, git or tool
+failure at exit 4 or 5), it sets `isError: true` and puts the [error object](#errors),
+`{"error": {"kind", "message"}, "exit": N, "schema": 2, "status": "error"}`, in both the
+text and `structuredContent`. `get_next_item`, which has no `--json` flag, answers a
+refusal with `isError: true`, the stderr line as text and no `structuredContent`. The
+server reaches `check_gate`'s non-UTF-8 verdict itself and never puts the name on the CLI's
+command line, where Windows would hand the CLI U+FFFD in place of each byte that is not
+UTF-8. `get_function_brief` and `get_function_history` answer such a `path` the same way
+the CLI's `brief` and `explain` do, with the exit-3 error object and its `unread_files`
+(`isError: true` with `structuredContent`), which the server also builds without starting
+the CLI. `isError` is also true, with text only and no `structuredContent`, in the cases
+where no CLI call runs at all: the missing-config result above, an unknown tool name, and
+an argument the tool's own table refuses. A 0.5.x tool name is unknown too, and its answer
+names the tool 0.6.0 renamed it to:
 `unknown tool 'worklist': renamed list_worklist in 0.6.0, with the same arguments and
 result; call list_worklist`. The last case is an upgrade under a running server. Each
 call first reads the version in the package directory the server was imported from, and

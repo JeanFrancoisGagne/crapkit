@@ -464,8 +464,9 @@ def test_mcp_answers_the_stop_as_a_tool_error_of_kind_internal(repo: Path, tmp_p
                      env_extra={"PYTHONPATH": path, "CRAPKIT_OVERRIDE_REASON": None})
     replies = {m["id"]: m["result"] for m in map(json.loads, served.stdout.strip().splitlines())}
     trend = replies[2]
-    assert trend["isError"] is True and "structuredContent" not in trend, trend
+    assert trend["isError"] is True, trend
     doc = json.loads(trend["content"][0]["text"])
+    assert trend["structuredContent"] == doc
     error = doc["error"]
     assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (2, "error", 5, "internal"), doc
     assert "exit" not in error

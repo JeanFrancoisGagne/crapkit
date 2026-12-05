@@ -22,6 +22,7 @@ from cli_inproc_repo import repo, template_repo  # noqa: F401
 from crapkit import mcp_server
 from crapkit.mcp_server import TOOLS, build_argv, serve, tool_listing
 from hang_guard import HANG_SECONDS
+from name_bytes import NOT_UTF8_NAMES
 from path_spellings import msys
 
 
@@ -426,7 +427,10 @@ def test_every_other_refusal_stays_a_tool_error(monkeypatch, tmp_path, tool, arg
     call = replies[1]["result"]
     assert call["isError"] is True, call
     assert call["content"][0]["text"] == stdout
-    assert "structuredContent" not in call
+    if stdout.startswith("{"):
+        assert call["structuredContent"] == json.loads(stdout)
+    else:
+        assert "structuredContent" not in call
 
 
 def test_exit_six_is_a_verdict_only_for_the_gate_tool(monkeypatch, tmp_path):
@@ -690,10 +694,9 @@ def test_a_repo_in_a_git_bash_or_wsl_spelling_serves_the_checkout_it_names(monke
 # --- check_config answers the vitest provider FAIL as it answers any FAIL ------------
 #
 # Through `_call_tool` with the CLI run in this process, the way `_run_cli`
-# reads a spawned one: stdout, then `read_outcome`, then `_answer`. Until
-# schema-2-07 a doctor FAIL answers isError true with no structuredContent, the
-# line in the text payload's `problems`; schema-2-07 flips
-# test_check_config_answers_the_provider_fail with its own rows.
+# reads a spawned one: stdout, then `read_outcome`, then `_answer`. A doctor
+# FAIL stamps status fail at exit 1 and answers isError false with
+# structuredContent, so an agent reads `problems` as data.
 
 def _in_process_cli(tool, arguments, repo):
     import contextlib
@@ -751,9 +754,10 @@ def _problems(result: dict) -> list[str]:
 def test_check_config_answers_the_provider_fail(repo, probes_answer_offline):
     result = _check_config(_vitest_without_provider(repo))
 
-    assert result["isError"] is True, result
-    assert "structuredContent" not in result
-    assert [line for line in _problems(result)
+    assert result["isError"] is False, result
+    assert result["structuredContent"]["status"] == "fail"
+    assert result["structuredContent"]["exit"] == 1
+    assert [line for line in result["structuredContent"]["problems"]
             if line.startswith("lane 'unit' runs vitest 5.0.1 and no coverage provider is installed")]
 
 
@@ -765,5 +769,69 @@ def test_the_provider_fail_and_the_pytest_cov_fail_get_the_same_answer(repo, tem
     provider, plugin = _check_config(_vitest_without_provider(repo)), _check_config(pytest_repo)
 
     assert [line for line in _problems(plugin) if "cannot import pytest_cov" in line], _problems(plugin)
-    assert (provider["isError"], provider.get("structuredContent")) == \
-        (plugin["isError"], plugin.get("structuredContent"))
+    assert (provider["isError"], provider["structuredContent"]["status"],
+            provider["structuredContent"]["exit"]) == (
+        plugin["isError"], plugin["structuredContent"]["status"],
+        plugin["structuredContent"]["exit"]) == (False, "fail", 1)
+
+
+def _no_spawn(monkeypatch):
+    """Fail if the server spawns the CLI instead of answering in process."""
+    def _boom(*_a, **_k):
+        raise AssertionError("the CLI was spawned for a non-UTF-8 path")
+    monkeypatch.setattr(mcp_server, "run_owned", _boom)
+
+
+_MINIMAL_TOML = (
+    '[crapkit]\ntarget = 6\n\n'
+    '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n\n'
+    '[[lane]]\nname = "unit"\ncommand = "python -c pass"\n'
+    'artifact = "coverage/unit.xml"\nparser = "cobertura"\nscopes = ["src"]\n'
+)
+
+
+def _unreadable_repo(tmp_path: Path, toml: str = _MINIMAL_TOML) -> Path:
+    (tmp_path / "crapkit.toml").write_text(toml, encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "caf\udce9.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    return tmp_path
+
+
+@NOT_UTF8_NAMES
+@pytest.mark.parametrize("tool_name", ["get_function_brief", "get_function_history"])
+def test_unread_name_answer_attaches_structured_error_envelope(monkeypatch, tmp_path, tool_name):
+    """Non-UTF-8 paths refused in process carry the schema 2 error envelope in structuredContent."""
+    _no_spawn(monkeypatch)
+    root = _unreadable_repo(tmp_path)
+
+    result = mcp_server._call_tool(root, tool_name, {"path": "src/caf\udce9.py", "name": "f"})
+
+    envelope = json.loads(result["content"][0]["text"])
+    assert result["isError"] is True, result
+    assert result["structuredContent"] == envelope
+    assert (envelope["schema"], envelope["status"], envelope["exit"]) == (2, "error", 3)
+    assert envelope["error"]["kind"] == "config"
+    assert "src/caf\\xe9.py" in envelope["error"]["message"]
+    assert envelope["error"]["unread_files"][0]["path"] == "src/caf\\xe9.py"
+
+
+@NOT_UTF8_NAMES
+@pytest.mark.parametrize("toml, expected_exit, expected_kind", [
+    ("[crapkit\n", 3, "config"),
+    (_MINIMAL_TOML, 1, "state"),
+], ids=["unparseable-config", "no-scored-run"])
+def test_unread_name_gate_crapkit_error_attaches_structured_error_envelope(
+        monkeypatch, tmp_path, toml, expected_exit, expected_kind):
+    """check_gate on a non-UTF-8 path returns the schema 2 error envelope in structuredContent
+    when loading config or the baseline store raises CrapkitError in process."""
+    _no_spawn(monkeypatch)
+    root = _unreadable_repo(tmp_path, toml=toml)
+
+    result = mcp_server._call_tool(root, "check_gate", {"path": "src/caf\udce9.py"})
+
+    envelope = json.loads(result["content"][0]["text"])
+    assert result["isError"] is True, result
+    assert result["structuredContent"] == envelope
+    assert (envelope["schema"], envelope["status"], envelope["exit"]) == (2, "error", expected_exit)
+    assert envelope["error"]["kind"] == expected_kind
+    assert isinstance(envelope["error"]["message"], str) and envelope["error"]["message"]

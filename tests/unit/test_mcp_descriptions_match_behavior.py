@@ -90,10 +90,14 @@ def _git_commands(monkeypatch, tmp_path: Path, run) -> list[str]:
 # --- get_function_brief: a miss --------------------------------------------------
 
 def test_a_brief_miss_is_the_tool_error_the_description_names(scored, exits):
+    import json
+
     reply = _call(scored, "get_function_brief", path="src/app.ts", name="nope")
 
-    assert reply["isError"] is True and "structuredContent" not in reply, reply
+    assert reply["isError"] is True, reply
     text = reply["content"][0]["text"]
+    assert reply["structuredContent"] == json.loads(text)
+    assert reply["structuredContent"]["error"]["kind"] == "state"
     assert '"exit": 1' in text and "it holds: dispatch, plain" in text, text
     description = _tool("get_function_brief")["description"]
     assert "instead of erroring" not in description
