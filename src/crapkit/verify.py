@@ -28,7 +28,7 @@ from .merge import UNREAD_ADVICE
 from .ratchet import RatchetEntry
 from .repopath import file_separators
 from .repotext import lenient, repo_bytes_text
-from .score import CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_tsv, scored_tsv_lines
+from .score import CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_export, scored_tsv_lines
 
 
 def diff_uncovered(changed_ranges: dict, missing: dict,
@@ -72,6 +72,9 @@ class PortableBaseline(NamedTuple):
     # Each lane's test results, as the run recorded them; {} for a file written
     # before the stamp carried them, which forgives no failure.
     lanes: dict = {}
+    # Named extension columns (`namespace.name`) keyed by each row's keys.lookup;
+    # {} when the file carries no extension columns.
+    fields: dict = {}
 
 
 # JSON punctuation stays readable on the stamp line; a space, `=`, `%` or any
@@ -119,9 +122,11 @@ def parse_baseline_tsv(text: str) -> PortableBaseline:
     fields = _stamp_fields(stamp)
     if "commit" not in fields or "run_kind" not in fields:
         raise ValueError(
-            f"a baseline file starts with `# commit=<sha> run_kind=<kind>`, got {stamp!r}")
-    return PortableBaseline(fields["commit"], fields["run_kind"], parse_scored_tsv(body),
-                            _results_of(fields))
+            f"line 1, column 1: a baseline file starts with `# commit=<sha> run_kind=<kind>`, "
+            f"got {stamp!r}; re-emit it with `crapkit verify --emit-baseline`")
+    export = parse_scored_export(body, first_line=2)
+    return PortableBaseline(fields["commit"], fields["run_kind"], export.rows,
+                            _results_of(fields), export.fields)
 
 
 class GateViolation(NamedTuple):

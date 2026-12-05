@@ -37,6 +37,46 @@ of space-separated `key=value` fields. A reader older than the `results` field r
 `commit` and `run_kind` and ignores the rest; `--baseline-tsv` reads a file without it as a
 baseline that recorded no test results, and says so.
 
+## Scored export shapes
+
+`verify --baseline-tsv`, `score.parse_scored_export`, `score.parse_scored_tsv` and
+`verify.parse_baseline_tsv` accept these scored-export shapes:
+
+- **16 columns** (`scope` through `cognitive`), with or without the header.
+  Each row reads with `occurrence` `0`, `cov_reason` `None` and `cov_floor` `None`.
+- **17 columns** (`scope` through `occurrence`), with or without the header.
+  Each row reads with `cov_reason` `None` (not recorded, never a default) and `cov_floor` `None`.
+- **18 columns** (`scope` through `occurrence`, then `criterion`), with or without the header.
+  `criterion` is `branch`, `statement`, `invoked`, or empty for not recorded; a row's
+  `cov_reason` reads as that criterion or `None`, and its `cov_floor` as `None`.
+- **18 columns plus named extension columns**, after a header only. Each tail column after
+  `criterion` is named `namespace.name`: two words joined by one dot, each starting with a
+  lowercase ASCII letter and holding only lowercase ASCII letters, digits and underscores
+  (`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*`). The `crapkit` namespace is reserved and every tail
+  name in a file is unique.
+- **`@crapkit-record-v1` encoded rows** of 16, 17, 18, or 18-plus-tail fields.
+
+`score.parse_scored_export(text)` returns `ScoredExport(rows, fields)`, where `fields` maps
+each row's `keys.lookup(row)` to a `{name: value}` dict of its extension columns (or `{}` when
+the file has none). `score.parse_scored_tsv(text)` returns `rows` only, and
+`verify.parse_baseline_tsv(text)` returns `PortableBaseline(..., fields=...)`.
+
+`verify --baseline-tsv FILE` refuses a malformed file with exit 3 and no traceback, naming the
+file, line, column, what it found and the fix:
+
+- a missing or malformed `# commit=<sha> run_kind=<kind>` stamp line on line 1;
+- a header whose 17th column is not `occurrence` or whose 18th column is not `criterion`;
+- a header and a data row whose column counts disagree;
+- a `criterion` value other than `branch`, `statement`, `invoked` or empty;
+- an extension column name that is not two lowercase ASCII words joined by one dot, each
+  starting with a letter;
+- an extension column in the reserved `crapkit` namespace;
+- a duplicate extension column name;
+- extension columns (more than 18 fields) on a file with no header, or a headerless row with
+  fewer than 16 fields;
+- a non-numeric value in a numeric column, a negative `occurrence`, or an unknown or malformed
+  `@crapkit-record-*` row.
+
 ## Reading exports in another tool
 
 Split the file at LF, remove one trailing CR from each physical row, and recognize

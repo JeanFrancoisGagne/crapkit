@@ -16,12 +16,13 @@ from array import array
 from collections.abc import Iterable, Iterator, Mapping
 import heapq
 import math
+import re
 import sys
 from typing import NamedTuple
 
 from .covstream import REGENERATE
 from .errors import ToolError
-from .keys import FLAGS, require_unambiguous
+from .keys import FLAGS, lookup, require_unambiguous
 from .records import decode_record, encode_record, record_lines
 from .snapshot import InventoryRow
 
@@ -315,8 +316,16 @@ _FIELD_TYPES = (str, str, str, int, int, int, int, int, int, int, int,
 # (snapshot.INVENTORY_COLUMNS), and brief's `scored` object publishes the same
 # seventeen.
 SCORED_COLUMNS = ScoredRow._fields[:ScoredRow._fields.index("inline_body")]
+_BASE_COLUMNS = (*SCORED_COLUMNS, "criterion")
 _SCORED_HEADER = "\t".join(SCORED_COLUMNS)
-_SCORED_HEADERS = {"\t".join(SCORED_COLUMNS[:-1]): 16, _SCORED_HEADER: 17}
+_TAIL_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
+_VALID_CRITERIA = frozenset(("", *CRITERIA))
+
+
+class ScoredExport(NamedTuple):
+    """Rows from a scored export plus any named extension columns by row lookup key."""
+    rows: list[ScoredRow]
+    fields: dict[tuple[str, str, int, int], dict[str, str]]
 
 
 def scored_tsv_lines(rows: list[ScoredRow]) -> Iterator[str]:
@@ -332,34 +341,149 @@ def parse_scored_row(line: str) -> ScoredRow:
     """One exported line back to a row. str() of every field round-trips through
     its own constructor, floats included, so the re-emitted bytes are identical."""
     parts = decode_record(line)
-    return _scored_parts(parts)
-
-
-def _scored_parts(parts: list[str]) -> ScoredRow:
-    if len(parts) not in (16, 17):
+    # Direct single-row API keeps its 0.8.x refusal strings (test_score_join_edges.py).
+    if len(parts) not in (16, 17, 18):
         raise ValueError(f"scored row has {len(parts)} fields, expected 16 or 17: {parts!r}")
-    row = ScoredRow(*[cast(part) for cast, part in zip(_FIELD_TYPES, parts)])
+    row = _scored_parts(parts, 1)
     if row.occurrence < 0:
         raise ValueError("scored occurrence must be nonnegative")
     return row
 
 
+def _validate_tail(name: str, line_no: int, col: int, seen: set[str]) -> None:
+    if not _TAIL_NAME.fullmatch(name):
+        raise ValueError(
+            f"line {line_no}, column {col}: invalid extension column {name!r}; "
+            "use namespace.name with lowercase ASCII letters, digits and underscores, "
+            "each part starting with a letter")
+    if name.partition(".")[0] == "crapkit":
+        raise ValueError(
+            f"line {line_no}, column {col}: extension column {name!r} uses the reserved "
+            "'crapkit' namespace; rename it under your own namespace")
+    if name in seen:
+        raise ValueError(
+            f"line {line_no}, column {col}: duplicate extension column {name!r}; "
+            "remove or rename the duplicate column")
+    seen.add(name)
+
+
+def _check_header_column(cols: list[str], index: int, line_no: int) -> None:
+    if len(cols) > index and cols[index] != _BASE_COLUMNS[index]:
+        expected = _BASE_COLUMNS[index]
+        raise ValueError(
+            f"line {line_no}, column {index + 1}: unexpected header {cols[index]!r}, "
+            f"expected {expected!r}; re-emit the export with {expected!r} in column {index + 1}")
+
+
+def _parse_scored_header(line: str, line_no: int) -> tuple[int, tuple[str, ...]] | None:
+    """Parse a scored-export header into (column count, tail names), or None for a data row."""
+    cols = line.split("\t")
+    if tuple(cols[:16]) != _BASE_COLUMNS[:16]:
+        return None
+    _check_header_column(cols, 16, line_no)
+    _check_header_column(cols, 17, line_no)
+    seen: set[str] = set()
+    for col, name in enumerate(cols[18:], start=19):
+        _validate_tail(name, line_no, col, seen)
+    return len(cols), tuple(cols[18:])
+
+
+def _decode_scored_line(line: str, line_no: int) -> list[str]:
+    try:
+        return decode_record(line)
+    except ValueError as exc:
+        raise ValueError(
+            f"line {line_no}, column 1: {exc}; "
+            "re-emit the row as tab-separated fields or @crapkit-record-v1 JSON") from exc
+
+
+def _check_row_width(parts: list[str], expected: int | None, line_no: int) -> None:
+    got = len(parts)
+    if expected is not None:
+        if got != expected:
+            col = min(got, expected) + 1
+            raise ValueError(
+                f"line {line_no}, column {col}: scored row has {got} fields, header has {expected}; "
+                f"re-emit the file or match the header's {expected} columns")
+        return
+    if got > 18:
+        raise ValueError(
+            f"line {line_no}, column 19: scored row has {got} fields with no header; "
+            "add the 18-column header with namespace.name tail columns or drop columns after column 18")
+    if got < 16:
+        raise ValueError(
+            f"line {line_no}, column {got + 1}: scored row has {got} fields, expected 16, 17, or 18; "
+            "re-emit the file with all base columns")
+
+
+def _cast_field(cast, part: str, index: int, line_no: int):
+    try:
+        return cast(part)
+    except ValueError as exc:
+        name = _BASE_COLUMNS[index]
+        raise ValueError(
+            f"line {line_no}, column {index + 1} ({name}): invalid {cast.__name__} {part!r}; "
+            "re-emit the file or fix the value") from exc
+
+
+def _parse_criterion(raw: str, line_no: int) -> str | None:
+    if raw not in _VALID_CRITERIA:
+        raise ValueError(
+            f"line {line_no}, column 18 (criterion): invalid criterion {raw!r}; "
+            "use branch, statement, invoked, or empty")
+    return raw or None
+
+
+def _scored_parts(parts: list[str], line_no: int) -> ScoredRow:
+    values = [_cast_field(cast, part, idx, line_no)
+              for idx, (cast, part) in enumerate(zip(_FIELD_TYPES, parts))]
+    if len(parts) >= 18:
+        return ScoredRow(*values, cov_reason=_parse_criterion(parts[17], line_no), cov_floor=None)
+    return ScoredRow(*values)
+
+
+def _scored_line(line: str, line_no: int, expected: int | None) -> tuple[ScoredRow, list[str]]:
+    parts = _decode_scored_line(line, line_no)
+    _check_row_width(parts, expected, line_no)
+    row = _scored_parts(parts, line_no)
+    if row.occurrence < 0:
+        raise ValueError(
+            f"line {line_no}, column 17 (occurrence): negative occurrence {row.occurrence}; "
+            "use 0 or a positive occurrence")
+    return row, parts[18:]
+
+
+def _numbered_lines(text: str, first_line: int) -> list[tuple[int, str]]:
+    return [(no, line) for no, line in enumerate(record_lines(text), start=first_line)
+            if line.strip()]
+
+
+def _read_scored_body(numbered: list[tuple[int, str]], expected: int | None,
+                      tails: tuple[str, ...]) -> ScoredExport:
+    rows: list[ScoredRow] = []
+    fields: dict[tuple[str, str, int, int], dict[str, str]] = {}
+    for line_no, line in numbered:
+        row, tail_values = _scored_line(line, line_no, expected)
+        rows.append(row)
+        if tails:
+            fields[lookup(row)] = dict(zip(tails, tail_values))
+    return ScoredExport(rows, fields)
+
+
+def parse_scored_export(text: str, *, first_line: int = 1) -> ScoredExport:
+    """Read a scored export (16, 17 or 18 base columns, plus optional header-named
+    `namespace.name` extension columns) into rows and per-row extension fields."""
+    numbered = _numbered_lines(text, first_line)
+    if not numbered:
+        return ScoredExport([], {})
+    header = _parse_scored_header(numbered[0][1], numbered[0][0])
+    if header is None:
+        return _read_scored_body(numbered, None, ())
+    return _read_scored_body(numbered[1:], *header)
+
+
 def parse_scored_tsv(text: str) -> list[ScoredRow]:
-    lines = [line for line in record_lines(text) if line.strip()]
-    if not lines:
-        return []
-    count = _SCORED_HEADERS.get(lines[0])
-    if count is not None:
-        lines = lines[1:]
-    return [_scored_line(line, count) for line in lines]
-
-
-def _scored_line(line: str, count: int | None) -> ScoredRow:
-    parts = decode_record(line)
-    fields = len(parts)
-    if count is not None and fields != count:
-        raise ValueError(f"scored row has {fields} fields, expected {count}")
-    return _scored_parts(parts)
+    return parse_scored_export(text).rows
 
 
 def _overlap(a_start: int, a_end: int, b_start: int, b_end: int) -> int:

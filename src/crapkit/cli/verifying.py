@@ -225,7 +225,7 @@ def _tsv_baseline(root: Path, rel: str) -> dict:
     except (ValueError, UnicodeError) as exc:
         raise ConfigError(f"unreadable baseline file {rel}: {exc}") from exc
     return {"id": None, "commit": parsed.commit, "kind": parsed.kind,
-            "lanes": parsed.lanes, "rows": parsed.rows, "file": rel}
+            "lanes": parsed.lanes, "rows": parsed.rows, "fields": parsed.fields, "file": rel}
 
 
 def _pick_baseline(root: Path, store: SnapshotStore, args, basis: str | None, git) -> dict:
