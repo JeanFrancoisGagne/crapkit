@@ -154,7 +154,7 @@ def test_the_skipped_step_transcript_is_what_verify_prints_over_an_uncommitted_e
                              long_name="demote ( letter , row Row )", remedy="add-tests", dirty=True,
                              mark_ambiguity=None)
 
-    assert f"vs baseline {run_1} (6 changed files)" in block
+    assert f"vs baseline {run_1} (7 changed files)" in block
     assert _shared._gate_line(demote) in block.splitlines()
     assert "  findings: 0 committed / 3 dirty (uncommitted edits and untracked files)" in block.splitlines()
 
