@@ -20,7 +20,7 @@ import sys
 import pytest
 from cli_inproc_repo import commit_all, repo, seed_artifacts, template_repo  # noqa: F401
 
-from crapkit.analyze import ANALYSIS_VERSION
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.cli import main
 from crapkit.cli.ratchet_cmds import cmd_ratchet
 from crapkit.errors import ConfigError
@@ -34,6 +34,7 @@ OLD = "crapkit-analysis=11 lizard=1.24.0"
 NEW = "crapkit-analysis=12 lizard=1.24.0"
 RUNNING = "crapkit-analysis=13 lizard=1.24.0"
 MARKS = "crapkit-ratchet.tsv"
+TYPESCRIPT = ANALYSIS_VERSIONS["typescript"]
 
 
 def _refusal(recorded: str, running: str) -> str:
@@ -112,7 +113,7 @@ def test_verify_over_newer_marks_refuses_before_the_lanes_and_leaves_them_alone(
     assert code == 3, err
     assert (f"ratchet marks were recorded under [crapkit-stamp=2 lizard={lizard.version}] in {MARKS}, "
             "and the rules have moved since "
-            f"in 1 scope(s): src (typescript analysis {ANALYSIS_VERSION + 1} to {ANALYSIS_VERSION})") in err, err
+            f"in 1 scope(s): src (typescript analysis {TYPESCRIPT + 1} to {TYPESCRIPT})") in err, err
     assert "newer crapkit" in err and "ratchet seed" not in err, err
     assert (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8") == text
 

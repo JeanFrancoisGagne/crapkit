@@ -734,8 +734,9 @@ def test_scala_is_admitted_at_the_first_analysis_number_and_nothing_else_moves()
     assert LANGUAGE_EXTENSIONS["scala"] == (".scala",)
     assert "scala" in SUPPORTED_LANGUAGES
     assert analyze.ANALYSIS_VERSIONS["scala"] == analyze.FIRST_ANALYSIS_VERSION
-    assert {number for language, number in analyze.ANALYSIS_VERSIONS.items()
-            if language != "scala"} == {analyze.FIRST_ANALYSIS_VERSION}
+    assert all(number >= analyze.FIRST_ANALYSIS_VERSION
+               for language, number in analyze.ANALYSIS_VERSIONS.items()
+               if language != "scala")
 
 
 def test_a_scope_listing_scala_loads():

@@ -155,7 +155,7 @@ def test_marks_stamped_by_0_8_0_are_refused_until_one_reseed():
     marked = read_stamp(f"# crapkit-analysis=11 lizard={lizard.version}\n")
     refusal = stamp_conflict(marked, SRC, frozenset({"src"})).refusal("m.tsv")
 
-    assert ANALYSIS_VERSION == 13
+    assert ANALYSIS_VERSION > 11
     assert refusal is not None and "ratchet seed" in refusal, refusal
 
 
@@ -986,26 +986,30 @@ def test_two_single_number_stamps_compare_as_one_value():
 
 
 @pytest.mark.parametrize(("line", "refused", "newer"), [
-    ("crapkit-analysis=13 lizard={lizard}", False, False),
+    ("crapkit-analysis={same} lizard={lizard}", False, False),
     ("crapkit-analysis=11 lizard={lizard}", True, False),
-    ("crapkit-analysis=13 lizard=0.0.1", True, False),
-    ("crapkit-analysis=14 lizard={lizard}", True, True),
+    ("crapkit-analysis={same} lizard=0.0.1", True, False),
+    ("crapkit-analysis={newer} lizard={lizard}", True, True),
 ], ids=["same", "older-analysis", "other-lizard", "newer-analysis"])
 def test_a_single_number_file_with_no_mark_compares_as_one_value(line, refused, newer):
     """No mark places it in a scope, so its one number and lizard meet every
     running scope's, and the seed it names is the plain one. The coverage
-    mode it never recorded is no move."""
+    mode it never recorded is no move. The running scopes hold one language,
+    so one number can equal theirs."""
+    from crapkit.analyze import ANALYSIS_VERSIONS
     from crapkit.ratchet import as_one_value
 
-    recorded = read_stamp(f"# {line.format(lizard=SRC.lizard)}\n")
+    running_py = running([scope("src", "python")], [lane("py", "coveragepy", "src")])
+    number = ANALYSIS_VERSIONS["python"]
+    recorded = read_stamp(f"# {line.format(lizard=running_py.lizard, same=number, newer=number + 1)}\n")
 
-    conflict = as_one_value(recorded, SRC)
+    conflict = as_one_value(recorded, running_py)
 
     assert (conflict is not None, bool(conflict and conflict.newer)) == (refused, newer), conflict
     if refused:
         assert conflict.whole and conflict.refuses and "--scope" not in conflict.seeds()
-        assert f"but this run measures [crapkit-stamp=2 lizard={SRC.lizard}]" in conflict.refusal(MARKS)
-    assert as_one_value(MetricStamp.NONE, SRC) is None
+        assert f"but this run measures [crapkit-stamp=2 lizard={running_py.lizard}]" in conflict.refusal(MARKS)
+    assert as_one_value(MetricStamp.NONE, running_py) is None
 
 
 def test_a_per_scope_file_against_a_single_running_number_compares_as_one_value():

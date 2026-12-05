@@ -58,7 +58,7 @@ def test_ruby_enters_at_the_shared_first_number_and_moves_no_other():
               if language != "ruby"}
 
     assert analyze.ANALYSIS_VERSIONS["ruby"] == analyze.FIRST_ANALYSIS_VERSION
-    assert set(others.values()) == {analyze.FIRST_ANALYSIS_VERSION}
+    assert all(number >= analyze.FIRST_ANALYSIS_VERSION for number in others.values())
     assert analyze.analysis_version_of("app/models/User.RB") == (("ruby", 13),)
 
 

@@ -105,7 +105,10 @@ _POOL_THRESHOLD = 16
 # the whole rule and every marks file's one stamp, and its history follows.
 # Version 13, 0.8.1's one bump, carries N22's coveragepy reader change:
 # a coverage.py function region starts at the start_line the report writes.
-ANALYSIS_VERSION = 13  # 0.8.1's one bump from 11; 12 was an unreleased step. The
+# Version 14 raises python to 14: the Python reader ends an f-string where PEP 701
+# ends it, so a same-quote nested f-string no longer hides the defs after it.
+ANALYSIS_VERSION = 14
+# 13: 0.8.1's one bump from 11; 12 was an unreleased step. The
 #                       nesting column reads crapkit's cognitive pass in every
 #                       language, and that pass charges each language's own structures,
 #                       bodies with no braces included. The C family and Java read on
@@ -185,7 +188,7 @@ ANALYSIS_VERSIONS = {
     "typescript": 13,
     "tsx": 13,
     "javascript": 13,
-    "python": 13,
+    "python": 14,
     "swift": 13,
     "go": 13,
     "rust": 13,

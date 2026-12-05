@@ -73,7 +73,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
 | Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 9 | 34 | 38 |
-| Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
+| Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 1 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
 | Shell reader | `analysis_oracles` | `test_hand_probes.py::test_crapkit_matches_the_hand_value` | 2 | 0 | 1 |
@@ -724,7 +724,7 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 185 | 71 | 187 |
+| `analysis_oracles` | 185 | 71 | 188 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
@@ -734,7 +734,7 @@ what either side says fails, whichever side moved.
 | `suite_strength` | 0 | 12 | 11 |
 | `verdict_model` | 7 | 0 | 14 |
 
-<details><summary><code>analysis_oracles</code>: 443 rows</summary>
+<details><summary><code>analysis_oracles</code>: 444 rows</summary>
 
 | Row | Calculation | Construct | crapkit | Oracle | Oracle's value | Ruling | Support |
 |---|---|---|---|---|---|---|---|
@@ -1181,6 +1181,7 @@ what either side says fails, whichever side moved.
 | AO-SCALA-DO-WHILE-NEST | Nesting depth | an if in the body of a Scala 2 do-while loop (probe scala GapLayout-loopedIf) | 1 | hand: Sonar paper | 2 | definition | docs/configuration.md#per-language-gotchas |
 | AO-SCALA-BRACELESS-BODY | ccn_std, ccn_mod and gated ccn | a def whose body has no braces and starts on the line after its `=` (probe scala GapBracelessBody-bracelessBody) | 1 | hand: NIST SP 500-235 sec. 4.1 | 2 | definition | docs/configuration.md#per-language-gotchas |
 | AO-SCALA-BRACELESS-BODY-COG | Cognitive complexity | a def whose body has no braces and starts on the line after its `=` (probe scala GapBracelessBody-bracelessBody) | 0 | hand: Sonar paper | 1 | definition | docs/configuration.md#per-language-gotchas |
+| AO-PY-PEP701-SAME-QUOTE | Python reader: spans, names, inline_body, unread-def net | a same-quote nested f-string (PEP 701): lizard's string pattern ended the literal at its first inner quote, so the def that held it swallowed the defs after it (shape pep701_same_quote: quote, column, after_quote) | 3 | Python ast | 3 | fixed | https://peps.python.org/pep-0701/ |
 
 </details>
 

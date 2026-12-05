@@ -474,6 +474,19 @@ can be deleted while no crapkit command runs. The checkout's `.crapkit/measureme
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
+### Analysis version 14
+
+Since Python 3.12 a replacement field may hold a string in its f-string's own quote, as
+in `f'"{name.replace('"', '""')}"'`. 0.8.1 ended such a literal at its first inner quote
+and read the rest of the file as string text: the function that held the literal took in
+the lines after it, and each function in those lines had no row, no score and no gate.
+0.9.0 ends the literal where Python ends it, so a file that holds one lists every function
+it holds, each with its own lines and ccn. A file with no such literal reads as before.
+
+The change raises the Python analysis number and the analysis version to 14. Your first
+`crapkit verify` under 0.9.0 names each scope that reads Python as a scope whose rules
+moved. For each one, run `crapkit coverage`, then `crapkit ratchet seed --scope NAME`, and
+commit `crapkit-ratchet.tsv`. Scopes that read no Python keep their marks and stamps.
 <!-- /0.9.0:hash-cost -->
 
 ## 0.8.0 to 0.8.1, in order
@@ -1046,7 +1059,8 @@ some of its paths as the text typed. 0.8.1 reads each one the way git spells a p
 ([the rules](configuration.md#file-paths-and-root-discovery)). Three of those changes
 can move what an existing config scores. None of them moves the analysis version or
 asks for a re-seed of its own: the re-seed for [analysis version
-13](#analysis-version-13) is the one 0.8.1 asks for. Before upgrading, run
+13](#analysis-version-13) is the one 0.8.1 asks for, and [analysis version
+14](#analysis-version-14) the one 0.9.0 asks for in Python scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.
