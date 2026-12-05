@@ -20,6 +20,7 @@ from contextlib import redirect_stdout
 
 import pytest
 
+from crapkit.cli._shared import flush_json
 from crapkit.cli.scoring import _baseline_rows, _print_rescore_table, _rescore_json, _rescore_overlay
 from crapkit.config import Config, Scope
 from crapkit.score import ScoredRow
@@ -134,7 +135,11 @@ def test_the_overlay_takes_the_same_narrow_route(store: SnapshotStore):
 def rendered(overlay, as_json: bool) -> str:
     buf = io.StringIO()
     with redirect_stdout(buf):
-        _rescore_json(overlay, LATEST) if as_json else _print_rescore_table(overlay, LATEST)
+        if as_json:
+            _rescore_json(overlay, LATEST)
+            flush_json(0, False)
+        else:
+            _print_rescore_table(overlay, LATEST)
     return buf.getvalue()
 
 

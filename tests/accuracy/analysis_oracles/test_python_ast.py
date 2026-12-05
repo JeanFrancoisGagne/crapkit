@@ -228,7 +228,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Scala's case blocks and end markers in the modified and cognitive counts
 # (mission-2-11) added 49, and the sync met at 4,380. The Lua reader correction,
 # lizardlua (mission-2-16), added 4; landing into 090/integration met at 4,603.
-SRC_DEFS = 4603
+# The deferred JSON print (schema-2-04) added 2 on 090/schema-2, and the
+# landing into 090/integration met at 4,605.
+SRC_DEFS = 4605
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -19,8 +19,7 @@ from pathlib import Path
 import pytest
 
 from crapkit import gitio
-from crapkit.cli.parser import build_parser
-from crapkit.cli.verifying import cmd_verify
+from crapkit.cli import main
 
 from conftest import cli_runner
 
@@ -101,8 +100,9 @@ def base_repo(tmp_path: Path, lane_args: str = "") -> Path:
     return repo
 
 
-def verify_args(repo: Path, *extra: str):
-    return build_parser().parse_args(["verify", "--repo", str(repo), "--json", *extra])
+def verify(repo: Path, *extra: str) -> int:
+    """verify --json run in this process, so the fixtures below see its git calls."""
+    return main(["verify", "--repo", str(repo), "--json", *extra])
 
 
 @pytest.fixture()
@@ -122,7 +122,7 @@ def counted_status(monkeypatch) -> list:
 def test_one_git_status_serves_the_whole_verify(tmp_path, counted_status, capsys):
     repo = base_repo(tmp_path)
 
-    assert cmd_verify(verify_args(repo, "--reuse-artifacts")) == 0
+    assert verify(repo, "--reuse-artifacts") == 0
     capsys.readouterr()
 
     assert len(counted_status) == 1, "attribution and the lane runner share one answer"
@@ -166,7 +166,7 @@ def test_one_tracked_file_listing_serves_the_whole_verify(tmp_path, started_git,
     repo = mini_repo(tmp_path)
     started_git.clear()
 
-    assert cmd_verify(verify_args(repo)) == 0
+    assert verify(repo) == 0
     capsys.readouterr()
 
     listings = [argv for argv in started_git if argv[-2:] == ["ls-files", "-z"]]
@@ -178,7 +178,7 @@ def test_the_dirty_set_is_the_one_from_before_the_lanes_ran(tmp_path, capsys):
     write(repo / "src" / "debt.py", TANGLED)
     commit(repo, "committed debt")
 
-    assert cmd_verify(verify_args(repo)) == 6
+    assert verify(repo) == 6
     payload = json.loads(capsys.readouterr().out)
 
     assert [(v["path"], v["ccn"]) for v in payload["findings"]

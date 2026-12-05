@@ -11,10 +11,9 @@ either printed or handed to `_print_json`. Three things are pinned here:
   the lane artifacts, the ratchet file, crapkit.toml and the run table are each
   read once, and the per-function reads stay one query apiece.
 
-cmd_explain takes a namespace rather than running through the CLI, because the
-handler is the seam that decides what the flag does.
+Each case runs `cli.main`, which prints the JSON a command queued once the
+command has returned.
 """
-import argparse
 import itertools
 import json
 import subprocess
@@ -25,7 +24,6 @@ import pytest
 
 from crapkit import mcp_server
 from crapkit.cli import main, reports
-from crapkit.cli.reports import cmd_explain
 from crapkit.score import ScoredRow
 from crapkit.store import SnapshotStore
 
@@ -130,17 +128,16 @@ def _seed_commit(repo: Path) -> tuple[str, str]:
     return tuple(out.splitlines()[0].split())
 
 
-def _args(repo: Path, **flags) -> argparse.Namespace:
-    """explain's namespace. `--json` is not on the parser in this tree yet, so
-    the default lives here; cmd_explain must read it as argparse will supply it.
+def _argv(repo: Path, name: str = "guard", **flags: bool) -> list[str]:
+    """explain's argv, one `--FLAG` for each flag passed true.
 
     The default NAME is the fragment `guard`, not the name `guarded`. Both
     functions hold the fragment and neither is called it, which is what makes
     this a two-match command; `guarded` names one function outright and now
     resolves to it alone.
     """
-    fields = {"history": False, "tests": False, "json": False, "name": "guard", **flags}
-    return argparse.Namespace(repo=str(repo), path="pylib/mod.py", **fields)
+    return ["explain", "pylib/mod.py", name, "--repo", str(repo),
+            *(f"--{flag}" for flag, on in flags.items() if on)]
 
 
 @pytest.fixture()
@@ -149,7 +146,7 @@ def repo(tmp_path: Path) -> Path:
 
 
 def _explain(repo: Path, capsys, **flags) -> str:
-    assert cmd_explain(_args(repo, **flags)) == 0
+    assert main(_argv(repo, **flags)) == 0
     return capsys.readouterr().out
 
 

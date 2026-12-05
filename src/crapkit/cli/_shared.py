@@ -369,10 +369,30 @@ def _refuse_unwritable_outputs(root: Path, outputs: dict[str, str | None]) -> No
             _out_target(root, out, flag)
 
 
+# The one payload a command hands `cli.parser.main`, which prints it with
+# `flush_json` once the command's exit code is known and empties it on every
+# way out of main. One slot, because stdout holds one object.
+_queued: list[dict] = []
+
+
 def _print_json(payload: dict) -> None:
     """Every machine-readable payload leaves through here, so a wrapper can pin
-    the shape it parses and fail loudly when the shape moves."""
-    print(json.dumps({**payload, "schema": SCHEMA_VERSION}, sort_keys=True))
+    the shape it parses and fail loudly when the shape moves. It queues the
+    payload; main prints it after the command returns. A second payload in one
+    command is a bug, since stdout holds one object, so it raises naming both."""
+    if _queued:
+        raise RuntimeError(f"one command queued two JSON payloads, and stdout holds one: "
+                           f"{_queued[0]!r}, then {payload!r}")
+    _queued.append(dict(payload))
+
+
+def flush_json(exit_code: int, raised: bool) -> None:
+    """Print the queued object, called once by main when the command has ended:
+    the payload a command returned with, or the error object main queued in
+    its place when the command raised under --json. `exit_code` and `raised`
+    are that ending, handed to the one place that prints the object."""
+    if _queued:
+        print(json.dumps({**_queued.pop(), "schema": SCHEMA_VERSION}, sort_keys=True))
 
 
 def _analysis_tools():

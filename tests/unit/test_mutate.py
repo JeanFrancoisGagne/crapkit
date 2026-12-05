@@ -275,10 +275,12 @@ def test_json_counts_timeouts_and_no_verdicts_inside_killed(capsys, variation):
     `killed`, so killed + survived is still mutants."""
     import json
 
+    from crapkit.cli._shared import flush_json
     from crapkit.cli.analyses import _print_mutation
 
     letters, _, counts = _SUMMARIES[variation]
     _print_mutation(True, *_judged(letters), [])
+    flush_json(0, False)
 
     out = json.loads(capsys.readouterr().out)
     keys = ("mutants", "killed", "survived", "timed_out", "no_verdict")
