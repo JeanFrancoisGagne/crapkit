@@ -95,7 +95,7 @@ def test_value_changes_move_mark_age(make_repo):
 def test_moves_keep_every_age_and_repay_nothing(make_repo):
     """A re-key, a re-key with a tighten and a path move each read as the
     one mark they moved: its age counts from day 0, and no repayment counts.
-    0.8.1 read each as a repayment and a new mark, so dropped_total was 3."""
+    0.8.1 read each as a repayment and a new mark, so dropped_total was 3 (R196)."""
     built = make_repo(specs.BURN_MOVES)
 
     _, report = said(built.root)
