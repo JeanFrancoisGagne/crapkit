@@ -174,8 +174,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # unproved-key guard's Marks index (mission-4-03b repair) added 1, and
 # _rescore_marks (mission-4-03a repair) added 1. Excluding rising scopes
 # from seed's refused marks and kept-marks line (mission-4-07 repair:
-# _drop_rising_refused, _in_scopes) added 2.
-SRC_DEFS = 4249
+# _drop_rising_refused, _in_scopes) added 2. `_out_target` checking
+# non-directory ancestors, Windows folder writability, and read-only
+# targets (m1-readers-12 repair) added 4, and the sync met at 4,253.
+SRC_DEFS = 4253
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
