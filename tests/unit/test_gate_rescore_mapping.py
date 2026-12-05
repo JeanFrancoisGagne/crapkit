@@ -8,6 +8,8 @@ are built with gate-group-06's case builder (tests/unit/test_gate_cases.py).
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from test_gate_cases import NAME, PATH, changed, claimed, fn, judged, unread
@@ -19,7 +21,7 @@ from crapkit.cli.scoring import (GATE_VERDICT_EXITS, _gate_breaches, _gate_chang
 from crapkit.errors import UNREAD_NAME_REASON, UnreadableNameError
 from crapkit.keys import MarkIndex
 from crapkit.mcp_server import TOOLS, build_argv
-from crapkit.payload import read_outcome
+from crapkit.payload import read_outcome, stamp
 from crapkit.ratchet import RatchetEntry
 from crapkit.score import ScoredRow
 
@@ -141,21 +143,22 @@ def _check_gate() -> dict:
 
 
 def test_check_gate_answers_every_exit_rescore_gate_maps_a_finding_to():
-    """check_gate's verdict exits are the payload reader's row for its argv,
+    """check_gate's verdict exits are the payload stamper's row for its argv,
     which reads them from scoring.GATE_VERDICT_EXITS."""
     argv = build_argv(_check_gate(), {"path": PATH}, "R")
-    verdicts = [code for code in range(10) if not read_outcome(argv, '{"gate": {}}', code).failed]
+    verdicts = [code for code in range(10)
+                if not read_outcome(argv, json.dumps({"gate": {}, **stamp(argv, code, False)}), code).failed]
 
     assert GATE_VERDICT_EXITS == (3, 6)
     assert verdicts == [0, *GATE_VERDICT_EXITS]
 
 
 @pytest.mark.parametrize(("code", "stdout", "verdict"), [
-    (3, '{"gate": {"ok": false}}', True),
-    (6, '{"gate": {"ok": false}}', True),
-    (3, '{"error": {"exit": 3, "kind": "config"}}', False),
+    (3, '{"exit": 3, "gate": {"ok": false}, "schema": 2, "status": "fail"}', True),
+    (6, '{"exit": 6, "gate": {"ok": false}, "schema": 2, "status": "fail"}', True),
+    (3, '{"error": {"kind": "config", "message": "bad"}, "exit": 3, "schema": 2, "status": "error"}', False),
     (3, "", False),
-    (1, '{"gate": {"ok": false}}', False),
+    (1, '{"exit": 1, "gate": {"ok": false}, "schema": 2, "status": "error"}', False),
 ], ids=["3-gate-payload", "6-gate-payload", "3-error-object", "3-no-stdout", "1-not-declared"])
 def test_an_exit_check_gate_declares_is_a_verdict_only_with_its_payload(code, stdout, verdict):
     argv = build_argv(_check_gate(), {"path": PATH}, "R")
