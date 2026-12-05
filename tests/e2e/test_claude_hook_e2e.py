@@ -244,7 +244,8 @@ def probed(repo: Path, edited: str) -> None:
     tree holds `edited`."""
     init(repo)
     write(repo, "crapkit.toml", TOML + "coverage_optional = true\n")
-    write(repo, "crapkit-ratchet.tsv", "# crapkit-analysis=5 lizard=1.24.0\npath\tlong_name\tcrap\n"
+    write(repo, "crapkit-ratchet.tsv", "# crapkit-analysis=5 lizard=1.24.0\n# crapkit-keys=1\n"
+                                       "path\tlong_name\tcrap\n"
                                        "calc/grade.py\tclassify( a , b )\t7.0000\n")
     write(repo, "calc/grade.py", classify("a, b", 6))
     commit(repo)

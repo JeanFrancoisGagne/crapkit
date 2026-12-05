@@ -14,7 +14,9 @@ commits, the commit before them and the check that must catch it: a node id in
 the accuracy suite (a parametrized one, `test_x[case]`, names the bug's own
 case), or an API probe under retro/probes/. Its env cell, NAME=value words, sets
 the switches an older crapkit needs to read the check's files (SWITCHES: the
-languages it read, the root scope named by the tree's top-level entries).
+languages it read, the root scope named by the tree's top-level entries), and
+the encoding override its bug needs: every replay child drops the host's
+PYTHONUTF8 and PYTHONIOENCODING, so it runs in the machine's locale encoding.
 ledger.tsv records what the last replay saw.
 
 A replay adds a worktree at each commit, builds a venv there with uv (the
@@ -132,10 +134,15 @@ PYTHON_ENV = "CRAPKIT_ACCURACY_PYTHON"
 # tools/action/comment.py) reads them there, since a wheel install carries only src/.
 CHECKOUT_ENV = "CRAPKIT_ACCURACY_CHECKOUT"
 COLLECT_ALL_ENV = "CRAPKIT_ACCURACY_COLLECT_ALL"
+# The variables that move a Python child off the machine's locale encoding. A replay
+# child drops the host's, so a bug that needs the locale encoding fails at its before
+# commit even where the host's user sets PYTHONUTF8 for every program.
+ENCODING_OVERRIDES = ("PYTHONUTF8", "PYTHONIOENCODING")
 # The switches a bugs.tsv env cell may set for its check: the analysis-oracles packet
 # cuts its file set to the languages an older crapkit read, and names the root scope
-# by the tree's top-level entries where an older crapkit refused "." (analysis_inventory).
-SWITCHES = ("CRAPKIT_ACCURACY_LANGUAGES", "CRAPKIT_ACCURACY_ROOT_PATHS")
+# by the tree's top-level entries where an older crapkit refused "." (analysis_inventory);
+# a row whose bug needs an encoding override sets it back.
+SWITCHES = ("CRAPKIT_ACCURACY_LANGUAGES", "CRAPKIT_ACCURACY_ROOT_PATHS", *ENCODING_OVERRIDES)
 DATA_DIRS = ("fixtures", "probes", "recorded", "small", "goldens", "known_kill")
 PLATFORMS = {"any": "", "windows": "win32", "linux": "linux", "macos": "darwin"}
 WINDOWS = os.name == "nt"
@@ -614,11 +621,18 @@ def switches(env: str) -> dict[str, str]:
     return dict(map(_switch, env.split()))
 
 
+def _host_env(*dropped: str) -> dict[str, str]:
+    """This process's environment without ENCODING_OVERRIDES and `dropped`: what a
+    replay child inherits before its row's env switches."""
+    names = {*ENCODING_OVERRIDES, *dropped}
+    return {key: value for key, value in os.environ.items() if key not in names}
+
+
 def _pytest_env(interpreter: Path, outcomes: Path, root: str = "", env: str = "",
                 tree: Path | None = None) -> dict:
     paths = [root, str(REPO / "tests"), str(REPO / "tools" / "accuracy"), *_inherited_paths()]
     checkout = {CHECKOUT_ENV: str(tree)} if tree else {}
-    return {**os.environ, **switches(env), **checkout, PYTHON_ENV: str(interpreter),
+    return {**_host_env(), **switches(env), **checkout, PYTHON_ENV: str(interpreter),
             OUTCOMES_ENV: str(outcomes), COLLECT_ALL_ENV: "1", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": os.pathsep.join(filter(None, paths))}
 
@@ -671,10 +685,11 @@ def probe_header(path: Path) -> tuple[list[str], bool]:
     return requires, editable
 
 
-def replay_probe(probe: Path, interpreter: Path, tree: Path) -> list[dict]:
-    """A probe exits 0 when the expected value holds and raises AssertionError when not."""
-    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-    done = _run([interpreter, probe, tree], cwd=tree, env=env)
+def replay_probe(probe: Path, interpreter: Path, tree: Path, env: str = "") -> list[dict]:
+    """A probe exits 0 when the expected value holds and raises AssertionError when not.
+    It runs without this tree's PYTHONPATH, under the row's env switches."""
+    child_env = {**_host_env("PYTHONPATH"), **switches(env)}
+    done = _run([interpreter, probe, tree], cwd=tree, env=child_env)
     if done.returncode == 0:
         return [{"nodeid": probe.name, "outcome": "passed", "exc_type": "", "assertion": False,
                  "message": ""}]
@@ -700,16 +715,16 @@ def bug_of(row: dict) -> Bug:
                row["probe"], row.get("env", ""))
 
 
-def _probe_records(probe: Path, tree: Path, python: str, site: Site) -> list[dict]:
+def _probe_records(probe: Path, tree: Path, python: str, site: Site, env: str = "") -> list[dict]:
     requires, editable = probe_header(probe)
     probe_site = replace(site, install="editable") if editable else site
-    return replay_probe(probe, build_venv(tree, python, probe_site, tuple(requires)), tree)
+    return replay_probe(probe, build_venv(tree, python, probe_site, tuple(requires)), tree, env)
 
 
 def _records(bug: Bug, sha: str, python: str, site: Site) -> list[dict]:
     tree = worktree(sha, site)
     if bug.probe:
-        return _probe_records(RETRO / "probes" / bug.probe, tree, python, site)
+        return _probe_records(RETRO / "probes" / bug.probe, tree, python, site, bug.env)
     return replay_node(bug.test, build_venv(tree, python, site), bug.env, tree)
 
 

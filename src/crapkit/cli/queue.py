@@ -21,10 +21,11 @@ from ..keys import claim_key, key_names, key_of, lookup, position, split_ordinal
 from ..named import first_few
 from ..score import CRAP_PLACES, SCORED_COLUMNS, unjoined
 from ..store import SnapshotStore
-from ..uncovered import load_uncovered
+from ..uncovered import lane_verdicts, load_uncovered
 from ..worklist import (NO_RATCHET, Marks, RatchetMarks, Worklist, admission, build_worklist,
                         sql_floor)
-from ._shared import (_command_root, _latest_scored, _load_repo_config, _load_sources,
+from ._shared import (_command_root, _lane_lint_pointer, _latest_scored, _load_repo_config,
+                      _load_sources,
                       _open_store, _positive_top, _print_json, _ratchet_entries,
                       _ratchet_key_version, _repo_relative, _scope_names, _stand)
 
@@ -81,6 +82,7 @@ def cmd_next_item(args: argparse.Namespace) -> int:
     _positive_top("next-item", args.top)
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     scopes = _scope_names(cfg, args.scope)
     store, latest = _scored_store(root)
     scored = _judged_today(store.read_scored(latest["id"], min_ccn=_pushdown_floor(cfg),
@@ -98,8 +100,7 @@ def cmd_next_item(args: argparse.Namespace) -> int:
     head = _next_head(latest, skipped_no_lane, skipped_claimed + conflicts,
                       run_freshness(root, store, latest, commit), shallow_checkout(root))
     _warn_shallow(head["shallow"], "churn counts")
-    _emit_next(store, head, ranked, args.top, adm, cfg, scored, excludes, scopes,
-               lambda: load_uncovered(root, cfg), handles)
+    _emit_next(store, head, ranked, args.top, adm, cfg, scored, excludes, scopes, root, handles)
     return 0
 
 
@@ -292,25 +293,29 @@ def _next_reasons(store, run_id: int, ranked: list, scored, adm, cfg,
 
 
 def _emit_next(store, head: dict, ranked, top: int, adm, cfg, scored,
-               excludes: list, scopes: list, load_lines, handles=None) -> None:
-    """`load_lines` reads the lane artifacts' dark lines, and only an item
-    prints them: an empty queue never parses an artifact or asks git whether a
-    lane's sources moved, which was nearly all of an empty call's time."""
+               excludes: list, scopes: list, root: Path, handles=None) -> None:
+    """Only an item prints dark lines, so only an item parses the lane
+    artifacts: an empty queue asks one Freshness for the `lanes` verdicts and
+    reads no artifact, which was nearly all of an empty call's time. An item's
+    dark lines and `lanes` come from the one Freshness load_uncovered opens."""
     if not _actionable(ranked):
-        head.update(empty=True,
+        head.update(empty=True, lanes=lane_verdicts(root, cfg),
                     reasons=_next_reasons(store, head["run_id"], ranked, scored, adm, cfg,
                                           excludes, scopes))
-    elif top > 1:
-        uncovered = load_lines()
-        head.update(empty=False,
-                    items=[_next_item_payload(r, adm, cfg, uncovered, _handle(handles, r))
-                           for r in _claimable(ranked, top)])
     else:
-        first = _claimable(ranked, 1)[0]
-        head.update(empty=False,
-                    item=_next_item_payload(first, adm, cfg, load_lines(),
-                                            _handle(handles, first)))
+        uncovered = load_uncovered(root, cfg)
+        head.update(empty=False, lanes=uncovered.verdicts(),
+                    **_next_packets(ranked, top, adm, cfg, uncovered, handles))
     _print_json(head)
+
+
+def _next_packets(ranked, top: int, adm, cfg, uncovered, handles) -> dict:
+    """`items`, up to TOP packets, when top is above 1, else the one `item`."""
+    if top > 1:
+        return {"items": [_next_item_payload(r, adm, cfg, uncovered, _handle(handles, r))
+                          for r in _claimable(ranked, top)]}
+    first = _claimable(ranked, 1)[0]
+    return {"item": _next_item_payload(first, adm, cfg, uncovered, _handle(handles, first))}
 
 
 def _handle(handles, row) -> str | None:
@@ -906,7 +911,8 @@ def _packet_context(loader, row, rows: list, mark: BriefMark) -> dict:
         "file_functions": packet.file_functions(rows),
         "file_totals": packet.file_totals(rows, cfg.scope_targets, cfg.target),
         "gate_rule": _packet_gate(loader, row, mark),
-        "lane": packet.lane_record(packet.lane_for(scope, cfg.lanes)),
+        "lane": packet.lane_record(packet.lane_for(scope, cfg.visible_lanes),
+                                   loader.uncovered().verdicts()),
         **loader.freshness().fields(),
         "shallow": loader.shallow,
         "versions": loader.versions(),
@@ -1063,6 +1069,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
     """One call for everything a burn-down session opens a file already knowing."""
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     store, latest = _scored_store(root)
     loader = _BriefLoader(root, cfg, store, latest, shallow_checkout(root))
     _warn_shallow(loader.shallow, "churn counts and mark ages")
@@ -1185,12 +1192,15 @@ def _cap_label(requested: int | None, top: int) -> str:
 
 
 def _worklist_print(as_json: bool, wl, latest: dict, cfg, fresh: RunFreshness,
-                    batches: list | None, cap: str, shallow: bool) -> None:
+                    batches: list | None, cap: str, shallow: bool, root: Path) -> None:
+    """The plain table names no line, so only --json asks each visible lane
+    whether its line numbers still hold (`lanes`)."""
     _stale_warning(fresh, as_json, latest)
     _warn_shallow(shallow, "churn counts")
     if as_json:
         _print_json({**_worklist_payload(wl, latest, cfg, fresh.stale, batches,
-                                         changed=fresh.changed), "shallow": shallow})
+                                         changed=fresh.changed), "shallow": shallow,
+                     "lanes": lane_verdicts(root, cfg)})
         return
     print(f"worklist @ {latest['commit'][:11]} (run {latest['id']}, floor ccn>={cfg.worklist_floor}, "
           f"churn {cfg.churn_window_months}mo) - {len(wl.active)} of {wl.active_total} active "
@@ -1260,6 +1270,7 @@ def _worklist_run(root: Path, store) -> dict:
 def cmd_worklist(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     scopes = _scope_names(cfg, args.scope)
     store = _open_store(root, first_command="coverage")
     latest = _worklist_run(root, store)
@@ -1268,7 +1279,7 @@ def cmd_worklist(args: argparse.Namespace) -> int:
     batches = _worklist_batches(root, cfg, wl.active, args.batches)
     _worklist_print(args.json, wl, latest, cfg,
                     run_freshness(root, store, latest, head_commit(root)), batches,
-                    _cap_label(args.top, top), shallow_checkout(root))
+                    _cap_label(args.top, top), shallow_checkout(root), root)
     _print_next_step(args.json, root, cfg, latest)
     return 0
 

@@ -173,6 +173,11 @@ what you are editing, `gate_rule.ceiling` is the number to land under.
 - New file: `rescore --gate` gates it in full (every function, with an `untracked`
   warning on stderr) because git diff cannot scope it. `git add` it so later runs judge
   only your edits; the pre-commit hook only ever sees staged content.
+- A pragma or an omit edit is not a fix. `# pragma: no cover`, an `istanbul`, `c8` or
+  `v8` ignore comment, or a path added to coverage's omit list takes lines out of the
+  count, so the score drops and no test runs them. verify lists each suppression
+  comment the change adds as a `SUPPRESSION` line, and the reviewer reads it there.
+  Use one only for a line no test can reach, such as `if TYPE_CHECKING:`.
 
 ## 3. Gate the edit
 
@@ -297,7 +302,7 @@ This is the slow step and the only authoritative one.
 | 0 | pass | baseline advanced, ratchet tightened, finished claims released. Commit |
 | 5 | a lane produced no artifact, one that measured a different tree, or one that measured this tree and reported it in absolute paths; or, under `--reuse-artifacts`, a lane whose declared `results_artifact` is missing or unreadable | tooling, not your code. For the first two, read the lane log the message names and fix the lane command in crapkit.toml. The third names the runner's own switch instead, `relative_files = true` under `[tool.coverage.run]` for coverage.py or the reporter's `cwd`/`root` option for istanbul, because the lane command is fine and only the spelling of the paths is not. For the junit, rerun `commands.verify` as given: it runs the lanes and writes the file. No run was stored, so nothing passed |
 | 6 | gate: a touched function is over its ceiling on CRAP and above any ratchet mark it carries, or a changed file no reader could read (`UNREAD`) | decompose it, or cover it; for `UNREAD`, change what the reason names |
-| 7 | ratchet: a recorded score got worse | restore that function below its mark |
+| 7 | ratchet: a recorded score got worse; or a crossing (`CROSSED`): an unmarked function no line of the diff touched went over its ceiling, most often because tests that ran it were deleted | restore that function below its mark; for a crossing, restore the deleted tests first, and only a human accepts the drop with `--override` or `ratchet seed` |
 | 8 | a test that passed in the baseline fails now | fix the test or the code |
 | 9 | more uncovered changed lines than `diff_uncovered_max` | cover the changed lines |
 
@@ -349,7 +354,7 @@ arrive as added context instead, and the hook exits 0:
 
     crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py (the edit landed; nothing was blocked)
       ccn 9  calc/grade.py:67  curve( scores , mode , floor , ceiling , skip_none )
-    the commit gate enforces this; decompose there or mark the debt
+    the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer
 
 Nothing was blocked and nothing in your tree was written. Read it as the earliest warning
 that step 3 will fail, not as a rejected edit. A repo with no `crapkit.toml` never hears
@@ -754,10 +759,18 @@ run. The store fills missing per-run rollups when `trend` or `report` asks for t
 
 ## Setup
 
-    pip install -e ".[dev,accuracy-push]"
+    python -m pip install --require-hashes --no-deps -r tools/accuracy/requirements-push.txt
+    python -m pip install --no-deps -e .
     npm ci --prefix tools/accuracy/node/push
     git config core.hooksPath git-hooks
     git config merge.crapkit-ratchet.driver "python -P -m crapkit ratchet merge %O %A %B"
+
+The two pip lines are the install CI's test jobs run: the hashed lock of the dev and
+accuracy-push extras, then crapkit with no dependencies of its own, so a new release of
+a dev dependency changes no test run until the lock is recompiled. To try the newest
+releases instead:
+
+    pip install -e ".[dev,accuracy-push]"
 
 The driver line makes git merge `crapkit-ratchet.tsv` through `crapkit ratchet merge`,
 so a land or a worktree merge combines the marks instead of leaving a conflict for a
@@ -786,10 +799,10 @@ xdist is not a convenience either. `tests/fixtures/mini_repo` declares a lane th
 out to `pytest ... -n 0`, and `tests/fixtures/mini_repo_xdist` keeps `pytest ... -n 2` for the one
 test in `test_inventory_e2e.py` about xdist fragments combining. pytest rejects `-n`
 without xdist, `-n 0` included, so either lane dies on an unrecognized `-n` and fails the
-e2e tests that assert it exited 0. CI's test jobs install this extra and nothing else, so a pytest
-plugin a committed fixture lane needs belongs in it.
+e2e tests that assert it exited 0. CI's test jobs install the lock compiled from this extra and
+nothing else, so a pytest plugin a committed fixture lane needs belongs in it, and in the lock.
 
-The second line arms the complexity gate on commits and change control on pushes.
+The `core.hooksPath` line arms the complexity gate on commits and change control on pushes.
 Without it your commits pass locally and get rejected in review. The `accuracy-push`
 extra holds the pinned oracles change control and the calculation-accuracy suite read
 (docs/accuracy.md); without it the pre-push hook stops and prints the install line.
@@ -930,7 +943,7 @@ Shared rules belong to these modules:
 | `userhome.py` | where the user's home is. `user_home` reads the environment, then the profile folder Windows reports; every cache, lock or plugin path under the home starts from it |
 | `logs.py` | how active command output drains into bounded rotating logs without hiding progress |
 | `lanes.py` | which measurement outputs a command owns. `measurement_owner` holds resolved artifacts, logs and stamps through execution and parsing, with a helper process retaining locks until surviving commands stop |
-| `lane_command.py` | how a lane's command reads and how its child starts. `shell_words` and `shell_segments` read the line the way the shell that runs it reads it; `command_steps` also reads the script of a `bash -c` or `sh -c` step with sh's rules and marks one sh cannot split; `launch_spec` gives the cwd and merged env that the lane run, the flake retest and doctor's probes all start from; `pytest_python` names the python heading the pytest step, for the missing pytest-cov hint and doctor's probe alike; `child_environment` builds every lane, flake-retest and mutation child's environment; `expand_launchers` reads the launcher token (`{python}`, `{python:DIR}`) for this OS, and config calls it once as it builds the Lane |
+| `lane_command.py` | how a lane's command reads and how its child starts. `shell_words` and `shell_segments` read the line the way the shell that runs it reads it; `command_steps` also reads the script of a `bash -c` or `sh -c` step with sh's rules and marks one sh cannot split; `launch_spec` gives the cwd and merged env that the lane run, the flake retest and doctor's probes all start from; `pytest_python` names the python heading the pytest step, for the missing pytest-cov hint and doctor's probe alike; `child_environment` builds every lane, flake-retest and mutation child's environment; `expand_launchers` reads the launcher token (`{python}`, `{python:DIR}`) for this OS, and config calls it once as it builds the Lane; `lint` owns the lane lint, the pytest positional that narrows a full-suite lane and the vitest file filter beside `--coverage`, and answers `LaneLint` findings (fail or warn), of which config load raises the first fail |
 | `toolchain.py` | which runner a lane runs and what that runner needs. `TOOLCHAINS` holds one `Toolchain` row per runner, keyed by its name: the words that spell it in a command, the devDependency that names it, and the command, report flags, junit reporter, junit hint and scoped-tests template init writes for it. These are the runner facts: init, the runner refusals, the container guard and doctor's runner probes read them for the runner a command spells (`infer`, `step_runner`, `command_spells`), never off a lane's `parser`. At module scope it imports the standard library only: config and lane_command import it at module scope, so its readers import `config.SHELL_IS_CMD`, lane_command's tokenizer and `is_python` where they are called. It never imports a cli module |
 | `coverage_format.py` | which adapter reads a lane's artifact, looked up once from its `parser` (`lane_format`) among the six in `_FORMATS`: `coverage_py`, `coverage_istanbul`, `coverage_lcov`, `coverage_cobertura`, `coverage_jacoco` and `coverage_gocover`. A seventh reader brings its module, its `_FORMATS` and `READER_VERSIONS` entries, the lane `parser` enum value and a regenerated `crapkit.schema.json`, its field-table rows and builder in `tests/unit/coverage_fields.py`, toolchain rows, reader-version stamp rows, oracle probes, recordings with their `ground_table` entries and a `counts_table` reader, a deploy cell, and its README, handbook, configuration.md and lanes.md rows; the module docstring lists them. It also owns the producer facts that hold whatever runner starts the producer: `data_file` (where the lane's data file lands, for doctor's shared data-file finding), `SHARD_GLOB` and `COMBINE_RECIPE` (the shards a killed parallel run leaves and the commands that combine them, for the missing-artifact refusal) and `DROPPINGS` (what a run leaves in the tree, for init's .gitignore). A format without one leaves it empty. No other module compares parser strings, and `tests/unit/test_parser_strings_live_in_one_module.py` fails on one that does |
 | `repopath.py` | which file git names by a path that did not come from git. One entry per source: `typed` and `typed_path` for a path a person or agent typed (arguments, `--repo`, writer flags, hook payloads), `declared` for one crapkit.toml holds, `Reported` for one a runner wrote, `fragment` for a piece to match. `place` is the one placing rule for an absolute path: the root-relative path, or the `Unplaced` reason (`ANOTHER_TREE`, `UNOPENABLE`); `inside` answers it as the path or None, and `Reported.unplaced` records each key the reported entry left unplaced with its reason |
@@ -1001,6 +1014,7 @@ Eleven reader modules sit beside the core. `analyze.py` imports each one, all bu
 | `lizardshell.py` | a shell reader, because lizard ships none and answers `.sh` with `CLikeReader` instead of an error |
 | `lizardpowershell.py` | a PowerShell reader, same reason, plus a cp1252 decode fallback |
 | `lizardswift.py` | reads a Swift name as a name: `super.init(...)`, `r.get()`, `Socket(protocol: p)`, `return type` and `#fileID` open no function and drop no brace, a failable `init?` is listed, a raw identifier (`` `a b` ``) is one name, and a closure after a comma keeps its brace |
+| `lizardkotlin.py` | reads a Kotlin expression body as the function's body up to the expression's end (lizard #493), names an extension function `Int.sign` and a property getter after its property, and reads `m.get(k)` as a call, not an accessor |
 | `lizardtypescript.py` | separates JavaScript and TypeScript expression arrows at commas and preserves their source spans; refuses unresolved TypeScript angle syntax; blanks the template-literal characters lizard's tokenizer misreads, such as a nested template's backticks, before a JavaScript-family reader sees the file |
 
 Registration belongs at that module scope and nowhere else. A `ProcessPoolExecutor` child

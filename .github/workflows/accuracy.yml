@@ -19,6 +19,15 @@ run-name: accuracy ${{ inputs.mode || (github.event.schedule == '0 6 * * 6' && '
 # package quota): push one bootstrap tag by hand, set the package's visibility
 # to public once, and every later push stays public.
 #
+# Each cell that unpacks released crapkit wheels (the store upgrade and the
+# Action scenarios in the corpus checks) reads them from one wheelhouse,
+# .crapkit/accuracy/release-wheels, named by CRAPKIT_ACCURACY_WHEELHOUSE; a
+# docker run passes it with -e under the /src mount. actions/cache restores the
+# newest entry for the OS before the tier and saves after it under a hash of
+# the wheels, so a run downloads only a release no earlier run kept and saves
+# only when it fetched one. The retro job keeps a uv cache of its own: it
+# builds each commit and fetches no crapkit release.
+#
 # Every cell that reads the full corpus fetches it first with
 # `tools/accuracy/corpus.py fetch`: one prerelease asset per corpus.toml
 # digest, cached per OS. A digest nobody has published yet fails that step
@@ -221,6 +230,13 @@ jobs:
           path: .crapkit/accuracy/retro-verdicts
           key: retro-verdicts-release-linux-${{ matrix.python }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: retro-verdicts-release-linux-${{ matrix.python }}-
+      - id: wheels
+        if: matrix.shard == 'corpus'
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       # The fetched corpus goes where the image looks for it, /corpus.
       - name: run.py in the image
         env:
@@ -233,8 +249,14 @@ jobs:
             ${CRAPKIT_ACCURACY_CORPUS:+-v "$CRAPKIT_ACCURACY_CORPUS:/corpus:ro"} \
             -e CRAPKIT_ACCURACY_PY=${{ matrix.python }} -e CRAPKIT_ACCURACY_IMAGE="$REF" \
             -e CRAPKIT_ACCURACY_IMAGE_DIGEST="$DIGEST" -e CRAPKIT_HYPOTHESIS_DB=/src/.hypothesis/examples \
+            -e CRAPKIT_ACCURACY_WHEELHOUSE=/src/.crapkit/accuracy/release-wheels \
             "$REF" python tools/accuracy/run.py --tier "$TIER" --shard ${{ matrix.shard }} -n 4 \
             --receipt .crapkit/accuracy/receipts/linux-${{ matrix.python }}-${{ matrix.shard }}.json
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/cache/save@v4
         if: always() && needs.plan.outputs.mode == 'release' && matrix.shard == 'suite-strength'
         with:
@@ -275,6 +297,12 @@ jobs:
         run: |
           folder=$(python3 tools/accuracy/corpus.py fetch --dest .crapkit/corpus)
           echo "CRAPKIT_ACCURACY_CORPUS=$folder" >> "$GITHUB_ENV"
+      - id: wheels
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       # Each container starts from the image's 3.12 venv, which holds lizard
       # 1.24.0 from the nightly lock; the second one upgrades it first.
       - name: run.py in the image, under the floor and the newest lizard
@@ -288,6 +316,7 @@ jobs:
             docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src \
               ${CRAPKIT_ACCURACY_CORPUS:+-v "$CRAPKIT_ACCURACY_CORPUS:/corpus:ro"} \
               -e CRAPKIT_ACCURACY_PY=3.12 -e CRAPKIT_ACCURACY_IMAGE="$REF" \
+              -e CRAPKIT_ACCURACY_WHEELHOUSE=/src/.crapkit/accuracy/release-wheels \
               -e CRAPKIT_ACCURACY_IMAGE_DIGEST="$DIGEST" "$REF" "$@"
           }
           in_image python tools/accuracy/run.py --tier nightly --shard corpus -n 4 --receipt edge/floor.json
@@ -295,6 +324,74 @@ jobs:
             && python -m lizard --version \
             && python tools/accuracy/run.py --tier nightly --shard corpus -n 4 --receipt edge/newest.json'
           in_image python tools/accuracy/run.py xplat edge/floor.json edge/newest.json
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  dependency-canary:
+    # The test legs install tools/accuracy/requirements-push.txt, so a new
+    # upstream release changes no test run until the lock is recompiled. This
+    # cell installs the dev extra unpinned, runs the unit and e2e suites, and
+    # writes each package that moved past the lock and each failed test to the
+    # job summary. The suites go on whatever they find and no job needs this
+    # one, so it holds no landing and turns no accuracy run red. lizard-edge
+    # does the same for lizard alone.
+    needs: plan
+    if: needs.plan.outputs.mode == 'nightly'
+    runs-on: ubuntu-latest
+    # ci.yml's bound for an Ubuntu test leg, which runs the same two suites.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          fetch-depth: 0
+      # As in ci.yml's test legs: a detached `git maintenance run --auto`
+      # races the tests that copy a repository right after a commit.
+      - name: git starts no maintenance writer while tests copy repositories
+        run: |
+          sudo git config --system maintenance.auto false
+          sudo git config --system gc.auto 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - name: The unit suite on the newest releases
+        continue-on-error: true
+        run: python -m pytest tests/unit -p no:randomly -n 4 --dist worksteal --junitxml=junit/unit.xml
+      - name: The e2e suite on the newest releases
+        continue-on-error: true
+        run: python -m pytest tests/e2e -p no:randomly -n 8 --dist worksteal --junitxml=junit/e2e.xml
+      - id: drift
+        name: What moved past the lock
+        run: |
+          python tools/testing/dependency_drift.py report --lock tools/accuracy/requirements-push.txt \
+            --junit junit/unit.xml junit/e2e.xml --outputs "$GITHUB_OUTPUT" > "$RUNNER_TEMP/drift.md"
+          cat "$RUNNER_TEMP/drift.md" >> "$GITHUB_STEP_SUMMARY"
+      # On main's head, as "File the result" in summary, a package that moved
+      # and a test that failed open one "dependency drift" issue, or comment on
+      # the open one. The issue carries no label, so none is made first.
+      - name: File the drift
+        if: github.ref == 'refs/heads/main' && !inputs.ref && steps.drift.outputs.moved > 0 && steps.drift.outputs.failed > 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          body="$RUNNER_TEMP/drift.md"
+          printf '\nRun: %s\n' "$RUN_URL" >> "$body"
+          number=$(gh issue list --state open --search "dependency drift in:title" --json number,title \
+            --jq '[.[] | select(.title == "dependency drift")][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="dependency drift" -F body=@"$body" --jq .html_url
+          fi
 
   windows:
     needs: plan
@@ -369,8 +466,21 @@ jobs:
           path: .crapkit/accuracy/retro-verdicts
           key: retro-verdicts-release-windows-${{ matrix.python }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: retro-verdicts-release-windows-${{ matrix.python }}-
+      - id: wheels
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       # The checks whose os list names win32, plus every check with no os list.
       - run: python tools/accuracy/run.py --tier ${{ needs.plan.outputs.tier }} -n 4 --receipt .crapkit/accuracy/receipts/windows-${{ matrix.python }}.json
+        env:
+          CRAPKIT_ACCURACY_WHEELHOUSE: ${{ github.workspace }}/.crapkit/accuracy/release-wheels
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/cache/save@v4
         if: always() && matrix.python == '3.13' && needs.plan.outputs.mode == 'release'
         with:
@@ -449,7 +559,20 @@ jobs:
         run: |
           folder=$(python tools/accuracy/corpus.py fetch --dest .crapkit/corpus)
           echo "CRAPKIT_ACCURACY_CORPUS=$folder" >> "$GITHUB_ENV"
+      - id: wheels
+        uses: actions/cache/restore@v4
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: release-wheels-${{ runner.os }}-
       - run: python tools/accuracy/run.py --tier ${{ needs.plan.outputs.tier }} --shard corpus -n 3 --receipt .crapkit/accuracy/receipts/macos-3.12-corpus.json
+        env:
+          CRAPKIT_ACCURACY_WHEELHOUSE: ${{ github.workspace }}/.crapkit/accuracy/release-wheels
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.crapkit/accuracy/release-wheels/*.whl') != '' && !contains(steps.wheels.outputs.cache-matched-key, hashFiles('.crapkit/accuracy/release-wheels/*.whl'))
+        with:
+          path: .crapkit/accuracy/release-wheels
+          key: release-wheels-${{ runner.os }}-${{ hashFiles('.crapkit/accuracy/release-wheels/*.whl') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -608,8 +731,10 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 6
+      # A cold weekly holds about 2,770 minutes of tests at 4 children, so twelve
+      # shards split by measured cost each hold under 270 of the step's 300.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -627,12 +752,15 @@ jobs:
           path: .crapkit/accuracy/mutation/*.json
           key: mutation-receipts-${{ steps.env.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mutation-receipts-${{ steps.env.outputs.key }}-
+      # --init puts a reaper at PID 1: the image execs python there, which never
+      # waits for the test processes a killed mutant child leaves behind, and their
+      # zombies count against the user's process limit that os.fork hits (EAGAIN).
       - timeout-minutes: 300
         env:
           REF: ${{ needs.image.outputs.ref }}
         run: |
-          docker run --rm --network none --tmpfs /tmp:exec --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src "$REF" \
-            python tools/accuracy/mutation.py weekly --shard ${{ matrix.shard }} --of 8
+          docker run --rm --init --network none --tmpfs /tmp:exec --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src "$REF" \
+            python tools/accuracy/mutation.py weekly --shard ${{ matrix.shard }} --of 12
       # mutation-store merges the shards' receipts into one cache entry;
       # `mutation.py covered` names this pattern for `gh run download`.
       - uses: actions/upload-artifact@v4
@@ -666,8 +794,33 @@ jobs:
           path: .crapkit/accuracy/mutation/*.json
           key: mutation-receipts-${{ needs.mutation-full.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+  mutation-floors:
+    # Each shard judges part of each module's functions, so a floor holds only
+    # over every shard's receipt; mutation.py floors counts each mutant once.
+    needs: [plan, mutation-full]
+    if: needs.plan.outputs.mode == 'weekly'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutation-receipt-*
+          path: shard-receipts
+          merge-multiple: true
+      # A shard that died uploaded no receipt, and the floors over the rest would
+      # judge each group on part of its mutants.
+      - name: every shard's receipt is here
+        run: |
+          found=$(ls shard-receipts/weekly-*.json 2>/dev/null | wc -l)
+          [ "$found" = 12 ] || { echo "mutation-floors: $found of 12 shard receipts arrived"; exit 1; }
+      - run: python3 tools/accuracy/mutation.py floors shard-receipts/weekly-*.json
+
   summary:
-    needs: [plan, image, oracles, lizard-edge, windows, macos, xplat, mutation-diff, retro, mutation-full]
+    needs: [plan, image, oracles, lizard-edge, windows, macos, xplat, mutation-diff, retro, mutation-full,
+            mutation-floors]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15

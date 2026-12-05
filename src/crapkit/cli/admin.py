@@ -10,9 +10,11 @@ import os
 import posixpath
 import re
 import sys
-from functools import lru_cache
+from collections.abc import Callable
+from functools import lru_cache, partial
 from pathlib import Path
-from typing import NamedTuple
+from types import MappingProxyType
+from typing import TYPE_CHECKING, NamedTuple
 
 from .. import __version__, config
 from .._package import upgraded_to
@@ -22,7 +24,8 @@ from ..errors import ConfigError, CrapkitError, GitError, ToolError
 from ..gitio import _common_dir, _git, _git_dir, ls_files
 from ..invocation import _self, quoted_path, shell_arg
 from ..lane_command import (LaunchSpec, expand_launchers, first_word, install_python, launch_spec,
-                            pytest_head, pytest_python, python_token, shell_segments)
+                            lint, pytest_head, pytest_python, python_token, refuse_lint,
+                            shell_segments)
 from ..named import first_few
 from ..programs import find, search_path
 from ..repopath import typed_path
@@ -33,6 +36,10 @@ from ..universe import overlapping_scope, path_matchers
 from ..watch import Snapshot, poll, snapshot
 from ._shared import (_command_root, _init_root, _load_repo_config, _print_json, _say_left_out,
                       _scan, repo_text)
+
+if TYPE_CHECKING:
+    from ..doctor import NodeInstall
+    from ..scaffold import NpmPackage
 
 
 def _present_lockfiles(root: Path) -> frozenset[str]:
@@ -197,9 +204,9 @@ NO_PACKAGES = PackageMap({}, {})
 
 
 def _package_json(root: Path, caller=None) -> dict:
-    """Every tracked package.json, parsed once here into the fields init reads
-    (scaffold.NpmPackage), keyed by the directory holding it and "" for the
-    root one. No other module parses the file.
+    """Every tracked package.json, read once into scaffold.NpmPackage by
+    `_read_package`, the one read, keyed by the directory holding it and "" for
+    the root one. No other module parses the file.
 
     A monorepo names its test runner in the workspace that owns the tests. Read
     from the root alone, init bound the js lane to a root script that only
@@ -210,14 +217,12 @@ def _package_json(root: Path, caller=None) -> dict:
     file it cannot read means there: init's by default, which stops on the root
     one and skips a nested one with a line; doctor's records it and goes on.
     """
-    from ..scaffold import npm_package
-
     read = caller or _package_object
     found = {}
     for path in _package_files(root):
-        data = read(root, path)
-        if data is not None:
-            found[path.rpartition("/")[0]] = npm_package(data)
+        package = read(root, path)
+        if package is not None:
+            found[path.rpartition("/")[0]] = package
     return found
 
 
@@ -231,24 +236,31 @@ def _tracked_manifest(path: str) -> bool:
     return path.rpartition("/")[2] == "package.json" and "node_modules/" not in path and readable(path)
 
 
-def _package_object(root: Path, rel: str) -> dict | None:
-    """A package.json read by repotext's JSON kind: UTF-8, a byte-order mark read
-    past as npm reads past it, one JSON object. A BOM used to cost the js lane
-    in silence, one é ended init with a traceback after crapkit.toml was
-    written, and a file that did not parse read as an empty one.
+def _read_package(path: Path, what: str) -> NpmPackage:
+    """The package.json at `path` as scaffold.NpmPackage, the only function that
+    turns a path into a package. repotext's JSON kind reads the bytes: UTF-8, a
+    byte-order mark read past as npm reads past it, one JSON object. A BOM used
+    to cost the js lane in silence, one é ended init with a traceback after
+    crapkit.toml was written, and a file that did not parse read as an empty
+    one. Every refusal is a ConfigError naming `what`."""
+    from .. import repotext
+    from ..scaffold import npm_package
 
-    A root package.json init cannot read stops init before it writes anything:
-    the lane comes from that file, and a lane read off a guess is worse than
-    none. A nested one, a test fixture say, is skipped with one line naming it."""
-    from ..repotext import repo_json
+    return npm_package(repotext.repo_json(path, what))
 
+
+def _package_object(root: Path, rel: str) -> NpmPackage | None:
+    """init's placement rule over `_read_package`. A root package.json init
+    cannot read stops init before it writes anything: the lane comes from that
+    file, and a lane read off a guess is worse than none. A nested one, a test
+    fixture say, is skipped with one line naming it, and reads as None."""
     if "/" not in rel:
         try:
-            return repo_json(root / rel, rel)
+            return _read_package(root / rel, rel)
         except ConfigError as exc:
             raise ConfigError(f"init wrote no file: {exc}") from None
     try:
-        return repo_json(root / rel, "it")
+        return _read_package(root / rel, "it")
     except ConfigError as exc:
         print(f"crapkit: init skipped {rel}: {exc}", file=sys.stderr)
         return None
@@ -342,6 +354,15 @@ def _print_init_summary(scopes: dict, lanes: tuple, package_json=None,
     note = _unrouted_workspaces_note(live_lanes(lanes, scopes), package_json)
     if note:
         print(note)
+
+
+def _print_folds(paths: dict) -> None:
+    """One line per scope init folded over several top-level packages, naming
+    the way back: init never re-cuts a crapkit.toml it finds."""
+    for name, folded in paths.items():
+        if folded != (name,):
+            print(f"scope {name!r} takes {len(folded)} top-level {name} package(s); for one scope "
+                  f"per package, delete crapkit.toml and run `{_self()} init --scopes per-package`")
 
 
 def _no_scopes_reason(root: Path) -> str:
@@ -548,16 +569,10 @@ def _lane_first_run_note(spec: LaunchSpec, lane) -> str | None:
     return None
 
 
-def _probed_lanes(lanes: tuple, packages: PackageMap = NO_PACKAGES) -> list:
-    """Only a lane that spells `pytest --cov` has a plugin to probe: pytest
-    named in its command or in the package.json script it runs
-    (toolchain.infer's `spelled`), with --cov written where pytest is."""
-    return [lane for lane in lanes if _spells_pytest_cov(lane, packages)]
-
-
-def _spells_pytest_cov(lane, packages: PackageMap) -> bool:
-    found = _lane_toolchain(lane, packages)
-    return found.name == "pytest" and found.spelled and "--cov" in _spelling_text(lane, found, packages)
+def _writes_cov(lane, found, packages: PackageMap) -> bool:
+    """Only a pytest lane with --cov has a plugin to probe: --cov written where
+    pytest is, in the lane's command or the package.json script it runs."""
+    return "--cov" in _spelling_text(lane, found, packages)
 
 
 def _spelling_text(lane, found, packages: PackageMap) -> str:
@@ -569,7 +584,7 @@ def _spelling_text(lane, found, packages: PackageMap) -> str:
     return (cwd_package or root_package).scripts[found.script]
 
 
-def _warn_missing_pytest_cov(root: Path, lanes: tuple, packages: PackageMap = NO_PACKAGES) -> None:
+def _pytest_first_run_notes(root: Path, lane) -> list[str]:
     """The first-run trap, caught where it starts. The py lane shells out to
     `pytest --cov`, and the --cov flags come from pytest-cov — a package of the
     REPO's interpreter, so a crapkit dependency could only ever cover installs
@@ -583,104 +598,144 @@ def _warn_missing_pytest_cov(root: Path, lanes: tuple, packages: PackageMap = NO
     still earns the two notes ahead of the probe, a manager PATH does not carry
     and a first word the shell cannot start.
     """
-    for lane in _probed_lanes(lanes, packages):
-        note = _lane_first_run_note(launch_spec(root, lane), lane)
-        if note:
-            print(note, file=sys.stderr)
+    note = _lane_first_run_note(launch_spec(root, lane), lane)
+    return [note] if note else []
 
 
-def _store_ignored_above(root: Path) -> bool:
-    """Whether a .gitignore above the root already ignores the state directory.
+def _warn_first_run(root: Path, lanes: tuple, packages: PackageMap = NO_PACKAGES) -> None:
+    """What init owes each lane before the first `crapkit coverage`, printed to
+    stderr: the lines of the first-run probe the lane's runner row holds in
+    _FIRST_RUN_PROBES. init hands in the packages it already read."""
+    for lane, probe in _first_run_probes(lanes, packages):
+        for line in probe.init(root, lane):
+            print(line, file=sys.stderr)
 
-    git applies an unanchored pattern at every depth, so a root `.crapkit/`
-    line ignores web/.crapkit/ too and a nested init has nothing to add. git
-    consults nothing above a repository's own top, so a root that is one (a
-    nested repository, a linked worktree, a checkout under an ignoring
-    directory) reads no ancestor at all, and a deeper root stops reading at
-    the first top it finds."""
+
+def _file_carries(path: Path, check) -> bool:
+    """Whether `path` exists and its git-decoded text satisfies `check`."""
+    from ..repotext import lenient
+
+    return path.is_file() and check(lenient(path.read_bytes()))
+
+
+def _ancestor_carries(root: Path, filename: str, check) -> bool:
+    """Whether `filename` in an ancestor inside this repository already satisfies
+    `check(text)`.
+
+    git applies unanchored patterns in `.gitignore` and `.gitattributes` at every
+    depth, and consults nothing above a repository's own `.git` entry.
+    """
     if (root / ".git").exists():
         return False
     for directory in root.parents[:MAX_LEVELS]:
-        if _ignores_store(directory / ".gitignore"):
+        if _file_carries(directory / filename, check):
             return True
         if (directory / ".git").exists():
             return False
     return False
 
 
-def _ignores_store(gitignore: Path) -> bool:
-    """Whether this .gitignore holds the store's line, read as git reads it:
-    past a UTF-8 BOM, which git skips."""
-    from ..repotext import lenient
-
-    if not gitignore.is_file():
-        return False
-    lines = {line.strip() for line in lenient(gitignore.read_bytes()).splitlines()}
-    return bool(lines & {".crapkit/", ".crapkit"})
+def _has_store_ignore(text: str) -> bool:
+    return bool({line.strip() for line in text.splitlines()} & {".crapkit/", ".crapkit"})
 
 
-class _GitignoreStep(NamedTuple):
-    """What init's .gitignore step did: the entries it appended, or, for a
-    UTF-16 file git cannot read, the sentence saying init left it as it was
-    and which entries to add. Each caller decides what that sentence is: a
-    first init prints it and still writes crapkit.toml, and a second init
-    refuses with it, since the .gitignore is the one step left to finish."""
+def _store_ignored_above(root: Path) -> bool:
+    """Whether a .gitignore above the root already ignores the state directory."""
+    return _ancestor_carries(root, ".gitignore", _has_store_ignore)
+
+
+class _RepoFileStep(NamedTuple):
+    """What init's append to a git-read dotfile did: the entries appended, or a
+    UTF-16 notice naming the file and entries for the caller to print or refuse."""
+    filename: str
     added: list[str]
     unreadable: str | None = None
 
 
-def _extend_gitignore(root: Path, lanes: tuple) -> _GitignoreStep:
-    """Ignore what adopting crapkit will write: the store, and each lane's
-    artifact. Without this the consumer's next `git status` is a wall of
-    untracked coverage output nobody asked for. A nested configuration under a
-    root whose .gitignore already ignores the store writes nothing (ADR 0002).
-    What it did comes back as a _GitignoreStep, for the caller to print or to
-    refuse with.
+def _extended_repo_bytes(raw: bytes, update) -> tuple[bytes, list[str]]:
+    """`raw` with `update(current)`'s tail appended in `raw`'s own line ending.
 
-    git reads .gitignore as bytes, and so does this: every byte already there
-    stays, a cp1252 comment included, and the entries take the file's own line
-    ending. A UTF-16 file, which git cannot read, is left as it was and named."""
-    from ..repotext import utf16_marked
-
-    if _store_ignored_above(root):
-        return _GitignoreStep([])
-    path = root / ".gitignore"
-    raw = path.read_bytes() if path.is_file() else b""
-    if utf16_marked(raw):
-        return _GitignoreStep([], _unreadable_gitignore(raw, lanes))
-    extended, added = _extended_gitignore(raw, lanes)
-    if added:
-        path.write_bytes(extended)
-    return _GitignoreStep(added)
-
-
-def _print_gitignore_step(step: _GitignoreStep) -> None:
-    if step.unreadable:
-        print(f"crapkit: {step.unreadable}", file=sys.stderr)
-    if step.added:
-        print(f"added to .gitignore: {', '.join(step.added)}")
-
-
-def _extended_gitignore(raw: bytes, lanes: tuple) -> tuple[bytes, list[str]]:
-    """`raw` with crapkit's entries appended in the line ending it already uses.
-    The lines are compared as git reads them, past a UTF-8 BOM; the file's own
-    bytes are kept, and only the appended tail is new."""
+    Lines are read past a UTF-8 BOM as git reads them; every byte already in
+    `raw` stays untouched, and only the appended tail is newly encoded.
+    """
     from ..repotext import lenient
-    from ..scaffold import gitignore_update
 
     current = lenient(raw)
-    text, added = gitignore_update(current, lanes)
+    text, added = update(current)
     newline = "\r\n" if b"\r\n" in raw else "\n"
     return raw + text[len(current):].replace("\n", newline).encode("utf-8"), added
 
 
-def _unreadable_gitignore(raw: bytes, lanes: tuple) -> str:
+def _unreadable_repo_file(filename: str, raw: bytes, entries: list[str]) -> str:
     from ..repotext import utf16_cause
-    from ..scaffold import gitignore_entries
 
-    return (f"left .gitignore as it was: it is UTF-16 (first bytes {raw[:2].hex(' ')}, "
+    return (f"left {filename} as it was: it is UTF-16 (first bytes {raw[:2].hex(' ')}, "
             f"{utf16_cause(raw)}), which git cannot read; save it as UTF-8 "
-            f"and add {', '.join(gitignore_entries(lanes))}")
+            f"and add {', '.join(entries)}")
+
+
+def _write_init_file(path: Path, data: bytes | str) -> None:
+    """Write `data` to `path` for `init`, turning OS write failures into
+    ToolError (exit 5) naming the file and cause."""
+    try:
+        if isinstance(data, bytes):
+            path.write_bytes(data)
+        else:
+            path.write_text(data, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        raise ToolError(f"cannot write {path.name}: {exc}") from exc
+
+
+def _extend_repo_file(root: Path, filename: str, *, ancestor_check, update,
+                      entries: list[str]) -> _RepoFileStep:
+    """Append entries to a git-read dotfile (`filename`) as bytes.
+
+    Writes nothing when an ancestor file already carries the entry, leaves a
+    UTF-16 file untouched and names it, and keeps existing bytes and line endings.
+    """
+    from ..repotext import utf16_marked
+
+    if _ancestor_carries(root, filename, ancestor_check):
+        return _RepoFileStep(filename, [])
+    path = root / filename
+    raw = path.read_bytes() if path.is_file() else b""
+    if utf16_marked(raw):
+        return _RepoFileStep(filename, [], _unreadable_repo_file(filename, raw, entries))
+    extended, added = _extended_repo_bytes(raw, update)
+    if added:
+        _write_init_file(path, extended)
+    return _RepoFileStep(filename, added)
+
+
+def _print_repo_file_step(step: _RepoFileStep) -> None:
+    if step.unreadable:
+        print(f"crapkit: {step.unreadable}", file=sys.stderr)
+    if step.added:
+        print(f"added to {step.filename}: {', '.join(step.added)}")
+
+
+def _extend_gitignore(root: Path, lanes: tuple) -> _RepoFileStep:
+    """Ignore crapkit's store and each lane's droppings in `.gitignore`."""
+    from ..scaffold import gitignore_entries, gitignore_update
+
+    return _extend_repo_file(
+        root, ".gitignore",
+        ancestor_check=_has_store_ignore,
+        update=lambda current: gitignore_update(current, lanes),
+        entries=gitignore_entries(lanes),
+    )
+
+
+def _extend_gitattributes(root: Path) -> _RepoFileStep:
+    """Add `crapkit-reasons.tsv merge=union` to `.gitattributes`."""
+    from ..scaffold import GITATTRIBUTES_LINE, gitattributes_update, has_gitattributes_line
+
+    return _extend_repo_file(
+        root, ".gitattributes",
+        ancestor_check=has_gitattributes_line,
+        update=gitattributes_update,
+        entries=[GITATTRIBUTES_LINE],
+    )
 
 
 def _refuse_claimed_by_ancestor(root: Path) -> None:
@@ -701,31 +756,42 @@ def _refuse_claimed_by_ancestor(root: Path) -> None:
                           f"(scope {scope!r}); edit that configuration instead")
 
 
-def _finish_init(root: Path) -> int:
-    """A second init over a crapkit.toml an earlier run wrote. Before 0.8.1 init
-    wrote crapkit.toml first, so a run that died on the .gitignore step left a
-    config the next init refused to touch, and .crapkit/ was never ignored.
-    The missing .gitignore entries come from the lanes crapkit.toml declares
-    now; crapkit.toml itself is left byte for byte. A UTF-16 .gitignore is the
-    step it cannot finish, so the refusal names that file and nothing else.
-    With nothing missing, this is the refusal it always was."""
-    step = _extend_gitignore(root, _load_repo_config(root).lanes)
-    if step.unreadable:
-        raise ConfigError(step.unreadable)
-    if not step.added:
-        raise ConfigError(f"crapkit.toml already exists in {root} - edit it instead")
+def _finished_steps(steps: tuple[_RepoFileStep, ...]) -> list[_RepoFileStep]:
+    return [step for step in steps if step.added]
+
+
+def _unreadable_messages(steps: tuple[_RepoFileStep, ...]) -> list[str]:
+    return [step.unreadable for step in steps if step.unreadable]
+
+
+def _print_finished_steps(steps: list[_RepoFileStep]) -> None:
     print("crapkit.toml was already there and init left it as it was; it finished the step "
           "an earlier run left undone")
-    _print_gitignore_step(step)
+    for step in steps:
+        _print_repo_file_step(step)
+
+
+def _finish_init(root: Path) -> int:
+    """Finish missing `.gitignore` or `.gitattributes` entries beside an existing
+    crapkit.toml, leaving crapkit.toml byte for byte."""
+    steps = (_extend_gitignore(root, _load_repo_config(root).lanes),
+             _extend_gitattributes(root))
+    finished = _finished_steps(steps)
+    if finished:
+        _print_finished_steps(finished)
+    unreadable = _unreadable_messages(steps)
+    if unreadable:
+        raise ConfigError("; ".join(unreadable))
+    if not finished:
+        raise ConfigError(f"crapkit.toml already exists in {root} - edit it instead")
     return 0
 
 
 def cmd_init(args: argparse.Namespace) -> int:
     """Every read comes first, so a file init cannot read stops it before it
-    writes anything. Then .gitignore, then crapkit.toml: a run stopped between
-    the two leaves no config, and the next init starts over."""
-    from ..scaffold import (detect_lanes, live_lanes, pytest_testpaths, sniff_scopes,
-                            starter_toml)
+    writes anything. Then `.gitignore` and `.gitattributes`, then crapkit.toml."""
+    from ..scaffold import (cut_scopes, detect_lanes, live_lanes, pytest_testpaths,
+                            sniff_scopes, starter_toml)
 
     root = _init_root(args.repo)  # init writes where the user stands; it adopts nothing
     toml_path = root / "crapkit.toml"
@@ -733,8 +799,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         return _finish_init(root)
     _refuse_claimed_by_ancestor(root)
     files = _init_files(root)
-    scopes = sniff_scopes(files)
-    if not scopes:
+    tops = sniff_scopes(files)
+    if not tops:
         raise ConfigError(_no_scopes_reason(root))
     # A config whose lanes are all commented out scores every function no-lane,
     # so a fresh repo cannot rank anything until somebody hand-writes a lane.
@@ -742,21 +808,29 @@ def cmd_init(args: argparse.Namespace) -> int:
     # lane to read it back off, and its commented template is what the reader
     # uncomments. The tracked files and the package.json map go to the starter
     # too: they decide which scoped-test form each scope gets.
-    interpreter = _interpreter(root, tuple(scopes))
+    interpreter = _interpreter(root, tuple(tops))
     packages = _package_json(root)
     markers = _present_markers(root)
+    cut = cut_scopes(tops, args.scopes, packages)
+    scopes = cut.languages
     lanes = detect_lanes(markers, packages, interpreter=interpreter)
     text = starter_toml(scopes, lanes, interpreter=interpreter,
                         testpaths=pytest_testpaths(_marker_texts(root)),
-                        tracked=files, package_json=packages, markers=markers)
-    # Self-check: never write a config crapkit cannot read back. The probe asks
-    # the lanes as they load, with the launcher token read for this OS.
+                        tracked=files, package_json=packages,
+                        markers=markers, paths=cut.paths)
+    # Self-check: never write a config crapkit cannot read back, nor a lane its
+    # own lint fails. The probe asks the lanes as they load, with the launcher
+    # token read for this OS.
     written = load_config_text(text)
+    refuse_lint(root, written.lanes)
     gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
-    toml_path.write_text(text, encoding="utf-8", newline="\n")
+    gitattributes = _extend_gitattributes(root)
+    _write_init_file(toml_path, text)
     _print_init_summary(scopes, lanes, packages, markers)
-    _warn_missing_pytest_cov(root, written.lanes, PackageMap(packages, {}))
-    _print_gitignore_step(gitignore)
+    _print_folds(cut.paths)
+    _warn_first_run(root, written.lanes, PackageMap(packages, {}))
+    _print_repo_file_step(gitignore)
+    _print_repo_file_step(gitattributes)
     return 0
 
 
@@ -782,10 +856,14 @@ def _key_finding(unknown) -> Finding:
     return Finding("WARN", f"{unknown.path} is deprecated and ignored: {replacement}; delete the key")
 
 
-def _doctor_keys(raw: dict) -> list[Finding]:
+def _doctor_keys(raw: dict, shown) -> list[Finding]:
+    """Unknown and deprecated keys, linted over the [[lane]] tables of `shown`'s
+    lanes alone: under --visible-only a typo in a held-out lane names nothing."""
     from ..doctor import unknown_key_findings
 
-    problems = [_key_finding(u) for u in unknown_key_findings(raw)]
+    names = {lane.name for lane in shown.lanes}
+    linted = {**raw, "lane": [row for row in raw.get("lane", ()) if row.get("name") in names]}
+    problems = [_key_finding(u) for u in unknown_key_findings(linted)]
     return problems or [Finding("ok", "config keys all recognized")]
 
 
@@ -806,18 +884,20 @@ def _doctor_scope_files(files_by_scope: dict, cfg, show_files: bool) -> list[Fin
     return out
 
 
-def _doctor_unclaimed(unclaimed: tuple[str, ...]) -> list[Finding]:
+def _doctor_unclaimed(unclaimed: tuple[str, ...], unlisted: tuple[Finding, ...]) -> list[Finding]:
     """Tracked source in a declared language that no scope path owns. It is
     analyzed by nothing and gated by nothing, and it says so nowhere else.
 
     The paths ride the finding itself rather than trailing it as loose lines, so
-    the machine report names them too.
+    the machine report names them too. The ok line needs `unlisted` empty as
+    well: a file in a language no scope lists goes unscored the same way.
     """
-    if not unclaimed:
-        return [Finding("ok", "every tracked source file belongs to a scope")]
-    return [Finding("FAIL", f"{len(unclaimed)} tracked file(s) match a scope language but "
-                            f"no scope path: {', '.join(unclaimed)} - add a [[scope]] "
-                            "claiming them, or an [exclude] glob (docs/configuration.md)")]
+    found = list(unlisted)
+    if unclaimed:
+        found.insert(0, Finding("FAIL", f"{len(unclaimed)} tracked file(s) match a scope language "
+                                        f"but no scope path: {', '.join(unclaimed)} - add a [[scope]] "
+                                        "claiming them, or an [exclude] glob (docs/configuration.md)"))
+    return found or [Finding("ok", "every tracked source file belongs to a scope")]
 
 
 def _covered_scope_names(cfg) -> set[str]:
@@ -838,6 +918,16 @@ def _doctor_uncovered(cfg) -> list[Finding]:
                             "can only score no-lane (declare a lane, or "
                             "coverage_optional = true)")
             for name in _uncovered_scopes(cfg)]
+
+
+def _doctor_held_out_scopes(shown) -> list[Finding]:
+    """A note per scope that only held-out lanes in `shown` measure: allowed,
+    and agents read its functions as no-lane. A view of the visible lanes holds
+    no held-out lane, so it notes nothing."""
+    held = _covered_scope_names(shown) - _covered_scope_names(shown._replace(lanes=shown.visible_lanes))
+    return [Finding("note", f"scope {s.name!r} is measured only by held-out lanes, so agents "
+                            "read its functions as no-lane")
+            for s in shown.scopes if s.name in held]
 
 
 def _doctor_oversized(oversized: tuple[tuple[str, int], ...]) -> list[Finding]:
@@ -886,10 +976,12 @@ def _init_files(root: Path) -> list[str]:
 
 
 def _doctor_scopes(root: Path, cfg, files: list[str], show_files: bool) -> list[Finding]:
+    from ..doctor import unlisted_language_files
+
     universe = _scan(root, files, cfg)
     _say_left_out(universe.unreadable)
     return (_doctor_scope_files(universe.by_scope, cfg, show_files)
-            + _doctor_unclaimed(universe.unclaimed)
+            + _doctor_unclaimed(universe.unclaimed, unlisted_language_files(files, cfg))
             + _doctor_uncovered(cfg)
             + _doctor_oversized(universe.oversized)
             + _doctor_utf16_sources(root, universe.by_scope))
@@ -1043,11 +1135,9 @@ def _doctor_packages(root: Path) -> PackageMap:
     a file doctor cannot read is recorded, never fatal."""
     unreadable: dict[str, str] = {}
 
-    def read(root: Path, rel: str) -> dict | None:
-        from ..repotext import repo_json
-
+    def read(root: Path, rel: str) -> NpmPackage | None:
         try:
-            return repo_json(root / rel, "it")
+            return _read_package(root / rel, "it")
         except ConfigError as exc:
             unreadable[rel] = str(exc)
             return None
@@ -1087,8 +1177,8 @@ def _lane_toolchain(lane, packages: PackageMap):
 _READ_FROM = {"command": "named in its command",
               "script": 'named in package.json script "{script}"',
               "package.json": "package.json devDependencies; the command names no runner"}
-# What "runner unknown" turns off. Config load and the container rule judge each
-# segment of the command by the runner that segment names, so a lane that names
+# What "runner unknown" turns off. The lane lint and the container rule judge
+# each segment of the command by the runner that segment names, so a lane that names
 # two runners keeps its refusals and loses only the hints that need one runner.
 _NONE_OFF = "runner-specific hints and refusals are off for it"
 _TWO_OFF = ("runner-specific hints are off for it; the refusals still read each segment of its "
@@ -1127,12 +1217,27 @@ def _doctor_lanes(root: Path, cfg, packages: PackageMap = NO_PACKAGES) -> list[F
     """The lane checks, then the probe of every lane that passed them. A lane
     with a problem of its own is not probed: the dead-interpreter FAIL already
     names the word, and init's note would say it again one line down."""
-    from ..doctor import unreadable_payloads
-
     by_lane = [(lane, _lane_problems_of(root, lane)) for lane in cfg.lanes]
     healthy = [lane for lane, problems in by_lane if not problems]
     return (_lane_findings(cfg, by_lane) + _doctor_results_artifacts(cfg, packages)
-            + list(unreadable_payloads(cfg.lanes)) + _doctor_lane_probes(root, healthy, packages))
+            + _lane_lint_findings(root, cfg.lanes)
+            + _doctor_lane_probes(root, healthy, packages))
+
+
+# The doctor level of each lane lint severity: a lane coverage and verify refuse
+# FAILs, and one they run though crapkit could not read all of it WARNs.
+_LINT_LEVELS = {"fail": "FAIL", "warn": "WARN"}
+
+
+def _lane_lint_findings(root: Path, lanes) -> list[Finding]:
+    """One row per lint finding of every lane doctor reads, in the sentence
+    coverage and verify refuse or warn with. A script's runner comes from the
+    package.json on disk, the file coverage reads, tracked or not, so the
+    pointer a refusal prints always finds its row here. A lane with a finding
+    is still probed: the lint judges what its command runs, the probe what
+    starts it."""
+    return [Finding(_LINT_LEVELS[finding.severity], finding.message) for lane in lanes
+            for finding in lint(lane, root)]
 
 
 # One probe answers three questions about the python a lane names: where the
@@ -1252,14 +1357,167 @@ def _coverage_floor(name: str, executable: str, version: str) -> tuple[Finding, 
     return coverage_floor_gap(name, executable, version, upgrade)
 
 
+# --- the vitest and jest rows: what node_modules holds ---------------------------------
+#
+# Read the way Node resolves a package: the lane's directory, then each one
+# above it to the filesystem root, the nearest node_modules holding a name
+# winning. A .pnp.cjs ends the walk, since Plug'n'Play keeps no node_modules.
+# Each package.json goes through `_read_package`, the one reader, and nothing
+# here starts a process.
+
+
+def _node_install(lane_dir: Path, names, root: Path) -> NodeInstall:
+    """What node_modules hold for the lane at `lane_dir`, for each of `names`.
+    pnpm's symlinks and Windows junctions are followed as Node follows them. A
+    package.json that cannot be read is recorded with its reason and its
+    package counts as absent, as a nested package.json init cannot read is skipped."""
+    from ..doctor import NodeInstall
+
+    here, top = Path(os.path.abspath(lane_dir)), Path(os.path.abspath(root))
+    settled: dict = {}
+    unreadable, modules = [], []
+    pnp = False
+    for directory in (here, *here.parents):
+        if (directory / ".pnp.cjs").is_file():
+            pnp = True
+            break
+        unreadable += _settle(directory / "node_modules", names, top, settled, modules)
+    in_repo = _up_to(here, top)
+    return NodeInstall(pnp, tuple(modules), _found(settled), _nearest_lockfile(in_repo),
+                       _package_dir(in_repo, top), tuple(unreadable))
+
+
+def _settle(modules: Path, names, top: Path, settled: dict, read: list) -> list[tuple[str, str]]:
+    """Read each name not yet settled whose package.json this node_modules
+    holds into `settled`, None when it cannot be read; the unreadable ones
+    come back with their reasons. `read` gains each node_modules met."""
+    if not modules.is_dir():
+        return []
+    read.append(_shown(top, modules))
+    problems = []
+    for name in names:
+        path = modules / name / "package.json"
+        if name in settled or not path.is_file():
+            continue
+        try:
+            settled[name] = _read_package(path, "it")
+        except ConfigError as exc:
+            settled[name] = None
+            problems.append((_shown(top, path), str(exc)))
+    return problems
+
+
+def _found(settled: dict) -> MappingProxyType:
+    return MappingProxyType({name: package for name, package in settled.items() if package})
+
+
+def _up_to(here: Path, top: Path) -> list[Path]:
+    """The lane's directory and each one above it, up to the repo root."""
+    chain = [here, *here.parents]
+    return chain[:chain.index(top) + 1] if top in chain else [here]
+
+
+def _nearest_lockfile(directories: list[Path]) -> str | None:
+    """The lockfile nearest the lane, read in PACKAGE_MANAGERS order within a directory."""
+    from ..doctor import PACKAGE_MANAGERS
+
+    return next((name for directory in directories for name in PACKAGE_MANAGERS
+                 if (directory / name).is_file()), None)
+
+
+def _package_dir(directories: list[Path], top: Path) -> str:
+    """The repo-relative directory of the package.json nearest the lane, "." for the root."""
+    nearest = next((directory for directory in directories
+                    if (directory / "package.json").is_file()), top)
+    return _shown(top, nearest)
+
+
+# Words that move a shell to another directory before the next command runs.
+_CHANGE_DIR_WORDS = frozenset({"cd", "pushd", "chdir"})
+
+
+def _changes_dir(command: str) -> bool:
+    """Does a `cd` segment come ahead of the command's last one? doctor reads
+    node_modules from the lane's cwd, so such a lane gets a note, never a FAIL."""
+    heads = [argv[0].lower() if config.SHELL_IS_CMD else argv[0] for argv in shell_segments(command)]
+    return any(head in _CHANGE_DIR_WORDS for head in heads[:-1])
+
+
+def _node_findings(root: Path, lane, toolchain: str) -> list[Finding]:
+    """A node row's doctor side, read from what node_modules hold for the
+    names doctor.NODE_RUNNERS gives the runner: vitest's provider FAIL, the
+    install-step FAIL, or one note."""
+    from ..doctor import NODE_RUNNERS, provider_findings
+
+    install = _node_install(launch_spec(root, lane).cwd, NODE_RUNNERS[toolchain].packages, root)
+    return list(provider_findings(lane, toolchain, install, _changes_dir(lane.command),
+                                  crapkit=_self()))
+
+
+def _every_lane(lane, found, packages: PackageMap) -> bool:
+    """A row that wants every lane spelling its runner."""
+    return True
+
+
+class _FirstRunProbe(NamedTuple):
+    """One runner's first-run probe. `wanted(lane, found, packages)` says
+    whether a lane that spells the runner has anything to probe;
+    `doctor(root, lane)` is what doctor asks of it, as findings, and
+    `init(root, lane)` the lines init prints to stderr for it."""
+    wanted: Callable
+    doctor: Callable
+    init: Callable
+
+
+def _node_probe(toolchain: str) -> _FirstRunProbe:
+    """A node runner's row: every lane spelling it, doctor's findings read from
+    node_modules, and init's the same lines, each as a note."""
+    def doctor(root: Path, lane) -> list[Finding]:
+        return _node_findings(root, lane, toolchain)
+
+    def init(root: Path, lane) -> list[str]:
+        return [f"note: {finding.text}" for finding in _node_findings(root, lane, toolchain)]
+
+    return _FirstRunProbe(_every_lane, doctor, init)
+
+
+# The first-run probe of each runner, keyed by the toolchain name doctor's
+# per-lane runner line prints. A runner with no row here gets no probe: a new
+# runner's check is one row, never a second lane filter. The functions named
+# here look up what they call when they run, so a test that replaces
+# `_lane_first_run_note` replaces it for both commands.
+_FIRST_RUN_PROBES = MappingProxyType({
+    "pytest": _FirstRunProbe(_writes_cov, _lane_probe_findings, _pytest_first_run_notes),
+    "vitest": _node_probe("vitest"),
+    "jest": _node_probe("jest"),
+})
+
+
+def _first_run_probes(lanes, packages: PackageMap) -> list[tuple]:
+    """Each lane with the probe its runner's row holds, in lane order. The
+    runner is the one doctor's toolchain line names, read once per lane. A row
+    runs only where the runner word is spelled, in the command or the
+    package.json script it runs, and where the row wants the lane: a runner
+    devDependencies alone name, an unknown runner and a runner with no row get
+    no probe."""
+    picked = []
+    for lane in lanes:
+        found = _lane_toolchain(lane, packages)
+        probe = _FIRST_RUN_PROBES.get(found.name) if found.spelled else None
+        if probe is not None and probe.wanted(lane, found, packages):
+            picked.append((lane, probe))
+    return picked
+
+
 def _doctor_lane_probes(root: Path, lanes, packages: PackageMap = NO_PACKAGES) -> list[Finding]:
-    """init's first-run lane note, asked again of every lane that spells
-    `pytest --cov` (_probed_lanes), so a lane whose python cannot import
-    pytest-cov fails doctor instead of the first `crapkit coverage`. Only those
-    lanes: another runner has no plugin to import. A lane no python heads
-    names no python to ask and gets a note saying so."""
-    return [finding for lane in _probed_lanes(lanes, packages)
-            for finding in _lane_probe_findings(root, lane)]
+    """init's first-run lane checks, asked again by doctor so a lane that will
+    fail its first `crapkit coverage` fails doctor instead. The table
+    (_FIRST_RUN_PROBES) picks each lane's probe by the runner the lane spells:
+    a pytest lane with --cov gets the pytest-cov probe, and a lane no python
+    heads names no python to ask and gets a note saying so. A lane whose
+    runner has no row gets nothing."""
+    return [finding for lane, probe in _first_run_probes(lanes, packages)
+            for finding in probe.doctor(root, lane)]
 
 
 # The hint for a lane whose runner is not spelled, or whose runner's row carries
@@ -1629,7 +1887,8 @@ def _doctor_commit_encoding(root: Path) -> list[Finding]:
 
 def _doctor_container(cfg) -> list[Finding]:
     """A pytest lane `crapkit coverage` refuses in this container (WARN)."""
-    from ..doctor import container_lane_findings, container_marker
+    from ..doctor import container_lane_findings
+    from ..lane_command import container_marker
 
     marker = container_marker(os.environ, Path("/.dockerenv").exists())
     return list(container_lane_findings(cfg.lanes, marker))
@@ -1775,32 +2034,54 @@ def _doctor_marks_stamp(root: Path, cfg) -> list[Finding]:
 
 
 def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
-                     show_files: bool, packages: PackageMap) -> list[Finding]:
+                     show_files: bool, packages: PackageMap, shown) -> list[Finding]:
+    """Every finding. `shown` is the config whose lanes doctor lints and lists,
+    key lint included, cfg itself unless --visible-only; scope coverage and the
+    declared outputs still read every lane of cfg."""
     named = [f for f in files if readable(f)]
-    return (_doctor_keys(raw)
+    return (_doctor_keys(raw, shown)
             + _doctor_scopes(root, cfg, files, show_files)
+            + _doctor_held_out_scopes(shown)
             + _doctor_path_names(cfg, raw, files)
-            + _doctor_lanes(root, cfg, packages)
-            + _doctor_runners(cfg, packages)
+            + _doctor_lanes(root, shown, packages)
+            + _doctor_runners(shown, packages)
             + _doctor_cc_only_readers(root, cfg)
-            + _doctor_inputs(root, cfg.lanes)
-            + _doctor_stamps(root, cfg.lanes)
-            + _doctor_artifact_litter(cfg)
-            + _doctor_shared_coverage_data(cfg)
-            + _doctor_trace_replaced(root, cfg, named)
+            + _doctor_subprocess_coverage(root, shown, named)
+            + _doctor_inputs(root, shown.lanes)
+            + _doctor_stamps(root, shown.lanes, cfg.lanes)
+            + _doctor_artifact_litter(shown)
+            + _doctor_shared_coverage_data(shown)
+            + _doctor_trace_replaced(root, shown, named)
             + _doctor_hook_modes(root)
             + _doctor_hook_encoding(root)
             + _doctor_commit_graph(root)
             + _doctor_commit_encoding(root)
-            + _doctor_container(cfg)
+            + _doctor_container(shown)
             + _doctor_silent_gates(root)
             + _doctor_merge_driver(root, cfg)
             + _doctor_marks_stamp(root, cfg)
             + _doctor_launchers()
             + _doctor_tools()
-            + _doctor_scoped_tests(cfg, named)
+            + _doctor_scoped_tests(shown, named)
             + _doctor_unmeasured(root, cfg, named)
             + _doctor_unread(root, cfg, named))
+
+
+def _doctor_subprocess_coverage(root: Path, cfg, files: list[str]) -> list[Finding]:
+    """A coverage.py lane whose tests start a Python child coverage cannot see
+    (WARN). The lane's coverage settings are read first, and the tracked test
+    files only when those name no subprocess patch."""
+    from ..doctor import subprocess_coverage_gaps
+
+    return list(subprocess_coverage_gaps(cfg.lanes, cfg.scope_paths, files, partial(_bytes_or_none, root)))
+
+
+def _bytes_or_none(root: Path, path: str) -> bytes | None:
+    """A repo-relative file's bytes, None when it cannot be opened."""
+    try:
+        return (root / path).read_bytes()
+    except OSError:
+        return None
 
 
 def _written_globs(raw: dict, cfg) -> tuple[tuple[str, str], ...]:
@@ -1834,11 +2115,15 @@ def _doctor_inputs(root: Path, lanes) -> list[Finding]:
 
 def _doctor_scoped_tests(cfg, files: list[str]) -> list[Finding]:
     """The scope a lane measures with no template (WARN), and the {files}
-    template on a scope that holds no test file (FAIL)."""
+    template on a scope that holds no test file (FAIL), in [crapkit.scoped_tests]
+    and [crapkit.step_coverage] alike. A scope with no step_coverage template
+    gets no WARN: that mode is off unless written."""
     from ..doctor import files_template_gaps, scoped_test_gaps
 
     return (list(scoped_test_gaps(cfg.lanes, cfg.scoped_tests))
-            + list(files_template_gaps(cfg.scoped_tests, cfg.scope_paths, files)))
+            + list(files_template_gaps(cfg.scoped_tests, cfg.scope_paths, files))
+            + list(files_template_gaps(cfg.step_coverage, cfg.scope_paths, files,
+                                       "step_coverage", "crapkit step-coverage")))
 
 
 def _at_level(findings: list[Finding], level: str) -> list[str]:
@@ -1859,8 +2144,8 @@ def _store_report(root: Path) -> dict:
             "size_bytes": path.stat().st_size if present else 0}
 
 
-def _newest_run_report(store: SnapshotStore | None) -> dict | None:
-    runs = store.list_runs() if store else []
+def _newest_run_report(store: SnapshotStore | None, held_out: bool = True) -> dict | None:
+    runs = store.list_runs(held_out=held_out) if store else []
     if not runs:
         return None
     return {"id": runs[-1]["id"], "kind": runs[-1]["kind"],
@@ -1914,18 +2199,21 @@ def _unreadable_stamp_note(key: str, writers: dict[str, str]) -> str:
             f"lane while it stands; {fix}")
 
 
-def _doctor_stamps(root: Path, lanes) -> list[Finding]:
+def _doctor_stamps(root: Path, lanes, declared=()) -> list[Finding]:
     """WARN, never FAIL: every reader already takes a mangled entry, or a file
     it cannot read, as no stamp. Named anyway, because the file is hand-edited
     and the reader has to find the line doctor skipped. A refused leftover is a
-    WARN too: the lane's next run clears it."""
+    WARN too: the lane's next run clears it. An entry a `declared` lane left
+    out of `lanes` writes is neither named nor called orphaned."""
     from ..lane_stamps import read
 
     stamps = read(root)
     if stamps.unreadable:
         return [Finding("WARN", _unreadable_stamps_file_note(stamps.unreadable))]
     writers = {lane.artifact: lane.name for lane in lanes}
-    mangled = [Finding("WARN", _unreadable_stamp_note(key, writers)) for key in stamps.mangled()]
+    unseen = {lane.artifact for lane in declared} - writers.keys()
+    mangled = [Finding("WARN", _unreadable_stamp_note(key, writers)) for key in stamps.mangled()
+               if key not in unseen]
     return mangled + _refusal_findings(lanes, stamps)
 
 
@@ -1945,14 +2233,15 @@ def _unreadable_stamps_file_note(fault: str) -> str:
             "writes the file again, or delete it")
 
 
-def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMap) -> dict:
+def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMap,
+                   held_out: bool = True) -> dict:
     """Everything a wrapper needs to tell lane rot from a stale artifact without
     parsing prose: versions, store, newest run, per-lane stamps, findings."""
     from ..analyze import ANALYSIS_VERSION
 
     return {"analysis_version": ANALYSIS_VERSION,
             "lanes": _lane_reports(root, cfg, packages),
-            "newest_run": _newest_run_report(_store_if_any(root)),
+            "newest_run": _newest_run_report(_store_if_any(root), held_out),
             "problems": _at_level(findings, "FAIL"),
             "resources": _resource_policy(cfg),
             "store": _store_report(root),
@@ -1988,9 +2277,9 @@ def _print_findings(findings: list[Finding]) -> None:
 
 
 def _emit_doctor(root: Path, cfg, findings: list[Finding], as_json: bool,
-                 packages: PackageMap) -> None:
+                 packages: PackageMap, held_out: bool = True) -> None:
     if as_json:
-        _print_json(_doctor_report(root, cfg, findings, packages))
+        _print_json(_doctor_report(root, cfg, findings, packages, held_out))
         return
     policy = _resource_policy(cfg)
     print(f"resources: up to {policy['pool_worker_limit']} analysis worker(s) per pool, "
@@ -2720,8 +3009,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return _doctor_tune(root, cfg)
     raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
     packages = _doctor_packages(root)  # read once, for the text lines and --json alike
-    findings = _doctor_findings(root, cfg, raw, ls_files(root), args.show_files, packages)
-    _emit_doctor(root, cfg, findings, args.json, packages)
+    # --visible-only lints and lists what agents read (check_config sends it);
+    # plain doctor keeps every lane and run, held-out ones included.
+    shown = cfg._replace(lanes=cfg.visible_lanes) if args.visible_only else cfg
+    findings = _doctor_findings(root, cfg, raw, ls_files(root), args.show_files, packages, shown)
+    _emit_doctor(root, shown, findings, args.json, packages, held_out=not args.visible_only)
     return 1 if _at_level(findings, "FAIL") else 0
 
 

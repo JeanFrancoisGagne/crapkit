@@ -2,7 +2,7 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+ "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
  "packets": [
   {
    "attempts": [],
@@ -20,7 +20,7 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
@@ -218,7 +218,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 13,
+    "analysis_version": 14,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -240,7 +240,7 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
@@ -667,7 +667,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/cjson/cJSON_Utils.c; parser = \"cobertura\" reads cpp: declare its lane (docs/lanes.md#cobertura) and delete coverage_optional to measure it",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 13,
+    "analysis_version": 14,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -688,7 +688,7 @@
     "scoped_tests": "crapkit test-scoped src/py/nested.py",
     "verify": "crapkit verify"
    },
-   "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 0,
@@ -747,14 +747,18 @@
    "handle": "unused_branchy",
    "lane": {
     "artifact": ".crapkit/cov/py.json",
+    "changed": [],
     "command": "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/py.json .crapkit/cov/py.json recorded/py-junit.xml .crapkit/cov/py-junit.xml",
     "cwd": "",
     "env": {
      "COVERAGE_PROCESS_CONFIG": "",
      "COV_CORE_DATAFILE": ""
     },
+    "fresh": true,
+    "git_error": null,
     "name": "py",
     "parser": "coveragepy",
+    "state": "fresh",
     "timeout_seconds": "<timeout_seconds>"
    },
    "notes": {
@@ -821,7 +825,7 @@
    ],
    "unmeasured": false,
    "versions": {
-    "analysis_version": 13,
+    "analysis_version": 14,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"

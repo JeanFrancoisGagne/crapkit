@@ -113,6 +113,37 @@ def test_a_function_that_carries_a_mark_is_no_unmarked_debt():
     assert [row.long_name for row in rows] == ["grade( x )"]
 
 
+def test_unproved_key_identity_carries_nothing_in_verify():
+    """With allow_carry=False (key_version 0), a signature edit refuses the gate,
+    carries no ratchet regression, and stays unmarked debt."""
+    marks = [RatchetEntry(GRADE, OLD, 7.0)]
+    fresh = [scored(GRADE, NEW, crap=7.0, ccn=7)]
+
+    gated = evaluate(fresh=fresh, changed_ranges={GRADE: [(1, 9)]}, ratchet=marks,
+                     baseline_failures=set(), fresh_failures=set(), target=6, allow_carry=False)
+    risen = evaluate(fresh=[scored(GRADE, NEW, crap=8.0, ccn=7)], changed_ranges={}, ratchet=marks,
+                     baseline_failures=set(), fresh_failures=set(), target=6, allow_carry=False)
+    unmarked = unmarked_over_ceiling(fresh, marks, target=6, allow_carry=False)
+
+    assert not gated.ok and gated.carried == ()
+    assert [(v.long_name, v.mark_ambiguity) for v in gated.gate_violations] == [(NEW, None)]
+    assert risen.ok and risen.ratchet_regressions == []
+    assert [row.long_name for row in unmarked] == [NEW]
+
+
+def test_ratchet_regressions_default_allows_carry():
+    """Direct _check_input and evaluate calls default to allow_carry=True."""
+    marks = [RatchetEntry(GRADE, OLD, 7.0)]
+    (regression,) = verify._regressions(
+        verify._check_input([scored(GRADE, NEW, crap=8.0, ccn=7)], marks, target=6, scope_targets=None),
+        set())
+    carried = evaluate(fresh=[scored(GRADE, NEW, crap=7.0, ccn=7)], changed_ranges={GRADE: [(1, 9)]},
+                       ratchet=marks, baseline_failures=set(), fresh_failures=set(), target=6)
+
+    assert (regression.long_name, regression.carried_from) == (NEW, OLD)
+    assert carried.ok and [(c.key_name, c.carried_from) for c in carried.carried] == [(NEW, OLD)]
+
+
 def test_ratchet_improvement_is_not_a_regression():
     entry = RatchetEntry(path="src/a.ts", long_name="f( )", crap=40.0)
     v = evaluate(fresh=[scored(ccn=5, cov=0.5)], changed_ranges={},
@@ -256,11 +287,18 @@ ENTRY = {
     "gate_violation": GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose"),
     "unread_file": Unread("src/b.ts", "src/b.ts:12: arrow refused"),
     "ratchet_regression": RatchetRegression("lib/m.py", "g( y )", 4.0, 9.0),
+    "crossing": verify.Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4,
+                                1 / 6, 3, "py"),
     "new_failure": "tests/t.py::test_a",
     "diff_uncovered": UncoveredViolation("src/a.py", 7),
     "overridden": GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose"),
     "carried": Carried("calc/grade.py", "classify( a , b , c = None )",
                        "classify( a , b , c = None )", "classify( a , b )", 7.0),
+    "suppression": verify.Suppression("calc/grade.py", 12, "# pragma: no cover",
+                                      "    if total == 0:  # pragma: no cover"),
+    "added_mark": verify.AddedMark("calc/new.py", "fresh( a , b )", "fresh( a , b )", 72.0, False),
+    "changed_function": verify.ChangedFunction("app/calc.py", "route( a , b )", "route( a , b )", 40,
+                                               3.0, 5.8, "worse"),
 }
 COMMON = {"kind", "fails", "exit_code", "overridable", "dirty", "rule"}
 
@@ -279,25 +317,37 @@ def _kind_table() -> list[list[str]]:
 
 
 def _documented(rows: list[list[str]]) -> dict[str, tuple]:
-    """kind: (its own fields, its exit code, its rule) as the table gives them.
-    A fields cell naming another kind (`the gate_violation fields`) means that
-    kind's fields; `none` in the exit column means no exit code."""
-    named = {row[0].strip("`"): set(re.findall(r"`(\w+)`", row[1])) for row in rows}
+    """kind: (the field sets its items carry, its exit code, its rule) as the
+    table gives them. A fields cell naming other kinds (`the gate_violation
+    fields`) means the fields of any one of them; `none` in the exit column
+    means no exit code."""
+    named = {row[0].strip("`"): frozenset(re.findall(r"`(\w+)`", row[1])) for row in rows}
     documented = {}
     for row in rows:
         kind = row[0].strip("`")
-        fields = set().union(*(named.get(name, {name}) for name in named[kind]))
+        shapes = {named[name] for name in named[kind] if name in named} or {named[kind]}
         code = re.match(r"\d+", row[2])
-        documented[kind] = (fields, int(code.group()) if code else None, row[3].strip("`"))
+        documented[kind] = (shapes, int(code.group()) if code else None, row[3].strip("`"))
     return documented
 
 
+def _listed(verdict: Verdict) -> dict[str, tuple]:
+    """kind: (the field sets of its items, its exit code, its rule) as verify lists them."""
+    product: dict[str, tuple] = {}
+    for item in verify.finding_items(verdict):
+        shapes = product.get(item["kind"], (set(),))[0]
+        product[item["kind"]] = (shapes | {frozenset(item) - COMMON}, item["exit_code"], item["rule"])
+    return product
+
+
 def test_the_agent_page_s_kind_table_lists_verify_s_kinds_fields_exits_and_rules():
-    """Each row against the item verify lists for one entry of that kind, in
-    the order verify lists the kinds, which is the exit order."""
+    """Each row against the items verify lists for one entry of that kind, in
+    the order verify lists the kinds, which is the exit order. `overridden`
+    holds one entry of each kind an override grants."""
     rows = _kind_table()
-    items = verify.finding_items(_holding(*ENTRY))
-    product = {item["kind"]: (set(item) - COMMON, item["exit_code"], item["rule"]) for item in items}
+    granted = tuple(ENTRY[row.kind] for row in FINDING_KINDS if row.granted)
+
+    product = _listed(_holding(*ENTRY)._replace(overridden=granted))
 
     assert [row[0].strip("`") for row in rows] == [row.kind for row in FINDING_KINDS]
     assert _documented(rows) == product

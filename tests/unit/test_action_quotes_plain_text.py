@@ -23,6 +23,8 @@ from pathlib import Path
 import hang_guard
 import pytest
 
+from crapkit.payload import read_outcome
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 BUILDER = ROOT / "tools" / "action" / "comment.py"
 ESC = "\x1b"
@@ -53,6 +55,11 @@ def _coverage(**failures) -> dict:
             "ceilings": {"default": 6}, "lane_failures": failures}
 
 
+def _failed_coverage(payload: dict):
+    """A coverage that exited 5 with this payload, as the comment reads it."""
+    return read_outcome(["coverage", "--json"], json.dumps(payload), 5)
+
+
 def _assert_plain(text: str) -> None:
     assert ESC not in text, text
     assert "#x1B" not in text, text
@@ -66,7 +73,7 @@ def test_the_scored_line_quotes_a_coloured_lane_failure_as_plain_text():
 
 
 def test_the_no_verdict_line_quotes_a_coloured_lane_failure_as_plain_text():
-    line = _builder().no_verdict_line(_coverage(bad=_COLOURED_TAIL), 5)
+    line = _builder().no_verdict_line(_failed_coverage(_coverage(bad=_COLOURED_TAIL)))
 
     _assert_plain(line)
     assert "(lane 'bad' failed: lane 'bad' produced no artifact" in line
@@ -83,8 +90,9 @@ def test_an_error_object_with_colour_is_quoted_plain():
     coverage = {"error": {"exit": 5, "kind": "tool", "message": "\x1b[1;31mlizard is not importable\x1b[0m\n"},
                 "schema": 1}
 
-    assert _builder().scored_line(coverage) == "`crapkit coverage` exited 5: lizard is not importable."
-    assert "(lizard is not importable)" in _builder().no_verdict_line(coverage, 5)
+    assert _builder().coverage_line(_failed_coverage(coverage)) == (
+        "`crapkit coverage` exited 5: lizard is not importable.")
+    assert "(lizard is not importable)" in _builder().no_verdict_line(_failed_coverage(coverage))
 
 
 def test_the_base_reason_is_quoted_plain(tmp_path):

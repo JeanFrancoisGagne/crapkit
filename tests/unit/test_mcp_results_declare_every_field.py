@@ -1,11 +1,9 @@
-"""Every field an MCP tool's result carries is declared in its outputSchema.
+"""MCP tool result and schema behavior contracts.
 
-README and docs/agent-json.md promise an outputSchema whose fields are described
-one by one. Rows carried `occurrence` and worklist rows `handle` that no schema
-named, and check_gate's path-keyed `ceilings` map declared no value type.
-Validation still passed, because no schema sets additionalProperties, so the
-check here is stricter than a validating client: it walks a real result and
-names each key its schema leaves out.
+Typed key, type and null checks for every payload and MCP outputSchema live in
+tests/unit/test_agent_fields.py. This module keeps the MCP behavior checks:
+ranked lane verdicts, check_gate on names that are not UTF-8, check_gate's
+path-keyed ceilings map, the documented worklist example and the CHANGELOG note.
 """
 import json
 from pathlib import Path
@@ -19,46 +17,6 @@ from crapkit import mcp_server
 from crapkit.cli import main
 from crapkit.gitpaths import readable
 from name_bytes import NOT_UTF8_NAMES
-
-
-def _extra_schema(schema: dict):
-    extra = schema.get("additionalProperties")
-    return extra if isinstance(extra, dict) else None
-
-
-def _object_gaps(value: dict, schema: dict, where: str) -> list[str]:
-    properties, extra = schema["properties"], _extra_schema(schema)
-    gaps = []
-    for key, item in value.items():
-        sub = properties.get(key, extra)
-        if sub is None:
-            gaps.append(f"{where}.{key}")
-        else:
-            gaps += undeclared(item, sub, f"{where}.{key}")
-    return gaps
-
-
-def _array_gaps(value: list, schema: dict, where: str) -> list[str]:
-    return sorted({gap for item in value
-                   for gap in undeclared(item, schema["items"], f"{where}[]")})
-
-
-def undeclared(value, schema: dict, where: str = "") -> list[str]:
-    if isinstance(value, dict) and "properties" in schema:
-        return _object_gaps(value, schema, where)
-    if isinstance(value, list) and "items" in schema:
-        return _array_gaps(value, schema, where)
-    return []
-
-
-def test_the_walk_names_a_key_no_schema_declares():
-    schema = {"type": "object", "properties": {"rows": {"type": "array", "items": {
-        "type": "object", "properties": {"ccn": {"type": "integer"}}}},
-        "map": {"type": "object", "properties": {}, "additionalProperties": {"type": "integer"}}}}
-
-    assert undeclared({"rows": [{"ccn": 1}], "map": {"a.py": 6}}, schema) == []
-    assert undeclared({"rows": [{"ccn": 1, "handle": "f"}], "top": 1}, schema) == [
-        ".rows[].handle", ".top"]
 
 
 @pytest.fixture()
@@ -75,38 +33,30 @@ def scored(repo, capsys):
     return repo
 
 
-CALLS = [
-    ("get_next_item", {}),
-    ("get_next_item", {"top": 2}),
-    ("list_worklist", {}),
-    ("get_function_brief", {"path": "src/app.ts", "name": "knotty"}),
-    ("check_gate", {"path": "src/app.ts"}),
-    ("get_function_history", {"path": "src/app.ts", "name": "knotty", "history": True}),
-    ("list_runs", {}),
-    ("get_trend", {}),
-    ("get_ratchet_report", {}),
-    ("list_claims", {}),
-    ("list_duplicate_functions", {"similarity": 0.3}),
-    ("list_coupled_files", {"min_support": 1, "min_confidence": 0.1}),
-    ("check_config", {}),
-]
-
-
 def _output_schema(name: str) -> dict:
     (entry,) = [t for t in mcp_server.tool_listing() if t["name"] == name]
     return entry["outputSchema"]
 
 
-def test_each_result_declares_every_field_it_carries(scored):
-    gaps = {}
-    for name, arguments in CALLS:
-        result = mcp_server._call_tool(scored, name, arguments)
-        assert result["isError"] is False, (name, result["content"][0]["text"][-600:])
-        found = undeclared(result["structuredContent"], _output_schema(name))
-        if found:
-            gaps[f"{name} {arguments}"] = found
+RANKED = [("list_worklist", {}), ("get_next_item", {}), ("get_next_item", {"top": 2}),
+          ("get_function_brief", {"path": "src/app.ts", "name": "knotty"})]
 
-    assert gaps == {}
+
+@pytest.mark.parametrize(("name", "arguments"), RANKED, ids=lambda v: str(v))
+def test_the_ranked_results_carry_each_lane_s_verdict_and_validate_against_their_schema(
+        scored, name, arguments):
+    """The edit after the run leaves every lane's verdict on the answer:
+    `lanes` on list_worklist and get_next_item, the four keys on the brief's
+    `lane`. A validating client accepts each answer whole; jsonschema comes
+    with the accuracy extras, and test_agent_fields holds every key's types."""
+    jsonschema = pytest.importorskip("jsonschema")
+
+    result = mcp_server._call_tool(scored, name, arguments)["structuredContent"]
+    schema = json.loads(json.dumps(_output_schema(name)))
+
+    jsonschema.Draft202012Validator(schema).validate(result)
+    verdicts = [result["lane"]] if name == "get_function_brief" else list(result["lanes"].values())
+    assert verdicts and all({"fresh", "changed", "git_error", "state"} <= set(v) for v in verdicts)
 
 
 def _check_gate_on(scored, name: str) -> dict:
@@ -117,14 +67,14 @@ def _check_gate_on(scored, name: str) -> dict:
 
 
 @NOT_UTF8_NAMES
-def test_check_gates_verdict_on_a_name_that_is_not_utf8_declares_every_field(scored):
+def test_check_gates_verdict_on_a_name_that_is_not_utf8_lists_the_escaped_path(scored):
     """The verdict on a file a scope takes: a POSIX name holding byte e9, or
     on NTFS a lone surrogate."""
     result = _check_gate_on(scored, "src/caf\udce9.ts")
 
     assert result["isError"] is False, result["content"][0]["text"][-600:]
     assert result["structuredContent"]["gate"]["unread_files"][0]["path"] == "src/caf\\xe9.ts"
-    assert undeclared(result["structuredContent"], _output_schema("check_gate")) == []
+    assert result["structuredContent"]["gate"]["unread_files"][0]["dirty"] is True
 
 
 @NOT_UTF8_NAMES

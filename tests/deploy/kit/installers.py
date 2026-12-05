@@ -19,11 +19,14 @@ holds a printed line to the one a page quotes.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from packaging.requirements import Requirement
 
 from kit import docsnip
 
@@ -411,9 +414,33 @@ def _init(box, repo, line, want: Expect):
     return step
 
 
+LIZARD_OK = re.compile(r"^ok\s+lizard\s+(\S+)", re.M)
+REQUIRES = "import importlib.metadata as m, json; print(json.dumps(m.requires('crapkit')))"
+
+
+def lizard_requirement(box) -> str:
+    """The lizard line of the installed crapkit's Requires-Dist, read by the
+    python beside the real path of the `crapkit` the sandbox PATH finds: the
+    venv's own, where every channel that runs the start installs crapkit."""
+    python = Path(os.path.realpath(box.resolve("crapkit"))).with_name(exe("python"))
+    lines = json.loads(box.run([str(python), "-c", REQUIRES], expect=0).stdout)
+    return next(line for line in lines if Requirement(line).name == "lizard")
+
+
+def lizard_accepted(output: str, requirement: str) -> str:
+    """The version doctor's `ok   lizard <version>` line names, held to
+    `requirement` by packaging's specifier rules. An exact pin takes one
+    version; a published release's range takes any lizard pip resolved in it."""
+    found = LIZARD_OK.search(output)
+    assert found, f"doctor printed no `ok   lizard` line:\n{output}"
+    assert found[1] in Requirement(requirement).specifier, (
+        f"doctor's lizard {found[1]} is outside the installed crapkit's {requirement}:\n{output}")
+    return found[1]
+
+
 def _doctor(box, repo, line, want: Expect):
     step = box.script(line, cwd=repo, expect=0)
-    assert "ok   lizard 1.24.0" in step.stdout
+    lizard_accepted(said(step), lizard_requirement(box))
     return step
 
 

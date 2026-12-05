@@ -118,6 +118,21 @@ def test_the_kept_marks_line_names_crapkit_the_way_this_process_runs_it(monkeypa
         f"run {spelled} ratchet move --function {PATH} OLD NEW\n")
 
 
+def test_the_kept_marks_line_omits_excluded_rising_scopes(capsys):
+    from crapkit.cli import ratchet_cmds
+
+    other = "z/other.py"
+    entries = [mark(OLD, 7.0), mark(OLD, 7.0, path=other)]
+    fresh = [row(NEW, 9.0), row(NEW, 9.0, start=20),
+             row(NEW, 9.0, path=other), row(NEW, 9.0, start=20, path=other)]
+
+    ratchet_cmds._print_kept("crapkit-ratchet.tsv", entries, fresh, exclude=lambda path: path == PATH)
+
+    out = capsys.readouterr().out
+    assert PATH not in out
+    assert f"kept 1 mark(s) in {other} that no single function carries: {OLD};" in out
+
+
 def test_prune_drops_a_mark_whose_file_holds_no_unmarked_function_of_its_name():
     entries, dropped, rekeyed = pruned([mark(OLD, 7.0)], [row("grade( x )", 9.0)])
 
@@ -175,16 +190,47 @@ def test_seed_with_scope_marks_rising_replaces_a_carried_mark_with_the_run_s_val
 
 
 def test_seed_with_scope_marks_rising_marks_twins_at_the_run_s_value():
-    """The flip replaces the scope's marks, so the refused carry stops no mark:
-    each twin takes the run's value under its own key and no kept line names
-    the scope. The mark that left stays for prune, as every seed leaves one."""
+    """The flip replaces the scope's marks, so the refused carry drops the old
+    mark, each twin takes the run's value under its own key, and no kept line
+    names the scope."""
     fresh = [row(NEW, 9.0), row(NEW, 9.0, start=20)]
 
     entries, added, tightened = seed_ratchet([mark(OLD, 7.0)], fresh, target=6,
                                              raises=lambda path: True)
 
-    assert (entries, added, tightened) == ([mark(OLD, 7.0), mark(NEW, 9.0), mark(f"{NEW}#2", 9.0)], 2, 0)
+    assert (entries, added, tightened) == ([mark(NEW, 9.0), mark(f"{NEW}#2", 9.0)], 2, 0)
     assert ambiguous_marks(entries, fresh) == {}
+
+
+def test_seed_with_scope_marks_rising_drops_refused_mark_when_one_twin_is_under_ceiling():
+    """Coverage flip with twins where one twin sits under ceiling: the old mark
+    leaves instead of lingering beside the new one, and ambiguous_marks is empty."""
+    fresh = [row(NEW, 56.0), row(NEW, 6.0, start=20)]
+
+    entries, added, tightened = seed_ratchet([mark(OLD, 7.0)], fresh, target=6,
+                                             raises=lambda path: True)
+
+    assert (entries, added, tightened) == ([mark(NEW, 56.0)], 1, 0)
+    assert ambiguous_marks(entries, fresh) == {}
+
+
+def test_seed_with_scope_filter_keeps_refused_marks_outside_the_seeded_scope():
+    """A scoped flip replaces only the seeded scope's refused marks and still
+    re-keys a carried mark that sorts before it."""
+    carried_path, other = "a/carry.py", "other/mod.py"
+    prior = [mark("alpha( a )", 7.0, path=carried_path), mark(OLD, 7.0), mark(OLD, 7.0, path=other)]
+    fresh = [row("alpha( a , b )", 9.0, path=carried_path),
+             row(NEW, 56.0, start=1), row(NEW, 6.0, start=20),
+             row(NEW, 56.0, path=other), row(NEW, 6.0, start=20, path=other)]
+
+    entries, added, tightened = seed_ratchet(prior, fresh, target=6,
+                                             scope=lambda path: path in (carried_path, PATH),
+                                             raises=lambda path: path in (carried_path, PATH, other))
+
+    assert (entries, added, tightened) == (
+        [mark("alpha( a , b )", 9.0, path=carried_path), mark(NEW, 56.0), mark(OLD, 7.0, path=other)],
+        1, 0)
+    assert ambiguous_marks(entries, fresh) == {other: [OLD]}
 
 
 def test_raised_marks_reads_a_re_keyed_mark_against_the_mark_it_carried():
@@ -193,6 +239,33 @@ def test_raised_marks_reads_a_re_keyed_mark_against_the_mark_it_carried():
     entries, _, _ = seed_ratchet([mark(OLD, 7.0)], fresh, target=6, raises=lambda path: True)
 
     assert raised_marks([mark(OLD, 7.0)], entries, fresh) == [(mark(NEW, 9.0), 7.0)]
+
+
+def test_raised_marks_skips_carried_pairs_when_carry_is_false():
+    """Unproved key identity (carry=False) reads each mark under its own key
+    only: a newly added higher mark beside an old key is no rise, while an
+    exact-key rise still counts."""
+    prior = [mark(OLD, 7.0)]
+    fresh = [row(NEW, 9.0)]
+    entries, added, tightened = seed_ratchet(prior, fresh, target=6, carry=False)
+
+    assert (entries, added, tightened) == ([mark(OLD, 7.0), mark(NEW, 9.0)], 1, 0)
+    assert raised_marks(prior, entries, fresh, carry=False) == []
+    assert raised_marks(prior, [mark(OLD, 9.0)], [row(OLD, 9.0)], carry=False) == [(mark(OLD, 9.0), 7.0)]
+
+
+def test_seeded_omits_raised_note_for_unproved_marks_with_higher_new_key():
+    """`_seeded` passes `carry` to `raised_marks`, so an unproved marks file
+    prints `added 1, tightened 0` instead of a carried `raised 1` note."""
+    from types import SimpleNamespace
+
+    from crapkit.cli import ratchet_cmds
+
+    cfg = SimpleNamespace(target=6, scope_targets={}, scopes=())
+    entries, note = ratchet_cmds._seeded([mark(OLD, 7.0)], [row(NEW, 9.0)], cfg, None, frozenset(), False)
+
+    assert entries == [mark(OLD, 7.0), mark(NEW, 9.0)]
+    assert note == "added 1, tightened 0"
 
 
 def test_an_unproved_marks_file_seeds_and_prunes_by_the_exact_key():

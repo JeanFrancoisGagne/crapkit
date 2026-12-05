@@ -16,7 +16,7 @@ import os
 
 import pytest
 
-from crapkit import gitio
+from crapkit import gitio, invocation
 from crapkit.cli import claude_hook, main
 from crapkit.errors import GitError
 from claude_hook_repo import (BREACH, CLEAN, HEAD_LINE, TOML, bash_event, edit_event, git, hook,
@@ -26,7 +26,14 @@ from cli_inproc_repo import KNOTTY, commit_all, repo, seed_artifacts, template_r
 LEGACY = BREACH  # a ccn-8 function HEAD already carries
 SMALL = "\n\ndef small(x):\n    return x + 1\n"
 BODY = "  ccn 8  calc/grade.py:1  sprawl( n )"
-CLOSING = "the commit gate enforces this; decompose there or mark the debt"
+CLOSING = ("the commit gate enforces this; decompose it, or sign it as new debt with "
+           "crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer")
+
+
+@pytest.fixture(autouse=True)
+def console_script(monkeypatch):
+    """Pin the console-script spelling so off-PATH runs match `CLOSING`."""
+    monkeypatch.setattr(invocation, "_runs_here", lambda found: True)
 
 
 def _unborn(tmp_path, *, staged: bool):

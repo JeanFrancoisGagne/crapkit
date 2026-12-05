@@ -1,9 +1,9 @@
 """verify's exit code, its JSON verdict and the run it stores name one verdict.
 
-hand_exit.tsv holds every subset of the six exit-bearing findings: a file a
+hand_exit.tsv holds every subset of the seven exit-bearing findings: a file a
 scope takes whose name is not UTF-8, a gate violation, a changed file no reader
-could read, a ratchet regression, a new test failure and a breached diff
-coverage. Each subset is built on a copy of one seeded baseline, verified, and
+could read, a ratchet regression, a crossing, a new test failure and a breached
+diff coverage. Each subset is built on a copy of one seeded baseline, verified, and
 judged against the table: the README's literal precedence, 3 > 6 > 7 > 8 > 9 > 0.
 
 Below exit 3 the same run's JSON must list exactly the findings the subset
@@ -30,25 +30,30 @@ from accuracy.verdict_model import model_verdict as model
 from accuracy.verdict_model import verdict_world as vw
 
 HERE = Path(__file__).resolve().parent
-# The four 0.8.1 kinds, each planted by editing the World.
+# The four 0.8.1 kinds, each planted by editing the World. The Action's
+# scenario test drives their 16 subsets through the comment.
 FINDINGS = ("gate", "ratchet", "failures", "diff_uncovered")
-# The two kinds 0.9.0 added to the table, each planted on the tree beside the World.
+# The kinds 0.9.0 added to the table: two planted on the tree beside the
+# World, and the crossing, planted by editing the World.
 ADDED = ("unreadable_name", "unread")
-# hand_exit.tsv's finding columns, in its order.
-COLUMNS = (*ADDED, *FINDINGS)
+CROSSING = "crossing"
+# hand_exit.tsv's finding columns.
+COLUMNS = (*ADDED, *FINDINGS, CROSSING)
 # The findings item kind each finding lists under in verify --json.
 KINDS = {"unreadable_name": "unreadable_name", "unread": "unread_file", "gate": "gate_violation",
-         "ratchet": "ratchet_regression", "failures": "new_failure",
+         "ratchet": "ratchet_regression", "crossing": "crossing", "failures": "new_failure",
          "diff_uncovered": "diff_uncovered"}
 
 BASE = (vw.World(config_extra="diff_uncovered_max = 0")
         .with_fn("app", vw.Fn("gated", 1, 2)).with_fn("app", vw.Fn("steady", 2, 4))
-        .with_fn("lib", vw.Fn("marked", 6, 6))
+        .with_fn("lib", vw.Fn("marked", 6, 6)).with_fn("lib", vw.Fn("drifted", 2, 4))
         .with_test(vw.Test("t1")).with_test(vw.Test("t3", lane="b")))
 # What each finding plants on the baseline, and the file its finding names.
 PLANTS = {
     "gate": lambda w: w.with_fn("app", vw.Fn("gated", 6, 12)),
     "ratchet": lambda w: w.with_fn("lib", vw.Fn("marked", 6, 2)),
+    # Coverage alone moves: no line of drifted changes, and nothing marks it.
+    "crossing": lambda w: w.with_fn("lib", vw.Fn("drifted", 2, 0)),
     "failures": lambda w: w.with_test(vw.Test("t2", failed=True)),
     "diff_uncovered": lambda w: w.with_fn("app", vw.Fn("fresh", 0, 0)),
 }
@@ -71,20 +76,22 @@ def _table() -> dict[frozenset, int]:
 TABLE = _table()
 SUBSETS = [frozenset(name for name, on in zip(FINDINGS, bits) if on)
            for bits in product((0, 1), repeat=4)]
-# Each of the 16 beside an unread file, then each of those 32 beside an unreadable name.
-UNREAD = [subset | {"unread"} for subset in SUBSETS]
-NAMED = [subset | {"unreadable_name"} for subset in SUBSETS + UNREAD]
+# Each of the 16 beside a crossing, each of those 32 beside an unread file, then
+# each of those 64 beside an unreadable name.
+CROSSED = [subset | {CROSSING} for subset in SUBSETS]
+UNREAD = [subset | {"unread"} for subset in SUBSETS + CROSSED]
+NAMED = [subset | {"unreadable_name"} for subset in SUBSETS + CROSSED + UNREAD]
 
 
 def _id(subset: frozenset) -> str:
     return "+".join(name for name in COLUMNS if name in subset) or "none"
 
 
-def test_the_hand_table_holds_all_16_subsets_and_the_model_reads_it():
-    """The table holds the 16 subsets of the four 0.8.1 kinds, the 16 again
-    beside an unread file and those 32 beside an unreadable name, and nothing
-    else, so the drive below verifies every row."""
-    driven = SUBSETS + UNREAD + NAMED
+def test_the_hand_table_holds_all_128_subsets_and_the_model_reads_it():
+    """The table holds the 32 subsets of the four 0.8.1 kinds and the
+    crossing, the 32 again beside an unread file and those 64 beside an
+    unreadable name, and nothing else, so the drive below verifies every row."""
+    driven = SUBSETS + CROSSED + UNREAD + NAMED
     assert sorted(map(sorted, TABLE)) == sorted(map(sorted, driven))
     assert {subset: model.exit_code(subset) for subset in driven} == TABLE
 
@@ -102,7 +109,7 @@ def seeded(repo_templates, tmp_path_factory):
 
 def _planted(subset: frozenset) -> vw.World:
     world = BASE
-    for name in FINDINGS:
+    for name in (*FINDINGS, CROSSING):
         world = PLANTS[name](world) if name in subset else world
     return world
 
@@ -143,9 +150,10 @@ def _verified(seeded: vw.Scenario, subset: frozenset, tmp_path: Path):
 def _expected_counts(subset: frozenset) -> tuple[int, int]:
     """(committed, dirty): the gate and the diff line sit in src/app.py, which
     the plant leaves edited and uncommitted, and the unread file is staged, not
-    committed; the regression's lib/util.py and the test id are clean."""
+    committed; the regression's and the crossing's lib/util.py and the test id
+    are clean."""
     dirty = ("gate" in subset) + ("diff_uncovered" in subset) + ("unread" in subset)
-    committed = ("ratchet" in subset) + ("failures" in subset)
+    committed = ("ratchet" in subset) + ("crossing" in subset) + ("failures" in subset)
     return committed, dirty
 
 
@@ -187,10 +195,19 @@ def test_exit_json_and_stored_run_name_one_verdict(seeded, subset, tmp_path):
 
 
 @pytest.mark.process
+@pytest.mark.parametrize("subset", CROSSED, ids=_id)
+def test_a_crossing_beside_each_subset_names_one_verdict(seeded, subset, tmp_path):
+    """README#exit-codes: 7 also fails an untouched, unmarked function that
+    crossed its ceiling, after a ratchet regression, beside each subset of the
+    four 0.8.1 kinds."""
+    _one_verdict(seeded, subset, tmp_path)
+
+
+@pytest.mark.process
 @pytest.mark.parametrize("subset", UNREAD, ids=_id)
 def test_an_unread_file_beside_each_subset_names_one_verdict(seeded, subset, tmp_path):
     """README#exit-codes: 6 also refuses a changed file no reader could read,
-    beside each subset of the four 0.8.1 kinds, and the run is stored failed."""
+    beside each subset of the other kinds, and the run is stored failed."""
     _one_verdict(seeded, subset, tmp_path)
 
 

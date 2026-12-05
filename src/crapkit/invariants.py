@@ -41,7 +41,7 @@ from time import perf_counter_ns
 from typing import NoReturn
 
 from .errors import InternalCheckError
-from .keys import highest_marks
+from .keys import FLAGS as _KEY_FLAGS, highest_marks
 
 ISSUES = "https://github.com/JeanFrancoisGagne/crapkit/issues"
 RECEIPT_ENV = "CRAPKIT_INVARIANT_RECEIPT"
@@ -53,7 +53,7 @@ UNSETTLED = ("The run was stored without a verdict, so it cannot serve as a base
              "and the marks file was not tightened.")
 PRINTED = "Nothing was printed as a verdict."
 
-FLAGS = frozenset(("measured", "untested", "excluded", "no-lane", "cc-only"))
+FLAGS = frozenset(_KEY_FLAGS)
 REMEDIES = frozenset(("decompose", "split-lines", "add-tests", "ok"))
 _ZERO_COV_FLAGS = frozenset(("untested", "excluded", "no-lane"))
 # README's Flags table: no test can move these rows' number, so CRAP is ccn.
@@ -68,6 +68,7 @@ _LOW, _HIGH = 1.0 - _REL, 1.0 + _REL
 _BANDS = ((2, "A"), (5, "B"), (10, "C"), (20, "D"))
 # README "Exit codes": verify reports the first of these that fires.
 _PRECEDENCE = ((6, "gate_violations"), (6, "unread_files"), (7, "ratchet_regressions"),
+               (7, "crossings"),
                (8, "new_failures"), (9, "uncovered_violations"))
 
 COST: dict[str, list[int]] = {}
@@ -421,7 +422,7 @@ def check_rollup(by_scope: dict) -> None:
     _spent("rollup", began)
 
 
-_SUMMARY_FLAGS = ("measured", "untested", "excluded", "no_lane", "cc_only")
+_SUMMARY_FLAGS = tuple(flag.replace("-", "_") for flag in _KEY_FLAGS)
 
 
 def _bucket_problem(summary: dict) -> str | None:

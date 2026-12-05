@@ -1,14 +1,18 @@
-"""An empty queue does not read the lane artifacts or ask git about them.
+"""An empty queue does not parse the lane artifacts.
 
 `next-item` loaded every artifact's dark lines before it knew whether it had an
 item to print, and an empty queue never prints them. On a repo whose lane was
 fresh that was 0.985 s of a 1.083 s call: the artifact parse plus five `git`
-spawns asking whether the lane's sources moved.
+spawns asking whether the lane's sources moved. Since 0.9.0 the empty payload
+carries `lanes`, each visible lane's line verdict, so it still asks git that
+question once, through one Freshness, and parses no artifact.
 """
 import json
 import subprocess
 
 from hand_scored_repo import git, make_repo, run, scored, write_run
+
+from crapkit import coverage_format
 
 DONE = scored("done( a )", 1, 10, ccn=5, cov=1.0, crap=5.0, remedy="ok")
 # ccn 3 at cov 0: CRAP 3^2 + 3 = 12 over the ceiling of 6, ccn under it.
@@ -51,13 +55,15 @@ def _popen_spy(real, spawned: list):
     return PopenSpy
 
 
-def test_an_empty_queue_prints_its_reasons_and_starts_no_git_process(tmp_path, capsys,
-                                                                     monkeypatch):
+def test_an_empty_queue_prints_its_reasons_and_lanes_and_parses_no_artifact(tmp_path, capsys,
+                                                                            monkeypatch):
     root, head = _fresh_lane_repo(tmp_path, [DONE])
     run(root, capsys, "next-item")  # caches the churn window for the call below
     spawned: list = []
+    parsed: list = []
     monkeypatch.setattr(subprocess, "run", _run_spy(subprocess.run, spawned))
     monkeypatch.setattr(subprocess, "Popen", _popen_spy(subprocess.Popen, spawned))
+    monkeypatch.setattr(coverage_format, "lane_format", lambda lane: parsed.append(lane.name))
 
     code, out, err = run(root, capsys, "next-item")
 
@@ -66,10 +72,12 @@ def test_an_empty_queue_prints_its_reasons_and_starts_no_git_process(tmp_path, c
         "commit": head, "empty": True, "run_id": 1, "schema": 1, "skipped_no_lane": 0,
         "stale": False, "scored_changes": None, "shallow": False,
         "commands": {"refresh": "crapkit coverage --reuse-unchanged"},
+        "lanes": {"py": {"fresh": True, "changed": [], "git_error": None, "state": "fresh"}},
         "reasons": {"all_remaining_at_or_under_target": 1, "below_floor": 0,
                     "churn_window_months": 12, "excluded_by_flag": 0,
                     "no_churn_in_window": 0, "no_lane": 0, "no_lane_over_target": 0}}
-    assert spawned == [], "nothing on an empty queue reads the lane artifacts"
+    assert parsed == [], "nothing on an empty queue parses a lane artifact"
+    assert spawned, "the lane verdict asks git whether the lane's sources moved"
 
 
 def test_an_item_still_names_its_dark_lines(tmp_path, capsys):

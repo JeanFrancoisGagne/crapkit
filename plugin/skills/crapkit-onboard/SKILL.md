@@ -18,11 +18,15 @@ taint.
 Install the CLI first ([README: install](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#install)).
 Then, in the repo being adopted: `crapkit init` writes the starter config, `crapkit doctor`
 says whether it still describes the repo, `crapkit coverage` produces the first scored run.
+On a vitest repo, doctor also names the coverage provider: it FAILs a lane whose
+node_modules holds no @vitest/coverage-v8 or @vitest/coverage-istanbul and prints the
+install line at the repo's vitest major; run it, then doctor again, before coverage.
 
     $ crapkit init
     wrote crapkit.toml with 1 scope(s): calc
     detected 1 lane(s) from this repo's own files: py - next: run `crapkit coverage`
     added to .gitignore: .crapkit/, .coverage, __pycache__/
+    added to .gitattributes: crapkit-reasons.tsv merge=union
 
 A detected lane comes out with its test-results file already wired, `--junitxml` on the
 command and `results_artifact` on the lane, because without one the crashed-worker check
@@ -66,6 +70,13 @@ exists nowhere else, so a committed `py -m pytest` fails every Unix collaborator
 The fix is a Python install that puts `python` on that PATH, then `{python}` in place of
 `py`. A config an older `init` wrote names one OS's venv launcher, `.venv/bin/python` or
 `.venv\\Scripts\\python.exe`; write `{python:.venv}` in its place.
+
+### A held-out lane
+
+A lane with `role = "held_out"` runs tests agents never see. Plain `crapkit doctor` lints
+and lists it like any other lane, so run it in your own shell to check that lane. The MCP
+tool `check_config` sends `doctor --visible-only` and leaves held-out lanes and runs out,
+and `list_runs` sends `runs --visible-only`.
 
 Then run [README: quickstart, Python](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-python)
 or [README: quickstart, TypeScript](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-typescript)

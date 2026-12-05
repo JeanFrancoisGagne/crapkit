@@ -11,8 +11,8 @@ long_name):
 
 - Every admitted language now runs on a reader crapkit wrote or corrected, so
   each is in PATCHES: a difference passes only when a patch covers its column
-  and its source shows the patch's construct. Swift, the C family, Java, Go and
-  Zig run on crapkit's readers, which find, name and count what stock lizard
+  and its source shows the patch's construct. Swift, Kotlin, Ruby, Lua, the C family,
+  Java, Go and Zig run on crapkit's readers, which find, name and count what stock lizard
   misses, so their patches excuse every column. Rust and the JavaScript family
   excuse a difference only near the constructs crapkit reads differently, except
   in the nesting column, which crapkit reads off its cognitive pass in every
@@ -21,8 +21,11 @@ long_name):
   upstream has made redundant shows up here.
 - A language no patch names excuses nothing.
 
-Push reads the probe files. The nightly stock-language corpus check went with
-the last stock reader (Swift).
+Push reads the probe files, less the pending grammar probes (oracles/
+grammar_probes.py): stock lizard reads pending suffix probes that crapkit does
+not admit yet, so each of their functions would be a row only one side lists.
+The nightly stock-language corpus check went with the last stock reader
+(Swift).
 """
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ import sys
 import pytest
 
 from accuracy.analysis_oracles import analysis_tables
+from accuracy.analysis_oracles.oracles import grammar_probes
 
 pytestmark = pytest.mark.process
 
@@ -98,14 +102,42 @@ PATCHES = (
           "README.md 'Python and Swift read through crapkit's subclasses of lizard's readers "
           "too'; docs/configuration.md 'swift runs on crapkit's own reader too': rows lizard "
           "hid or made up, raw identifiers, and the decisions Swift spells with ? and ??"),
+    Patch("TRIP-KOTLIN", (".kt", ".kts"), None, None,
+          "docs/configuration.md 'kotlin runs on crapkit's correction of lizard's KotlinReader "
+          "(lizard #493)': expression-bodied and extension functions lizard hid, getters "
+          "named after their properties, and get or set after a receiver read as a call"),
+    Patch("TRIP-RUBY", (".rb",), None, None,
+          "docs/configuration.md 'crapkit's correction of lizard's Ruby reader lists an endless "
+          "method, `def f(x) = expr`, as one function': endless methods lizard hid or ran on, "
+          "unless and case ... in arms counted, ensure left out, and methods held open through "
+          "a case or until block"),
+    Patch("TRIP-LUA", (".lua",), None, None,
+          "docs/configuration.md 'crapkit's correction of lizard's Lua reader keeps each colon "
+          "method's own name': colon methods named `Table:method` instead of their table, their "
+          "declared parameters, and nesting read off crapkit's cognitive pass"),
     Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None, r"=>|`|\?[^\n]*:",
           "README.md 'Expression arrows in arrays and argument lists are measured "
           "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "
           "bracket and ternary-colon states)"),
-    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs"), ("nesting",), None,
+    # C# runs on the stock CSharpReader, so its rows match stock lizard's except in a
+    # file crapkit refuses: lizard lists `*global*` there, and crapkit lists no row.
+    Patch("TRIP-CSHARP-REFUSED", (".cs",), ("row",), None,
+          "docs/configuration.md 'csharp runs on lizard's CSharpReader with no correction "
+          "yet': an expression-bodied switch member makes lizard list its *global* "
+          "pseudo-function, and crapkit refuses the whole file"),
+    # PHP runs on the stock PHPReader, so only the nesting column, which crapkit
+    # reads off its cognitive pass, can differ from stock lizard's.
+    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs", ".php"), ("nesting",), None,
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),
+    Patch("TRIP-SCALA-MOD", (".scala",), ("ccn_mod",), r"\bcase\b|\?|\bdo\b|\bend\s+(?:if|while|for)\b",
+          "docs/configuration.md '`scala` reads a `match` once, as a `switch`': the modified "
+          "column reads a match and a partial function once, keeps each catch case, and gives "
+          "back the point of a `?`, a `do` and an end marker's word"),
+    Patch("TRIP-SCALA-NESTING", (".scala",), ("nesting",), None,
+          "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
+          "cognitive pass in every language'"),
 )
 
 
@@ -220,10 +252,10 @@ def test_a_rust_let_else_is_excused_as_rust_syntax_and_a_plain_moved_end_is_not(
 
 
 def test_a_stock_language_excuses_nothing():
-    """Kotlin, which lizard reads and crapkit does not admit, is named by no patch."""
-    source = "fun f(k: Int): Int {\n    return if (k > 0) 1 else 0\n}\n"
-    found = differences([_hand_row("a.kt", 1, 3)], [_hand_row("a.kt", 1, 3, ccn_std=3)],
-                        {"a.kt": source})
+    """Erlang, which lizard reads and crapkit does not admit, is named by no patch."""
+    source = "f(K) when K > 0 -> 1;\nf(_) -> 0.\n"
+    found = differences([_hand_row("a.erl", 1, 2)], [_hand_row("a.erl", 1, 2, ccn_std=3)],
+                        {"a.erl": source})
     assert [(d.column, excused_by(d)) for d in found] == [("ccn_std", None)]
 
 
@@ -273,7 +305,7 @@ def test_a_row_only_crapkit_lists_reads_the_stock_span_that_holds_it():
 @pytest.fixture(scope="module")
 def probe_differences(oracle, probe_inventory):
     oracle("lizard")
-    return compare(analysis_tables.probe_files(), probe_inventory)
+    return compare(grammar_probes.admitted(analysis_tables.probe_files()), probe_inventory)
 
 
 def test_every_probe_difference_is_excused(probe_differences):

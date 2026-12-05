@@ -19,7 +19,6 @@ import pytest
 import yaml
 
 from crapkit import churn_cache, churn_commits, churn_log, coupling_cache
-from crapkit.analyze import ANALYSIS_VERSION
 from crapkit.cli import _shared
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -155,7 +154,7 @@ def test_the_skipped_step_transcript_is_what_verify_prints_over_an_uncommitted_e
                              long_name="demote ( letter , row Row )", remedy="add-tests", dirty=True,
                              mark_ambiguity=None)
 
-    assert f"vs baseline {run_1} (6 changed files)" in block
+    assert f"vs baseline {run_1} (7 changed files)" in block
     assert _shared._gate_line(demote) in block.splitlines()
     assert "  findings: 0 committed / 3 dirty (uncommitted edits and untracked files)" in block.splitlines()
 
@@ -180,7 +179,7 @@ def test_the_documentation_table_lists_harnesses_and_the_handbook_link_is_not_re
 def test_the_handbook_names_the_0_8_1_re_seed_and_the_coverage_floor():
     text = _doc(HANDBOOK)
 
-    assert f"Analysis version {ANALYSIS_VERSION}, in 0.8.1, is another" in text
+    assert "Analysis version 13, in 0.8.1, is another" in text
     assert "<code>crapkit ratchet prune --baseline N</code>" in text
     assert "coverage.py 7.13.1 or newer" in text and "configuration.md#the-launcher-token" in text
 

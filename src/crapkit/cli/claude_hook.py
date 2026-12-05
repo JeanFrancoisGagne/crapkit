@@ -683,9 +683,9 @@ def _unjudged_lines(what: str, reason: str, next_step: str) -> list[str]:
 
 
 def _marks_for(marks_path: Path, rel: str, records=()):
-    """The marks one file carries, as the `keys.MarkIndex` the gate's pardon
-    reads, `#N` ordinals included. The gate asks for it only when a judged
-    function is over its ceiling.
+    """The marks one file carries, as `gate.Marks` (a `keys.MarkIndex` carrying
+    whether key identity is proved), `#N` ordinals included. The gate asks for
+    it only when a judged function is over its ceiling.
 
     Parse only this file's lines and the format comments. Whole-repo entry
     construction costs 35 ms for 40,303 marks and answers no extra question.
@@ -693,13 +693,13 @@ def _marks_for(marks_path: Path, rel: str, records=()):
     shares, so a UTF-16 save keeps its marks and a cp1252 byte costs only the
     mark whose name held it.
     """
-    from ..keys import MarkIndex
+    from ..gate import Marks
     from ..repotext import marks_text
 
     if not marks_path.is_file():
-        return MarkIndex(())
+        return Marks((), False)
     text = _file_lines(marks_text(marks_path.read_bytes()), rel)
-    return MarkIndex(_proved_entries(text, records))
+    return Marks(*_proved_entries(text, records))
 
 
 def _file_lines(text: str, rel: str) -> str:
@@ -732,16 +732,18 @@ def _names(line: str, rel: str) -> bool:
         return False
 
 
-def _proved_entries(text: str, records) -> list:
-    """The mark entries of `text`, or none when the marks file cannot prove
-    its key identity: an unproved key pardons nothing and writes nothing."""
+def _proved_entries(text: str, records) -> tuple[list, bool]:
+    """The mark entries of `text` and whether its key identity is proved
+    (`version != 0`), or none when a legacy same-line collision cannot be
+    proved: an unproved key pardons nothing and carries nothing."""
     from ..ratchet import checked_key_version, read_ratchet
 
+    entries = read_ratchet(text)[0]
     try:
-        checked_key_version(text, records)
+        version = checked_key_version(text, records, entries=entries)
     except ValueError:
-        return []
-    return read_ratchet(text)[0]
+        return [], False
+    return entries, version != 0
 
 
 def _advisory_lines(rel: str, breaches: list, ceiling: int) -> list[str]:
@@ -753,11 +755,14 @@ def _advisory_lines(rel: str, breaches: list, ceiling: int) -> list[str]:
     an agent its landed edit was rejected when it was not. The head line says the
     opposite outright, because the reader is a model holding a nonzero exit code.
     """
+    from ..invocation import _self
+
     head = (f"crapkit advisory: {len(breaches)} function(s) over ceiling {ceiling} "
             f"in {rel} (the edit landed; nothing was blocked)")
     body = [f"  ccn {rec.ccn}  {rel}:{rec.start}  {rec.long_name}" for rec in breaches]
-    return [head, *body,
-            "the commit gate enforces this; decompose there or mark the debt"]
+    closing = (f"the commit gate enforces this; decompose it, or sign it as new debt with "
+               f"{_self()} ratchet seed --reason TEXT, which the pull request shows its reviewer")
+    return [head, *body, closing]
 
 
 def _over_lines(rel: str, breaches, ceiling: int) -> list[str]:

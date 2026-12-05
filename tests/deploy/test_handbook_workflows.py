@@ -355,11 +355,27 @@ it("labels a hot a", () => expect(label("a", true)).toBe("A!"));
 }
 
 
+def _vitest_version(box) -> str:
+    fixtures = json.loads((Path(box.toolchain["npm_fixtures"]) / "package.json").read_text(encoding="utf-8"))
+    return fixtures["devDependencies"]["vitest"]
+
+
 def _package_json(box) -> str:
-    vitest = json.loads((Path(box.toolchain["npm_fixtures"]) / "package.json").read_text(encoding="utf-8"))
     package = {"name": "poly", "private": True, "scripts": {"test": "vitest run"},
-               "devDependencies": {"vitest": vitest["devDependencies"]["vitest"]}}
+               "devDependencies": {"vitest": _vitest_version(box)}}
     return json.dumps(package, indent=2) + "\n"
+
+
+def _installed(box, repo: Path) -> None:
+    """node_modules as the repo's own install leaves it, untracked: vitest and
+    its coverage provider at the fixture's version. The page's day-one repo has
+    its dependencies installed, so neither init nor doctor names the provider
+    (mission-9-03) and doctor exits 0 as the page says. Only their package.json
+    files are written: no command of workflow 3 runs vitest."""
+    for name in ("vitest", "@vitest/coverage-v8"):
+        path = repo / "node_modules" / name / "package.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"name": name, "version": _vitest_version(box)}), encoding="utf-8")
 
 
 def polyglot_repo(box) -> Path:
@@ -372,6 +388,7 @@ def polyglot_repo(box) -> Path:
         (repo / relative).write_text(text, encoding="utf-8", newline="\n")
     box.run(["git", "init", "-q", "-b", "main"], cwd=repo, expect=0)
     installers.commit(box, repo, "four languages")
+    _installed(box, repo)
     return repo
 
 

@@ -7,8 +7,8 @@
    "over_target": 1
   },
   "native": {
-   "crap_load": 78.0,
-   "functions": 24,
+   "crap_load": 115.0,
+   "functions": 37,
    "grade": "B",
    "over_target": 1
   },
@@ -19,8 +19,8 @@
    "over_target": 12
   },
   "scripts": {
-   "crap_load": 31.0,
-   "functions": 8,
+   "crap_load": 54.0,
+   "functions": 14,
    "grade": "A+",
    "over_target": 0
   },
@@ -37,45 +37,54 @@
    "over_target": 7
   }
  },
- "cache_hits": 65,
- "cc_only": 336,
+ "cache_hits": 72,
+ "cc_only": 355,
  "ceilings": {
   "default": 6,
   "scripts": 8,
   "vendor": 15
  },
- "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
- "crap_load": 1708.21,
+ "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "crap_load": 1768.21,
  "db": "<root>/repo/.crapkit/crap.sqlite",
+ "dirty": false,
  "empty_scopes": {},
  "excluded": 1,
- "files": 65,
- "functions": 416,
+ "files": 72,
+ "functions": 435,
  "grade": "C",
  "kind": "coverage",
  "lane_failures": {},
  "lanes": {
   "js": {
    "artifact_sha256": "5ed1fd5c5ce5cadb3d9895f9ea0f316e94b5a88fb8e07d17cd29a18e5a01eb46",
+   "changed": [],
    "exit_code": 0,
    "failures": [],
+   "fresh": true,
+   "git_error": null,
    "parser": "istanbul",
    "results_artifact_sha256": "6eaaba393a8bb1e97273dc725495d62dea8d5b9e7eef33c6b6d48660422ff04f",
    "scopes": [
     "web"
    ],
+   "state": "fresh",
    "tests_skipped": 0,
    "tests_total": 9
   },
   "py": {
    "artifact_sha256": "0846e3a3751f54562e7c0a4204aeb37631b3d3237a95010ba4eec58613e27775",
+   "changed": [],
    "exit_code": 0,
    "failures": [],
+   "fresh": true,
+   "git_error": null,
    "parser": "coveragepy",
    "results_artifact_sha256": "d8f8fe7ed25e68f14ff16b900582ab8296c321b35c2c0f4387d4ccbc5cab0f42",
    "scopes": [
     "py"
    ],
+   "state": "fresh",
    "tests_skipped": 0,
    "tests_total": 10
   }

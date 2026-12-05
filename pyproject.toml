@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "crapkit"
 version = "0.8.1"
-description = "Scores every function on complexity times uncovered risk, ranks the worst, and blocks commits that add more."
+description = "Scores every function with CRAP, complexity times uncovered risk, and gates the commits and pull requests that push a function over its ceiling."
 readme = { file = "README.md", content-type = "text/markdown" }
 license = { text = "MIT" }
 authors = [{ name = "Jean-Francois Gagne" }]
@@ -111,12 +111,18 @@ accuracy-push = [
     # sizes with tree-sitter on every push; only the corpus runs are nightly.
     "tree-sitter==0.26.0",
     "tree-sitter-bash==0.25.1",
+    "tree-sitter-c-sharp==0.23.5",
     "tree-sitter-c==0.24.2",
     "tree-sitter-cpp==0.23.4",
     "tree-sitter-go==0.25.0",
     "tree-sitter-java==0.23.5",
+    "tree-sitter-kotlin==1.1.0",
+    "tree-sitter-lua==0.5.0",
     "tree-sitter-objc==3.0.2",
+    "tree-sitter-php==0.23.9",
+    "tree-sitter-ruby==0.23.1",
     "tree-sitter-rust==0.24.2",
+    "tree-sitter-scala==0.26.2",
     "tree-sitter-swift==0.7.3",
     "tree-sitter-zig==1.1.2",
 ]
@@ -144,12 +150,18 @@ accuracy = [
     "mutmut==3.8.0",
     "tree-sitter==0.26.0",
     "tree-sitter-bash==0.25.1",
+    "tree-sitter-c-sharp==0.23.5",
     "tree-sitter-c==0.24.2",
     "tree-sitter-cpp==0.23.4",
     "tree-sitter-go==0.25.0",
     "tree-sitter-java==0.23.5",
+    "tree-sitter-kotlin==1.1.0",
+    "tree-sitter-lua==0.5.0",
     "tree-sitter-objc==3.0.2",
+    "tree-sitter-php==0.23.9",
+    "tree-sitter-ruby==0.23.1",
     "tree-sitter-rust==0.24.2",
+    "tree-sitter-scala==0.26.2",
     "tree-sitter-swift==0.7.3",
     "tree-sitter-zig==1.1.2",
 ]
@@ -243,9 +255,12 @@ paths_to_mutate = [
     "src/crapkit/lizardcognitive.py",
     "src/crapkit/lizardgolike.py",
     "src/crapkit/lizardjava.py",
+    "src/crapkit/lizardkotlin.py",
     "src/crapkit/lizardlinecomment.py",
+    "src/crapkit/lizardlua.py",
     "src/crapkit/lizardpowershell.py",
     "src/crapkit/lizardpython.py",
+    "src/crapkit/lizardruby.py",
     "src/crapkit/lizardrust.py",
     "src/crapkit/lizardshell.py",
     "src/crapkit/lizardswift.py",
@@ -266,6 +281,7 @@ paths_to_mutate = [
     "src/crapkit/score.py",
     "src/crapkit/snapshot.py",
     "src/crapkit/sourcelines.py",
+    "src/crapkit/step_coverage.py",
     "src/crapkit/store.py",
     "src/crapkit/uncovered.py",
     "src/crapkit/universe.py",

@@ -106,12 +106,22 @@ runs. Take the carets out of the block, or take the block out of the pipe.
 
 ### The refusals, as they print
 
+`coverage` and `verify` refuse a lane command that narrows its run with exit 3 before any
+lane runs, one line per finding: `coverage` reads the lanes it selected, `verify` the
+visible ones. `doctor` prints each finding as a FAIL row in the same words. Config load
+does not read a lane's command, so the MCP server starts and its tools answer, and
+`worklist`, `trend`, `next-item`, `brief`, `explain`, `runs` and `rescore` answer as usual
+and print one stderr line that names no lane: `crapkit: a lane command has a problem that stops coverage and verify; `crapkit doctor` names it`.
+
 Single quotes on Windows, the most common way to trip the guard:
 
 ```
 # command = "python -m pytest -m 'not live and not perf' --cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json"
-$ crapkit doctor
+$ crapkit coverage
 crapkit: lane 'py': positional argument 'live' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'and' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'not' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'perf'' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately (cmd.exe does not treat ' as a quote: write the value in double quotes); a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
 EXIT=3
 ```
 
@@ -127,7 +137,7 @@ too:
 
 ```
 # command = "python -m pytest --cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json && python -m pytest calc/hot.py"
-$ crapkit doctor
+$ crapkit coverage
 crapkit: lane 'py': positional argument 'calc/hot.py' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
 EXIT=3
 ```
@@ -138,8 +148,9 @@ On Windows a `;` starts nothing, so what follows it is pytest's:
 
 ```
 # command = "python -m pytest --cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json; echo done"
-$ crapkit doctor
+$ crapkit coverage
 crapkit: lane 'py': positional argument 'echo' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
+lane 'py': positional argument 'done' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
 EXIT=3
 ```
 
@@ -238,7 +249,7 @@ judges it by the runner that segment names: the vitest file-filter refusal reads
 that names vitest, and the [full-suite rule](#the-full-suite-rule) and the
 [container guard](#containers) read one that names pytest. A lane whose command names no
 runner draws none of them. A lane that names two keeps every refusal its segments draw:
-lane 'both' is refused in a container, and refused at load once its pytest segment gets a
+lane 'both' is refused in a container, and by `coverage` and `verify` once its pytest segment gets a
 positional or its vitest segment a file filter. Naming the runner in the command turns the
 hints and refusals back on:
 `npx vitest run --coverage` in place of `npm run cov`. A package.json crapkit cannot read
@@ -256,8 +267,8 @@ report. `istanbul` reads `coverage-final.json`, which vitest, jest and every oth
 istanbul-shaped runner write. `lcov` reads an lcov tracefile, so Rust (cargo-llvm-cov), Swift,
 Objective-C, C and C++ (`llvm-cov export`, or gcov through geninfo) get a lane ([lcov](#lcov)), `cobertura` reads Cobertura XML, so C and C++ through gcovr get one too ([Cobertura](#cobertura)), `jacoco` reads JaCoCo XML, so Java through Gradle or Maven gets one ([JaCoCo](#jacoco)), and `coverprofile` reads the profile `go test -coverprofile` writes, so Go gets one ([coverprofile](#coverprofile)).
 
-Anything else has no lane to declare today,
-and no config key unlocks one.
+Anything else has no lane to declare today. crapkit reads no other format, PHPUnit's
+Clover XML among them, and no config key unlocks one.
 Somebody writing the parser is the only thing that changes that.
 
 **Those scopes run cc-only, which is a real answer, not a failure.** Complexity, the
@@ -531,8 +542,25 @@ Different formats, different files, both warm. This version never reads the file
 
 ## Getting an artifact out of vitest
 
-vitest ships **no coverage provider**. Without one, `crapkit init` writes a lane, `doctor`
-reports no problems, and `coverage` exits 5:
+vitest ships **no coverage provider**. `crapkit doctor` reads the lane's `node_modules` and
+FAILs a vitest lane that holds none, with the install line pinned to your vitest major:
+
+```
+FAIL lane 'js' runs vitest 5.0.1 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" in ., then `crapkit doctor`
+```
+
+`crapkit init` prints the same sentence as a `note:` line and exits 0. The line names the
+package manager the nearest lockfile shows (`pnpm add -D` for `pnpm-lock.yaml`, `yarn add
+-D` for `yarn.lock`, `bun add --dev` for `bun.lock`) and the directory of the lane's
+`package.json`. A lane whose `node_modules` is missing, or holds no vitest, FAILs naming
+the install step instead (`npm ci`, `pnpm install`, ...). doctor reads `node_modules` the
+way Node resolves a package, from the lane's cwd up to the filesystem root, through pnpm's
+symlinks and Windows junctions, and starts no process to do it. Two cases get a note and
+no FAIL: a `.pnp.cjs` at or above the lane (Yarn Plug'n'Play keeps no `node_modules`), and
+a command that runs `cd` ahead of vitest, since doctor read `node_modules` from the lane's
+cwd and not the directory the command enters.
+
+Skip doctor and `coverage` exits 5 on the same gap:
 
 ```
 crapkit: lane 'js' FAILED: lane 'js' produced no artifact at .crapkit/cov/js/coverage-final.json (command exit 1); lane log: /repo/.crapkit/lane-js.log; last output: $ npm run test -- --coverage --coverage.reportsDirectory=.crapkit/cov/js
@@ -567,6 +595,16 @@ vitest 5, the major `npm i -D vitest` installs today:
 
 ```
 npm i -D "@vitest/coverage-v8@5"
+```
+
+A provider from another major can still end up in `node_modules`: npm installs it past
+ERESOLVE under `--force` or `--legacy-peer-deps`, and upgrading vitest leaves the provider
+where it was. `crapkit doctor` WARNs on such a pair and prints the install line at your
+vitest major (below 1.0, at your vitest's major.minor, such as `@0.34`); its exit stays 0,
+and `crapkit init` prints the same line as a `note:`:
+
+```
+WARN lane 'js': @vitest/coverage-v8 4.1.0 is built for vitest 4, and vitest here is 5.0.1 - run npm i -D "@vitest/coverage-v8@5" in .
 ```
 
 ### The json reporter
@@ -639,22 +677,22 @@ runner. When the test script has another name that starts with `test`, the comma
 script. With no such script it writes `npx vitest run --coverage ...` with the same flags.
 
 Never put a file filter in a `--coverage` command. vitest silently narrows the coverage
-include set to the filtered files, so everything else reads as uncovered. crapkit refuses
-the config rather than letting that happen at runtime. It checks each segment of the
-command that names vitest, read by step 1 of
+include set to the filtered files, so everything else reads as uncovered. `coverage` and
+`verify` refuse the lane before it runs rather than letting that happen. They check each
+segment of the command that names vitest, read by steps 1 and 2 of
 [How crapkit reads a lane's runner](#how-crapkit-reads-a-lanes-runner), whatever the
-lane's `parser`: `npx vitest run`, `pnpm exec vitest` and, by the script-stem rule,
-`node scripts/run-vitest.mjs run`. Config load reads crapkit.toml and nothing else, so a
-vitest that a package.json script or a recipe runs is not checked:
-`npm run test -- --coverage src/a.test.ts` and `make cov` load. Write
-`npx vitest run --coverage` to keep the check. The scan starts after the word that names
-vitest, past a `run` right behind it:
+lane's `parser`: `npx vitest run`, `pnpm exec vitest`, by the script-stem rule
+`node scripts/run-vitest.mjs run`, and `npm run test -- --coverage src/a.test.ts` when the
+package.json script `test` runs vitest. A vitest that only devDependencies name, or that a
+recipe runs (`make cov`), is not checked. The scan starts after the word that names
+vitest, past a `run` right behind it, or after the script's name in the segment that
+runs the script:
 
 ```
 crapkit: lane 'js': file filter 'src/grade.ts' combined with --coverage silently narrows the coverage include set; drop the filter or use a dedicated config
 ```
 
-Exit 3.
+`coverage` and `verify` exit 3, and `doctor` FAILs the lane with the same sentence.
 
 A path after one of the 25 vitest options the guard knows is that option's value, not a
 filter: `--config vitest.ci.ts`, `--exclude src/legacy.cjs` and
@@ -702,6 +740,18 @@ the jest config or those two variables are the whole list, so without the `env` 
 drops `junit.xml` at the repo root. Without `jest-junit` at all, drop the reporter flags,
 the `results_artifact` and the `env`, and take the `doctor` WARN: the lane still measures
 coverage, with the crashed-worker check and no-new-failures off.
+
+jest itself has to be installed before the first run. `crapkit doctor` reads the lane's
+`node_modules` the way Node resolves a package, and a lane whose `node_modules` is missing,
+or holds no jest, FAILs naming the install step your lockfile shows. `init` prints the same
+line as a note:
+
+```
+FAIL lane 'js' runs jest and no node_modules at or above . holds it, so `crapkit coverage` will exit 5 - run npm ci in ., then `crapkit doctor`
+```
+
+jest bundles its coverage, so there is no provider to check. A `.pnp.cjs` at or above the
+lane, and a command that runs `cd` ahead of jest, get a note instead of the FAIL.
 
 ---
 
@@ -983,12 +1033,12 @@ patch = ["subprocess"]
 
 Without it, on pytest-cov 7 and later, a suite that drives its CLI through
 `subprocess.run` measures the parent only: every entry point reads 0% and every function
-behind one is scored as untested. Nothing warns. crapkit's own e2e suite is exactly that
-shape, and the key is in crapkit's pyproject.toml for exactly that reason. Note that
-coverage 7.9 and earlier answer the key with a warning and ignore it. Pin
-`coverage>=7.13.1` beside `pytest-cov` wherever the lane's environment is declared: it
-takes the key, and it writes the `start_line` crapkit
-[needs](#a-report-from-coverage-76-to-7130).
+behind one is scored as untested. `crapkit doctor` WARNs on such a coverage.py lane: a tracked
+test runs `sys.executable -m`, `-m` a scored package or a `[project.scripts]` name, and the
+settings coverage reads there name no subprocess patch. crapkit's own e2e suite is that shape,
+and the key is in its pyproject.toml. Pin `coverage>=7.13.1` beside `pytest-cov` wherever the
+lane's environment is declared: 7.9 and earlier ignore the key, and 7.13.1 writes the
+`start_line` crapkit [needs](#a-report-from-coverage-76-to-7130).
 
 **Prefer `--cov=<module>` over `--cov=<path>`.** The source has to resolve from the
 **child's** cwd, and a suite that runs its CLI in a tmp directory is not in the repo any
@@ -1033,12 +1083,12 @@ not the interpreter, and WARNs there too.
 ### The full-suite rule
 
 A lane refuses a positional argument in each segment of its command that names pytest,
-read by step 1 of [How crapkit reads a lane's runner](#how-crapkit-reads-a-lanes-runner),
-whatever its `parser`: `pytest`, `python -m pytest`, `uv run pytest`, `.venv/bin/pytest`
-and, by the script-stem rule, a script that node, bun or deno runs whose stem names pytest
-(`node scripts/run-pytest.mjs`). The command alone is read: a pytest that `make cov` or a
-package.json script runs is not checked, so write `python -m pytest` in the command to keep
-the check:
+read by steps 1 and 2 of [How crapkit reads a lane's runner](#how-crapkit-reads-a-lanes-runner),
+whatever its `parser`: `pytest`, `python -m pytest`, `uv run pytest`, `.venv/bin/pytest`,
+by the script-stem rule a script that node, bun or deno runs whose stem names pytest
+(`node scripts/run-pytest.mjs`), and `npm test -- tests/unit` when the package.json
+script `test` runs pytest. A pytest that `make cov` runs is not checked, so write
+`python -m pytest` in the command to keep the check:
 
 ```
 crapkit: lane 'api': positional argument 'api' narrows a full-suite coverage run; drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), or set full_suite = false deliberately; a suite whose testpaths cannot be collected in one process needs one lane per testpath, each with full_suite = false and its own artifact
@@ -1128,6 +1178,51 @@ section. `tests/`, `./tests` and `tests` are one entry. One entry of several is 
 narrowing: `pytest tests` under `testpaths = ["tests", "integration"]` runs half of what a
 bare `pytest` runs and is refused, and so is `tests/unit` under `testpaths = ["tests"]`. A
 lane without a positional reads none of those files.
+
+### Several lanes on one file
+
+Two setups measure one file in two runs. A suite split by testpath is one: both lanes
+above name `impl`, so the `conform` tests and the `impl` tests each measure the files in it.
+Platform-only code measured on two machines is the other: the Windows branch runs on one
+machine and the Linux branch on the other. Each lane feeds crapkit its own record of the
+file, and crapkit joins the records.
+
+To keep one report that holds what both runs ran, combine the raw coverage.py data before
+crapkit reads it. Run each half with `COVERAGE_FILE` set to its own data file, merge the
+two files with [`coverage combine`](https://coverage.readthedocs.io/en/7.16.1/commands/cmd_combine.html#cmd-combine),
+write the result as JSON to the artifact of the lane that scores the file, here
+`.crapkit/cov/py.json`, and let crapkit read that artifact without running the lane:
+
+```
+COVERAGE_FILE=.coverage.py-conform python -m pytest conform --cov --cov-branch
+COVERAGE_FILE=.coverage.py-impl python -m pytest impl --cov --cov-branch
+coverage combine .coverage.py-conform .coverage.py-impl
+coverage json -o .crapkit/cov/py.json
+crapkit verify --reuse-artifacts
+```
+
+`coverage combine` writes `.coverage`, which `coverage json` reads, and deletes the two
+files it merged. `verify` judges the run against your baseline as usual. A repo with no
+run yet records one first with `crapkit coverage --reuse-artifacts`, which reads the same
+file; a plain `crapkit coverage` runs the lane and writes over it.
+
+PowerShell takes no `NAME=value` prefix. Set the variable on a line of its own before each
+half, `$env:COVERAGE_FILE = ".coverage.py-conform"` and then `".coverage.py-impl"`, and
+run `Remove-Item Env:COVERAGE_FILE` before the combine. Left set, it makes the combine
+write into the last half's file, and that half's measurements are lost.
+
+On two machines the checkouts sit at different paths, and coverage.py records each file
+under the absolute path it ran from. Copy the other machine's data file into this checkout
+and give coverage.py a [`[paths]`](https://coverage.readthedocs.io/en/7.16.1/config.html#config-paths)
+section before the combine, so the same file under two paths merges into one:
+
+```toml
+[tool.coverage.paths]
+impl = ["impl/", "/home/user/repo/impl/", "C:\\work\\repo\\impl\\"]
+```
+
+The first entry is the directory in the checkout that runs the combine; the others are
+where the other runs stood.
 
 ### Test attribution for `explain --tests`
 
@@ -1352,7 +1447,14 @@ which is what [refuses that file on reuse](#the-artifact-a-failed-attempt-left-b
 | Flag | Behavior |
 |---|---|
 | `--reuse-artifacts` | Skip every lane command, parse whatever is on disk, except the artifact a lane's last attempt failed to write: that one is refused (exit 5) while it holds the same bytes, so a touch, a copy that drops times or a same-bytes rewrite keeps it refused and a file with new bytes is read. Warns per lane when files under that lane's scopes changed since the stamp, or when git could not tell. A declared junit it cannot read is a warning under `coverage` and [exit 5 under `verify`](#under---reuse-artifacts-it-is-a-warning). |
-| `--reuse-unchanged` | Reuse a lane only when its stamp proves nothing it reads changed; otherwise run it again. A lane without `inputs` needs the same clean HEAD, unchanged lane settings, `crapkit.toml` bytes, inherited environment, crapkit version and coverage/JUnit bytes. A lane with `inputs` needs its artifact's commit in this clone, no change under those paths between that commit's tree and the working tree, its own lane table and `env` unchanged, the same crapkit version, and the same coverage/JUnit bytes. A failed attempt's leftover always reruns, whatever its modification time says. Each lane prints one line saying which it did: a rerun names the first condition that failed, and a reuse names what its proof leaves out. |
+| `--reuse-unchanged` | Reuse a lane only when its stamp proves nothing it reads changed; otherwise run it again. A lane without `inputs` needs the same clean HEAD, unchanged lane settings, `crapkit.toml` bytes, inherited environment, crapkit version and coverage/JUnit bytes. A lane with `inputs` needs its artifact's commit in this clone, no change under those paths between that commit's tree and the working tree, its own lane table and `env` unchanged, the same crapkit version, and the same coverage/JUnit bytes. A failed attempt's leftover always reruns, whatever its modification time says, and so does a lane whose last results recorded a failing test. Each lane prints one line saying which it did: a rerun names the first condition that failed, and a reuse names what its proof leaves out. |
+
+The verdict behind the `--reuse-artifacts` warning is in the JSON too. `coverage --json`
+and `verify --json` give each lane they ran or reused `fresh`, `changed`, `git_error` and
+`state` under `lanes`, keyed by lane name, so a CI job or an agent reads
+`"fresh": false, "changed": ["pkg/core.py"]` there instead of parsing stderr. `changed`
+lists every moved path, where the warning names the first three
+([A lane's line verdict](agent-json.md#a-lanes-line-verdict)).
 
 Without `inputs`, automatic reuse covers the whole tracked tree, including tests and
 shared helpers: any tracked or untracked change, or a new commit, reruns the lane.
@@ -1424,6 +1526,15 @@ matches its stamp: `PATH: missing`, `PATH: unreadable (why)` or
 checkout under `core.autocrlf=true` is the file it was. `coverage --json` carries the
 same sentence per lane as `rerun_reason`, `""` for a lane it reused.
 
+A lane whose last results recorded a failing test runs again, even when every input
+above still matches: `its last run recorded 2 failing tests; it runs again`. A test
+that errored counts as failing. Reusing such a lane reported the same failure on every
+run without running anything, so a test that failed once stayed failed until an edit.
+A lane whose tests fail on every run therefore reruns each time; `--reuse-artifacts`
+stays the way to score its files as they are. A lane that declares no
+`results_artifact` gives crapkit nothing to read its failures from, so it cannot be
+told apart from a green lane and reuses as before.
+
 Some inputs are outside the proof, and the line that reuses a lane names them. For a
 lane without `inputs`: gitignored files other than `crapkit.toml`, and anything outside
 the repository (installed dependencies, tools, services). For a lane with `inputs`:
@@ -1433,19 +1544,19 @@ artifact by design; run fresh coverage when those inputs change. `--reuse-artifa
 remains an explicit request to read saved artifacts and keeps its warning about stale
 source coverage.
 
-Commands running as the same user on the same host cannot own the same
-measurement outputs. Ownership covers
-execution, coverage/JUnit parsing and artifact stamps, including absolute artifact
-paths shared by different checkouts. A conflicting command refuses before it
-runs. Independent output paths can run in parallel. Coordination files live under
-`~/.cache/crapkit/measurements/<host-id>`, outside report directories that runners
-may delete and recreate. The key uses the full resolved artifact path. `TEMP`,
-`TMP` and `CRAPKIT_RESOURCE_DIR` do not select another measurement domain. A process
-started without `USERPROFILE` (Windows) or `HOME` (POSIX) still finds the same `~`
-through the operating system; [resources.md](resources.md#analysis-workers) says how.
-If the CLI dies, its helper stops registered test processes before releasing
-ownership. Small stable lease files remain as coordination state; do not delete
-them as idle evidence.
+Commands running as the same user on the same host cannot own the same measurement
+outputs. Ownership covers execution, coverage/JUnit parsing and artifact stamps,
+including absolute artifact paths shared by different checkouts. A conflicting command
+refuses before it runs. Independent output paths can run in parallel. crapkit keeps its
+lock files under `~/.cache/crapkit/measurements/<host-id>`, outside report directories
+that runners may delete and recreate. The key uses the full resolved artifact path.
+`TEMP`, `TMP` and `CRAPKIT_RESOURCE_DIR` do not select another measurement domain. A
+process started without `USERPROFILE` (Windows) or `HOME` (POSIX) still finds the same
+`~` through the operating system; [resources.md](resources.md#analysis-workers) says
+how. If the CLI dies, its helper stops registered test processes before releasing
+ownership. crapkit removes each lock file when the command holding it ends. A command
+killed before then leaves its file until the same output is measured again. Files an
+earlier version left there can be deleted while no crapkit command runs.
 
 Before 0.7.1, adjacent artifact locks could also coordinate different users or
 hosts when their shared filesystem supported those locks. The new per-user/host
@@ -1663,6 +1774,17 @@ Set it above the longest quiet stretch your runner has. A suite that prints a li
 stalls in seconds; one that runs a silent build step first needs that step's duration.
 Leave it `0` (the default) and the total deadline is the only one.
 
+A machine that sleeps while a lane runs costs the lane neither deadline. While it watches
+the log, crapkit reads the clock every half second, and a jump of more than 30 s between
+two reads is a sleep: the silence count starts again and `timeout_seconds` moves out by the
+jump. Windows' clock keeps counting through a sleep; Linux's stops, so there no jump shows.
+Each sleep writes one line into the lane log, and silence after the machine wakes still
+counts, so a suite that hangs after a sleep is killed as before:
+
+```
+[crapkit] the clock jumped 1500s between two checks (the machine slept?); silence and deadline timers moved by 1500s
+```
+
 ---
 
 ## Flake retest
@@ -1709,6 +1831,31 @@ Rules that keep this from hiding real failures:
   so (`baseline run 4 was written by crapkit 0.7.6, which kept a failure that passed its
   flake retry in its failure list`). Reading that list as it stood forgave a real failure of
   the test that once passed its rerun.
+
+### A long list on Windows
+
+On Windows the retest runs through cmd.exe, which holds a command line to 8,191 characters
+once it expands each `%NAME%`, matching names in any case. The expansion holds the list,
+which crapkit passes in an environment variable with a caret before every character (so
+twice its length), and each variable the template names: `%CD%`, a `[lane.env]` entry or
+one from crapkit's environment. Past the limit, cmd drops the list or refuses the line.
+
+So on Windows a list too long for one line runs in batches: crapkit splits the sorted ids
+into the fewest runs whose expanded lines stay under the limit, and fills `{files}` and
+`{names}` from each batch's own ids, so each `-k` value is a whole alternation. Each batch
+runs under the lane's `timeout_seconds` and counts only its own report: a batch that times
+out, crashes or writes no report keeps its ids failed, and the other batches' passes still
+count. The lane log names each batch and its id count:
+
+```
+--- flake retest, batch 2 of 3: 55 ids ---
+$ python -m pytest --junitxml=.crapkit/cov/junit.xml -q -k "{names}"
+```
+
+An id too long to run even alone (about 4,000 characters, since the carets double it) stops
+the command with an error that names the placeholder and the id's length. `crapkit
+test-scoped` splits a long `{files}` list the same way, runs the batches in order and exits
+1 at the first one that fails. On Linux and macOS the command runs once with the whole list.
 
 ---
 
@@ -1854,6 +2001,10 @@ run 2 @ df858be0149: 1 functions scored: 1 measured, 0 over ceiling 6, CRAP load
 
 A warning, never a failure: deleting a test file is a legitimate way to get there. `verify`
 reports **any** shrink against its own baseline, which is the strict half of the same check.
+A drop can still fail `verify`: when the deleted tests were all that kept an unmarked
+function at or under its ceiling, that function is a
+[crossing](ratchet.md#a-function-that-crosses-its-ceiling-untouched) and verify exits 7,
+naming the lane and how many fewer tests it ran.
 
 Both counts are optional and neither absence is an error. A baseline recorded before the
 lane declared a `results_artifact` carries no count and compares nothing. A lane that
@@ -2024,6 +2175,27 @@ ESC there as the text `#x1B`, and the collection refusal an xdist lane draws dro
 sequences too. Tail the file, or open it in a CI viewer that renders colour, to see the
 original.
 
+### A rerun keeps the previous run's log
+
+A fresh lane run first moves the last run's `.crapkit/lane-<name>.log` to
+`.crapkit/lane-<name>.previous.log`, and its rotated `.1` block to
+`.crapkit/lane-<name>.previous.log.1`. A last run that never rotated has no block, so the
+older `lane-<name>.previous.log.1` is deleted in the same step: a block of an earlier run
+never reads as the start of the newer previous log. One previous run is kept, and the next
+fresh run replaces both files with its own last run's. A retry attempt inside one run and a
+flake retest append to the current log and move nothing. Each file holds at most the
+`log_max_bytes` its run wrote it under, so a lane keeps at most four files of that size.
+
+Once `lane-<name>.previous.log` exists, every lane failure names it after the current log:
+
+```
+crapkit: lane 'py' FAILED: lane 'py' wrote no output for 600s (attempt 1), so crapkit killed it; log: /repo/.crapkit/lane-py.log; previous run's log: /repo/.crapkit/lane-py.previous.log
+```
+
+Rerunning is the usual next step after a failure. Until 0.9.0 the rerun opened the log from
+zero and deleted its `.1` block, so a run that lost its workers near the end and was killed
+had no record left by the time anyone looked for the order they died in.
+
 ### A Python child writes its log in UTF-8
 
 crapkit reads `.crapkit/lane-<name>.log` as UTF-8 and quotes its tail in the refusal. A
@@ -2042,9 +2214,10 @@ locale's, and a child that is not Python ignores it.
 ### When the measurement owner stops
 
 A lane run holds its locks through a helper process, the measurement owner, which also
-stops each command's process tree. When that helper stops early the command exits 5 with
-one of three lines, `before confirming ownership`, `during command registration` or
-`before publication`, and each names the file the helper's stderr went to:
+stops each command's process tree. When that helper fails the command, it exits 5 with
+one of four lines, and each names the file the helper's stderr went to. Three say it
+stopped early, `before confirming ownership`, `during command registration` or
+`before publication`:
 
 ```
 crapkit: measurement owner stopped before confirming ownership; its error is at the end of /repo/.crapkit/owner.log
@@ -2059,6 +2232,20 @@ to` in place of `its error is at the end of` means no Python error ended the own
 signal did, such as the one the OOM killer sends. When the file cannot be opened, the
 line ends at the reason. Before 0.8.1 the owner's stderr went nowhere, so one process on a
 Linux host whose name was not UTF-8 stopped every lane run with this line and no cause.
+
+The fourth says the owner started but never said it holds its locks:
+
+```
+crapkit: measurement owner did not answer within 300 s of its start; it wrote nothing to /repo/.crapkit/owner.log
+```
+
+The owner answers once it has opened its locks, one file per declared output in
+`~/.cache/crapkit/measurements/` and the checkout's `.crapkit/measurement.lock`. That took
+under 2 s on most hosts timed, one at 91% CPU, and over a minute on a Windows host running
+several test suites at once. When 300 s pass first, crapkit kills the owner and every
+process it started, so no lock stays held. `its error is at the end of` means the owner
+wrote why before it was killed: read that entry. `it wrote nothing to` means it raised no
+error while it started: rerun. Before 0.9.0 the command waited for that answer without end.
 
 ### A killed run leaves its coverage shards behind
 
@@ -2199,6 +2386,100 @@ untested with exit 0 on another tree's report; it now gets the refusal above.
 The reach test is `universe.owning_scope` over the lane's own scopes, the same predicate
 that assigns files to scopes, so a scope declaring individual files rather than
 directories is reached exactly and never reads as unmeasured.
+
+---
+
+## Held-out lanes
+
+A lane with `role = "held_out"` measures a suite agents must never see, such as the private
+tests an agent-evaluation harness scores an agent's work against. A bare `crapkit coverage`
+and every `crapkit verify` run the visible lanes, every lane without the role, and skip it.
+It runs only by name, `crapkit coverage --lane NAME`, into a run of kind `held_out`.
+
+What agents never see: no agent payload names the lane, its tests, the lines only it ran,
+or its runs. That covers `brief`, `next-item`, `worklist`, `explain`, the claude-hook
+advisory, every MCP tool, verify's failure names and a bare coverage's lane lines. An agent
+reading those gets the bytes it would get from the same repo with the lane not declared.
+
+What the harness sees: `crapkit coverage --lane NAME --json` prints the held-out run on
+stdout, its `run_id` and its `lanes` provenance, with the lane's exit code and failing tests.
+A held-out lane whose tests fail still exits 0 there when it wrote its artifact: the run is
+the harness's to read, not a verdict.
+
+What the operator sees: plain `crapkit doctor` lints and lists every lane, the held-out one
+included, and plain `crapkit runs` lists every run, held-out runs included. The MCP tools
+`check_config` and `list_runs` send `doctor --visible-only` and `runs --visible-only`,
+which leave the lane and its runs out.
+
+The limit: the role hides the lane from crapkit's payloads, not from the file system. The
+lane's artifact, its results file and its lane log (`.crapkit/lane-<name>.log`) stay on
+disk where an agent with a shell can read them. A harness that must keep them secret runs
+the held-out lane after the agent's session ends, or in a checkout the agent cannot reach.
+
+### The harness author's walkthrough
+
+1. Declare the lane with its role, beside the lanes agents read:
+
+   ```toml
+   [[scope]]
+   name = "src"
+   paths = ["src"]
+   languages = ["python"]
+
+   [[lane]]
+   name = "unit"
+   command = "python -m pytest tests/unit --cov=src --cov-branch --cov-report=json:.crapkit/cov/unit.json"
+   artifact = ".crapkit/cov/unit.json"
+   parser = "coveragepy"
+   scopes = ["src"]
+
+   [[lane]]
+   name = "hidden"
+   command = "python -m pytest tests/hidden --cov=src --cov-branch --cov-report=json:.crapkit/cov/hidden.json"
+   artifact = ".crapkit/cov/hidden.json"
+   parser = "coveragepy"
+   scopes = ["src"]
+   role = "held_out"
+   ```
+
+2. Run plain doctor. It lints the held-out lane like any other, so a typo key in it fails
+   here as `FAIL unknown key lane 'hidden'.<key>`:
+
+   ```sh
+   crapkit doctor
+   ```
+
+   ```text
+   ok   config keys all recognized
+   ok   2 lane(s) declared
+   ```
+
+3. Run a bare coverage. This is the agent's view: it runs `unit` alone and its output names
+   no held-out lane.
+
+   ```sh
+   crapkit coverage
+   ```
+
+   ```text
+   run 1 @ 3f2a9c1d0b7: 1 functions scored: 1 measured, 0 over ceiling 6, CRAP load 2.5, grade A+
+   ```
+
+4. Run the held-out lane by name and read `run_id` and `lanes` from stdout (other keys
+   left out here):
+
+   ```sh
+   crapkit coverage --lane hidden --json
+   ```
+
+   ```json
+   {"kind": "held_out", "run_id": 2, "lanes": {"hidden": {"exit_code": 0, "parser": "coveragepy", "scopes": ["src"], "state": "fresh"}}}
+   ```
+
+A run recorded before the lane had the role is a `coverage` run, and agents keep reading
+it: set the role before the lane first runs, or see
+[Upgrading to 0.9.0](upgrading.md#set-the-role-before-the-lane-first-runs) for the bare
+coverage and prune that retire the old runs.
 
 ---
 
@@ -2491,3 +2772,51 @@ mode line (a run killed before it wrote the profile), a mode Go does not write, 
 a dropped count, a missing or malformed position range, a negative or non-numeric count, and a
 profile with no block are each refused, naming the line. A lane whose `cwd` has no `go.mod` at
 or above it is refused with the one-lane-per-module fix. Each is exit 5; rerun the lane.
+
+---
+
+## A step run is never a baseline
+
+`crapkit step-coverage` borrows a lane to answer for one step. The step is the working
+tree against HEAD: crapkit writes it as a commit that no ref names, the mutation pool
+lends a worktree at that commit ([mutation worktrees](configuration.md#mutation-worktrees)),
+and each scope a changed file belongs to runs its `[crapkit.step_coverage]` template there
+([Advanced: per-step coverage](configuration.md#advanced-per-step-coverage)). The first
+`[[lane]]` that claims the scope, in config order, supplies the template's `cwd` and
+`[lane.env]`, the `artifact` path it must write, and the `parser` that reads that artifact.
+Its `{files}` are the step's files in that scope that the lent worktree holds, spelled from
+that `cwd`: a file the step deleted or renamed away is left out, and a scope the step only
+deleted files from runs no template. A scope two lanes claim takes the first, and the
+answer names the lane it took. A step that adds
+`band_of` to `calc/report.py`, with no test that calls it, prints:
+
+```
+step-coverage: 1 changed file(s), 1 function(s) touched (advisory, writes no run)
+  scope 'calc': lane 'py', runner exit 0, 3.1s
+  calc/report.py:36  band_of( score , curve )  ccn 5  cov 0%  crap 30.0  add-tests; changed lines no test ran: 38,39,40,41,42,43,44,45,46
+```
+
+The artifact lands in the lent worktree, never in this checkout's `.crapkit/cov/`, and the
+answer is printed and kept nowhere. No run enters the store, no lane log, stamp or marks
+file is written, and `verify` never compares with it: only a lane's own run can be a
+baseline. HEAD, the index and the working tree are left as they were, and so they are
+when the run is stopped partway; the template's process tree stops with it.
+
+A row says `no test loads this file` when no test imported the file at all, so none of
+its lines ran. The changed lines no test ran follow when the report lists the file anyway,
+as coverage.py does for a module under its `source` that nothing imports.
+
+A template whose tests import the live checkout, through an editable install of it,
+measures the live code and not the step, and is refused before any row prints a number:
+
+```
+crapkit: lane 'py''s artifact names 1 file(s) in the live checkout (/home/user/repo/calc/grade.py): the tests loaded the live checkout, not the step's snapshot, so no number here is the step's; keep the [crapkit.step_coverage] command cwd-relative, since an editable install of this checkout imports the live code
+```
+
+The refusal reads where each key lands the way the lane's
+[wrong-tree check](#an-artifact-that-measured-a-different-tree) does, so a lane with
+`path_prefix` whose report spells absolute paths into the live checkout gets it too.
+
+A template that spells pytest takes the lane's [container rule](#containers): inside a
+container it is refused with the lane's own sentence, at exit 3, unless that lane says
+`container_ok = true`.

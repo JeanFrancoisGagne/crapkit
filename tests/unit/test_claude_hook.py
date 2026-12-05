@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from crapkit import gitio
+from crapkit import gitio, invocation
 from crapkit.cli.parser import build_parser
 from crapkit.cli import main
 from crapkit.cli import claude_hook
@@ -29,6 +29,15 @@ from name_bytes import NOT_UTF8_NAMES
 
 EVENT = {"hook_event_name": "PostToolUse", "tool_name": "Edit",
          "tool_input": {"file_path": "/repo/calc/grade.py"}}
+
+CLOSING = ("the commit gate enforces this; decompose it, or sign it as new debt with "
+           "crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer")
+
+
+@pytest.fixture(autouse=True)
+def console_script(monkeypatch):
+    """Pin the console-script spelling so off-PATH runs match the expected lines."""
+    monkeypatch.setattr(invocation, "_runs_here", lambda found: True)
 
 
 def record(name: str, ccn: int, start: int = 1, end: int = 16) -> FunctionRecord:
@@ -482,6 +491,18 @@ def test_a_repo_with_no_marks_file_carries_no_marks(tmp_path):
     assert list(_marks_for(tmp_path / "crapkit-ratchet.tsv", "calc/grade.py").keys()) == []
 
 
+@pytest.mark.parametrize(("stamp", "expected"), [("", False), ("# crapkit-keys=1\n", True)],
+                         ids=["unproved", "proved"])
+def test_marks_for_carries_only_when_key_identity_is_proved(tmp_path, stamp, expected):
+    marks = tmp_path / "crapkit-ratchet.tsv"
+    marks.write_text(f"# crapkit-analysis=13 lizard=1.24.0\n{stamp}path\tlong_name\tcrap\n"
+                     "calc/grade.py\tclassify( a , b )\t7.0000\n", encoding="utf-8")
+
+    loaded = _marks_for(marks, "calc/grade.py", [record("classify( a , b , c = None )", 7)])
+
+    assert (loaded.carry, loaded.mark(("calc/grade.py", "classify( a , b )"))) == (expected, 7.0)
+
+
 PAST_MARK = ["crapkit advisory: 1 marked function(s) rose past their ratchet mark in calc/grade.py "
              "(the edit landed; nothing was blocked)",
              "  ccn 8  calc/grade.py:1  sprawl( n )  mark 3.0000",
@@ -522,7 +543,7 @@ def _breach(ccn: int, mark: float | None = None, base_ccn: int | None = None, na
 UNMARKED = ["crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py "
             "(the edit landed; nothing was blocked)",
             "  ccn 8  calc/grade.py:1  sprawl( n )",
-            "the commit gate enforces this; decompose there or mark the debt"]
+            CLOSING]
 MAPPING = {
     "over_ceiling": (_breach(8), UNMARKED),
     "marked_rise": (_breach(8, mark=3.0), PAST_MARK),
@@ -634,8 +655,23 @@ def test_the_advisory_says_the_edit_landed_and_points_at_the_commit_gate():
         "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py "
         "(the edit landed; nothing was blocked)",
         "  ccn 8  calc/grade.py:1  sprawl( n )",
-        "the commit gate enforces this; decompose there or mark the debt",
+        CLOSING,
     ]
+
+
+@pytest.mark.parametrize("on_path", [True, False], ids=["console-script", "interpreter"])
+def test_the_advisory_spells_ratchet_seed_through_invocation_self(on_path, monkeypatch):
+    """The closing line names `crapkit` when the console script is on PATH,
+    and the running interpreter's `-P -m crapkit` spelling otherwise."""
+    monkeypatch.setattr(invocation, "runs_from_cache", lambda: False)
+    monkeypatch.setattr(invocation, "_runs_here", lambda found: on_path)
+
+    closing = _advisory_lines("calc/grade.py", [record("sprawl( n )", 8)], 6)[-1]
+    expected_cmd = "crapkit" if on_path else invocation._module_form()
+
+    assert closing == (f"the commit gate enforces this; decompose it, or sign it as new debt with "
+                       f"{expected_cmd} ratchet seed --reason TEXT, which the pull request shows its reviewer")
+    assert closing.isascii()
 
 
 @pytest.mark.parametrize("banned", ["crapkit gate", "gate:", "decompose before committing"])
@@ -1015,7 +1051,7 @@ def test_every_other_harness_hears_it_as_context_on_exit_0(payload, tmp_path, ca
     assert answer["hookSpecificOutput"] == {"hookEventName": "PostToolUse",
                                             "additionalContext": context}
     assert context.startswith("crapkit advisory: 1 function(s) over ceiling 6"), context
-    assert context.endswith("decompose there or mark the debt"), context
+    assert context.endswith(CLOSING), context
 
 
 def test_copilots_bash_half_hears_it_as_context_too(tmp_path, capsys, monkeypatch):
@@ -1109,7 +1145,10 @@ def test_an_unmarked_breach_prints_its_0_8_1_block_before_the_marked_block(tmp_p
     code, err = _advised(root, monkeypatch, capsys)
 
     assert code == 2
-    assert err == [*_advisory_lines("calc/grade.py", [record("wide( n )", 8)], 6),
+    assert err == ["crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py "
+                   "(the edit landed; nothing was blocked)",
+                   "  ccn 8  calc/grade.py:1  wide( n )",
+                   CLOSING,
                    PAST_MARK[0], "  ccn 8  calc/grade.py:19  sprawl( n )  mark 7.0000", PAST_MARK[-1]]
 
 

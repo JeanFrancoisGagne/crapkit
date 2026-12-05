@@ -16,7 +16,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from accuracy.analysis_oracles import analysis_shapes, analysis_tables
-from accuracy.analysis_oracles.oracles import node_oracles
+from accuracy.analysis_oracles.oracles import grammar_probes, node_oracles
 
 SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue")
 # The probes of the shapes the corpus differential found crapkit misreading
@@ -28,8 +28,10 @@ CORPUS_SHAPE_PROBES = "corpus_"
 
 def push_files() -> dict:
     """The JS, TS and Vue probe files and the JS/TS shapes, less the corpus
-    shape probes."""
-    probes = {path: data for path, data in analysis_tables.probe_files().items()
+    shape probes and the pending grammar probes: `x.mts`.endswith(".ts") holds,
+    and crapkit reads no .mts or .cts file until mission-2-07 admits them."""
+    probes = {path: data for path, data
+              in grammar_probes.admitted(analysis_tables.probe_files()).items()
               if path.endswith(SUFFIXES) and not is_corpus_shape_probe(path)}
     return {**probes, **analysis_shapes.ts_shape_files()}
 

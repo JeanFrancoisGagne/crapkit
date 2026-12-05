@@ -68,12 +68,15 @@ def test_the_pytest_hint_is_the_two_lines_that_fix_it():
     assert 'results_artifact = ".crapkit/cov/junit-py.xml"' in warn[1], warn[1]
 
 
-def test_a_vitest_lane_gets_a_reporter_hint_instead():
-    (_, warn) = findings(lane("js", "istanbul", command="npx vitest run --coverage"))
+def test_a_vitest_lane_gets_a_reporter_hint_instead(tmp_path):
+    """Three findings: the summary, this WARN, and the vitest row's install-step
+    FAIL, since tmp_path holds no node_modules (mission-9-03)."""
+    (_, warn, fail) = findings(lane("js", "istanbul", command="npx vitest run --coverage"), root=tmp_path)
 
     assert warn[1].startswith("lane 'js' declares no results_artifact"), warn[1]
     assert "--reporter=junit --outputFile=.crapkit/cov/js/junit.xml" in warn[1], warn[1]
     assert "--junitxml" not in warn[1], warn[1]
+    assert fail[0] == "FAIL" and fail[1].startswith("lane 'js' runs vitest and no node_modules"), fail
 
 
 def test_the_hint_follows_the_runner_not_the_parser():
@@ -84,11 +87,15 @@ def test_the_hint_follows_the_runner_not_the_parser():
 
 
 def test_a_runner_its_package_json_script_names_gets_that_runner_s_hint():
+    """The jest row's install-step FAIL rides along, since no node_modules
+    holds jest here (mission-9-05), so the hint is picked by its text."""
     packages = admin.PackageMap({"": npm_package({"scripts": {"cov": "jest --coverage"}})}, {})
 
-    (_, warn) = findings(lane("js", "istanbul", command="npm run cov"), packages=packages)
+    found = findings(lane("js", "istanbul", command="npm run cov"), packages=packages)
+    warn = [text for level, text in found if "declares no results_artifact" in text]
 
-    assert "--reporters=jest-junit" in warn[1], warn[1]
+    assert len(warn) == 1, found
+    assert "--reporters=jest-junit" in warn[0], warn[0]
 
 
 def test_a_lane_that_spells_no_runner_gets_the_one_generic_hint():

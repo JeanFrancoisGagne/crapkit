@@ -1,0 +1,324 @@
+"""crapkit.payload.read_outcome: one answer to "did this command fail?".
+
+A caller hands the reader the argv, the stdout text and the exit code. The kind
+comes from stdout alone; whether the command failed comes from the kind and the
+command's row of verdict exits, which verify and `rescore --gate` read from the
+tables that decide them. The MCP bridge is the reader's first caller, and every
+tool result it answers stays as it was.
+"""
+import argparse
+import dataclasses
+import importlib
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from crapkit import mcp_server, verify
+from crapkit.cli import scoring
+from crapkit.cli.parser import build_parser
+from crapkit.payload import _VERDICT_EXITS, Outcome, _verdict_codes, read_outcome
+
+ROOT = Path(__file__).resolve().parents[2]
+
+VERIFY = ("verify", "--repo=/home/user/repo", "--json")
+GATE = ("rescore", "--gate", "--repo=/home/user/repo", "--json", "--", "src/a.py")
+WORKLIST = ("worklist", "--repo=/home/user/repo", "--json")
+DOCTOR = ("doctor", "--repo=/home/user/repo", "--json")
+BRIEF = ("brief", "--repo=/home/user/repo", "--json", "--", "src/a.py", "f")
+NEXT_ITEM = ("next-item", "--repo=/home/user/repo")
+RUNS_LIST = ("runs", "list", "--repo=/home/user/repo")
+
+ERROR = {"exit": 3, "kind": "config", "message": "no crapkit.toml at /home/user/repo",
+         "unread_files": [{"dirty": False, "path": "src/caf\\xe9.py", "reason": "rename it"}]}
+GATE_PAYLOAD = {"baseline_run": 1, "functions": [], "schema": 1,
+                "gate": {"ok": False, "judged": 1, "breaches": [{"path": "src/a.py"}]}}
+CLAIMED_GATE = {"baseline_run": 1, "functions": [], "schema": 1,
+                "gate": {"ok": False, "judged": 0, "breaches": [],
+                         "unread_files": [{"dirty": True, "path": "src/caf\\xe9.py"}]}}
+VERIFY_PAYLOAD = {"ok": False, "findings": [{"kind": "gate_violation", "exit_code": 6}],
+                  "schema": 1}
+VERIFY_CLAIMED = {"ok": False, "run_id": None, "schema": 1,
+                  "findings": [{"kind": "unreadable_name", "exit_code": 3,
+                                "path": "src/caf\\xe9.py", "scope": "src"}]}
+DOCTOR_FAIL = {"problems": ["lane 'py' names no command"], "warnings": [], "schema": 1}
+
+
+def _text(payload) -> str:
+    return json.dumps(payload, sort_keys=True) + "\n"
+
+
+@pytest.mark.parametrize(("argv", "stdout", "code", "kind", "failed"), [
+    (VERIFY, "", 0, "nothing", False),
+    (VERIFY, "", 3, "nothing", True),
+    (BRIEF, _text({"error": ERROR, "schema": 1}), 3, "error", True),
+    (GATE, _text(GATE_PAYLOAD), 6, "payload", False),
+    (WORKLIST, _text(GATE_PAYLOAD), 6, "payload", True),
+    *[(VERIFY, _text(VERIFY_PAYLOAD), code, "payload", False) for code in (0, 6, 7, 8, 9)],
+    (VERIFY, _text(VERIFY_PAYLOAD), 5, "payload", True),
+    (VERIFY, _text(VERIFY_CLAIMED), 3, "payload", False),
+    (GATE, _text(CLAIMED_GATE), 3, "payload", False),
+    (DOCTOR, _text(DOCTOR_FAIL), 1, "payload", True),
+    (NEXT_ITEM, "nothing to do: every function is at or under its ceiling\n", 0, "prose", False),
+    (RUNS_LIST, "run   1 @ 2ffd9efede7 2026-10-05T01:08:54Z inventory verdict=-\n", 0, "prose",
+     False),
+    (("worklist", "--repo=/home/user/repo"), "", 1, "nothing", True),
+], ids=["blank-0", "blank-3", "error-3", "gate-6", "worklist-6", "verify-0", "verify-6",
+        "verify-7", "verify-8", "verify-9", "verify-5", "verify-claimed-3", "gate-claimed-3",
+        "doctor-fail-1", "next-item-prose", "runs-list-prose", "worklist-text-blank-1"])
+def test_the_reader_maps_argv_stdout_and_exit_to_kind_and_failed(argv, stdout, code, kind, failed):
+    outcome = read_outcome(argv, stdout, code)
+
+    assert (outcome.kind, outcome.failed, outcome.exit_code) == (kind, failed, code)
+
+
+def test_an_error_object_is_carried_whole():
+    document = {"error": ERROR, "schema": 1}
+
+    outcome = read_outcome(BRIEF, _text(document), 3)
+
+    assert outcome == Outcome(kind="error", failed=True, exit_code=3, payload=document, error=ERROR)
+
+
+def test_a_payload_is_carried_and_names_no_error():
+    outcome = read_outcome(GATE, _text(GATE_PAYLOAD), 6)
+
+    assert (outcome.payload, outcome.error) == (GATE_PAYLOAD, None)
+
+
+@pytest.mark.parametrize("stdout", ["", "  \r\n\n", "a sentence\n", "[1, 2]\n"])
+def test_prose_and_nothing_carry_no_object(stdout):
+    outcome = read_outcome(WORKLIST, stdout, 0)
+
+    assert (outcome.payload, outcome.error) == (None, None)
+
+
+def test_an_error_object_at_exit_0_is_still_a_failure():
+    assert read_outcome(WORKLIST, _text({"error": ERROR, "schema": 1}), 0).failed is True
+
+
+@pytest.mark.parametrize(("stdout", "kind"), [
+    ('[{"a": 1}]\n', "prose"),
+    ('{"gate": {"ok": fal\n', "prose"),
+    ('{"error": null, "schema": 1}\n', "payload"),
+    ('{"error": "a string", "schema": 1}\n', "payload"),
+    ('{"gate": {"ok": true}}\r\n', "payload"),
+    ('{"gate": {"ok": true}}\n\n\n', "payload"),
+    ('{"gate": {"ok": true}}\r\n\r\n', "payload"),
+], ids=["array", "broken-object", "error-null", "error-string", "crlf", "blank-lines",
+        "crlf-blank-lines"])
+def test_variations_read_by_what_stdout_holds(stdout, kind):
+    assert read_outcome(GATE, stdout, 0).kind == kind
+
+
+@pytest.mark.parametrize(("stdout", "failed"), [
+    ("not json", True), ("", True), ('[{"gate": {"ok": false}}]', True),
+    (_text(GATE_PAYLOAD), False),
+], ids=["prose", "nothing", "array", "payload"])
+def test_a_verdict_exit_is_an_answer_only_when_it_carries_a_payload(stdout, failed):
+    assert read_outcome(GATE, stdout, 6).failed is failed
+
+
+# --- the verdict-exit table --------------------------------------------------
+
+def test_verify_and_rescore_gate_read_their_rows_from_the_tables_that_decide_them():
+    kinds = {row.exit for row in verify.FINDING_KINDS if row.exit is not None}
+
+    assert _verdict_codes(VERIFY) == kinds == {3, 6, 7, 8, 9}
+    assert _verdict_codes(GATE) == set(scoring.GATE_VERDICT_EXITS) == {3, 6}
+    assert _verdict_codes(("ratchet", "report", "--enforce", "--json")) == {1}
+
+
+@pytest.mark.parametrize("argv", [
+    ("rescore", "--json", "--", "src/a.py"),
+    ("rescore", "--json", "--", "--gate"),
+    ("ratchet", "report", "--json"),
+    ("ratchet", "seed", "--enforce"),
+    ("worklist", "--json"),
+    ("doctor", "--json"),
+    ("a-command-no-table-knows", "--json"),
+    (),
+], ids=["rescore-without-gate", "gate-as-a-path", "report-without-enforce", "enforce-on-seed",
+        "worklist", "doctor", "unknown", "empty"])
+def test_every_other_command_has_no_verdict_exit(argv):
+    assert _verdict_codes(argv) == frozenset()
+
+
+def test_the_command_is_found_after_a_program_name():
+    assert _verdict_codes(("crapkit", "rescore", "--gate", "--json")) == {3, 6}
+
+
+def test_a_new_finding_kind_s_exit_is_a_verify_verdict_with_no_edit_here(monkeypatch):
+    row = verify.FINDING_KINDS[1]._replace(kind="test_only", exit=42)
+    stdout = _text(VERIFY_PAYLOAD)
+    assert read_outcome(VERIFY, stdout, 42).failed is True
+
+    monkeypatch.setattr(verify, "FINDING_KINDS", (*verify.FINDING_KINDS, row))
+
+    assert read_outcome(VERIFY, stdout, 42).failed is False
+    assert read_outcome(GATE, stdout, 42).failed is True
+
+
+def _json_commands() -> set[str]:
+    (sub,) = [a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    return {name for name, parser in sub.choices.items()
+            if any("--json" in action.option_strings for action in parser._actions)}
+
+
+def test_every_command_that_takes_json_has_a_row():
+    commands = _json_commands()
+
+    assert "verify" in commands and "rescore" in commands
+    assert commands - set(_VERDICT_EXITS) == set()
+
+
+def test_only_three_rows_answer_a_nonzero_exit():
+    rows = {command for command, (_needs, exits) in _VERDICT_EXITS.items() if exits()}
+
+    assert rows == {"verify", "rescore", "ratchet"}
+
+
+# --- the README pins the three rows ------------------------------------------
+
+def _section(text: str, heading: str) -> str:
+    start = text.index(heading + "\n")
+    end = re.search(r"\n#{1,3} ", text[start + len(heading):])
+    return text[start:start + len(heading) + end.start()] if end else text[start:]
+
+
+def _table(section: str) -> dict[str, str]:
+    rows = [line.split("|")[1:-1] for line in section.splitlines() if line.startswith("| ")]
+    return {cells[0].strip(): cells[1].strip() for cells in rows}
+
+
+def test_the_readme_exit_tables_name_each_verdict_row():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    codes = _table(_section(readme, "## Exit codes"))
+    exit_1 = _table(_section(readme, "### Exit 1 means one of three things"))
+    first_of = re.search(r"`verify` reports the \*\*first\*\* of ([\d, ]+) that fires", readme)
+
+    assert _verdict_codes(VERIFY) - {3} == {int(n) for n in first_of.group(1).split(",")}
+    assert "a scoped file whose name is not UTF-8" in codes["3"]
+    assert "`rescore --gate`" in codes["6"]
+    assert "Also a verdict" in exit_1["`ratchet report --enforce`"]
+    assert {str(code) for code in _verdict_codes(VERIFY) | _verdict_codes(GATE)} <= set(codes)
+
+
+# --- the MCP bridge reads through it ------------------------------------------
+
+def _repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "crapkit.toml").write_text('[[scope]]\nname = "src"\npaths = ["src"]\n', encoding="utf-8")
+    return root
+
+
+def _call(monkeypatch, tmp_path, name, arguments, code, stdout, stderr="") -> dict:
+    monkeypatch.setattr(mcp_server, "run_owned",
+                        lambda argv, **_: subprocess.CompletedProcess(argv, code, stdout, stderr))
+    return mcp_server._call_tool(_repo(tmp_path), name, arguments)
+
+
+def test_check_gate_at_exit_6_answers_its_payload(monkeypatch, tmp_path):
+    result = _call(monkeypatch, tmp_path, "check_gate", {"path": "src/a.py"}, 6, _text(GATE_PAYLOAD))
+
+    assert result["isError"] is False
+    assert result["structuredContent"] == GATE_PAYLOAD
+
+
+def test_check_gate_at_exit_3_with_a_claimed_name_answers_its_verdict(monkeypatch, tmp_path):
+    result = _call(monkeypatch, tmp_path, "check_gate", {"path": "src/a.py"}, 3, _text(CLAIMED_GATE))
+
+    assert result["isError"] is False
+    assert result["structuredContent"] == CLAIMED_GATE
+
+
+def test_check_config_at_exit_1_with_problems_stays_an_error(monkeypatch, tmp_path):
+    result = _call(monkeypatch, tmp_path, "check_config", {}, 1, _text(DOCTOR_FAIL))
+
+    assert result == {"content": [{"type": "text", "text": _text(DOCTOR_FAIL)}], "isError": True}
+
+
+@pytest.mark.parametrize(("name", "arguments", "code"), [
+    ("check_gate", {"path": "src/a.py"}, 3), ("list_worklist", {}, 1),
+    ("get_trend", {}, 0), ("check_config", {}, 3),
+])
+def test_an_error_object_from_any_tool_is_an_error(monkeypatch, tmp_path, name, arguments, code):
+    stdout = _text({"error": ERROR, "schema": 1})
+
+    result = _call(monkeypatch, tmp_path, name, arguments, code, stdout)
+
+    assert result == {"content": [{"type": "text", "text": stdout}], "isError": True}
+
+
+def test_get_next_item_prose_at_exit_0_is_text_only(monkeypatch, tmp_path):
+    prose = "nothing to do: every function is at or under its ceiling\n"
+
+    result = _call(monkeypatch, tmp_path, "get_next_item", {}, 0, prose)
+
+    assert result == {"content": [{"type": "text", "text": prose}], "isError": False}
+
+
+def test_blank_stdout_at_exit_1_answers_the_stderr_text(monkeypatch, tmp_path):
+    line = "crapkit: no scored run in /home/user/repo - run `crapkit coverage` first"
+
+    result = _call(monkeypatch, tmp_path, "list_worklist", {}, 1, "", "\x1b[31m" + line + "\x1b[0m")
+
+    assert result == {"content": [{"type": "text", "text": line}], "isError": True}
+
+
+def test_no_tool_entry_carries_verdict_exits():
+    assert [tool["name"] for tool in mcp_server.TOOLS if "verdict_exits" in tool] == []
+
+
+# --- docs ----------------------------------------------------------------------
+
+def _page(name: str) -> str:
+    return (ROOT / "docs" / name).read_text(encoding="utf-8")
+
+
+def _listed_names(page: str) -> list[str]:
+    return re.findall(r"^### `(crapkit(?:\.\w+)+)`", page, flags=re.MULTILINE)
+
+
+def test_every_name_the_public_api_page_lists_imports_from_the_package():
+    names = _listed_names(_page("public-api.md"))
+
+    assert {"crapkit.payload.read_outcome", "crapkit.payload.Outcome",
+            "crapkit.lane_freshness.Freshness",
+            "crapkit.lane_freshness.LineVerdict"} <= set(names)
+    for name in names:
+        module, attribute = name.rsplit(".", 1)
+        assert hasattr(importlib.import_module(module), attribute), name
+
+
+def test_the_public_api_page_names_each_field_and_each_kind():
+    page = _page("public-api.md")
+    entry = _section(page, "### `crapkit.payload.Outcome`")
+
+    for field in (f.name for f in dataclasses.fields(Outcome)):
+        assert f"`{field}`" in entry, field
+    for kind in ("payload", "error", "prose", "nothing"):
+        assert f"`{kind}`" in entry, kind
+
+
+def test_the_errors_section_sends_a_wrapper_to_the_reader_with_one_example_per_kind():
+    errors = _section(_page("agent-json.md"), "## Errors")
+
+    assert "crapkit.payload.read_outcome" in errors
+    for kind in ("payload", "error", "prose", "nothing"):
+        assert f'kind="{kind}"' in errors, kind
+
+
+def test_no_errors_example_reads_prose_or_nothing_from_a_json_argv():
+    """Under --json every refusal prints an error object on stdout, so a row whose
+    stdout is prose or blank can only come from a command run without it."""
+    errors = _section(_page("agent-json.md"), "## Errors")
+    rows = [line.split("|")[1:-1] for line in errors.splitlines()
+            if line.startswith("| ") and 'kind="' in line]
+    plain = [cells[0] for cells in rows if re.search(r'kind="(prose|nothing)"', cells[3])]
+
+    assert plain, "the Errors table lost its prose and nothing rows"
+    assert [argv for argv in plain if "--json" in argv] == []

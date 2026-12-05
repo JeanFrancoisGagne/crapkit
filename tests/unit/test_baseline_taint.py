@@ -5,6 +5,8 @@ this rule, one `coverage` between a failed `verify` and its fix moves the
 comparison point past the findings: the offending function stops being touched
 relative to the new baseline and no later verify ever looks at it again.
 """
+import pytest
+
 from crapkit.snapshot import InventoryRow
 from crapkit.store import SnapshotStore, pick_baseline
 
@@ -107,6 +109,28 @@ def test_a_verify_that_never_recorded_a_verdict_neither_taints_nor_clears(tmp_pa
     coverage_run(store, commit="d")
 
     assert pick_baseline(store.list_runs()).run["id"] == after_crash
+
+
+HISTORIES = {
+    "coverage only": [("coverage", None), ("coverage", None)],
+    "laundered": [("coverage", None), ("verify", False), ("coverage", None)],
+    "answered": [("coverage", None), ("verify", False), ("verify", True), ("coverage", None)],
+    "crashed verify": [("verify", None), ("coverage", None), ("verify", False)],
+    "nothing older": [("verify", False), ("coverage", None)],
+}
+
+
+@pytest.mark.parametrize("name", sorted(HISTORIES))
+def test_a_held_out_run_at_any_position_moves_no_pick(name):
+    """The predicate half of the held-out rule: even a list that carries one,
+    as `runs` and `runs prune` read it, picks what it picks without it."""
+    runs = [{"id": i, "kind": kind, "verdict_ok": ok, "lanes": ["unit"], "findings": 0}
+            for i, (kind, ok) in enumerate(HISTORIES[name], start=1)]
+    held = {"id": 99, "kind": "held_out", "verdict_ok": None, "lanes": ["unit"], "findings": 0}
+    expected = pick_baseline(runs)
+
+    for at in range(len(runs) + 1):
+        assert pick_baseline([*runs[:at], held, *runs[at:]]) == expected, at
 
 
 def test_a_taint_with_nothing_older_to_fall_back_to_reports_no_run(tmp_path):

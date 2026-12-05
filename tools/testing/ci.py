@@ -29,6 +29,9 @@ MEASURE_JOB = "verdict-measure"
 # The driver's own bytes are a measurement input: they install, map and run it.
 # Both files come from the checkout that runs the driver, never the measured one.
 DRIVER_FILES = (Path(__file__), Path(__file__).with_name("_ci_linux.py"))
+# The hashed lock of the dev and accuracy-push extras, relative to a measured tree:
+# the whole install of each measured venv, as on every CI test leg.
+LOCK = Path("tools/accuracy/requirements-push.txt")
 _OWNER = ContextVar("ci_command_owner", default=None)
 JUNIT_PROBE = (
     "from pathlib import Path\nimport json\n"
@@ -112,13 +115,19 @@ def installed_source(root: Path, python: Path, environment: dict) -> dict:
     return {"package": str(package), "source_sha256": expected}
 
 
-def _install_wheel(destination: Path, requirement: str) -> tuple[Path, dict]:
-    """A fresh venv holding one wheel requirement and nothing from the caller's site."""
+def _install_wheel(root: Path, destination: Path, wheel: Path) -> tuple[Path, dict]:
+    """A fresh venv holding `root`'s hashed lock, then `wheel` with no dependencies.
+
+    Each side installs the lock of the tree it measures, so a new upstream release
+    moves no measurement and a change to the lock measures as a change. Nothing
+    comes from the caller's site."""
     venv = destination / "venv"
     _run([sys.executable, "-m", "venv", str(venv)], check=True)
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     environment = _environment(python)
-    _run([str(python), "-m", "pip", "install", requirement], env=environment, check=True)
+    pip = [str(python), "-m", "pip", "install"]
+    _run([*pip, "--require-hashes", "--no-deps", "-r", str(root / LOCK)], env=environment, check=True)
+    _run([*pip, "--no-deps", str(wheel)], env=environment, check=True)
     return python, environment
 
 
@@ -127,7 +136,7 @@ def install_revision(root: Path, destination: Path) -> tuple[Path, dict, dict]:
     dist = destination / "dist"
     _run([sys.executable, "-m", "build", "--wheel", "--outdir", str(dist), str(root)], check=True)
     wheel, = dist.glob("*.whl")
-    python, environment = _install_wheel(destination, str(wheel) + "[dev]")
+    python, environment = _install_wheel(root, destination, wheel)
     proof = installed_source(root, python, environment)
     proof.update(wheel=wheel.name, wheel_sha256=_sha(wheel), commit=_git(root, "rev-parse", "HEAD"))
     return python, environment, proof
@@ -139,12 +148,12 @@ def reinstall_revision(root: Path, measured: Path, destination: Path) -> tuple[P
     The measurement ran on another runner. Its wheel must be the bytes it recorded
     and come from the commit checked out here, and the installed source must be
     this checkout's, before its coverage evidence stands for this revision. The
-    join runs no suite, so the wheel goes in without the dev extra.
+    venv takes this checkout's lock, as the measurement's did.
     """
     proof = _read_proof(measured)
     _require_coverage_report(measured, proof)
     wheel = _measured_wheel(root, measured, proof)
-    python, environment = _install_wheel(destination, str(wheel))
+    python, environment = _install_wheel(root, destination, wheel)
     proof["reinstalled"] = installed_source(root, python, environment)["package"]
     _copy_evidence(measured / "cov", root / ".crapkit/cov")
     return python, environment, proof

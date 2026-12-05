@@ -784,12 +784,13 @@ def kept(box, repo: Path, source: Source, launcher: tuple[str, ...] = ("crapkit"
         reads_the_findings_payload(box, repo, launcher)
 
 
-# The keys 0.8.1's verify --json listed findings and their counts under, and
-# the kinds a `findings` item names in their place (docs/upgrading.md maps each).
+# The keys 0.8.1's verify --json listed findings and their counts under
+# (docs/upgrading.md maps each), and every kind verify.FINDING_KINDS emits in `findings`.
 OLD_VERIFY_KEYS = ("gate_violations", "ratchet_regressions", "overridden", "new_failures", "diff_uncovered",
                    "unread_files", "diff_uncovered_count", "diff_uncovered_max")
-FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "new_failure",
-                 "diff_uncovered", "overridden")
+FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "crossing",
+                 "new_failure", "diff_uncovered", "overridden", "carried", "suppression", "added_mark",
+                 "changed_function")
 # An untested branch in grade, which a source's seed marks: its ccn and CRAP
 # rise past the ceiling and the mark, and the new lines run under no test.
 GRADE_BREACH = ('    return "D"\n', '    if attempts > 5 and bonus:\n        return "E"\n    return "D"\n')

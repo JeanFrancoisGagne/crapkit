@@ -48,9 +48,20 @@ A named set of path prefixes and languages that shares one ceiling and one set o
 **Lane**:
 One configured test command that writes one coverage artifact for the scopes it lists.
 
+**Visible lane**:
+A lane without `role = "held_out"`. A bare `coverage` and every `verify` run the visible lanes, and agent readers read only what they measured.
+
+**Held-out lane**:
+A lane with `role = "held_out"`. It runs only by name, `coverage --lane NAME`, and no agent payload names it, its tests, the lines only it ran or its runs. Plain `doctor` lints and lists it; `doctor --visible-only`, which `check_config` sends, leaves it out. Its artifact, results file and lane log stay on disk.
+_Avoid_: hidden lane, private lane (the key is `role`)
+
 **Toolchain**:
 The runner a lane's command runs, read from the command, else from the package.json script it runs, else from devDependencies. No config key names it. A runner named in the command or the script turns on runner-specific hints; only one named in the command turns on refusals. doctor prints all three, and "runner unknown" when none names one.
 _Avoid_: parser (that is how crapkit reads the lane's artifact)
+
+**Coverage provider**:
+The package vitest loads to measure coverage, @vitest/coverage-v8 or @vitest/coverage-istanbul, built for one vitest major. doctor FAILs a vitest lane whose node_modules holds neither, and quotes the install line at the repo's vitest major.
+_Avoid_: plugin, reporter
 
 **Lane log**:
 The file a lane's output streams to, `.crapkit/lane-<name>.log`, kept as the command wrote it, colour included. A refusal quotes its tail as plain text.
@@ -80,6 +91,10 @@ The artifact a lane's failed attempt left in place, which is the previous run's 
 **Exclude**:
 A glob that removes files from the corpus before inventory.
 
+**Suppression**:
+A comment or config edit that tells a coverage tool to leave lines or files out of the count: coverage.py's `# pragma: no cover` and `no branch`, istanbul, c8 and v8 ignore comments, and edits to `omit`, `exclude_lines`, `exclude_also`, a lane's `--cov` words, or `crapkit.toml` `[exclude]` globs and scope `paths`. `verify` lists each one as a `SUPPRESSION` line and a `suppression` item in `findings`; the listing is a report, never a refusal, and moves no exit code.
+_Avoid_: exclude (that word is crapkit's `[exclude]` globs, which drop whole files from the corpus)
+
 **Unanalyzable file**:
 A source file the analysis names on stderr and scores as zero functions, because lizard failed on it or a Python def in it was read no further than its signature. Every run tries it again. A gate refuses a changed one, because it judged none of its functions, and no override grants past it; the advisory hook names it after the edit, and doctor WARNs about each one the newest run could not read. JSON calls it an unread file.
 _Avoid_: skipped file (nothing about it is silent)
@@ -96,6 +111,9 @@ One scored snapshot: an inventory joined with the artifacts of the lanes that ra
 **Partial run**:
 A run in which some declared lanes did not run; never a baseline.
 
+**Held-out run**:
+The run of kind `held_out` that `coverage --lane NAME` writes for a held-out lane: never a baseline, and no agent reader picks it. Plain `runs` lists it and `runs prune` deletes it; `runs --visible-only`, which `list_runs` sends, leaves it out. A run written before the lane had the role is a `coverage` run, and agents read it until a newer run replaces it and a prune deletes it.
+
 **Positionless run**:
 A stored run written before crapkit recorded where same-line functions sit. Its same-line twins cannot be told apart: a function's history leaves the run out, and a command that must read the twins from it, such as a seed, refuses and names the run.
 _Avoid_: legacy run (`legacy` is the `runs` kind of a run stored before crapkit recorded run kinds)
@@ -106,6 +124,10 @@ _Avoid_: out of date (say whether the commit or the content moved)
 
 **Scored changes**:
 How many files a run scored hold other content now than the run recorded, deleted files included; null when crapkit cannot compare. `0` is the only value that says the run's numbers describe the files on disk.
+
+**Lane freshness verdict**:
+Whether one lane's line numbers still hold: `fresh`, every file under its scopes that moved since its artifact measured them (`changed`), git's message when it could not say (`git_error`), and a `state` naming which answer it is. crapkit judges it once per command, after the run writes its stamps, and the `--reuse-artifacts` warning, `coverage --json` and `verify --json` print that one record. It asks about one lane's measured bytes, where Stale asks about the run's commit and Scored changes about the run's scored files; it is not a Verdict, which is verify's outcome.
+_Avoid_: lane staleness (say which files moved)
 
 **Baseline**:
 The trusted earlier run a verdict compares against.
@@ -122,7 +144,7 @@ _Avoid_: forced baseline, override baseline
 The outcome of `verify`: the gate result, ratchet regressions and new test failures against the baseline. A lane whose declared junit `verify --reuse-artifacts` reused and could not read leaves no verdict: verify exits 5 and stores nothing.
 
 **Finding kind**:
-One row of verify's table of findings (`verify.FINDING_KINDS`): unreadable name, gate violation, unread file, ratchet regression, new failure, diff uncovered, overridden and carried, in that order. A row gives the kind's exit code, whether it fails the verdict, whether an override may grant it, and its text line, its item in the `findings` list `verify --json` prints and its SARIF result; no kind has a `--json` key of its own. The first failing kind present sets verify's exit: 3, then 6, 7, 8 and 9; overridden and carried are reports and fail nothing. Every printer, the dirty split and both override paths read the rows, so a new kind is one row and its detector.
+One row of verify's table of findings (`verify.FINDING_KINDS`): unreadable name, gate violation, unread file, ratchet regression, crossing, new failure, diff uncovered, overridden, carried, suppression, added mark and changed function, in that order. A row gives the kind's exit code, whether it fails the verdict, whether an override may grant it, and its text line, its item in the `findings` list `verify --json` prints and its SARIF result; no kind has a `--json` key of its own. The first failing kind present sets verify's exit: 3, then 6, 7, 8 and 9; overridden, carried, suppression, added mark and changed function are reports and fail nothing. Every printer, the dirty split and both override paths read the rows, so a new kind is one row and its detector.
 
 **Unread file**:
 The finding a gate makes for a changed Unanalyzable file: exit 6, after any gate violation, and never granted by an override, since no function in it was judged. The `UNREAD` line names it; `verify --json` lists it as an `unread_file` item in `findings`, and `rescore --gate --json` and `check_gate` list it in `gate.unread_files`.
@@ -169,6 +191,10 @@ A ratchet mark lifting a gate breach, by one rule over the CRAP range each gate 
 
 **Ratchet regression**:
 A marked function whose CRAP rose above its mark; never overridable.
+
+**Crossing**:
+An unmarked function no diff span touched that sat at or under its ceiling in the baseline run and is over it now, mostly because tests that ran it were deleted. verify fails it at exit 7, after a ratchet regression, and an override may grant it. It is not a ratchet regression: no mark judges it. A function an earlier trusted run of either commit already measured over its ceiling is a score that bounces, and verify names it on stderr instead.
+_Avoid_: regression (that word is the marked kind's)
 
 **Claim**:
 A session's hold on a function it is refactoring, so two sessions do not take the same item.

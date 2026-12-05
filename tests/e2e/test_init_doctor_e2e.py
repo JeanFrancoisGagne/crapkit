@@ -1,5 +1,6 @@
 """End-to-end: `crapkit init` sniffs a starter config; `crapkit doctor` checks that
 config and repo still agree; `crapkit ratchet seed/prune` manage marks first-class."""
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -238,6 +239,27 @@ def test_doctor_names_the_runner_of_the_pytest_lane_init_wrote(pytest_repo: Path
     assert "ok   lane 'py': runs pytest (named in its command)" in lines, res.stdout
 
 
+def test_a_hand_edited_narrowing_lane_is_a_doctor_fail_and_worklist_still_answers(pytest_repo):
+    """The walkthrough: init, then a lane hand-edited to run one directory.
+    doctor shows the FAIL row where config load used to exit 3, and the
+    queue still answers, with one line on stderr that points at doctor."""
+    assert run_cli(pytest_repo, "init").returncode == 0
+    assert run_cli(pytest_repo, "inventory").returncode == 0
+    toml = pytest_repo / "crapkit.toml"
+    text = toml.read_text(encoding="utf-8")
+    toml.write_text(text.replace(" -m pytest ", " -m pytest pylib ", 1), encoding="utf-8")
+
+    doctor = run_cli(pytest_repo, "doctor")
+    worklist = run_cli(pytest_repo, "worklist")
+
+    assert doctor.returncode == 1, doctor.stdout + doctor.stderr
+    assert [line for line in doctor.stdout.splitlines() if line.startswith("FAIL lane 'py': "
+            "positional argument 'pylib' narrows a full-suite coverage run")], doctor.stdout
+    assert worklist.returncode == 0 and worklist.stdout.strip(), worklist.stderr
+    assert [line for line in worklist.stderr.splitlines() if "doctor" in line] == [
+        worklist.stderr.strip()], worklist.stderr
+
+
 def test_init_stays_quiet_when_pytest_cov_is_importable(pytest_repo: Path):
     res = run_cli(pytest_repo, "init")
     assert res.returncode == 0, res.stderr
@@ -332,10 +354,19 @@ def test_doctor_passes_on_a_healthy_config(bare_repo: Path):
     assert "ok" in res.stdout
 
 
+def _node_modules(repo: Path, *names: str) -> None:
+    """node_modules as an install leaves it, untracked: each name at 2.1.9."""
+    for name in names:
+        path = repo / "node_modules" / name / "package.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"name": name, "version": "2.1.9"}), encoding="utf-8")
+
+
 @pytest.fixture()
 def vitest_repo(tmp_path: Path) -> Path:
     """A JS repo naming exactly one runner, which is what lets init route both
-    of that runner's output files under .crapkit/."""
+    of that runner's output files under .crapkit/. Its node_modules holds vitest
+    and its coverage provider, so the vitest row has nothing to say."""
     repo = _bare_git_repo(tmp_path, "vitest")
     (repo / "src").mkdir()
     (repo / "src" / "app.ts").write_text("export function f(a: number) { return a ? 1 : 2; }\n",
@@ -344,7 +375,24 @@ def vitest_repo(tmp_path: Path) -> Path:
         json.dumps({"scripts": {"test": "vitest run"}, "devDependencies": {"vitest": "^2.0.0"}}),
         encoding="utf-8")
     _git_commit_all(repo, "init")
+    _node_modules(repo, "vitest", "@vitest/coverage-v8")
     return repo
+
+
+def test_init_notes_a_vitest_lane_with_no_coverage_provider_and_exits_0(vitest_repo: Path):
+    """The provider is the step that stopped most TypeScript first runs: init
+    prints doctor's sentence as a note on stderr, after the summary on stdout,
+    and still exits 0 (mission-9-03)."""
+    shutil.rmtree(vitest_repo / "node_modules" / "@vitest")
+
+    res = run_cli(vitest_repo, "init")
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stdout.startswith("wrote crapkit.toml"), res.stdout
+    notes = [line for line in res.stderr.splitlines() if line.startswith("note: lane 'js' runs vitest 2.1.9")]
+    assert len(notes) == 1, res.stderr
+    assert ('coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@2" in ., then `'
+            in notes[0]), notes[0]
 
 
 def test_init_on_a_vitest_repo_writes_a_lane_doctor_does_not_warn_about(vitest_repo: Path):
@@ -848,8 +896,10 @@ def test_the_workspace_lane_reads_its_runner_from_the_package_in_its_cwd(workspa
 
 def test_doctor_has_nothing_to_say_about_the_workspace_lane(workspace_repo: Path):
     """Both WARNs the reporter got on this shape: no results_artifact, and a
-    coverage report written at the repo root."""
+    coverage report written at the repo root. The workspace's packages are
+    hoisted to the root's node_modules, vitest and its provider among them."""
     assert run_cli(workspace_repo, "init").returncode == 0
+    _node_modules(workspace_repo, "vitest", "@vitest/coverage-v8")
 
     res = run_cli(workspace_repo, "doctor")
 
@@ -974,6 +1024,11 @@ INIT_FILES = [
      {"FORCE_COLOR": "1"}, 0,
      "crapkit: left .gitignore as it was: it is UTF-16 (first bytes ff fe, the PowerShell 5.1 "
      "Out-File default), which git cannot read; save it as UTF-8 and add .crapkit/"),
+    ("utf16-gitattributes-force-color", ".gitattributes", "*.png binary\n".encode("utf-16"),
+     {"FORCE_COLOR": "1"}, 0,
+     "crapkit: left .gitattributes as it was: it is UTF-16 (first bytes ff fe, the PowerShell 5.1 "
+     "Out-File default), which git cannot read; save it as UTF-8 and add "
+     "crapkit-reasons.tsv merge=union"),
     ("utf8-bom-gitignore-force-color", ".gitignore", b"\xef\xbb\xbfbuild/\n",
      {"FORCE_COLOR": "1"}, 0, ""),
     ("utf8-gitignore", ".gitignore", b"build/\n", {}, 0, ""),
@@ -1042,3 +1097,120 @@ def test_init_reads_a_package_json_whose_fields_are_null(tmp_path: Path, shape: 
     (lane,) = load_config_text((repo / "crapkit.toml").read_text(encoding="utf-8")).lanes
     assert lane.command.startswith(command), lane.command
     assert lane.cwd == cwd
+
+
+def test_init_adds_reasons_union_line_to_gitattributes_and_git_check_attr_sees_it(bare_repo: Path):
+    """Fresh init writes `crapkit-reasons.tsv merge=union` to `.gitattributes`,
+    and `git check-attr merge` reports `union` for root and nested sidecar paths."""
+    res = run_cli(bare_repo, "init")
+
+    assert res.returncode == 0, res.stderr
+    assert "added to .gitattributes: crapkit-reasons.tsv merge=union" in res.stdout
+    lines = (bare_repo / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert "crapkit-reasons.tsv merge=union" in lines
+    for rel in ("crapkit-reasons.tsv", "debt/sub/crapkit-reasons.tsv"):
+        attr = subprocess.run(["git", "check-attr", "merge", "--", rel], cwd=bare_repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
+        assert attr.endswith(": merge: union"), attr
+
+
+def test_second_init_upgrades_pre_090_repo_with_only_gitattributes(bare_repo: Path):
+    """A repo initialized before 0.9.0 has crapkit.toml and .gitignore but no
+    .gitattributes; a second `crapkit init` leaves both untouched and adds only
+    the missing union line."""
+    assert run_cli(bare_repo, "init").returncode == 0
+    toml_before = (bare_repo / "crapkit.toml").read_bytes()
+    ignore_before = (bare_repo / ".gitignore").read_bytes()
+    (bare_repo / ".gitattributes").unlink()
+
+    res = run_cli(bare_repo, "init")
+
+    assert res.returncode == 0, res.stderr
+    assert (bare_repo / "crapkit.toml").read_bytes() == toml_before
+    assert (bare_repo / ".gitignore").read_bytes() == ignore_before
+    assert "added to .gitattributes: crapkit-reasons.tsv merge=union" in res.stdout
+    assert "added to .gitignore" not in res.stdout
+    assert "crapkit-reasons.tsv merge=union" in (bare_repo / ".gitattributes").read_text(encoding="utf-8")
+
+
+@contextmanager
+def _read_only_dir(folder: Path):
+    """Make `folder` unwritable on POSIX (chmod 0555) or Windows (NTFS icacls
+    deny-write), and always restore it so tmp_path teardown succeeds."""
+    if sys.platform == "win32":
+        user = subprocess.run(["whoami"], capture_output=True, text=True, check=True).stdout.strip()
+        # (AD,WD) denies adding files and subfolders without denying SYNCHRONIZE,
+        # which Windows SetCurrentDirectoryW needs when cwd is the read-only tree.
+        subprocess.run(["icacls", str(folder), "/deny", f"{user}:(AD,WD)"],
+                       check=True, capture_output=True)
+        try:
+            yield
+        finally:
+            subprocess.run(["icacls", str(folder), "/remove:d", user],
+                           check=True, capture_output=True)
+    else:
+        folder.chmod(0o555)
+        try:
+            yield
+        finally:
+            folder.chmod(0o755)
+
+
+def test_init_refuses_to_write_when_emitted_lane_fails_lint(pytest_repo: Path, monkeypatch):
+    """init's self-check calls refuse_lint on the lanes it is about to write:
+    a lane failing lane_command.lint exits 3 and writes no crapkit.toml,
+    .gitignore or .gitattributes."""
+    from crapkit import scaffold
+
+    real_starter = scaffold.starter_toml
+
+    def narrowing_starter(*args, **kwargs):
+        text = real_starter(*args, **kwargs)
+        narrowed = text.replace(" -m pytest ", " -m pytest tests ", 1)
+        assert narrowed != text
+        return narrowed
+
+    monkeypatch.setattr(scaffold, "starter_toml", narrowing_starter)
+
+    res = run_cli(pytest_repo, "init", spawn=False)
+
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "lane 'py': positional argument 'tests' narrows a full-suite coverage run" in res.stderr
+    for name in ("crapkit.toml", ".gitignore", ".gitattributes"):
+        assert not (pytest_repo / name).exists(), f"{name} must not be written when lint refuses"
+
+
+@pytest.mark.skipif(sys.platform != "win32" and getattr(os, "geteuid", lambda: 1)() == 0,
+                    reason="root bypasses POSIX permissions")
+@pytest.mark.parametrize("case, expected_file", [
+    ("read-only-dir", ".gitignore"),
+    ("read-only-gitignore", ".gitignore"),
+    ("read-only-dir-dotfiles-ready", "crapkit.toml"),
+], ids=["dir", "gitignore", "toml"])
+def test_init_stops_with_tool_error_on_read_only_repo(bare_repo: Path, case: str, expected_file: str):
+    """On a read-only repo or dotfile, init stops cleanly at exit 5 naming the
+    file and OS cause instead of dying with an uncaught PermissionError traceback."""
+    if case == "read-only-dir-dotfiles-ready":
+        (bare_repo / ".gitignore").write_text(".crapkit/\n", encoding="utf-8")
+        (bare_repo / ".gitattributes").write_text("crapkit-reasons.tsv merge=union\n", encoding="utf-8")
+        _git_commit_all(bare_repo, "dotfiles")
+    elif case == "read-only-gitignore":
+        (bare_repo / ".gitignore").write_text("build/\n", encoding="utf-8")
+        _git_commit_all(bare_repo, "gitignore")
+
+    if case == "read-only-gitignore":
+        target = bare_repo / ".gitignore"
+        target.chmod(0o444)
+        try:
+            res = run_cli(bare_repo, "init")
+        finally:
+            target.chmod(0o644)
+    else:
+        with _read_only_dir(bare_repo):
+            res = run_cli(bare_repo, "init")
+
+    assert res.returncode == 5, res.stdout + res.stderr
+    assert "Traceback" not in res.stderr, res.stderr
+    assert f"cannot write {expected_file}:" in res.stderr, res.stderr
+    assert not (bare_repo / "crapkit.toml").exists()
+

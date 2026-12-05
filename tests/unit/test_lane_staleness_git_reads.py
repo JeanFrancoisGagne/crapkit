@@ -57,8 +57,8 @@ def repo(tmp_path: Path):
     for lane in lanes[:2]:
         _write(tmp_path, lane.artifact, "{}")
         write_stamps(tmp_path, {lane.artifact: {"commit": head, "lane": lane.name, "seconds": 1.0}})
-    cfg = SimpleNamespace(lanes=lanes, scope_paths={"src": ("src",), "web": ("web",),
-                                                    "lib": ("lib",)})
+    cfg = SimpleNamespace(lanes=lanes, visible_lanes=lanes,
+                          scope_paths={"src": ("src",), "web": ("web",), "lib": ("lib",)})
     return tmp_path, cfg
 
 
@@ -122,7 +122,7 @@ def test_diff_and_status_reads_ask_only_about_lane_scopes(repo, git_spawns):
 def test_with_no_stamped_lane_no_git_read_starts(tmp_path, git_spawns):
     """Every lane is decided as "no artifact" before git could answer anything."""
     _git(tmp_path, "init", "-q", "-b", "main")
-    cfg = SimpleNamespace(lanes=[_lane("src", "src")], scope_paths={"src": ("src",)})
+    cfg = SimpleNamespace(visible_lanes=[_lane("src", "src")], scope_paths={"src": ("src",)})
     git_spawns.clear()
 
     states = dict(lane_states(tmp_path, cfg))

@@ -1,7 +1,9 @@
 """Four constants that each name a language vocabulary crapkit had half-learned.
 
-The istanbul file-filter guard, the mutation operator guard, and the README
-sentence that tells a user which languages exist. Each one was written for the ts/py pair and never widened.
+The istanbul file-filter guard, the mutation operator guard, and the handbook's
+language table. Each one was written for the ts/py pair and never widened. Every
+other page that lists the languages is held to the map in
+test_language_docs_contract.py.
 """
 import re
 from pathlib import Path
@@ -11,6 +13,7 @@ import pytest
 from crapkit import mutate
 from crapkit.config import (SUPPORTED_LANGUAGES, SUPPORTED_PARSERS, ConfigError,
                             _SOURCE_SUFFIXES, load_config_text)
+from crapkit.lane_command import refuse_lint
 from crapkit.mutate import file_mutants
 from crapkit.universe import LANGUAGE_EXTENSIONS
 
@@ -34,7 +37,7 @@ def test_a_cjs_filter_beside_coverage_is_rejected_like_a_js_one():
     """universe.py already claims .cjs for javascript, so a .cjs positional
     filter narrows the include set exactly as a .js one does."""
     with pytest.raises(ConfigError, match="file filter"):
-        load_config_text(_lane_toml("vitest run src/legacy.cjs --coverage"))
+        refuse_lint(None, load_config_text(_lane_toml("vitest run src/legacy.cjs --coverage")).lanes)
 
 
 @pytest.mark.parametrize("command", [
@@ -396,55 +399,6 @@ def test_a_declared_operator_is_a_name_not_an_operation(language, line):
     assert file_mutants(line, None, language) == []
 
 
-# --- the language set a user actually reads -----------------------------------
-
-DISPLAY = {"typescript": "TypeScript", "tsx": "TSX", "javascript": "JavaScript",
-           "python": "Python", "swift": "Swift", "go": "Go", "rust": "Rust",
-           "shell": "shell", "cpp": "C++", "objectivec": "Objective-C",
-           "vue": "Vue", "java": "Java", "zig": "Zig", "powershell": "PowerShell"}
-
-
-def _unnamed(prose: str) -> list[str]:
-    """Display names this prose does not carry, as whole words.
-
-    `\\b` cannot express this: it asks for a word character on the inside of the
-    boundary, and `C++` ends in punctuation, so `\\bC\\+\\+\\b` matches nothing at
-    all. Asserting no word character sits on either side says what was meant and
-    still refuses `Rust` inside `Rusty`.
-    """
-    return [name for name in DISPLAY.values()
-            if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", prose)]
-
-
-def test_every_supported_language_has_a_display_name():
-    assert set(DISPLAY) == SUPPORTED_LANGUAGES
-
-
-def test_the_readme_intro_names_every_supported_language():
-    """README.md's opening paragraph is the only place a user learns the set."""
-    assert _unnamed(_doc("README.md").split("```", 1)[0]) == []
-
-
-def test_the_handbook_standfirst_names_every_supported_language():
-    standfirst = _doc("docs/handbook.html").split('class="standfirst"', 1)[1].split("</p>", 1)[0]
-
-    assert _unnamed(standfirst) == []
-
-
-def test_the_pygments_deferral_note_names_every_language_it_counts():
-    """`_pygdefer` justifies hiding pygments by listing what crapkit reads, and
-    the list is the argument: an Erlang reader is safe to stub only while no
-    scope can name Erlang. It went stale twice, once per language admitted in
-    the same wave, so the module's own docstring is pinned to the set."""
-    note = (ROOT / "src" / "crapkit" / "_pygdefer.py").read_text(encoding="utf-8")
-    header = note.split('"""', 2)[1]
-
-    missing = sorted(lang for lang in SUPPORTED_LANGUAGES
-                     if not re.search(rf"(?<!\w){lang}(?!\w)", header))
-
-    assert missing == []
-
-
 # --- the handbook's language table --------------------------------------------
 
 _ROW = re.compile(r"<tr>(.*?)</tr>", re.S)
@@ -471,15 +425,6 @@ def test_the_handbook_table_carries_a_row_for_every_supported_language():
     """The standfirst names the languages; only this table says what to write in
     `languages = [...]` to get one, which is the sentence a user acts on."""
     assert SUPPORTED_LANGUAGES <= set(_language_rows())
-
-
-def test_every_row_names_every_extension_its_language_claims():
-    rows = _language_rows()
-
-    unlisted = {lang: [ext for ext in exts if ext not in rows.get(lang, ("", ""))[0]]
-                for lang, exts in LANGUAGE_EXTENSIONS.items()}
-
-    assert {lang: missing for lang, missing in unlisted.items() if missing} == {}
 
 
 def test_a_row_for_a_language_no_scope_can_name_says_so():

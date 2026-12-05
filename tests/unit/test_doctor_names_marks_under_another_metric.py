@@ -19,7 +19,7 @@ import pytest
 
 from cli_inproc_repo import commit_all, repo, seed_artifacts, template_repo  # noqa: F401
 from crapkit import invocation
-from crapkit.analyze import ANALYSIS_VERSION
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.cli import main
 from crapkit.ratchet import MetricStamp, RatchetEntry, dump_ratchet, read_stamp
 from stamps import running_in, shifted, single_number
@@ -57,7 +57,7 @@ def test_marks_an_older_analysis_stamped_warn_with_verifys_remedy_at_exit_0(repo
     assert warnings == [
         f"`crapkit verify` refuses {MARKS} at exit 3: ratchet marks were recorded under [{older}] in "
         f"{MARKS}, and the rules have moved since in 1 scope(s): src (typescript analysis 11 to "
-        f"{ANALYSIS_VERSION}) - CRAP scores are not comparable across metric versions; run "
+        f"{ANALYSIS_VERSIONS['typescript']}) - CRAP scores are not comparable across metric versions; run "
         "`crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with "
         "`crapkit ratchet seed --scope src`"]
     assert _doctor(repo, capsys)[1] == []

@@ -2,9 +2,10 @@
 
 The lane guard (docs/lanes.md, How a lane command is read and The full-suite
 rule) refuses a coverage lane whose command narrows the suite, naming the word
-it read as a positional or a file filter. `verdict()` loads the config through
-`crapkit inventory`, which reads every lane before it analyzes anything: "ok"
-when the lane loads, else the word the refusal names.
+it read as a positional or a file filter. `verdict()` asks `crapkit coverage
+--reuse-artifacts`, which lints every lane it selected before it reads any
+artifact and runs no lane command: "ok" when it does not refuse the lane, else
+the word the refusal names.
 
 The repository holds tests under tests/, tests/unit/, more/ and pylib/unit/,
 with `testpaths` declared in the file a test chooses, and a root conftest.py
@@ -29,7 +30,9 @@ from hang_guard import HANG_SECONDS
 COV = "--cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json"
 PYTEST = "python -m pytest"
 VITEST = "npx vitest run"
-_REFUSAL = re.compile(r"(?:positional argument|file filter) '(.*)' (?:narrows|combined)", re.S)
+# Non-greedy: coverage names every finding, one per line, and the first is the
+# word the guard read first.
+_REFUSAL = re.compile(r"(?:positional argument|file filter) '(.*?)' (?:narrows|combined)", re.S)
 
 CONFTEST = '''\
 import json
@@ -138,9 +141,11 @@ class Repos:
 
 
 def verdict(root: Path) -> str:
-    """'ok' when the lane loads, else the word the refusal names."""
-    result = drive.Driver(root).run("inventory")
-    if result.code == 0:
+    """'ok' when coverage does not refuse the lane, else the word the refusal
+    names. With no artifact on disk an unrefused lane ends in a lane failure,
+    never exit 3."""
+    result = drive.Driver(root).run("coverage", "--reuse-artifacts")
+    if result.code != 3:
         return "ok"
     found = _REFUSAL.search(result.stderr)
     assert result.code == 3 and found, result.stdout + result.stderr

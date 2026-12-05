@@ -196,9 +196,11 @@ def test_a_marked_function_reports_the_mark_and_how_long_it_has_stood(repo: Path
 
 
 def test_the_packet_names_the_lane_that_measures_the_scope(repo: Path):
+    """The lane as declared, and since 0.9.0 its line verdict: the lane just ran."""
     assert brief(repo, "core/alpha.py", "alpha")["lane"] == {
         "name": "py", "command": "python make_cov.py", "artifact": "cov.json",
-        "parser": "coveragepy", "cwd": "", "env": {}, "timeout_seconds": HANG_SECONDS}
+        "parser": "coveragepy", "cwd": "", "env": {}, "timeout_seconds": HANG_SECONDS,
+        "fresh": True, "changed": [], "git_error": None, "state": "fresh"}
 
 
 def test_the_packet_carries_the_commands_to_run_next(repo: Path):

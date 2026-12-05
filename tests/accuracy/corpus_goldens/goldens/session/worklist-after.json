@@ -1051,15 +1051,32 @@
    "weight": 1.0
   }
  ],
- "active_total": 92,
+ "active_total": 94,
  "churn_window_months": 12,
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+ "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
  "dormant_count": 0,
  "dormant_top": [],
  "floor": 5,
+ "lanes": {
+  "js": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  },
+  "py": {
+   "changed": [
+    "src/py/fresh.py",
+    "src/py/grades.py"
+   ],
+   "fresh": false,
+   "git_error": null,
+   "state": "changed"
+  }
+ },
  "run_id": 3,
  "schema": 1,
  "scored_changes": 1,

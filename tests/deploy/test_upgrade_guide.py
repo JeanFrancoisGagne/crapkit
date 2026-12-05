@@ -235,12 +235,34 @@ def wrapped_lane_loads(box, repo, release: str, loads: bool) -> None:
     state.guide_span("npx vitest run --coverage")
 
 
+REASONS_ATTR = "crapkit-reasons.tsv merge=union"
+
+
+def second_init_adds_gitattributes(box, repo) -> None:
+    """Not a guide step: a repo adopted under 0.8.x has no .gitattributes line
+    for crapkit-reasons.tsv; running `crapkit init` again after upgrading leaves
+    crapkit.toml and .gitignore untouched and adds only that line."""
+    assert not (repo / ".gitattributes").exists(), "N-1's init already wrote .gitattributes"
+    toml_before = (repo / "crapkit.toml").read_bytes()
+    ignore_before = (repo / ".gitignore").read_bytes()
+
+    step = box.run(["crapkit", "init"], cwd=repo, expect=0,
+                   note="not a guide step: second init adds crapkit-reasons.tsv merge=union")
+    assert (repo / "crapkit.toml").read_bytes() == toml_before, "second init rewrote crapkit.toml"
+    assert (repo / ".gitignore").read_bytes() == ignore_before, "second init rewrote .gitignore"
+    assert REASONS_ATTR in (repo / ".gitattributes").read_text(encoding="utf-8"), box.transcript.text()
+    assert f"added to .gitattributes: {REASONS_ATTR}" in output(step), box.transcript.text()
+    state.guide_span("crapkit init")
+    state.guide_span(REASONS_ATTR)
+
+
 @cell("lin-up-pip-n1", channel="pip venv", harness="none",
       scenario="upgrade from N-1 (wheelhouse.lock): verify after one coverage, no reseed, when the candidate "
                "keeps N-1's analysis version; the guide's reseed walk when it moves it; a path_prefix lane "
                "fed another checkout's report exits 5 with the wrong-tree refusal before and after; an "
                "istanbul lane running `npm run test -- --coverage src/a.test.ts` is refused at load by N-1 "
-               "and loads after the upgrade, with the guide naming the change",
+               "and loads after the upgrade, with the guide naming the change; a second `crapkit init` adds "
+               "`crapkit-reasons.tsv merge=union` to `.gitattributes` without changing crapkit.toml or .gitignore",
       use_cases="upgrade guide", os="linux", image="core", cadence="push")
 def test_lin_up_pip_n1(box, templates, candidate, record_property):
     n1 = wheels.n_minus_1()
@@ -261,6 +283,7 @@ def test_lin_up_pip_n1(box, templates, candidate, record_property):
         same_analysis_upgrade(box, repo, candidate, source)
     refuses_the_foreign_tree(box, foreign, candidate.version)
     wrapped_lane_loads(box, wrapped, candidate.version, loads=True)
+    second_init_adds_gitattributes(box, repo)
 
 
 # --- from 0.4.x ----------------------------------------------------------------------
@@ -326,6 +349,8 @@ def test_win_up_sources(box, templates, candidate, named, record_property):
     install_old(box, source, "3.12", f"crapkit=={version}")
 
     state.walk(box, repo, candidate, source, state.upgrade_line(PIP))
+    if named == "n-1":
+        second_init_adds_gitattributes(box, repo)
 
 
 # --- the kit's own checks of the guide reader and the manifest ----------------------------

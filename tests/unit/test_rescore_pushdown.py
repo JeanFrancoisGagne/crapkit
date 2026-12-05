@@ -20,6 +20,7 @@ from contextlib import redirect_stdout
 
 import pytest
 
+from crapkit.cli._shared import flush_json
 from crapkit.cli.scoring import (_baseline_rows, _latest_source, _print_rescore_table, _rescore_json,
                                  _rescore_overlay)
 from crapkit.config import Config, Scope
@@ -136,7 +137,11 @@ def rendered(overlay, as_json: bool) -> str:
     buf = io.StringIO()
     with redirect_stdout(buf):
         source = _latest_source(LATEST)
-        _rescore_json(overlay, source) if as_json else _print_rescore_table(overlay, source)
+        if as_json:
+            _rescore_json(overlay, source)
+            flush_json(0, False)
+        else:
+            _print_rescore_table(overlay, source)
     return buf.getvalue()
 
 

@@ -152,10 +152,12 @@ def _rows(mutation, module: str, killed: int, counted: int) -> list:
             for n in range(counted)]
 
 
-def test_each_weekly_shard_judges_a_floor_over_the_modules_it_holds():
+def test_the_weekly_judges_each_floor_over_every_shard_s_receipt():
     """At f4def958 both floors hold over each whole group, while shard 6, whose one
-    reader is lizardjava.py, reports the readers floor below: `weekly` judges the
-    floors over the rows of its own shard."""
+    reader is lizardjava.py, reported the readers floor below: 0.8.1's `weekly`
+    judged the floors over the rows of its own shard. 0.9.0 splits each module's
+    functions across the shards, and `floors` judges each group over every
+    shard's receipt, as the notes said it would."""
     mutation = _load_mutation()
     groups = mutation.read_table(mutation.TABLES / "floors.tsv", mutation.FLOOR_COLUMNS)
     java = _rows(mutation, "src/crapkit/lizardjava.py", 199, 240)
@@ -169,7 +171,8 @@ def test_each_weekly_shard_judges_a_floor_over_the_modules_it_holds():
     assert judged(core, "core") == (97.99, 95.0, True)
     assert judged(readers, "readers") == (92.28, 85.0, True)
     assert judged(java, "readers") == (82.92, 85.0, False)
-    assert "return _judge(rows, update=False)" in inspect.getsource(mutation._weekly)
+    weekly = inspect.getsource(mutation._weekly)
+    assert "part=(args.shard, args.of)" in weekly and "_shard_judge(" in weekly
     contributors = _section("## For contributors")
     assert ("passes both floors over each group as a whole: at f4def958 the calculation modules "
             "score 97.99% (3455 of 3526) against 95% and the lizard readers 92.28% (5630 of "

@@ -107,6 +107,7 @@ def test_each_doctor_report_closes_on_the_verdict_its_findings_print(page):
 
 RUNNER_LINE = re.compile(r"(ok  |note) lane '[^']*': (runs |runner unknown)")
 _TOML_BLOCK = re.compile(r"^```toml\n(.*?)^```", re.M | re.S)
+_JSON_BLOCK = re.compile(r"^```json\n(.*?)^```", re.M | re.S)
 
 
 def _printed(findings, capsys) -> list[str]:
@@ -144,17 +145,33 @@ def _config_above(lines: list[str], at: int):
     return load_config_text(scopes + body)
 
 
+def _packages_above(lines: list[str], at: int):
+    """The package.json the page shows above line `at`, as doctor's package map
+    for a root package: the last json block above it naming `scripts` or
+    `devDependencies`, the keys doctor reads a runner from. README's hook
+    settings are a json block too, so a block without those keys is not one.
+    A page that shows none reads as a repo with no package.json."""
+    from crapkit.cli.admin import NO_PACKAGES, PackageMap
+    from crapkit.scaffold import npm_package
+
+    shown = [block for block in _JSON_BLOCK.findall("\n".join(lines[:at]) + "\n")
+             if re.search(r'^\s*"(scripts|devDependencies)":', block, re.M)]
+    return PackageMap({"": npm_package(json.loads(shown[-1]))}, {}) if shown else NO_PACKAGES
+
+
 def test_every_doctor_report_that_lists_lanes_prints_each_lane_s_runner_line(capsys):
-    """README's quickstart and the lanes page show doctor over the lane the
-    page declares above the report. Each report carries the runner lines doctor
-    prints for that config, no more and no fewer."""
-    from crapkit.cli.admin import NO_PACKAGES, _doctor_runners
+    """README's quickstarts and the lanes page show doctor over the lane the
+    page declares above the report and the package.json it shows above it, if
+    any. Each report carries the runner lines doctor prints for that config, no
+    more and no fewer."""
+    from crapkit.cli.admin import _doctor_runners
 
     checked = []
     for page in DOCTOR_PAGES:
         lines = _page(page).splitlines()
         for at, report in _lane_reports(lines):
-            expected = _printed(_doctor_runners(_config_above(lines, at), NO_PACKAGES), capsys)
+            config, packages = _config_above(lines, at), _packages_above(lines, at)
+            expected = _printed(_doctor_runners(config, packages), capsys)
             checked.append((f"{page}:{at + 1}", [line for line in report if RUNNER_LINE.match(line)],
                             expected))
 
@@ -198,16 +215,16 @@ def _one_lane(name: str, command: str, parser: str) -> str:
 
 
 def _refusal_transcripts(page: str) -> list[tuple[str, str, str, list[str]]]:
-    """(page:line, lane, command, output) for each `$ crapkit doctor` whose
-    output is a lane refusal, the command read off the `command = "..."` line
-    above it and the lane off the refusal."""
+    """(page:line, lane, command, output) for each `$ crapkit coverage` whose
+    output is the narrowing refusal, the command read off the `command = "..."`
+    line above it and the lane off the refusal."""
     import tomllib
 
     lines = _page_text(page).splitlines()
     found = []
     for i, line in enumerate(lines):
-        output = _output_under(lines[i + 1:]) if line.strip() == "$ crapkit doctor" else []
-        named = re.match(r"crapkit: lane '([^']+)'", output[0]) if output else None
+        output = _output_under(lines[i + 1:]) if line.strip() == "$ crapkit coverage" else []
+        named = re.match(r"crapkit: lane '([^']+)': positional argument ", output[0]) if output else None
         if not named:
             continue
         written = next(above for above in reversed(lines[:i]) if re.match(r"(# )?command = ", above))
@@ -216,20 +233,22 @@ def _refusal_transcripts(page: str) -> list[tuple[str, str, str, list[str]]]:
     return found
 
 
-def test_every_narrowing_transcript_prints_what_doctor_prints_under_cmd_exe(monkeypatch, repo,
-                                                                            capsys):
-    """README, the lanes page and the handbook show doctor refusing a lane that
-    narrows a full-suite run. The single quotes and the `;` are cmd.exe cases,
-    so each is read as cmd.exe reads it; the `&&` ones read the same under
-    either shell."""
+def test_every_narrowing_transcript_prints_what_coverage_prints_under_cmd_exe(monkeypatch, repo,
+                                                                              capsys):
+    """README, the lanes page and the handbook show coverage refusing a lane
+    that narrows a full-suite run, before any lane starts. The single quotes
+    and the `;` are cmd.exe cases, so each is read as cmd.exe reads it; the
+    `&&` ones read the same under either shell."""
     from crapkit import config
+    from crapkit.cli import scoring
 
     monkeypatch.setattr(config, "SHELL_IS_CMD", True)
+    monkeypatch.setattr(scoring, "_scored_run", lambda *_a, **_k: pytest.fail("a lane started"))
     checked = []
     for page in ("README.md", "docs/lanes.md", HANDBOOK):
         for where, name, command, output in _refusal_transcripts(page):
             (repo / "crapkit.toml").write_text(_one_lane(name, command, "coveragepy"), encoding="utf-8")
-            code = main(["doctor", "--repo", str(repo)])
+            code = main(["coverage", "--repo", str(repo)])
             printed = capsys.readouterr().err.splitlines()
             exit_line = [f"EXIT={code}"] if output[len(printed):] else []
             checked.append((where, output, printed + exit_line))
@@ -241,9 +260,11 @@ def test_every_narrowing_transcript_prints_what_doctor_prints_under_cmd_exe(monk
 def test_the_lanes_page_quotes_the_file_filter_refusal_a_vitest_lane_draws():
     from crapkit.config import load_config_text
     from crapkit.errors import ConfigError
+    from crapkit.lane_command import refuse_lint
 
+    cfg = load_config_text(_one_lane("js", "npx vitest run --coverage src/grade.ts", "istanbul"))
     with pytest.raises(ConfigError) as raised:
-        load_config_text(_one_lane("js", "npx vitest run --coverage src/grade.ts", "istanbul"))
+        refuse_lint(None, cfg.lanes)
 
     assert f"crapkit: {raised.value}" in _page("docs/lanes.md").splitlines()
 
@@ -254,7 +275,7 @@ def test_the_lanes_page_quotes_the_container_refusal_a_pytest_lane_draws(monkeyp
     monkeypatch.setenv("CRAPKIT_INSIDE_CONTAINER", "1")
     lane = Lane("py", "python -m pytest --cov", ".crapkit/cov/py.json", "coveragepy", ("calc",))
     with pytest.raises(ToolError) as raised:
-        lanes._refuse_container_python(lane)
+        lanes.refuse_container_python(lane.command, lane.container_ok, lane.name)
 
     assert f"crapkit: lane 'py' FAILED: {raised.value}" in _page("docs/lanes.md").splitlines()
 

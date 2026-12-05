@@ -5,12 +5,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        crapkit reads 14 languages today: typescript, tsx, javascript, python,
-        swift, go, rust, shell, powershell, cpp, objectivec, vue, java, zig.
+        crapkit reads 20 languages today: typescript, tsx, javascript, python,
+        swift, go, rust, shell, powershell, cpp, objectivec, vue, java, zig,
+        csharp, php, kotlin, ruby, lua, scala.
 
         Complexity comes from lizard, except where lizard is wrong or silent:
-        crapkit ships its own readers for Rust match arms, shell and
-        PowerShell. So "lizard does not read it" is a bigger job, not a
+        crapkit ships its own readers for Rust match arms, Kotlin
+        expression bodies, Ruby's endless methods, Lua's method names, shell and PowerShell. So "lizard does not read it" is a bigger job, not a
         refusal.
 
         Coverage comes from the report your test runner writes, in one of
@@ -25,7 +26,7 @@ body:
     id: language
     attributes:
       label: The language
-      placeholder: kotlin
+      placeholder: fortran
     validations:
       required: true
 
@@ -33,7 +34,7 @@ body:
     id: extensions
     attributes:
       label: Extensions crapkit should claim for it
-      placeholder: .kt, .kts
+      placeholder: .f90
     validations:
       required: true
 
@@ -60,7 +61,7 @@ body:
         Name the tool and the report format it writes, and say whether it is
         one of the six above. Put "none" if the ecosystem has no per-line or
         per-branch coverage worth joining.
-      placeholder: kover, writes an XML report
+      placeholder: gcov, writes a .gcov text report per source file
     validations:
       required: true
 

@@ -52,5 +52,8 @@ def test_a_stray_top_level_key_is_told_which_tables_exist():
 
 def test_the_accepted_keys_are_sorted_so_the_message_never_moves():
     assert valid_keys("exclude") == ("globs", "max_file_bytes")
-    assert valid_keys("scope") == ("coverage_optional", "languages", "name", "notes",
-                                   "paths", "target")
+    assert valid_keys("scope") == (
+        "ccn_goal", "ccn_max", "coverage_goal", "coverage_min",
+        "coverage_optional", "crap_goal", "languages", "name", "notes",
+        "paths", "target",
+    )

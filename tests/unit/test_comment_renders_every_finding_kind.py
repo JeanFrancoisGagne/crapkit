@@ -21,7 +21,7 @@ import pytest
 
 from crapkit import universe, verify
 from crapkit.cli import verifying
-from crapkit.verify import FINDING_KINDS, Carried, GateViolation, UnreadableName, Verdict
+from crapkit.verify import FINDING_KINDS, Carried, Crossing, GateViolation, UnreadableName, Verdict
 
 BUILDER = Path(__file__).resolve().parents[2] / "tools" / "action" / "comment.py"
 BASELINE = {"id": 1, "commit": "a" * 40}
@@ -32,7 +32,9 @@ SAMPLE = {"path": "src/m.py", "long_name": "late( v )", "start": 12, "ccn": 9, "
           "crap": 52.3, "remedy": "decompose", "key_name": "late( v )",
           "reason": "src/m.py:12: arrow refused", "recorded": 8.0, "fresh_crap": 9.5,
           "scope": "src", "line": 14, "dirty": False, "mark_ambiguity": None,
-          "carried_from": "late( u )", "mark": 60.0}
+          "carried_from": "late( u )", "mark": 60.0, "baseline_crap": 5.5, "tests_dropped": 2,
+          "status": "worse", "marker": "# pragma: no cover", "text": "x = 1  # pragma: no cover",
+          "setting": None, "lane": "unit", "held_at_baseline": False}
 TEST_ID = "tests/test_m.py::test_late"
 # What names an item in the comment: its file, its test id, its line.
 NAMING = ("path", "test", "line")
@@ -48,8 +50,10 @@ def builder():
 
 
 def entry_of(row):
-    """One entry of the type the row's Verdict field holds, built from SAMPLE."""
+    """One entry of the type the row's Verdict field holds, the first one when
+    it holds several, built from SAMPLE."""
     (held, *_) = typing.get_args(typing.get_type_hints(Verdict)[row.field])
+    held = (typing.get_args(held) or (held,))[0]
     if held is str:
         return TEST_ID
     return held(**{name: SAMPLE[name] for name in held._fields})
@@ -106,6 +110,17 @@ def test_an_overridden_function_reads_as_the_gate_bullet_would():
 
     assert [line for line in granted if line.startswith("- overridden: ")] == [OVERRIDDEN]
     assert OVERRIDDEN.replace("- overridden: ", "- gate: ") in gate
+
+
+CROSSED = Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4, 1 / 6, 3, "py")
+
+
+def test_an_overridden_crossing_reads_its_numbers_and_no_remedy():
+    """A crossing carries no remedy, so its overridden bullet ends at its CRAP."""
+    granted = rendered(verify.grant(holding("crossings", [CROSSED])))
+
+    assert [line for line in granted if line.startswith("- ")] == [
+        "- overridden: `pkg/core.py:3` `band( x )` ccn 4, cov 17%, crap 13.3"]
 
 
 def test_an_overridden_function_follows_the_pass_line():

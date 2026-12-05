@@ -21,7 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from crapkit import lane_changes, lane_freshness, lane_outputs, lane_sources, lane_stamps, lanes
+from crapkit import (lane_changes, lane_command, lane_freshness, lane_outputs, lane_sources,
+                     lane_stamps, lanes)
 from crapkit.config import Lane
 from crapkit.errors import GitError, ToolError
 from crapkit.lane_freshness import Freshness, Proof, measurement_proof, proof_parts, unproved
@@ -211,15 +212,15 @@ def test_an_inherited_variable_holding_a_lone_surrogate_is_digested(monkeypatch)
 
 def test_the_container_test_reads_the_variable_or_the_marker_file(monkeypatch):
     marker = {"there": False}
-    monkeypatch.setattr(lanes, "Path", lambda path: SimpleNamespace(
+    monkeypatch.setattr(lane_command, "Path", lambda path: SimpleNamespace(
         exists=lambda: path == "/.dockerenv" and marker["there"]))
     monkeypatch.setenv("CRAPKIT_INSIDE_CONTAINER", "1")
-    flagged = lanes._in_container()
+    flagged = lane_command._in_container()
     monkeypatch.delenv("CRAPKIT_INSIDE_CONTAINER")
-    neither = lanes._in_container()
+    neither = lane_command._in_container()
     marker["there"] = True
 
-    assert (flagged, neither, lanes._in_container()) == (True, False, True)
+    assert (flagged, neither, lane_command._in_container()) == (True, False, True)
 
 
 def test_files_that_cannot_be_read_answer_empty(tmp_path):
@@ -281,8 +282,6 @@ def test_the_reads_fall_back_to_facts_about_the_root(tmp_path, monkeypatch):
     def refused(*args):
         raise GitError("no git")
 
-    with pytest.warns(DeprecationWarning), lanes.staleness_reads(tmp_path, [], {}) as facts:
-        assert facts.root == tmp_path
     monkeypatch.setattr(lane_changes, "ChangeReads", refused)
     with Freshness(tmp_path, (LANE,)) as fresh:
         assert fresh.facts().root == tmp_path
@@ -295,8 +294,12 @@ def test_the_hints_and_notes_hold_their_exact_words(tmp_path, monkeypatch, capsy
     noted = lane_freshness._scope_drift(None, LANE, {}, "c")
     lanes._warn_unreadable_results(LANE._replace(results_artifact="r.xml"), ToolError("bad"))
 
-    assert quiet == ""
-    assert noted.startswith("1 file(s) in its scopes changed since")
+    assert quiet == lane_freshness.LineVerdict(True, (), None, "fresh", "c")
+    assert (noted.fresh, noted.changed, noted.state) == (False, ("src/app.ts",), "legacy_changed")
+    with Freshness(tmp_path, (LANE,)) as fresh:
+        assert fresh.sentence(LANE, quiet) == ""
+        assert fresh.sentence(LANE, noted) == (
+            "1 file(s) in its scopes changed since c (src/app.ts), uncommitted edits included")
     assert lanes._missing_plugin_hint("error: unrecognized arguments: -x", tmp_path, LANE) == ""
     assert lanes._pytest_cov_home(tmp_path, LANE._replace(command="npm test")) == (
         "the environment the lane's suite runs in")

@@ -13,7 +13,7 @@
   "scoped_tests": "crapkit test-scoped src/web/arrows.js",
   "verify": "crapkit verify"
  },
- "commit": "901b727247a28c5d34a593db89a0b9065772919e",
+ "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
  "coupling": [
   {
    "confidence": 0.9231,
@@ -88,14 +88,18 @@
  "handle": "dispatch",
  "lane": {
   "artifact": ".crapkit/cov/js.json",
+  "changed": [],
   "command": "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/js.json .crapkit/cov/js.json recorded/js-junit.xml .crapkit/cov/js-junit.xml",
   "cwd": "",
   "env": {
    "COVERAGE_PROCESS_CONFIG": "",
    "COV_CORE_DATAFILE": ""
   },
+  "fresh": true,
+  "git_error": null,
   "name": "js",
   "parser": "istanbul",
+  "state": "fresh",
   "timeout_seconds": "<timeout_seconds>"
  },
  "notes": {
@@ -156,7 +160,7 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 13,
+  "analysis_version": 14,
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

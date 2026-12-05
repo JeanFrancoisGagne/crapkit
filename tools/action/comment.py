@@ -9,8 +9,10 @@ escaping is json.dumps' problem and never a shell quoting question.
 It reads the payloads and nothing else: no git, no network, no clock. Run it on
 three saved files and you get the byte-identical comment the job would post,
 which is how the rendering in README's action section was produced. It imports
-crapkit.plaintext, so run it where crapkit is installed; the action installs
-crapkit from its own checkout before this step.
+crapkit.payload and crapkit.plaintext, so run it where crapkit is installed; the
+action installs crapkit from its own checkout before this step. Each saved file
+reads through crapkit.payload.read_outcome with its step's exit code, so the
+comment tells a failure from a verdict by the rule every other wrapper uses.
 
 It runs under the Python the action installs crapkit into, so a list it names
 goes through crapkit.named, the one rule for the first three names and a count.
@@ -29,13 +31,43 @@ from crapkit.named import first_few
 from crapkit.plaintext import strip_escapes, strip_junit_escapes
 from crapkit.repotext import lenient, plain_utf8, utf8_head
 
+try:
+    from crapkit.payload import Outcome, read_outcome
+except ModuleNotFoundError:  # pre-0.9.0 crapkit on PYTHONPATH lacks crapkit.payload
+    from collections import namedtuple
+
+    _LEGACY_VERIFY_EXITS = frozenset({6, 7, 8, 9})
+    _LEGACY_ERROR_KEY = "error"
+    Outcome = namedtuple("Outcome", ("kind", "failed", "exit_code", "payload", "error"))
+
+    def _legacy_parse(stdout: str) -> tuple[str, dict | None, dict | None]:
+        if not stdout.strip():
+            return "nothing", None, None
+        try:
+            parsed = json.loads(stdout)
+        except ValueError:
+            return "prose", None, None
+        if not isinstance(parsed, dict):
+            return "prose", None, None
+        err = parsed.get(_LEGACY_ERROR_KEY)
+        if isinstance(err, dict):
+            return "error", parsed, err
+        return "payload", parsed, None
+
+    def read_outcome(argv, stdout: str, exit_code: int) -> Outcome:
+        kind, document, err = _legacy_parse(stdout)
+        verdict = kind == "payload" and "verify" in argv and exit_code in _LEGACY_VERIFY_EXITS
+        failed = kind == "error" or (exit_code != 0 and not verdict)
+        return Outcome(kind=kind, failed=failed, exit_code=exit_code,
+                       payload=document, error=err)
+
 # The line that makes the comment findable. The action greps for it to decide
 # between a POST and a PATCH, so a second spelling means a comment per push
 # instead of one comment edited in place. tests/unit/test_action_contract.py
 # pins this string against the one action.yml searches for.
 MARKER = "<!-- crapkit-action -->"
 
-_HEADER = "| File | Function | ccn | risk | remedy |\n|---|---|---:|---:|---|"
+_HEADER = "| File | Function | ccn | cov | crap | risk | remedy |\n|---|---|---:|---:|---:|---:|---|"
 
 # The line `crapkit worklist` prints on stderr when the checkout is a shallow
 # clone, repeated above the table because `risk` is ranked on the churn it
@@ -84,17 +116,11 @@ def _read_text(path: str | None) -> str:
         return ""
 
 
-def _read_json(path: str | None) -> dict | None:
-    """A payload, or None when the command that writes it did not.
-
-    A crapkit read command with no run behind it exits 1 and prints its reason
-    on stderr, leaving an empty redirect target. The comment says so; it does
-    not crash on it.
-    """
-    try:
-        return json.loads(_read_text(path))
-    except ValueError:
-        return None
+def _outcome(command: str, path: str | None, exit_code: int) -> Outcome:
+    """What `crapkit <command> --json` left in its file, read with the exit
+    code its step recorded. A step that failed or was skipped leaves an empty
+    file or none, which reads as nothing; a truncated file reads as prose."""
+    return read_outcome([command, "--json"], _read_text(path), exit_code)
 
 
 def _read_lines(path: str | None) -> list[str]:
@@ -165,46 +191,44 @@ def _error_line(error: dict) -> str:
     return line
 
 
-def coverage_failure(coverage: dict | None) -> str:
+def coverage_failure(coverage: Outcome) -> str:
     """Why `crapkit coverage` failed, in one line.
 
     The first line of the first lane failure the summary carries; the error
     object's message when the command died before a summary (0.5.0 prints one
     under --json, including when every lane failed); or a pointer at the job log
-    when nothing was printed at all. Since that error object, an empty payload
+    when it printed no summary at all. Since that error object, printing nothing
     means crapkit itself stopped before printing: blaming every lane sent a
     reader hunting lane logs for a crash or a kill.
     """
-    if not coverage:
+    if coverage.kind == "error":
+        return _error_line(coverage.error)
+    if coverage.kind != "payload":
         return ("it printed no run summary, so it crashed or was killed before scoring; "
                 "its error is in the job log")
-    error = coverage.get("error")
-    if error:
-        return _error_line(error)
-    for name, text in (coverage.get("lane_failures") or {}).items():
+    for name, text in (coverage.payload.get("lane_failures") or {}).items():
         return f"lane {name!r} failed: {_first_line(text)}"
     return "the summary names no failed lane; read the job log"
 
 
-def no_verdict_line(coverage: dict | None, coverage_exit: int) -> str:
+def no_verdict_line(coverage: Outcome) -> str:
     """The verdict line when `crapkit coverage` failed.
 
     The action does not run verify then: a `verify --reuse-artifacts` over a
     failed measurement read the artifact the dead lane left from an earlier
     run, passed over it, and became the trusted baseline.
     """
-    return _listed(f"**no verdict: `crapkit coverage` exited {coverage_exit} "
+    return _listed(f"**no verdict: `crapkit coverage` exited {coverage.exit_code} "
                    f"({coverage_failure(coverage)}); verify did not run.**",
-                   _refused_bullets(coverage))
+                   _refused_bullets(coverage.error))
 
 
-def _refused_bullets(payload: dict | None) -> list[str]:
+def _refused_bullets(error: dict | None) -> list[str]:
     """One bullet per file an error object's `unread_files` lists. Its message
     names the first file and counts the rest, as the stderr line in the job log
     does, so the comment is where a reviewer reads every name."""
-    error = (payload or {}).get("error") or {}
     return [f"- refused: `{_cell_text(u.get('path'))}`: {_cell_text(u.get('reason'))}"
-            for u in error.get("unread_files") or []]
+            for u in (error or {}).get("unread_files") or []]
 
 
 def _listed(line: str, bullets: list[str]) -> str:
@@ -231,16 +255,21 @@ def _lane_failures(coverage: dict) -> str:
                    for name, text in (coverage.get("lane_failures") or {}).items())
 
 
-def scored_line(coverage: dict | None) -> str:
-    """What the run measured, in the words `crapkit coverage` uses for it,
-    and the ceiling the over-count is judged against. When the command died
-    before a summary, --json prints one error object and this line quotes
-    the sentence that names the fix."""
-    if not coverage:
-        return "`crapkit coverage` wrote no run summary."
-    error = coverage.get("error")
-    if error:
+def coverage_line(coverage: Outcome) -> str:
+    """The comment's first line. When the command died before a summary,
+    --json prints one error object and this line quotes the sentence that
+    names the fix; when it printed no object at all, the line says so."""
+    if coverage.kind == "error":
+        error = coverage.error
         return f"`crapkit coverage` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+    if coverage.kind != "payload":
+        return "`crapkit coverage` wrote no run summary."
+    return scored_line(coverage.payload)
+
+
+def scored_line(coverage: dict) -> str:
+    """What the run measured, in the words `crapkit coverage` uses for it,
+    and the ceiling the over-count is judged against."""
     return (f"{_plural(coverage.get('functions', 0), 'function')} in "
             f"{_plural(coverage.get('files', 0), 'file')}, "
             f"{coverage.get('over_target', 0)} {_over(coverage)}, "
@@ -383,10 +412,12 @@ def _crap(value) -> str:
 
 
 def _function(item: dict) -> str:
-    """A function as the gate judged it: where, which, its numbers, the remedy."""
+    """A function as the gate judged it: where, which, its numbers, then the
+    remedy when the item carries one (an overridden crossing does not)."""
+    remedy = f" -> {item['remedy']}" if "remedy" in item else ""
     return (f"`{item.get('path')}:{item.get('start')}` `{item.get('long_name')}` "
-            f"ccn {item.get('ccn')}, cov {_percent(item.get('cov'))}, crap {_crap(item.get('crap'))} "
-            f"-> {item.get('remedy')}")
+            f"ccn {item.get('ccn')}, cov {_percent(item.get('cov'))}, crap {_crap(item.get('crap'))}"
+            f"{remedy}")
 
 
 def _gate_bullets(verify: dict) -> list[str]:
@@ -452,6 +483,56 @@ def _uncovered_bullets(verify: dict) -> list[str]:
     return bullets
 
 
+# The kinds with a bullet builder of their own above; every other kind's items
+# go through `_generic_bullets`, so a kind verify adds needs no comment change.
+_OWN_BULLETS = frozenset({"unreadable_name", "gate_violation", "unread_file", "ratchet_regression",
+                          "new_failure", "diff_uncovered", "overridden", "carried"})
+# The fields every findings item carries; a generic bullet prints the rest.
+_COMMON = ("kind", "fails", "exit_code", "overridable", "dirty", "rule")
+_PLACE = ("path", "long_name", "line")
+_SHOWN_GENERIC = 20
+
+
+def _generic_bullets(verify: dict, fails: bool = True) -> list[str]:
+    """One bullet per item of each kind with no builder of its own that fails
+    the verdict, or with `fails` false each report-only one, kind by kind in
+    the order verify lists them, the first twenty of a kind and then how many
+    the cut hid."""
+    others = (item for item in _items(verify)
+              if item.get("kind") not in _OWN_BULLETS and bool(item.get("fails")) is fails)
+    return [bullet for _, group in itertools.groupby(others, key=lambda item: item.get("kind"))
+            for bullet in _kind_bullets(list(group))]
+
+
+def _kind_bullets(items: list[dict]) -> list[str]:
+    hidden = len(items) - _SHOWN_GENERIC
+    more = [f"- and {hidden} more {_cell_text(items[0].get('rule'))}"] if hidden > 0 else []
+    return [_generic_bullet(item) for item in items[:_SHOWN_GENERIC]] + more
+
+
+def _generic_bullet(item: dict) -> str:
+    """`- RULE: PLACE: field value, ...`: the item's rule label, where it is,
+    then its other fields in the order the item declares them."""
+    rest = ", ".join(f"{key} {_shown(value)}" for key, value in item.items()
+                     if key not in _COMMON and key not in _PLACE)
+    return f"- {_cell_text(item.get('rule'))}: {_place(item)}" + (f": {rest}" if rest else "")
+
+
+def _place(item: dict) -> str:
+    """The item's file with its function, or with its line."""
+    path = _cell_text(item.get("path"))
+    if "long_name" in item:
+        return f"`{path}` `{_cell_text(item['long_name'])}`"
+    if "line" in item:
+        return f"`{path}:{item['line']}`"
+    return f"`{path}`"
+
+
+def _shown(value) -> str:
+    """A text value in a code span made safe for one line; any other as JSON spells it."""
+    return f"`{_cell_text(value)}`" if isinstance(value, str) else json.dumps(value)
+
+
 def _capped(bullets: list[str], noun: str) -> list[str]:
     """The first fifty bullets of one finding kind, then how many the cut hid.
     Every one was a bullet, and 1,500 new failures made a body GitHub refused
@@ -472,16 +553,31 @@ def _failed(verify: dict, exit_code: int) -> str:
                + _capped(_gate_bullets(verify), "gate violation")
                + _unread_bullets(verify)
                + _capped(_ratchet_bullets(verify), "ratchet regression")
+               + _generic_bullets(verify)
                + _capped(_failure_bullets(verify), "new test failure")
                + _uncovered_bullets(verify)
                + _overridden_bullets(verify)
-               + _carried_bullets(verify))
+               + _carried_bullets(verify)
+               + _generic_bullets(verify, fails=False))
     if not bullets:
         return f"{head} {counts}"
     return "\n".join([head, "", *bullets, "", counts])
 
 
-def verdict_line(verify: dict | None, exit_code: int, base_reason: str | None = None) -> str:
+def verify_line(verify: Outcome, base_reason: str | None = None) -> str:
+    """The verdict when the payload reader reads verify's file as one, else the
+    line that says verify wrote none: its error object's first line, or a
+    pointer at the job log when it printed no verdict for its exit code."""
+    if verify.kind == "error":
+        return _listed(f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict: "
+                       f"{_first_line(verify.error.get('message'))}.**", _refused_bullets(verify.error))
+    if verify.kind != "payload" or verify.failed:
+        return (f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict.** "
+                f"Read the job log: this is tooling, not a score.")
+    return verdict_line(verify.payload, verify.exit_code, base_reason)
+
+
+def verdict_line(verify: dict, exit_code: int, base_reason: str | None = None) -> str:
     """One line for the whole verdict, the exit code included.
 
     verify reports the first of 6, 7, 8, 9 that fires, so the code says which
@@ -490,19 +586,14 @@ def verdict_line(verify: dict | None, exit_code: int, base_reason: str | None = 
     judged no changed function, and the line says so instead of "passed". A
     failure is a failure either way, since the ratchet runs without a base.
     """
-    if verify is None:
-        return (f"**`crapkit verify` exited {exit_code} and wrote no verdict.** "
-                f"Read the job log: this is tooling, not a score.")
-    if verify.get("error"):
-        return _listed(f"**`crapkit verify` exited {exit_code} and wrote no verdict: "
-                       f"{_first_line(verify['error'].get('message'))}.**", _refused_bullets(verify))
     if not verify.get("ok"):
         return _failed(verify, exit_code)
     if base_reason is not None:
         return (f"**verify judged no changed function:** the base run was not made "
                 f"({base_reason}). {_against(verify)}.")
     return _listed(f"**verify passed.** {_against(verify)}.{_unchecked(verify)}",
-                   _overridden_bullets(verify) + _carried_bullets(verify))
+                   _overridden_bullets(verify) + _carried_bullets(verify)
+                   + _generic_bullets(verify, fails=False))
 
 
 def _in_diff(active: list[dict], changed: list[str]) -> list[dict]:
@@ -540,11 +631,38 @@ def rows(worklist: dict | None, changed: list[str], top: int, named=frozenset())
     return _named_first(active, named)[:top]
 
 
-def _remedy(row: dict) -> str:
-    """The run's verdict on the row, and whether the committed ratchet already
-    carries a mark for it: signed debt an untouched function sits on should
-    not read like the pull request's own new function."""
+def _added_marks(verify: dict | None) -> set[tuple[str, str]]:
+    """The `(path, key_name)` pairs of verify's `added_mark` findings."""
+    keys: set[tuple[str, str]] = set()
+    for item in _of(verify or {}, "added_mark"):
+        key = item.get("key_name") or item.get("long_name")
+        if "path" in item and key:
+            keys.add((item["path"], key))
+    return keys
+
+
+def _twin_suffix(handle: str) -> str:
+    """`#N` for a named twin handle (`N > 1`), else empty."""
+    head, sep, tail = handle.rpartition("#")
+    if sep and head != "(anonymous)" and tail.isdigit() and int(tail) > 1:
+        return f"#{tail}"
+    return ""
+
+
+def _row_key(row: dict) -> tuple[str | None, str | None]:
+    """`(path, key_name)` of a worklist row, keeping a named twin's `#N` suffix
+    from its handle so twin #2 does not relabel twin #1."""
+    name = row.get("function")
+    suffix = _twin_suffix(row.get("handle") or "") if name else ""
+    return row.get("path"), f"{name}{suffix}" if suffix else name
+
+
+def _remedy(row: dict, added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
+    """The run's verdict on the row, with `(marked on this branch)` for a row
+    named by an `added_mark` finding and `(accepted debt)` for legacy marks."""
     remedy = row.get("remedy") or "-"
+    if _row_key(row) in added:
+        return f"{remedy} (marked on this branch)"
     return f"{remedy} (accepted debt)" if row.get("ratchet_mark") is not None else remedy
 
 
@@ -553,15 +671,17 @@ def _cell_text(value) -> str:
     return str(value).translate(_CELL_BREAKS).replace("|", "\\|").replace("`", "\\u0060")
 
 
-def _cell(row: dict) -> str:
+def _cell(row: dict, added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
     return (f"| `{_cell_text(row.get('path'))}:{row.get('start')}` | `{_cell_text(row.get('function'))}` "
-            f"| {row.get('ccn')} | {row.get('risk')} | {_remedy(row)} |")
+            f"| {row.get('ccn')} | {_percent(row.get('cov'))} | {_crap(row.get('crap'))} "
+            f"| {row.get('risk')} | {_remedy(row, added)} |")
 
 
-def table(entries: list[dict]) -> str:
+def table(entries: list[dict],
+          added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
     if not entries:
         return "No ranked function in these files."
-    return "\n".join([_HEADER] + [_cell(row) for row in entries])
+    return "\n".join([_HEADER] + [_cell(row, added) for row in entries])
 
 
 def _scope_line(changed: list[str], entries: list[dict] | None) -> str:
@@ -579,23 +699,28 @@ def worklist_gap(worklist: dict | None) -> str | None:
     Its step keeps going when the command fails: with no run to read it prints
     an error object and exits 1, and a crash leaves an empty file. Read as a
     worklist with no rows, either one told the reviewer that no function in
-    their changed files ranked.
+    their changed files ranked. A ranking from a worklist that then exited
+    nonzero is not shown either: the payload reader reads it as a failure.
     """
-    if worklist is None:
-        return "`crapkit worklist` printed no ranking; its error is in the job log."
-    error = worklist.get("error")
-    if error:
+    if worklist.kind == "error":
+        error = worklist.error
         return f"`crapkit worklist` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+    if worklist.kind != "payload":
+        return "`crapkit worklist` printed no ranking; its error is in the job log."
+    if worklist.failed:
+        return (f"`crapkit worklist` exited {worklist.exit_code}, so its ranking is not shown; "
+                "its error is in the job log.")
     return None
 
 
-def _worklist_section(worklist, changed: list[str], entries: list[dict],
-                      changed_error: str | None = None) -> list[str]:
+def _worklist_section(worklist: Outcome, changed: list[str], entries: list[dict],
+                      changed_error: str | None = None,
+                      added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> list[str]:
     gap = worklist_gap(worklist)
     if gap is not None:
         return [*_scope_lines(changed, None, changed_error), "", gap]
-    shallow = [SHALLOW_LINE, ""] if worklist.get("shallow") else []
-    return [*_scope_lines(changed, entries, changed_error), "", *shallow, table(entries)]
+    shallow = [SHALLOW_LINE, ""] if worklist.payload.get("shallow") else []
+    return [*_scope_lines(changed, entries, changed_error), "", *shallow, table(entries, added)]
 
 
 def _scope_lines(changed: list[str], entries: list[dict] | None,
@@ -614,18 +739,20 @@ def _scope_lines(changed: list[str], entries: list[dict] | None,
             "commit: `fetch-depth: 0` on `actions/checkout` brings it."]
 
 
-def body(coverage, verify, exit_code: int, worklist, changed: list[str], top: int,
-         base_reason: str | None = None, coverage_exit: int = 0,
-         changed_error: str | None = None) -> str:
+def body(coverage: Outcome, verify: Outcome, worklist: Outcome, changed: list[str], top: int,
+         base_reason: str | None = None, changed_error: str | None = None) -> str:
     """The whole comment. The marker leads, so a truncated body still carries
-    it and the next run still edits this comment instead of adding one."""
-    entries = rows(worklist, changed, top, named_by_findings(verify))
-    verdict = (no_verdict_line(coverage, coverage_exit) if coverage_exit
-               else verdict_line(verify, exit_code, base_reason))
+    it and the next run still edits this comment instead of adding one. A
+    nonzero coverage exit gets no verdict: the action's verdict step skips
+    verify on that same code."""
+    entries = rows(worklist.payload, changed, top, named_by_findings(verify.payload))
+    added = _added_marks(verify.payload)
+    verdict = (no_verdict_line(coverage) if coverage.exit_code
+               else verify_line(verify, base_reason))
     return "\n".join([MARKER, "", "## crapkit", "",
-                      scored_line(coverage), "",
+                      coverage_line(coverage), "",
                       verdict, "",
-                      *_worklist_section(worklist, changed, entries, changed_error), ""])
+                      *_worklist_section(worklist, changed, entries, changed_error, added), ""])
 
 
 def request_text(text: str) -> str:
@@ -674,6 +801,9 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
                         "empty or missing when it was not")
     parser.add_argument("--base-reason", help="file holding why the base run was not made")
     parser.add_argument("--worklist", help="crapkit worklist --json output")
+    parser.add_argument("--worklist-exit", type=int, default=0,
+                        help="worklist's exit code (default 0); non-zero means its ranking is "
+                             "not shown")
     parser.add_argument("--changed", help="file holding one changed path per line")
     parser.add_argument("--changed-z", help="file holding NUL-separated Git paths")
     parser.add_argument("--changed-error", help="file holding git's error when the base diff "
@@ -696,9 +826,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.changed_line:
         print(changed_line(_changed_paths(args)))
         return 0
-    text = body(_read_json(args.coverage), _read_json(args.verify), args.verify_exit,
-                _read_json(args.worklist), _changed_paths(args), top_rows(args.top),
-                _base_reason(args.base_sha, args.base_reason), args.coverage_exit,
+    text = body(_outcome("coverage", args.coverage, args.coverage_exit),
+                _outcome("verify", args.verify, args.verify_exit),
+                _outcome("worklist", args.worklist, args.worklist_exit),
+                _changed_paths(args), top_rows(args.top),
+                _base_reason(args.base_sha, args.base_reason),
                 _read_text(args.changed_error).strip() or None)
     Path(args.out).write_text(text, encoding="utf-8", newline="\n")
     if args.json_out:

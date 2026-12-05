@@ -8,3 +8,8 @@ K6	2026-09-30	none					the merged 0.8.1 output fields: coverage --json adds empt
 K7	2026-10-04	none					doctor --json gives each lane a toolchain object, the runner toolchain.infer reads from the lane's command, the package.json script it runs or devDependencies, null name and source on the seed's copy lanes; no seed value moved
 K8	2026-10-04	none					doctor's missing-results_artifact WARN follows the runner a lane spells, not its parser; the seed's ts lane runs a python copy command that names no runner, so its WARN carries the one generic hint in place of the istanbul text; no seed value moved
 K9	2026-10-04	none					the SARIF rules add crapkit/unreadable-name, which verify reports a file a scope takes whose name is not UTF-8 under; no seed value moved
+K10	2026-10-05	none					coverage --json and runs --json add dirty, false on every seed run since the seed measures a committed tree; no seed value moved
+K11	2026-11-03	none					the SARIF rules list crapkit/over-target, then one rule per finding kind in exit order, and add crapkit/crossing, which verify reports an untouched function that crossed its ceiling under; no seed value moved		
+K12	2026-11-03	none					coverage --json gives each lane fresh, changed, git_error and state, the line verdict the stderr reuse warning reads; the seed's py and ts lane objects gain the four keys and no seed score moved
+K13	2026-11-03	none					worklist --json and next-item carry a top-level lanes map, each visible lane's line verdict; the seed's py and ts lanes read fresh and no seed score moved
+K14	2026-11-03	none					doctor --json names analysis version 14, the raise the Python reader's PEP 701 f-string fix makes; no seed function or score moved		

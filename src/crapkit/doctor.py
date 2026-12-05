@@ -2,22 +2,27 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 import os
 import re
-from pathlib import PurePath
+from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .coverage_format import lane_format
-from .lane_command import command_steps
+from .gitpaths import readable
+from .lane_command import refused_in_container
 from .named import first_few
-from .toolchain import command_spells
-from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, is_test_file, scopes_with_tests
+from .repotext import lenient
+from .scaffold import DEFAULT_EXCLUDES
+from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, excluded, is_test_file, scopes_with_tests
 
 from .config_contract import known_keys
+
+if TYPE_CHECKING:
+    from .scaffold import NpmPackage
 
 _KNOWN = known_keys()
 
@@ -101,8 +106,8 @@ def scoped_test_gaps(lanes, scoped_tests) -> tuple[Finding, ...]:
 
 
 _FILES_WITHOUT_TESTS = (
-    "scope {name!r} template names {{files}} but no test file lives under {paths}: "
-    "`crapkit test-scoped` would hand the runner source paths to collect from and find "
+    "scope {name!r} {template} names {{files}} but no test file lives under {paths}: "
+    "`{command}` would hand the runner source paths to collect from and find "
     "no tests (runner exit 5, crapkit exit 1); drop {{files}} so the template runs the "
     "whole suite, or point it at the tests"
 )
@@ -113,10 +118,17 @@ def _files_without_tests(name: str, template: str, scope_paths: dict,
     return name in scope_paths and "{files}" in template and name not in tested
 
 
-def files_template_gaps(scoped_tests, scope_paths: dict[str, tuple[str, ...]],
-                        tracked) -> tuple[Finding, ...]:
-    """A `{files}` template on a scope whose declared paths hold no test file,
-    sorted by scope. FAIL.
+def _template_noun(table: str) -> str:
+    """How the FAIL names the template. 0.8.1's scoped_tests line predates a
+    second template table and stays byte-identical; any other table is named."""
+    return "template" if table == "scoped_tests" else f"[crapkit.{table}] template"
+
+
+def files_template_gaps(templates, scope_paths: dict[str, tuple[str, ...]], tracked,
+                        table: str = "scoped_tests",
+                        command: str = "crapkit test-scoped") -> tuple[Finding, ...]:
+    """A `{files}` template in [crapkit.<table>] on a scope whose declared paths
+    hold no test file, sorted by scope. FAIL. `command` is the one that fills it.
 
     That template is the one init wrote for every python scope before 0.5.0,
     and on the ordinary pkg/ + tests/ layout it hands pytest a source file to
@@ -125,26 +137,11 @@ def files_template_gaps(scoped_tests, scope_paths: dict[str, tuple[str, ...]],
     the loader's business, not this check's.
     """
     tested = scopes_with_tests(tracked, scope_paths)
-    gaps = sorted(name for name, template in scoped_tests
+    gaps = sorted(name for name, template in templates
                   if _files_without_tests(name, template, scope_paths, tested))
     return tuple(Finding("FAIL", _FILES_WITHOUT_TESTS.format(
-        name=name, paths=", ".join(scope_paths[name]))) for name in gaps)
-
-
-_UNREADABLE_PAYLOAD = (
-    "lane {name!r}: sh cannot split the script in `{step}`, since a quote or an escape in it "
-    "never closes, so crapkit reads nothing inside it: the full-suite guard, the pytest-cov "
-    "probe and the coverage data-file check all pass it unjudged; fix its quoting"
-)
-
-
-def unreadable_payloads(lanes) -> tuple[Finding, ...]:
-    """One WARN per `bash -c` or `sh -c` step whose payload sh cannot split.
-    The lane still loads: the shell may read it some other way, and a
-    refusal would name a problem crapkit only guessed at. What the reader has to
-    know is that no check looked inside it."""
-    return tuple(Finding("WARN", _UNREADABLE_PAYLOAD.format(name=lane.name, step=step))
-                 for lane in lanes for step in command_steps(lane.command).unreadable)
+        name=name, template=_template_noun(table), command=command,
+        paths=", ".join(scope_paths[name]))) for name in gaps)
 
 
 def _coverage_data_files(lanes) -> dict[str, str]:
@@ -379,6 +376,60 @@ def backslash_names(tracked: list[str]) -> tuple[Finding, ...]:
                             "does not support: crapkit.toml, coverage reports and JUnit ids read "
                             "\\ as a directory separator, so such a file cannot be measured: "
                             f"{', '.join(named)}; rename each without the \\"),)
+
+
+_UNLISTED = (
+    "{count} tracked file(s) are in a language no scope lists, so nothing scores them: "
+    "{groups}; add {languages} to a scope's languages = [...] (docs/configuration.md#scope)"
+)
+
+_SUFFIX_LANGUAGE = {suffix: language for language, suffixes in LANGUAGE_EXTENSIONS.items()
+                    for suffix in suffixes}
+
+_PATHS_NAMED = 5  # paths the warning names per extension before it counts the rest
+
+
+def _unlisted_suffixes(scopes) -> dict[str, list[str]]:
+    """An empty path list per suffix of each language no scope lists, in the
+    order LANGUAGE_EXTENSIONS gives them."""
+    listed = {language for scope in scopes for language in scope.languages}
+    return {suffix: [] for suffix, language in _SUFFIX_LANGUAGE.items() if language not in listed}
+
+
+def _countable(tracked: list[str], exclude_globs: tuple[str, ...]) -> list[str]:
+    """The tracked paths a scope listing their language would score: UTF-8
+    names outside test and dot-directories, the [exclude] globs and the trees
+    init excludes by default."""
+    match_glob = exclude_matcher((*exclude_globs, *DEFAULT_EXCLUDES))
+    return [path for path in tracked if readable(path) and not excluded(path, match_glob)]
+
+
+def _named_paths(paths: list[str]) -> str:
+    rest = len(paths) - _PATHS_NAMED
+    named = ", ".join(paths[:_PATHS_NAMED])
+    return f"{named} and {rest} more" if rest > 0 else named
+
+
+def _unlisted_text(groups: dict[str, list[str]]) -> str:
+    named = ", ".join(f"{suffix} {len(paths)} ({_named_paths(paths)})"
+                      for suffix, paths in groups.items())
+    languages = ", ".join(dict.fromkeys(_SUFFIX_LANGUAGE[suffix] for suffix in groups))
+    count = sum(len(paths) for paths in groups.values())
+    return _UNLISTED.format(count=count, groups=named, languages=languages)
+
+
+def unlisted_language_files(tracked: list[str], cfg) -> tuple[Finding, ...]:
+    """Tracked files in a language crapkit measures but no scope lists. WARN.
+
+    The scan only sees extensions a scope's languages claim, so these files
+    are scored by nothing and named nowhere else. The extension folds case,
+    as lizard's reader choice does. A file in a listed language that no scope
+    path owns is the scan's unclaimed FAIL, not this warning."""
+    found = _unlisted_suffixes(cfg.scopes)
+    for path in _countable(tracked, cfg.exclude_globs):
+        found.get(os.path.splitext(path)[1].lower(), []).append(path)
+    groups = {suffix: paths for suffix, paths in found.items() if paths}
+    return (Finding("WARN", _unlisted_text(groups)),) if groups else ()
 
 
 _PLAIN_FILE_MODE = "100644"  # git's non-executable file; 100755 is the armed one
@@ -860,33 +911,18 @@ _CONTAINER_LANE = (
 )
 
 
-def container_marker(environ, dockerenv: bool) -> str | None:
-    """What makes this machine a container for the lane runner, in the words a
-    user can check, or None. lanes.py's guard reads this same function, so
-    doctor cannot pass a lane `crapkit coverage` then refuses."""
-    if environ.get("CRAPKIT_INSIDE_CONTAINER") == "1":
-        return "CRAPKIT_INSIDE_CONTAINER=1"
-    return "/.dockerenv exists" if dockerenv else None
-
-
-def refused_in_container(lane) -> bool:
-    """A lane the runner refuses inside a container: one whose command spells
-    pytest and that does not say container_ok = true. The command alone is
-    read (toolchain.command_spells), whatever the lane's parser: a lane running
-    `make cov` names no pytest and runs."""
-    return not lane.container_ok and command_spells(lane.command, "pytest")
-
-
 def container_lane_findings(lanes, marker: str | None) -> tuple[Finding, ...]:
     """The pytest lanes `crapkit coverage` will refuse here, one WARN each.
 
     A devcontainer, Codespaces, Codex cloud or a CI job in a container passed
     doctor and then refused its first coverage run; the refusal is right, and
-    doctor is where a user asks whether the setup will run."""
+    doctor is where a user asks whether the setup will run. The runner's own
+    rule decides (lane_command.refused_in_container), so the WARN and the
+    refusal cannot part."""
     if marker is None:
         return ()
     return tuple(Finding("WARN", _CONTAINER_LANE.format(name=lane.name, marker=marker))
-                 for lane in lanes if refused_in_container(lane))
+                 for lane in lanes if refused_in_container(lane.command, lane.container_ok))
 
 
 _SENT_UNSET = "core.hooksPath is unset and git runs {effective}"
@@ -1191,3 +1227,413 @@ def _replaced(name: str, test: str, found: _Replacement) -> Finding:
     return Finding("WARN", _TRACE_REPLACED.format(
         name=name, test=test, line=found.line, module=module, function=function,
         save=save, lost=lost))
+
+
+# --- the vitest coverage provider ----------------------------------------------------
+#
+# vitest measures coverage through a separate package, its coverage provider,
+# and loads it from node_modules only when --coverage asks. A lane without one
+# runs init and doctor clean and dies on the first `crapkit coverage` with exit
+# 5 and vitest's MISSING DEPENDENCY. admin._node_install reads node_modules the
+# way Node resolves a package and starts no process; the decision is here, so
+# doctor's FAIL and init's note are the same sentence. A provider is built for
+# one vitest major (0.x: one minor), and one from another major, forced in past
+# npm's ERESOLVE or left behind by a vitest upgrade, gets a WARN with the same
+# install line at vitest's major.
+#
+# jest bundles istanbul, so a jest lane is read for jest alone: a lane whose
+# node_modules is missing, or holds no jest, gets the same install-step FAIL.
+
+VITEST_PROVIDERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")
+# What the vitest row reads out of node_modules: the runner, then each provider.
+VITEST_PACKAGES = ("vitest", *VITEST_PROVIDERS)
+
+
+class NodeInstall(NamedTuple):
+    """What a lane's node_modules hold, read at the lane's directory and each
+    one above it. `pnp` is a .pnp.cjs met on the way up, which ends the walk;
+    `node_modules` the directories read; `packages` each name wanted, found at
+    the nearest node_modules holding it; `lockfile` the lockfile nearest the
+    lane, None for none; `package_dir` the repo-relative directory of the
+    package.json nearest the lane, "." for the root; `unreadable` each
+    package.json that could not be read, with the reason, its package absent."""
+    pnp: bool
+    node_modules: tuple[str, ...]
+    packages: Mapping[str, NpmPackage]
+    lockfile: str | None
+    package_dir: str
+    unreadable: tuple[tuple[str, str], ...] = ()
+
+
+class PackageManager(NamedTuple):
+    """How the lines spell a dev-dependency install and the install step."""
+    add: str
+    install: str
+
+
+# The package manager a lockfile shows, by the lockfile's name, in the order a
+# directory holding two is read. A pnpm repo told to run `npm ci` gets an
+# error, not a fix, so the lines follow the lockfile.
+PACKAGE_MANAGERS = MappingProxyType({
+    "package-lock.json": PackageManager("npm i -D", "npm ci"),
+    "npm-shrinkwrap.json": PackageManager("npm i -D", "npm ci"),
+    "pnpm-lock.yaml": PackageManager("pnpm add -D", "pnpm install"),
+    "yarn.lock": PackageManager("yarn add -D", "yarn install"),
+    "bun.lock": PackageManager("bun add --dev", "bun install"),
+    "bun.lockb": PackageManager("bun add --dev", "bun install"),
+})
+# No lockfile: npm, and `npm ci` refuses to run without one.
+NO_LOCKFILE = PackageManager("npm i -D", "npm install")
+
+# A version as npm's semver reads it valid: an optional `v`, three numbers
+# without leading zeros, an optional prerelease and an optional build.
+_IDENTIFIER = r"(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)"
+_SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+                     rf"(?:-{_IDENTIFIER}(?:\.{_IDENTIFIER})*)?"
+                     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
+
+
+def peer_key(version) -> str | None:
+    """The part of a version a provider has to match: the major, or major.minor
+    below 1.0, the way npm's caret reads 0.x. None when it does not parse."""
+    match = _SEMVER.fullmatch(version.strip()) if isinstance(version, str) else None
+    if match is None:
+        return None
+    major, minor = match.group(1), match.group(2)
+    return f"0.{minor}" if major == "0" else major
+
+
+_NO_PROVIDER = (
+    "lane {name!r} runs {runs} and no coverage provider is installed, so `{crapkit} coverage` "
+    'will exit 5 (MISSING DEPENDENCY) - run {add} "{spec}" in {where}, then `{crapkit} doctor`'
+)
+_NO_RUNNER = (
+    "lane {name!r} runs {runner} and no node_modules at or above {lane_dir} holds it, so "
+    "`{crapkit} coverage` will exit 5 - run {install} in {where}, then `{crapkit} doctor`"
+)
+_PNP = (
+    "lane {name!r} runs {runner} under Yarn Plug'n'Play (a .pnp.cjs at or above {lane_dir}), "
+    "which keeps no node_modules for doctor to read: {unchecked} not checked"
+)
+_CHANGES_DIR = (
+    "lane {name!r} runs {runner} after a cd, and doctor read node_modules from the lane's cwd "
+    "({lane_dir}), not the directory the command enters: {unchecked} not checked there"
+)
+_UNREADABLE_PROVIDER = "{path}: {reason}; doctor counts that package as not installed for lane {name!r}"
+_MAJOR_MISMATCH = (
+    "lane {name!r}: {provider} {version} is built for vitest {built}, and vitest here is {vitest} "
+    '- run {add} "{provider}@{key}" in {where}'
+)
+
+
+def provider_findings(lane, toolchain: str | None, install: NodeInstall, changes_dir: bool, *,
+                      crapkit: str = "crapkit") -> tuple[Finding, ...]:
+    """What doctor says about what a lane's node_modules hold. `toolchain` is
+    the runner the lane spells, None when it spells none: only a runner with a
+    NODE_RUNNERS row is checked, and only when spelled, never one
+    devDependencies alone name. vitest: a FAIL when node_modules holds no
+    vitest or no provider, a WARN per provider built for another vitest major.
+    jest bundles its coverage, so a FAIL only when node_modules holds no jest.
+    One note instead, and never a FAIL, under Plug'n'Play and when the command
+    changes directory first, since node_modules was read from the lane's cwd.
+    `crapkit` is how the lines spell crapkit."""
+    runner = NODE_RUNNERS.get(toolchain)
+    if runner is None:
+        return ()
+    words = {"name": lane.name, "runner": toolchain, "unchecked": runner.unchecked,
+             "lane_dir": lane.cwd or ".", "crapkit": crapkit}
+    if install.pnp:
+        return (Finding("note", _PNP.format(**words)),)
+    found = _unreadable_providers(install, lane.name) + runner.gaps(install, words)
+    if found and changes_dir:
+        return (Finding("note", _CHANGES_DIR.format(**words)),)
+    return found
+
+
+def _unreadable_providers(install: NodeInstall, name: str) -> tuple[Finding, ...]:
+    return tuple(Finding("WARN", _UNREADABLE_PROVIDER.format(path=path, reason=reason, name=name))
+                 for path, reason in install.unreadable)
+
+
+def _vitest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
+    """The install-step FAIL when no vitest resolves, the provider FAIL when
+    vitest does and no provider does, else a WARN per provider built for
+    another vitest major."""
+    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
+    vitest = install.packages.get("vitest")
+    if vitest is None:
+        return (_install_step(install, words),)
+    mismatched = _major_mismatches(install, vitest.version, manager.add, words["name"])
+    if any(provider in install.packages for provider in VITEST_PROVIDERS):
+        return mismatched
+    runs, spec = _pinned(vitest.version)
+    return (Finding("FAIL", _NO_PROVIDER.format(runs=runs, add=manager.add, spec=spec,
+                                                where=install.package_dir, **words)),)
+
+
+def _pinned(version: str | None) -> tuple[str, str]:
+    """(the runner as the line names it, the provider spec to install): pinned
+    to vitest's peer key when its version parses, both bare when it does not."""
+    key = peer_key(version)
+    if key is None:
+        return "vitest", VITEST_PROVIDERS[0]
+    return f"vitest {version.strip()}", f"{VITEST_PROVIDERS[0]}@{key}"
+
+
+def _major_mismatches(install: NodeInstall, vitest: str | None, add: str, name: str) -> tuple[Finding, ...]:
+    """One WARN per installed provider whose peer key is not vitest's: npm let
+    it in only past ERESOLVE, or vitest moved and the provider stayed. The
+    line installs that provider at vitest's key. A version on either side
+    that does not parse says nothing."""
+    key = peer_key(vitest)
+    if key is None:
+        return ()
+    found = []
+    for provider in VITEST_PROVIDERS:
+        package = install.packages.get(provider)
+        built = peer_key(package.version) if package else None
+        if built not in (None, key):
+            found.append(Finding("WARN", _MAJOR_MISMATCH.format(
+                name=name, provider=provider, version=package.version.strip(), built=built,
+                vitest=vitest.strip(), add=add, key=key, where=install.package_dir)))
+    return tuple(found)
+
+
+def _install_step(install: NodeInstall, words: dict) -> Finding:
+    """The FAIL for a runner no node_modules holds: the install step the lockfile shows."""
+    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
+    return Finding("FAIL", _NO_RUNNER.format(install=manager.install, where=install.package_dir, **words))
+
+
+def _jest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
+    """jest bundles istanbul, so the install-step FAIL when no jest resolves
+    is the whole check: no provider is owed."""
+    return () if "jest" in install.packages else (_install_step(install, words),)
+
+
+class NodeRunner(NamedTuple):
+    """One runner whose node_modules doctor reads: `packages` the names
+    admin._node_install reads for it, `unchecked` what the Plug'n'Play and cd
+    notes say went unread, `gaps(install, words)` the findings for an install."""
+    packages: tuple[str, ...]
+    unchecked: str
+    gaps: Callable[[NodeInstall, dict], tuple[Finding, ...]]
+
+
+# The node runners doctor checks, by toolchain name. A runner with no row is
+# never read: its lane gets no node finding.
+NODE_RUNNERS = MappingProxyType({
+    "vitest": NodeRunner(VITEST_PACKAGES, "coverage provider", _vitest_gaps),
+    "jest": NodeRunner(("jest",), "jest install", _jest_gaps),
+})
+
+
+# --- subprocess coverage --------------------------------------------------------------
+#
+# pytest-cov 7.0.0 dropped its own subprocess measurement and points at
+# coverage's patch system (coverage 7.10 and later). A coverage.py lane whose
+# tests start the package in a child Python then scores every function only the
+# child runs at 0%, and the gate fires on it. The settings are read first, so a
+# lane that carries the key costs no test file read.
+
+# The files coverage.py takes its settings from, in the order it tries them
+# (coverage/config.py, config_files_to_try), each with whether it is coverage's
+# own: its own file is read whenever it exists, another tool's only when it
+# holds a coverage section. A `--cov-config` file takes .coveragerc's place.
+_SETTINGS_FILES = ((".coveragerc", True), (".coveragerc.toml", True), ("setup.cfg", False),
+                   ("tox.ini", False), ("pyproject.toml", False))
+_COV_CONFIG = re.compile(r"--cov-config(?:=|\s+)['\"]?([^\s'\"]+)")
+# The key as each kind of file spells it, by whether the file is TOML. The INI
+# form's `coverage:` prefix is read in .coveragerc, setup.cfg and tox.ini alike.
+_PATCH_KEY = {True: '[tool.coverage.run] patch = ["subprocess"]', False: "[coverage:run] patch = subprocess"}
+
+# A test's text, not a parse: `sys.executable` followed by `-m`, `-m NAME`, or a
+# quoted string that opens with a console script's name. A string that only
+# mentions a script name reads as a start too: a false WARN whose fix costs nothing.
+_EXECUTABLE_M = re.compile(r"sys\.executable[\s,'\")}+]*-m\b")
+_MODULE_M = re.compile(r"(?<![\w-])-m(?:\s+|['\"]\s*,\s*['\"])([A-Za-z_]\w*)")
+_NO_SCRIPTS = re.compile(r"(?!)")
+
+_SUBPROCESS_COVERAGE = (
+    "lane {name!r}: {test} starts a Python subprocess ({how}), and {settings} holds no coverage "
+    "patch naming subprocess, so pytest-cov 7 and later measure the parent alone and a function "
+    "only the child runs scores 0%; add `{key}` to {settings} and install `{floor}`"
+)
+
+
+class _Settings(NamedTuple):
+    """The settings file coverage.py reads for a lane, repo-relative; whether
+    it is TOML; whether its run patch names subprocess."""
+    path: str
+    toml: bool
+    patched: bool
+
+
+def subprocess_coverage_gaps(lanes, scope_paths: dict[str, tuple[str, ...]], tracked: list[str],
+                             read: Callable[[str], bytes | None]) -> tuple[Finding, ...]:
+    """One WARN per coveragepy lane whose coverage settings name no subprocess
+    patch while a tracked test .py file under its cwd runs `sys.executable -m`,
+    `-m` a package its scopes score, or a [project.scripts] name. `read` gives
+    a repo-relative file's bytes, None when it cannot open it. Each file is
+    read once, decoded leniently, and only settings files and test files are."""
+    from . import coverage_py
+
+    texts = cache(lambda path: _decoded(read(path)))
+    return tuple(finding for lane in lanes if lane_format(lane) is coverage_py
+                 for finding in _subprocess_gap(lane, scope_paths, tracked, texts))
+
+
+def _decoded(data: bytes | None) -> str | None:
+    return None if data is None else lenient(data)
+
+
+def _subprocess_gap(lane, scope_paths, tracked: list[str], texts) -> tuple[Finding, ...]:
+    from .coverage_py import COVERAGE_FLOOR
+
+    settings = _coverage_settings(lane, texts)
+    if settings.patched:
+        return ()
+    cwd = _lane_dir(lane)
+    names = _scored_names(tracked, _lane_roots(lane, scope_paths))
+    scripts = _console_scripts(texts(_join(cwd, "pyproject.toml")))
+    hit = next(((path, how) for path in _test_sources(tracked, cwd)
+                if (how := _start_in(texts(path), names, scripts))), None)
+    if hit is None:
+        return ()
+    return (Finding("WARN", _SUBPROCESS_COVERAGE.format(
+        name=lane.name, test=hit[0], how=hit[1], settings=settings.path,
+        key=_PATCH_KEY[settings.toml], floor=COVERAGE_FLOOR)),)
+
+
+def _lane_dir(lane) -> str:
+    return str(PurePosixPath(lane.cwd or "."))
+
+
+def _join(directory: str, name: str) -> str:
+    return str(PurePosixPath(directory, name))
+
+
+def _coverage_settings(lane, texts) -> _Settings:
+    """The file coverage.py reads in the lane's cwd, picked the way coverage
+    picks it; that cwd's pyproject.toml, unpatched, when it reads none."""
+    cwd = _lane_dir(lane)
+    for name, ours in _settings_files(lane.command):
+        path = _join(cwd, name)
+        sections = _sections(path, texts(path))
+        if sections is not None and (ours or _has_coverage(sections)):
+            return _Settings(path, path.endswith(".toml"), _patches_subprocess(sections, ours))
+    return _Settings(_join(cwd, "pyproject.toml"), True, False)
+
+
+def _settings_files(command: str) -> tuple[tuple[str, bool], ...]:
+    named = _COV_CONFIG.search(command)
+    return ((named.group(1), True), *_SETTINGS_FILES[1:]) if named else _SETTINGS_FILES
+
+
+def _sections(path: str, text: str | None) -> dict | None:
+    """A settings file's sections by coverage's names (`run`, `coverage:run`),
+    None for a file that cannot be opened. One that does not parse holds none."""
+    if text is None:
+        return None
+    return _toml_sections(text) if path.endswith(".toml") else _ini_sections(text)
+
+
+def _toml_sections(text: str) -> dict:
+    """Each table, and each [tool.coverage.X] again as coverage:X."""
+    data = _toml(text)
+    coverage = _tables(_sub(_sub(data, "tool"), "coverage"))
+    return {**_tables(data), **{f"coverage:{name}": table for name, table in coverage.items()}}
+
+
+def _toml(text: str | None) -> dict:
+    import tomllib
+
+    try:
+        return tomllib.loads(text or "")
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def _sub(mapping: dict, key: str) -> dict:
+    value = mapping.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _tables(mapping: dict) -> dict:
+    return {key: value for key, value in mapping.items() if isinstance(value, dict)}
+
+
+def _ini_sections(text: str) -> dict:
+    import configparser
+
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string(text)
+    except configparser.Error:
+        return {}
+    return {name: dict(parser[name]) for name in parser.sections()}
+
+
+def _has_coverage(sections: dict) -> bool:
+    return any(name.startswith("coverage:") and options for name, options in sections.items())
+
+
+def _patches_subprocess(sections: dict, ours: bool) -> bool:
+    """Does the run section coverage reads name subprocess in `patch`? Its own
+    file is read under `coverage:run`, then `run`; another tool's under the first."""
+    names = ("coverage:run", "run") if ours else ("coverage:run",)
+    run = next((sections[name] for name in names if name in sections), {})
+    return "subprocess" in _patch_names(run.get("patch"))
+
+
+def _patch_names(value) -> set[str]:
+    """`patch` as a TOML list, or as INI's comma- and line-separated text."""
+    if isinstance(value, str):
+        return set(re.split(r"\s*[,\n]\s*", value.strip()))
+    return set(value) if isinstance(value, list) else set()
+
+
+def _lane_roots(lane, scope_paths: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    return tuple(root for scope in lane.scopes for root in scope_paths.get(scope, ()))
+
+
+def _scored_names(tracked: list[str], roots: tuple[str, ...]) -> frozenset[str]:
+    """Each directory and module name on the path of a .py file the roots
+    hold: the names `-m` can spell to run what they score."""
+    sources = (path for path in tracked if _scored_source(path, roots))
+    return frozenset(part for path in sources for part in PurePosixPath(path).with_suffix("").parts)
+
+
+def _scored_source(path: str, roots: tuple[str, ...]) -> bool:
+    return path.endswith(".py") and any(_under(root, path) for root in roots)
+
+
+def _console_scripts(pyproject: str | None) -> re.Pattern:
+    """A pattern for a quoted string that opens with a [project.scripts] name."""
+    names = sorted(_sub(_sub(_toml(pyproject), "project"), "scripts"), key=len, reverse=True)
+    if not names:
+        return _NO_SCRIPTS
+    return re.compile("['\"](" + "|".join(map(re.escape, names)) + ")(?=['\"\\s])")
+
+
+def _test_sources(tracked: list[str], cwd: str) -> Iterator[str]:
+    return (path for path in tracked if path.endswith(".py") and is_test_file(path) and _under(cwd, path))
+
+
+def _start_in(text: str | None, names: frozenset[str], scripts: re.Pattern) -> str | None:
+    """How a test's text starts a Python child, or None when it starts none."""
+    if text is None:
+        return None
+    if _EXECUTABLE_M.search(text):
+        return "sys.executable -m"
+    return _module_start(text, names) or _script_start(text, scripts)
+
+
+def _module_start(text: str, names: frozenset[str]) -> str | None:
+    module = next((name for name in _MODULE_M.findall(text) if name in names), None)
+    return f"-m {module}" if module else None
+
+
+def _script_start(text: str, scripts: re.Pattern) -> str | None:
+    match = scripts.search(text)
+    return f"the console script {match.group(1)}" if match else None

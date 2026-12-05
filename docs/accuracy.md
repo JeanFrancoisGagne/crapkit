@@ -72,17 +72,17 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|---:|---:|---:|
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
-| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 5 | 26 | 30 |
-| Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
+| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 9 | 34 | 38 |
+| Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 1 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
 | Shell reader | `analysis_oracles` | `test_hand_probes.py::test_crapkit_matches_the_hand_value` | 2 | 0 | 1 |
 | PowerShell reader | `analysis_oracles` | `test_powershell_oracles.py::test_powershell_matches_parser_ast` | 5 | 0 | 3 |
-| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 44 | 11 | 24 |
-| Cognitive complexity | `analysis_oracles` | `test_cognitive_oracles.py::test_python_cognitive_matches_the_sonar_counter` | 57 | 2 | 51 |
-| Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 26 | 0 | 51 |
+| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 52 | 17 | 27 |
+| Cognitive complexity | `analysis_oracles` | `test_cognitive_oracles.py::test_python_cognitive_matches_the_sonar_counter` | 64 | 2 | 51 |
+| Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 27 | 2 | 51 |
 | nloc | `analysis_oracles` | `test_nloc_params.py::test_python_nloc_matches_tokenize` | 7 | 5 | 1 |
-| Parameter list (params, packet.params) | `analysis_oracles` | `test_nloc_params.py::test_python_params_match_ast` | 5 | 12 | 10 |
+| Parameter list (params, packet.params) | `analysis_oracles` | `test_nloc_params.py::test_python_params_match_ast` | 5 | 13 | 10 |
 | Unanalyzable files and twin-name notes | `analysis_oracles` | `test_notes.py::test_a_truncated_signature_refuses_its_file_and_nothing_else` | 0 | 0 | 1 |
 | Analysis cache and stat index | `analysis_oracles` | `test_cache_identity.py::test_warm_equals_cold_after_every_step` | 0 | 0 | 0 |
 | Near-duplicate functions | `analysis_oracles` | `test_duplicates.py::test_copies_with_comments_blanks_and_spacing_pair_at_seven_of_eight` | 6 | 0 | 3 |
@@ -90,6 +90,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | Watch change detection | `analysis_oracles` | `test_watch.py::test_a_touch_names_nothing_and_rescores_nothing` | 0 | 0 | 0 |
 | Inventory rows and TSV exports | `analysis_oracles` | `test_inventory_rows.py::test_every_row_is_marked_exactly_when_the_document_says` | 0 | 0 | 0 |
 | Change-control verdict | `change_control` | `test_change_control_rules.py::test_each_rule_fails_its_seeded_repo` | 0 | 1 | 0 |
+| Vitest provider peer key | `change_control` | `tests/accuracy/analysis_oracles/test_init_scaffold.py::test_init_pins_the_provider_to_the_vitest_peer_key` | 0 | 0 | 0 |
 | HTML report | `corpus_goldens` | `test_html_report.py::test_each_scope_s_grade_is_its_rows_added_up` | 0 | 0 | 0 |
 | SARIF and GitHub annotations | `corpus_goldens` | `test_sarif_annotations.py::test_every_result_says_crap_7_over_ceiling_6` | 0 | 0 | 1 |
 | PR comment | `corpus_goldens` | `test_action_scenarios.py::test_the_summary_line_adds_up_the_rows` | 0 | 0 | 0 |
@@ -141,6 +142,10 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | Digest deltas | `score_model` | `test_rollups.py::test_only_identical_lane_sets_pair` | 1 | 1 | 0 |
 | Coverage run summary | `score_model` | `test_rollups.py::test_the_coverage_summary_is_the_scored_rows_counted` | 0 | 0 | 0 |
 | doctor --tune knobs and lane cost | `score_model` | `test_tune.py::test_the_cost_line_is_lpt_within_graham_s_bound` | 2 | 1 | 0 |
+| step-cov | `step_coverage` | `test_step_coverage_oracles.py::test_cov_is_coverage_py_s_ratio_for_the_function` | 0 | 0 | 0 |
+| step-crap | `step_coverage` | `test_step_coverage_oracles.py::test_crap_is_the_formula_over_lizard_s_ccn_and_that_cov` | 0 | 0 | 0 |
+| step-uncovered-changed-lines | `step_coverage` | `test_step_coverage_oracles.py::test_the_unrun_changed_lines_are_the_diff_s_lines_coverage_py_lists_missing` | 0 | 0 | 0 |
+| step-no-test-loads | `step_coverage` | `test_step_coverage_oracles.py::test_no_test_loads_a_file_coverage_py_lists_with_no_executed_line` | 0 | 0 | 0 |
 | Mutation results | `suite_strength` | `test_mutate_results.py::test_negation_dies_and_boundary_survives` | 0 | 0 | 4 |
 | Retro replay verdict | `suite_strength` | `test_retro_tool.py::test_a_planted_bug_reads_red_before_and_passes_after` | 0 | 0 | 0 |
 | Mutation survivor verdict | `suite_strength` | `test_mutation_tool.py::test_a_recorded_weekly_run_reads_the_verdict_worked_by_hand` | 0 | 0 | 1 |
@@ -156,11 +161,12 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | Ratchet regressions | `verdict_model` | `test_history_machine.py::test_seed_then_verify_same_run_passes` | 0 | 0 | 0 |
 | Test failure classes | `verdict_model` | `test_failure_classes.py::test_failure_classes_follow_the_model` | 0 | 0 | 0 |
 | Verdict exit code and dirty split | `verdict_model` | `test_exit_and_settle.py::test_exit_json_and_stored_run_name_one_verdict` | 0 | 0 | 0 |
-| Standing unmarked debt | `verdict_model` | `test_exit_and_settle.py::test_the_hand_table_holds_all_16_subsets_and_the_model_reads_it` | 0 | 1 | 0 |
+| Standing unmarked debt | `verdict_model` | `test_exit_and_settle.py::test_the_hand_table_holds_all_128_subsets_and_the_model_reads_it` | 0 | 1 | 0 |
+| Ceiling crossings | `verdict_model` | `test_exit_and_settle.py::test_a_crossing_beside_each_subset_names_one_verdict` | 0 | 0 | 0 |
 | Baseline and run trust selection | `verdict_model` | `test_history_machine.py::test_every_step_in_one_scripted_history` | 0 | 0 | 1 |
 | Metric stamp guard | `verdict_model` | `test_history_machine.py::test_seed_stamps_the_metric_of_the_run_it_read` | 0 | 0 | 1 |
 | Audited override grant | `verdict_model` | `test_history_machine.py::test_every_step_in_one_scripted_history` | 0 | 0 | 1 |
-| Ratchet tighten, damping and delta | `verdict_model` | `test_history_machine.py::test_bouncing_measurement_holds_marks` | 0 | 1 | 0 |
+| Ratchet tighten, damping and delta | `verdict_model` | `test_history_machine.py::test_bouncing_measurement_holds_marks` | 0 | 0 | 1 |
 | Ratchet seed and prune | `verdict_model` | `test_history_machine.py::test_seed_reads_the_run_verify_reads` | 0 | 1 | 0 |
 | Ratchet merge driver | `verdict_model` | `test_merge_driver.py::test_every_key_merges_as_git_merge_file_and_the_docs_resolve_it` | 0 | 0 | 0 |
 | Ratchet file parse and dump | `verdict_model` | `test_ratchet_file.py::test_move_rewrites_every_other_row_as_the_docs_write_a_mark` | 4 | 0 | 0 |
@@ -181,7 +187,7 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|
 | `push` | Every push and pull request: `accuracy-push` in ci.yml, on Ubuntu and on Windows (the `os_sensitive` checks) | The fast checks, at most 504 declared serial seconds on Ubuntu (about 2 min at `-n 4`) |
 | `nightly` | accuracy.yml at 03:17 UTC, in the accuracy image, plus native Windows and macOS cells | Every outside oracle, the full corpus, 20,000 Hypothesis examples, Python 3.11 to 3.14, mutation of every function whose stored verdicts do not carry, and every public past-bug row, judged by the verdict kept for it or replayed |
-| `weekly` | accuracy.yml on Saturdays | Mutation, in 8 shards, of each function in the floors' modules whose stored verdicts do not carry, and a no-cache image rebuild that checks every pin |
+| `weekly` | accuracy.yml on Saturdays | Mutation, in 12 shards split by measured cost, of each function in the floors' modules whose stored verdicts do not carry, a `mutation-floors` job that judges the floors over every shard's receipt, and a no-cache image rebuild that checks every pin |
 | `release` | The release tool's `accuracy` stage | The push tier, both wheel diffs against the previous release, the store upgrade, the consumer replay, the retro replays, the mutation coverage |
 
 accuracy.yml and deploy.yml run on their schedule on main and on a dispatch, never on
@@ -260,7 +266,7 @@ are the only reader of their verdicts; the other calculation modules held
 them. One shard of the weekly run, and the run over all of them under a cap:
 
 ```
-docker run --rm --network none --tmpfs /tmp:exec -v "$PWD:/src" -w /src crapkit-accuracy:<tag> python tools/accuracy/mutation.py weekly --shard 1 --of 8
+docker run --rm --network none --tmpfs /tmp:exec -v "$PWD:/src" -w /src crapkit-accuracy:<tag> python tools/accuracy/mutation.py weekly --shard 1 --of 12
 docker run --rm --network none --tmpfs /tmp:exec -v "$PWD:/src" -w /src crapkit-accuracy:<tag> python tools/accuracy/mutation.py diff --cap-minutes 78
 ```
 
@@ -316,6 +322,10 @@ job restores `.crapkit/accuracy/mutation/*.json` from the newest cache entry
 under that key before it runs. The nightly `diff` run saves the
 receipts it leaves; each weekly shard uploads its receipt as
 `mutation-receipt-N`, and the `mutation-store` job merges them into one entry.
+Each shard takes its share of the functions by the cost the newest receipt's
+stats pass measured, and judges the survivor gate alone, since it holds part
+of each floor group; the `mutation-floors` job judges the floors over all 12
+shards' receipts (`mutation.py floors`) and fails when one is missing.
 A new image, or any other change to the key, starts from no receipt. The
 `diff` cap is 78 minutes: the nightly run of 2026-10-01 spent 47.6 minutes
 before its first mutant (mutmut's stats pass 32.1, its clean pass 14.8), and
@@ -323,6 +333,22 @@ the cap leaves 30 minutes of judging on top. A run that judges every function
 of the 19 modules (9,627 mutants in the 18 of 2026-10-01, 118 in gate.py)
 needs hours more than that and reports `incomplete`; mutmut judges the
 mutants whose tests are cheapest first.
+
+The nightly `diff` run is therefore a partial check, cheapest first, and the
+weekly run and the release tier are the complete ones. On a night that changes
+a `.py` file outside the mutated modules and the test modules, the row "Every
+other `.py` file" voids every kill, the run sets out to judge every function
+with a mutant, and the cap stops it with `incomplete`.
+
+Carrying a kill by the import reach of its test modules, function-body imports
+included, does not help yet. Replayed from one weekly run's receipts onto each
+of 14 landings in a row, that rule re-judged the same functions as the rule
+above on all 14: on the 13 that changed a file, 511 or 512 functions and 5,259
+mutants, about 101 minutes at 1.15 s per mutant, the rate of the nightly run of
+2026-11-02, whose cap left about 32 minutes for judging. Two rows that rule
+keeps void those kills first: the suite starts programs outside any test, so
+any change voids every kill, and with that record cleared each covering test's
+own reads and program starts void the same ones.
 
 `--cold` carries nothing and compares what it judges with what would have
 carried. A difference fails the run, and the receipts older than it carry
@@ -349,15 +375,18 @@ defect ruling names. CI still runs it on the tree.
 A run that mutmut ends before it judged its mutants proves nothing: a failed stats
 run, a crash, a signal (SIGHUP included). So does a serial rerun of the timeouts
 that mutmut ends that way, a run whose diffs launcher a signal ends, and a run
-whose test kit logged a call stuck past its bound though mutmut ended with 0:
-the stuck call fails its test whatever the mutant, and a crash on a degraded
-host can fail one too, and either reads as a kill. The command then writes no
-receipt, so no verdict of that run carries, prints how the run ended and each
-in-process crapkit call the test kit logged as stuck past its bound, and exits
-4. A mutant whose test process a signal ended (a timeout, mutmut's `segfault`)
-gets its serial rerun, and its verdict never carries to another run. Only the
-`diff` run's cap stops mutmut short without a
-death, and that run reports `incomplete`. Exit 1 stays a check that failed, and
+whose test kit logged a call stuck past its bound outside every mutant's child
+(in the stats, clean or forced-fail tests) though mutmut ended with 0: that call
+fails its test whatever the mutant, and a crash on a degraded host can fail one
+too, and either reads as a kill. The command then writes no receipt, so no
+verdict of that run carries, prints how the run ended and each such stuck call,
+and exits 4. A stuck call logged inside a mutant's child opens its line with
+`mutant <name>: `, and when it names a mutant of the run, it failed its test
+under that mutant alone: the run counts that mutant killed and still writes
+its receipt. A mutant whose test process a signal ended (a timeout, mutmut's
+`segfault`) gets its serial rerun, and its verdict never carries to another
+run. Only the `diff` run's cap stops mutmut short without a death, and that
+run reports `incomplete`. Exit 1 stays a check that failed, and
 exit 3 a receipt missing on this machine. A function with a mutant its run never
 judged stores no verdict, so `covered` counts it uncovered (see
 [Release](#release)).
@@ -365,7 +394,8 @@ judged stores no verdict, so `covered` counts it uncovered (see
 mutmut runs its stats pass in its own process, so inside a stage the test kit
 never ends the process when a call is stuck in C code. It writes every thread's
 stack to the stage's `in-process-hangs.log` each time the grace runs out, and the
-call fails its test once it returns, and the run then keeps no verdict (exit 4).
+call fails its test once it returns: outside a mutant's child the run then keeps
+no verdict (exit 4), and inside one it counts as that mutant's kill.
 A SQLite commit inside one test once waited 150 s on a busy disk's journal; with
 `/tmp` on tmpfs as above, copy the checkout under `/tmp` too when other jobs
 share the disk, so the stage's own files sit in RAM as well.
@@ -525,7 +555,10 @@ files a wheel does not carry, such as `action.yml`. Every tier's items run, but 
 item a `python` marker keeps for a newer Python than the replay's is left out, since
 it cannot run there. A row's `env` cell may set
 `CRAPKIT_ACCURACY_LANGUAGES` and `CRAPKIT_ACCURACY_ROOT_PATHS` for a commit that
-read fewer languages or refused a root scope of `.`. `CRAPKIT_RETRO_WORK` moves
+read fewer languages or refused a root scope of `.`. Every replay child drops the
+host's `PYTHONUTF8` and `PYTHONIOENCODING`, so it runs in the machine's locale
+encoding; a row whose bug needs one sets it back in its `env` cell, which reaches
+that row's pytest check or probe alone. `CRAPKIT_RETRO_WORK` moves
 the worktrees and venvs (default `.crapkit/accuracy/retro`). Keep it between runs:
 a worktree there is reused with its venvs when `git worktree repair` and
 `git rev-parse HEAD` say it holds its commit, and one that dangles (copied into a
@@ -691,17 +724,17 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 162 | 54 | 176 |
+| `analysis_oracles` | 185 | 71 | 188 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
 | `history_oracles` | 11 | 0 | 4 |
 | `runtime_guards` | 2 | 4 | 1 |
 | `score_model` | 17 | 1 | 7 |
-| `suite_strength` | 0 | 13 | 10 |
+| `suite_strength` | 0 | 12 | 11 |
 | `verdict_model` | 7 | 0 | 14 |
 
-<details><summary><code>analysis_oracles</code>: 392 rows</summary>
+<details><summary><code>analysis_oracles</code>: 444 rows</summary>
 
 | Row | Calculation | Construct | crapkit | Oracle | Oracle's value | Ruling | Support |
 |---|---|---|---|---|---|---|---|
@@ -1097,6 +1130,58 @@ what either side says fails, whichever side moved.
 | AO-HOOK-LONE-CR-SHIFT | Source decoding and line normalization | an edit on a def line below one lone CR (git line 8, reader line 9): the function hook-precommit gates (ccn 2, target 1) | target | hand: the staged diff changes target's def line | target | fixed | README.md#exit-codes (6: a function the diff touched is over its ceiling) |
 | AO-REVIVE-SWEEP | Nesting depth | revive reports each statement past its configured limit as `control flow nesting exceeds &lt;limit&gt;`, naming the limit and never the depth the statement reaches, so no one revive process gives a function's depth; go_adapters.revive_depths runs one process per limit, 0 upward over the files that still report, until none does, so a set whose deepest function nests d levels starts d + 1 processes where every other adapter starts one per shard (values: processes per shard, the adapter rule's 1 against revive's 4 for the hand case, a for holding an if holding an if, depth 3, every report at limit 0 naming 0) | 1 | revive 1.17.0 max-control-nesting | 4 | definition | https://github.com/mgechev/revive/blob/v1.17.0/RULES_DESCRIPTIONS.md#max-control-nesting |
 | AO-JS-SWITCH-RETURN | Function discovery and spans | a switch whose last case ends in `return 'many'` with no semicolon before its closing brace: kind runs on over after, which gets no row (hand case SWITCH_RETURN in test_ts_compiler; express lib/response.js stringify's replace callback ends a line late the same way) | 0 | TypeScript 6.0.2 compiler | 1 | defect | https://tc39.es/ecma262/2025/#sec-function-definitions |
+| AO-CS-SWITCH-MEMBER | Function discovery and spans | an expression-bodied member whose body is a switch expression: the file is refused and its methods get no row (probe cs GapSwitchMember) | 0 | hand: C# language specification | 1 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression |
+| AO-CS-SWITCH-IN-BLOCK | ccn_std, ccn_mod and gated ccn | a switch expression of three arms and a _ default inside a block-bodied method, in ccn_std (probe cs GapSwitchInBlock) | 1 | hand: NIST SP 500-235 sec. 4.1 | 4 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression |
+| AO-CS-SWITCH-IN-BLOCK-CCN | ccn_std, ccn_mod and gated ccn | the same switch expression in the gated ccn, min(ccn_std, ccn_mod) (probe cs GapSwitchInBlock) | 1 | hand: NIST SP 500-235 sec. 4.1 | 2 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/operators/switch-expression |
+| AO-CS-GETTER-IF | Function discovery and spans | a property whose getter holds an if gets no row of its own (probe cs GapGetterIf) | 0 | hand: C# language specification | 1 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/language-specification/classes#157-properties |
+| AO-CS-GETTER-IF-ROW | Function discovery and spans | a property getter's if comes back as a row named C::if at ccn 1 (probe cs GapGetterIf) | 1 | hand: C# language specification | 0 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/language-specification/classes#157-properties |
+| AO-CS-FOREACH | ccn_std, ccn_mod and gated ccn | a foreach loop beside a for, a while and a do-while (probe cs Kinds, Loops) | 4 | hand: NIST SP 500-235 sec. 4.1 | 5 | defect | https://learn.microsoft.com/dotnet/csharp/language-reference/statements/iteration-statements#the-foreach-statement |
+| AO-CS-BRACELESS-NESTING | Nesting depth | seven braceless ifs side by side, `if (a == 1) n++;` (probe cs eq-flat-seven): each if is a nesting structure | 0 | hand: Sonar paper | 1 | defect | paper: Sonar Cognitive Complexity v1.7 App. B2 |
+| AO-PHP-WORD-OPERATORS | ccn_std, ccn_mod and gated ccn | `$a and $b or $c` (probe php gaps_shapes words) | 1 | hand: NIST SP 500-235 sec. 4.1 | 3 | defect | paper: NIST SP 500-235 sec. 4.1 |
+| AO-PHP-WORD-AND | ccn_std, ccn_mod and gated ccn | `$a &amp;&amp; $b and $c` (probe php methods joined) | 2 | hand: NIST SP 500-235 sec. 4.1 | 3 | defect | paper: NIST SP 500-235 sec. 4.1 |
+| AO-PHP-COALESCE | ccn_std, ccn_mod and gated ccn | `$s ?? "none"` (probe php gaps_shapes coalesce) | 1 | hand: NIST SP 500-235 sec. 4.1 | 2 | defect | paper: NIST SP 500-235 sec. 4.1 |
+| AO-PHP-MATCH-ONCE | ccn_std, ccn_mod and gated ccn | a PHP 8 match of three arms and a default, in ccn_std (probe php gaps_shapes matched) | 2 | hand: NIST SP 500-235 sec. 4.1 | 4 | definition | https://www.php.net/manual/en/control-structures.match.php |
+| AO-PHP-PARAMS | Parameter list (params, packet.params) | function fourDeep($a, $b, $c, $d) (probe php equivalence fourDeep) | 1 | hand: PHP manual, Function arguments | 4 | defect | https://www.php.net/manual/en/functions.arguments.php |
+| AO-PHP-TOP-LEVEL | Function discovery and spans | a top-level `$top = fn($x) =&gt; ...` outside any function (probe php methods) | 0 | hand: PHP manual, Arrow Functions | 1 | definition | https://www.php.net/manual/en/functions.arrow.php |
+| AO-KT-EXPRESSION-FUN | Function discovery and spans | an expression-bodied fun, `fun sign(x: Int) = if (x &gt; 0) 1 else if (x &lt; 0) -1 else 0`, a generic one and an extension function `fun Int.signOf(): Int = when { ... }` (probe kt GapExpressionFun): rows per function | 1 | hand: Kotlin language specification | 1 | fixed | https://kotlinlang.org/spec/declarations.html#function-declaration |
+| AO-KT-GETTER-NAME | Function discovery and spans | a property getter, expression- or block-bodied (probe kt GapGetters first, second): rows named after its property | 1 | hand: Kotlin language specification | 1 | fixed | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
+| AO-KT-GETTER-ROWS | Function discovery and spans | rows named get in a class holding two getters (probe kt GapGetters) | 0 | hand: Kotlin language specification | 0 | fixed | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
+| AO-KT-GETTER-SPAN | Function discovery and spans | the end line of the expression-bodied getter `val first: Int get() = if (x &gt; 0) 1 else 0` on line 6 (probe kt GapGetters first) | 6 | hand: Kotlin language specification | 6 | fixed | https://kotlinlang.org/spec/declarations.html#getters-and-setters |
+| AO-KT-WHEN-PER-ARM | ccn_std, ccn_mod and gated ccn | a when of two arms and an else, in ccn_mod (probe kt Kinds cases, probe kts build label) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | https://kotlinlang.org/docs/control-flow.html#when-expressions-and-statements |
+| AO-KT-WHEN-PER-ARM-CCN | ccn_std, ccn_mod and gated ccn | the same when in the gated ccn, min(ccn_std, ccn_mod) (probe kt Kinds cases, probe kts build label) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | https://kotlinlang.org/docs/control-flow.html#when-expressions-and-statements |
+| AO-KT-WHEN-NESTING | Nesting depth | a when of two arms and an else whose arms return (probe kt Kinds cases, probe kts build label): the when is a nesting structure | 0 | hand: Sonar paper | 1 | defect | paper: Sonar Cognitive Complexity v1.7 App. B2 |
+| AO-RB-ENDLESS-TOP | Function discovery and spans | an endless method `def f(x) = expr` outside any class or module, or last in a file: rows per method (probe rb gap_endless_top.rb sign, rows) | 1 | hand: Ruby reference, doc/syntax/methods.rdoc | 1 | fixed | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-ENDLESS-CLASS | Function discovery and spans | an endless method in a class followed by another `def`: the end line of its span (probe rb gap_endless_class.rb sign, end) | 5 | hand: Ruby reference, doc/syntax/methods.rdoc | 5 | fixed | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-DEFINE-METHOD | Function discovery and spans | `define_method(:on?) do ... end` at class level defines a method that gets no row, so the block's decisions count toward none (pinned in tests/unit/test_ruby_admission.py) | 0 | hand: Ruby core docs, Module#define_method | 1 | defect | https://docs.ruby-lang.org/en/3.3/Module.html#method-i-define_method |
+| AO-RB-END-EARLY | Function discovery and spans | a method holding a `case` or `until` block, or a `while` or `for` whose next line opens a block: the end line of the method (probe rb gaps_shapes.rb until_loop, end) | 21 | hand: Ruby reference, doc/syntax/methods.rdoc | 21 | fixed | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-BLOCK-MODIFIER | Function discovery and spans | a modifier inside a one-line block, `xs.each { \|x\| puts x if x }` or its `do ... end` form: outside a class the method gets no row, so its decisions count toward none; inside a class its span runs to the class's `end` (probes rb gap_block_modifier_top.rb braced and blocked, rows; gap_block_modifier.rb braced and blocked, end) | 12 | hand: Ruby reference, doc/syntax/methods.rdoc | 7 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-ASSIGN-IF | Function discovery and spans | an `if` that gives a value, `x = if a ... end`, ends the method at that `end`, so a later `if` counts toward no row: ccn 2 where the hand count is 3 (probe rb gaps_spans.rb chosen, end and ccn_std) | 9 | hand: Ruby reference, doc/syntax/methods.rdoc | 13 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-MEMBER-END | Function discovery and spans | a method named `end` called after a dot, `s = r.end` (Range#end), ends the method on that line, so the decisions after it count toward no row: ccn 1 where the hand count is 2 (probe rb gaps_spans.rb upper, end and ccn_std) | 16 | hand: Ruby reference, doc/syntax/methods.rdoc | 20 | defect | https://docs.ruby-lang.org/en/3.3/syntax/methods_rdoc.html |
+| AO-RB-DO-BLOCK | Cognitive complexity | an if inside a Ruby `do ... end` block: the one closure inside which crapkit raises the nesting level, one level, as the Sonar paper does for a lambda; every other closure, a Ruby `{ ... }` block included, reads at the level around it, the exception to AO-COG-CLOSURE (pinned in tests/unit/test_ruby_admission.py, do-block) | 2 | hand: Sonar paper | 2 | definition | src/crapkit/lizardcognitive.py#L10 |
+| AO-RB-UNLESS | ccn_std, ccn_mod and gated ccn | `unless`, as a block and as a modifier, counts one in ccn (probe rb gaps_shapes.rb negated, two unless) | 3 | hand: NIST SP 500-235 sec. 4.1 | 3 | fixed | paper: NIST SP 500-235 sec. 4.1 |
+| AO-RB-CASE-IN | ccn_std, ccn_mod and gated ccn | a `case ... in` pattern match counts each `in` arm (probe rb gaps_shapes.rb matched) | 3 | hand: NIST SP 500-235 sec. 4.1 | 3 | fixed | paper: NIST SP 500-235 sec. 4.1 |
+| AO-RB-ENSURE | ccn_std, ccn_mod and gated ccn | `ensure` counts nothing in ccn, since it runs on every path: begin, rescue holding an if, else, ensure (pinned in tests/unit/test_ruby_admission.py) | 3 | hand: NIST SP 500-235 sec. 4.1 | 3 | fixed | paper: NIST SP 500-235 sec. 4.1 |
+| AO-RB-CASE-ARMS | ccn_mod and gated ccn | a `case` with two `when`s and an `else`: ccn_mod counts each `when`, as crapkit counts each Rust match arm, where -m counts the case once (probe rb kinds.rb cases) | 3 | hand: lizard 1.24.0 README option -m | 2 | definition | docs/configuration.md#per-language-gotchas |
+| AO-RB-END-LINES | NLOC | the equivalence shape four_deep: Ruby writes an `end` line per block and one for the method, code lines Python does not write, so nloc and the span's end differ while ccn_std, ccn_mod, params, cognitive and nesting agree | 12 | crapkit's reading of the same shape in py/equivalence.py | 7 | definition | https://docs.ruby-lang.org/en/3.3/syntax/control_expressions_rdoc.html |
+| AO-LUA-COLON-NAME | Function discovery and spans | two colon methods, `function T:foo()` and `function T:bar()`: rows named after their table `T` (probe lua gap_method_names.lua T, rows) | 0 | hand: Lua 5.4 reference manual sec. 3.4.11 | 0 | fixed | https://www.lua.org/manual/5.4/manual.html#3.4.11 |
+| AO-LUA-DO-BLOCK | Cognitive complexity | an if inside a standalone Lua `do ... end` block: crapkit raises the nesting level one level, as it does inside a Ruby `do ... end` block (AO-RB-DO-BLOCK), where the Sonar paper raises none for a plain block (pinned in tests/unit/test_lua_admission.py, do-block) | 2 | hand: Sonar paper | 1 | definition | src/crapkit/lizardcognitive.py#L10 |
+| AO-LUA-END-LINES | NLOC | the equivalence shape four_deep: Lua writes an `end` line per block and one for the function, code lines Python does not write, so nloc and the span's end differ while ccn_std, ccn_mod, params, cognitive and nesting agree | 12 | crapkit's reading of the same shape in py/equivalence.py | 7 | definition | https://www.lua.org/manual/5.4/manual.html#3.3.4 |
+| AO-SCALA-STD-WILDCARD | ccn_std, ccn_mod and gated ccn | a Scala match's `case _` arm in ccn_std (probe scala GapCases-matched) | 4 | hand: NIST SP 500-235 sec. 4.1 | 3 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-STD-CATCH | ccn_std, ccn_mod and gated ccn | a try with three catch cases in ccn_std (probe scala GapCases-caught) | 5 | hand: NIST SP 500-235 sec. 4.1 | 4 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-CATCH-COG | Cognitive complexity | a Scala catch block with three cases (probe scala GapCases-caught) | 1 | hand: Sonar paper | 3 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-CATCH-COG-MATCHED | Cognitive complexity | a Scala catch block of two cases, the first holding a match (probe scala Braceless-caughtThenMatched) | 3 | hand: Sonar paper | 4 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-CATCH-COG-NESTED | Cognitive complexity | a Scala catch block of two cases inside a match arm (probe scala Braceless-matchedThenCaught) | 3 | hand: Sonar paper | 5 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-DO-WHILE | ccn_std, ccn_mod and gated ccn | a Scala 2 do-while loop in ccn_std (probe scala GapCases-looped) | 3 | hand: NIST SP 500-235 sec. 4.1 | 2 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-FUNCTION-VALUE | Function discovery and spans | a function value `val sign = (x: Int) =&gt; ...` (probe scala GapFunctionValue-sign) | 0 | hand: Scala 3 reference, Definitions | 1 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-OPENING-LINE | Function discovery and spans | a def written on its object's opening line (probe scala GapOpeningLine-first) | 4 | hand: Scala 3 reference, Definitions | 3 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-SPAN-END | Function discovery and spans | a def's last line (probe scala Kinds-ifOnly) | 11 | hand: Scala 3 reference, Definitions | 9 | defect | paper: Scala 3 reference, Definitions |
+| AO-SCALA-END-MARKER | ccn_std, ccn_mod and gated ccn | a Scala 3 `end if` marker in ccn_std (probe scala GapLayout-endedIf) | 3 | hand: NIST SP 500-235 sec. 4.1 | 2 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-PARAMETERLESS | Function discovery and spans | a def with no parameter list, `def size: Int = ...` (probe scala GapLayout-size) | 0 | hand: Scala 3 reference, Definitions | 1 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-DO-WHILE-COG | Cognitive complexity | an if in the body of a Scala 2 do-while loop (probe scala GapLayout-loopedIf) | 2 | hand: Sonar paper | 3 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-DO-WHILE-NEST | Nesting depth | an if in the body of a Scala 2 do-while loop (probe scala GapLayout-loopedIf) | 1 | hand: Sonar paper | 2 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-BRACELESS-BODY | ccn_std, ccn_mod and gated ccn | a def whose body has no braces and starts on the line after its `=` (probe scala GapBracelessBody-bracelessBody) | 1 | hand: NIST SP 500-235 sec. 4.1 | 2 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-BRACELESS-BODY-COG | Cognitive complexity | a def whose body has no braces and starts on the line after its `=` (probe scala GapBracelessBody-bracelessBody) | 0 | hand: Sonar paper | 1 | definition | docs/configuration.md#per-language-gotchas |
+| AO-PY-PEP701-SAME-QUOTE | Python reader: spans, names, inline_body, unread-def net | a same-quote nested f-string (PEP 701): lizard's string pattern ended the literal at its first inner quote, so the def that held it swallowed the defs after it (shape pep701_same_quote: quote, column, after_quote) | 3 | Python ast | 3 | fixed | https://peps.python.org/pep-0701/ |
 
 </details>
 
@@ -1238,7 +1323,7 @@ what either side says fails, whichever side moved.
 | SS18 | Handles and NAME resolution | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/keys.py:handle_ordinal,src/crapkit/keys.py:select | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
 | SS19 | Metric stamp guard | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | none | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | fixed | docs/accuracy.md#add-a-check |
 | SS20 | Standing unmarked debt | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/verify.py:unmarked_over_ceiling | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
-| SS21 | Ratchet tighten, damping and delta | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/ratchet.py:ratchet_delta | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
+| SS21 | Ratchet tighten, damping and delta | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | none | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | fixed | docs/accuracy.md#add-a-check |
 | SS22 | Audited override grant | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | none | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | fixed | docs/accuracy.md#add-a-check |
 | SS23 | Ratchet seed and prune | each function the calcs.tsv row names, run by the golden CLI run or by the independent test at the push tier's example counts | src/crapkit/ratchet.py:prune_ratchet | coverage.py line data over the golden CLI run and the row's independent test (kit/reach.py) | none | defect | docs/accuracy.md#add-a-check |
 

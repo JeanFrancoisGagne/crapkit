@@ -1,0 +1,13 @@
+id	file	function	metric	expected	lizard	source	gap
+clamp-clamp	clamp.hh	clamp	start	5		C++ standard [dcl.fct.def]: a function starts on the line holding its name	
+clamp-clamp	clamp.hh	clamp	end	13		C++ standard [dcl.fct.def]: a function ends on the last line of its body	
+clamp-clamp	clamp.hh	clamp	ccn_std	3		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+clamp-clamp	clamp.hh	clamp	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+clamp-clamp	clamp.hh	clamp	cognitive	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+clamp-clamp	clamp.hh	clamp	nesting	1		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+clamp-sign	clamp.hh	sign	start	15		C++ standard [dcl.fct.def]: a function starts on the line holding its name	
+clamp-sign	clamp.hh	sign	end	17		C++ standard [dcl.fct.def]: a function ends on the last line of its body	
+clamp-sign	clamp.hh	sign	ccn_std	3		NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+clamp-sign	clamp.hh	sign	ccn_mod	3		lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+clamp-sign	clamp.hh	sign	cognitive	3		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+clamp-sign	clamp.hh	sign	nesting	2		Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	

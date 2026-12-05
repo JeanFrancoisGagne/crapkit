@@ -83,6 +83,89 @@ PY_SHAPES = {
 }
 
 
+def _after(name: str) -> str:
+    """The def a PEP 701 shape ends with. It holds both quote characters, so a
+    literal read short pairs its stray quote with one of them and swallows it."""
+    return (f"\n\ndef after_{name}(spec):\n    if spec:\n        return spec['name']\n"
+            f'    return spec["name"]\n')
+
+
+# PEP 701 (3.12): a replacement field may hold a string in its f-string's own
+# quote. lizard 1.24.0's string pattern ended the literal at that inner quote
+# and read on as string text, so the defs after it lost their rows. Each shape
+# ends with a def that only a whole read of the literal keeps.
+PEP701_SHAPES = {
+    "pep701_same_quote": r'''def quote(name):
+    return f'"{name.replace('"', '""')}"'
+
+
+def column(spec):
+    return f"{spec['name']}"
+
+
+def after_quote():
+    return 1
+''',
+    "pep701_triple_single": r"""def triple_single(name):
+    return f'''{name + '''a'b''' + "'"}'''
+""" + _after("triple_single"),
+    "pep701_triple_double": r'''def triple_double(name):
+    return f"""{name + """a"b""" + '"'}"""
+''' + _after("triple_double"),
+    "pep701_prefixes": r'''def raw(name):
+    return rf'"{name.replace('"', '""')}"'
+
+
+def upper(name):
+    return F'"{name.replace('"', '""')}"' + Rf'"{name.replace('"', '""')}"'
+''' + _after("prefixes"),
+    "pep701_format_spec": r'''def padded(name, width):
+    return f'{name.replace('"', '""'):>{width}}'
+
+
+def braced(name):
+    return f'{{"{name.replace('"', '""')}"}}'
+''' + _after("format_spec"),
+    "pep701_nested": r'''def nested(name):
+    return f'{f'{name}' + "'"}'
+
+
+def commented(names):
+    return f'{", ".join([
+        names[0].replace('"', ''),  # a "quoted" name
+        names[1],
+    ])}'
+''' + _after("nested"),
+    "pep701_branch_in_field": r'''def chosen(a, b, c):
+    return f'{a if b else c.replace('"', '')}'
+''' + _after("chosen"),
+    "pep701_module_level": r'''HEADER = f'"{"a".replace('"', '""')}"'
+''' + _after("module_level"),
+}
+PY_SHAPES.update(PEP701_SHAPES)  # the ast tests read every shape PY_SHAPES holds
+
+# Each PEP 701 shape with every string inside a replacement field written in the
+# other quote character: the metamorphic twin, which must read the same rows.
+PEP701_TWINS = {
+    "pep701_same_quote": PEP701_SHAPES["pep701_same_quote"].replace(
+        r"""('"', '""')""", r'''("\"", "\"\"")'''),
+    "pep701_triple_single": PEP701_SHAPES["pep701_triple_single"].replace(
+        "'''a'b'''", '"""a\'b"""'),
+    "pep701_triple_double": PEP701_SHAPES["pep701_triple_double"].replace(
+        '"""a"b"""', "'''a\"b'''"),
+    "pep701_prefixes": PEP701_SHAPES["pep701_prefixes"].replace(
+        r"""('"', '""')""", r'''("\"", "\"\"")'''),
+    "pep701_format_spec": PEP701_SHAPES["pep701_format_spec"].replace(
+        r"""('"', '""')""", r'''("\"", "\"\"")'''),
+    "pep701_nested": PEP701_SHAPES["pep701_nested"].replace(
+        "f'{name}'", 'f"{name}"').replace(r"""('"', '')""", r'''("\"", "")'''),
+    "pep701_branch_in_field": PEP701_SHAPES["pep701_branch_in_field"].replace(
+        r"""('"', '')""", r'''("\"", "")'''),
+    "pep701_module_level": PEP701_SHAPES["pep701_module_level"].replace(
+        r"""('"', '""')""", r'''("\"", "\"\"")'''),
+}
+
+
 def parses(source: str) -> bool:
     try:
         ast.parse(source)

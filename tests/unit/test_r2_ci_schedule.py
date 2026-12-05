@@ -29,7 +29,8 @@ def matrix_platforms(matrix):
 
 
 def assert_source_install(job):
-    assert step(job["steps"], "run", 'pip install -e ".[dev]"') is not None
+    lock = "python -m pip install --require-hashes --no-deps -r tools/accuracy/requirements-push.txt"
+    assert step(job["steps"], "run", lock) is not None
     assert step(job["steps"], "run", "crapkit --version") is not None
 
 

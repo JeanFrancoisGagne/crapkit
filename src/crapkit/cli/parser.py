@@ -270,6 +270,19 @@ _HOOK_PRECOMMIT = (
     "that owns a staged file.")
 
 
+_STEP_COVERAGE = (
+    "This pass is advisory, writes no run and is never a baseline. It snapshots the working "
+    "tree as a commit on top of HEAD, lends a pooled worktree at it, and runs the [crapkit.step_coverage] template of each scope a "
+    "changed file belongs to there, started as the first lane claiming the scope starts. It "
+    "prints one row per function a changed line touches: ccn, cov, CRAP, the changed lines no "
+    "test ran (or 'no test loads this file') and the remedy. HEAD, the index, the working tree, "
+    "the store and the marks file stay as they were. Exit "
+    "0 answered; 1 a scope's runner exited nonzero (its rows still print when it wrote its "
+    "artifact); 3 an input refusal; 5 the template exited 0 and wrote no artifact.")
+_STEP_FILES = ("a changed file to measure (repo-relative; without --repo, read from the working "
+               "directory); none measures every changed file a templated scope owns")
+
+
 def cmd_help(args) -> int:
     """`crapkit help [TOPIC]`, the habit git, npm and docker all answer to.
 
@@ -317,6 +330,7 @@ _EXCLUDE_HELP = ("skip items whose path or function name contains this (repeatab
 # A file a writer flag writes or a flag opens is typed like any path
 # (repopath.typed_path): Git Bash and WSL spellings name their drive.
 _TYPED = "; on Windows /c/... and /mnt/c/... name the drive"
+_SENT_BY_MCP = "; the MCP tools check_config and list_runs send it"
 _REPO_FLAG = {"default": None,
               "help": "crapkit root (default: the nearest crapkit.toml at or above cwd); a "
                       "leading ~ is your home directory"}
@@ -365,11 +379,17 @@ def build_parser() -> argparse.ArgumentParser:
     inv.add_argument("--json", action="store_true", help="print the run summary as JSON")
     inv.set_defaults(func=_Handler("scoring", "cmd_inventory"))
 
-    cov = sub.add_parser("coverage", help="run coverage lanes, join onto a fresh inventory, write a scored run")
+    cov = sub.add_parser("coverage", help="run coverage lanes, join onto a fresh inventory, write a scored run",
+                         description="Run coverage lanes, join onto a fresh inventory, write a scored "
+                                     "run. Before any lane runs it checks each selected lane's "
+                                     "command and exits 3 on one that narrows the run, naming the "
+                                     "lane, the token and the fix.")
     cov.add_argument("--repo", **_REPO_FLAG)
     cov.add_argument("--lane", default=None,
-                     help="run only this lane (default: all); the run is partial and never a "
-                          "baseline, so rerun the rest with --reuse-unchanged")
+                     help="run only this lane, named among every lane (default: every lane "
+                          "without role = \"held_out\"); the run is partial and never a "
+                          "baseline, so rerun the rest with --reuse-unchanged; a held-out lane "
+                          "runs only by name, into a run agents never read")
     cov.add_argument("--reuse-artifacts", action="store_true", help="skip lane commands, parse existing artifacts")
     cov.add_argument("--reuse-unchanged", action="store_true",
                      help="reuse a lane whose stamp proves nothing it reads changed (the same "
@@ -421,6 +441,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="prune: newest trusted runs to keep (default 5). A floor, not "
                              "a cap - the digest pair, passing verify baselines, runs an "
                              "override names and the newest non-hook run are kept too")
+    runs_p.add_argument("--visible-only", action="store_true",
+                        help="list: leave out held-out runs, the runs of lanes with "
+                             'role = "held_out"' + _SENT_BY_MCP)
     runs_p.add_argument("--repo", **_REPO_FLAG)
     runs_p.add_argument("--json", action="store_true", help="machine output")
     runs_p.set_defaults(func=_Handler("reports", "cmd_runs"))
@@ -542,7 +565,19 @@ def build_parser() -> argparse.ArgumentParser:
     tsc.add_argument("--repo", **_REPO_FLAG)
     tsc.set_defaults(func=_Handler("verifying", "cmd_test_scoped"))
 
-    ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures")
+    stp = sub.add_parser("step-coverage", help="advisory, writes no run: the functions the "
+                         "working tree changed, scored with the coverage their scope's "
+                         "[crapkit.step_coverage] template measures", description=_STEP_COVERAGE)
+    stp.add_argument("files", nargs="*", metavar="FILE", help=_STEP_FILES)
+    stp.add_argument("--repo", **_REPO_FLAG)
+    stp.set_defaults(func=_Handler("step_coverage", "cmd_step_coverage"))
+
+    ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",
+                         description="Full verdict vs the baseline snapshot: gate, ratchet, new failures. "
+                                     "It runs the visible lanes, every lane without role = \"held_out\"; "
+                                     "a held-out lane never gates it. Before any lane runs it checks "
+                                     "their commands and exits 3 on one that narrows the run, naming "
+                                     "the lane, the token and the fix.")
     ver.add_argument("--repo", **_REPO_FLAG)
     # one baseline, named one way: two of these would leave the losing flag
     # silently ignored, and which one lost would be argument order
@@ -614,14 +649,28 @@ def build_parser() -> argparse.ArgumentParser:
     ini.add_argument("--repo", default=None,
                      help="directory to write crapkit.toml in (default: the current directory; "
                           "init never walks up)")
+    ini.add_argument("--scopes", choices=("per-package", "per-language"), default=None,
+                     help="per-package writes one scope per top-level source directory, "
+                          "per-language one scope per language over them; without the flag, "
+                          "a language with more than 12 top-level packages gets one scope and "
+                          "the rest one per package. A directory holding a workspace that "
+                          "names its own test runner keeps its own scope in every layout")
     ini.set_defaults(func=_Handler("admin", "cmd_init"))
 
-    doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo")
+    doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo",
+                         description="Check that crapkit.toml still describes this repo. It checks "
+                                     "every lane's command: a FAIL row for each problem coverage "
+                                     "and verify refuse with exit 3, a WARN for a command it cannot "
+                                     "read whole.")
     doc.add_argument("--repo", **_REPO_FLAG)
     doc.add_argument("--show-files", action="store_true", help="list every file each scope matched")
     doc.add_argument("--json", action="store_true",
                      help="one machine-readable report instead of lines: versions, store, "
                           "newest run, per-lane artifact stamps, problems, warnings")
+    doc.add_argument("--visible-only", action="store_true",
+                     help='leave out lanes with role = "held_out" and held-out runs: lint and '
+                          "list only the lanes agents read, with no note on a scope only "
+                          "held-out lanes measure" + _SENT_BY_MCP)
     doc.add_argument("--tune", action="store_true",
                      help="print suggested [crapkit] parallelism knobs for this machine from "
                           "cpu count and recorded lane durations; writes nothing")
@@ -683,6 +732,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="seed only: repair one scope's marks and stamp: rewrite the marks the "
                           "config places in scope NAME and NAME's stamp line, and leave every "
                           "other scope's marks and stamp line as they are")
+    rat.add_argument("--reason", default=None, metavar="TEXT",
+                     help="seed only: why each new-function mark was added; written to "
+                          "crapkit-reasons.tsv, and verify and the pull-request comment show it "
+                          "(required when seed marks a function the reference commit did not hold)")
     rat.add_argument("--json", action="store_true", help="machine output (report)")
     rat.add_argument("--enforce", action="store_true",
                      help="report: exit 1 on debt policy violations (age, repayment quota)")
@@ -863,27 +916,51 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace | int:
     return _parse(build_parser(), argv)
 
 
+# Read through sys.modules: only a command that imported cli._shared can have
+# queued JSON, and claude-hook must never import it, since its module scope
+# imports the snapshot store.
+_PRINTER = f"{__package__}._shared"
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Run one command, then print the JSON object it queued once its exit code
+    is known: its payload, or the error object when it raised under --json. A
+    command killed any other way prints none. The holder empties on every way
+    out, so a second call in one process starts empty."""
     _reconfigure_streams()
+    try:
+        exit_code, raised = _dispatch(argv)
+        if _PRINTER in sys.modules:
+            sys.modules[_PRINTER].flush_json(exit_code, raised)
+        return exit_code
+    finally:
+        if _PRINTER in sys.modules:
+            sys.modules[_PRINTER]._queued.clear()
+
+
+def _dispatch(argv: list[str] | None) -> tuple[int, bool]:
+    """The command's exit code, and whether a CrapkitError carried it."""
     args = _arguments(argv)
     if isinstance(args, int):
-        return args
+        return args, False
     try:
-        return args.func(args)
+        return args.func(args), False
     except CrapkitError as exc:
         print(f"crapkit: {exc}", file=sys.stderr)
         if getattr(args, "json", False):
             _print_error_object(exc)
-        return exc.exit_code
+        return exc.exit_code, True
 
 
 def _print_error_object(exc: CrapkitError) -> None:
-    """The one object `--json` promised, when the command died before printing
-    its own: a wrapper reads the sentence naming the fix off stdout instead of
-    "wrote no run summary". The stderr line and the exit code are unchanged.
-    A refusal that names files adds them (`unread_files` for a name that is
-    not UTF-8)."""
-    from ._shared import _print_json
+    """The one object `--json` promised, when the command died before it could
+    print its own: a wrapper reads the sentence naming the fix off stdout
+    instead of "wrote no run summary". It takes the slot of any payload the
+    command queued before it raised. The stderr line and the exit code are
+    unchanged. A refusal that names files adds them (`unread_files` for a name
+    that is not UTF-8)."""
+    from . import _shared
 
-    _print_json({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
-                           **exc.json_fields()}})
+    _shared._queued.clear()
+    _shared._print_json({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
+                                   **exc.json_fields()}})

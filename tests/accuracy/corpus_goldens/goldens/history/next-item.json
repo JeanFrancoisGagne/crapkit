@@ -2,7 +2,7 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "901b727247a28c5d34a593db89a0b9065772919e",
+ "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
  "empty": false,
  "item": {
   "authors": 1,
@@ -29,6 +29,20 @@
   "uncovered_lines": null,
   "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
   "unmeasured": true
+ },
+ "lanes": {
+  "js": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  },
+  "py": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  }
  },
  "run_id": 2,
  "schema": 1,

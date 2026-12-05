@@ -2,16 +2,15 @@
 
 Each command prints its real payload over a real repo, in the states that make
 its conditional keys, its list items and its nulls appear. Every key a payload
-prints must be declared, and every value must carry one of its declared JSON
-types, a null only where the declaration allows one. A check of key names alone
-let a null pass for a number, and doctor's lane `refusal` shipped with no
-declaration at all. The MCP tools serve the same declarations as their
-outputSchema. The fields 0.8.1 adds (ADDED) must also print, print their null
-and their value where they may be null, and be named in docs/agent-json.md.
+prints must be declared, every value must carry one of its declared JSON types
+(null only where declared), every `_print_json` call under `src/crapkit/cli`
+must map to a declared payload, and the MCP tool listing must match its golden.
 """
 from __future__ import annotations
 
+import ast
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -23,11 +22,13 @@ from crapkit import mcp_server
 from crapkit.agent_fields import (ADDED, ERROR_OBJECT, FIELDS, MCP_TOOLS, PAYLOADS, VERSION,
                                   AgentField, added_field)
 from crapkit.cli import main
+from crapkit.lane_freshness import _SAY, LineVerdict
 from crapkit.ratchet import KEY_VERSION, RatchetEntry
 from stamps import marks_in
 from name_bytes import NOT_UTF8_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
+TOOL_LISTING_GOLDEN = ROOT / "tests" / "goldens" / "mcp" / "tool_listing.json"
 MARKS = "crapkit-ratchet.tsv"
 # One TypeScript arrow the reader refuses: the file scores zero functions.
 ARROW = "export const pick = (x: number) => convert<string, number>(x);\n"
@@ -46,8 +47,9 @@ def json_type_ok(value, types: tuple[str, ...]) -> bool:
 
 
 def values_at(payload, key: str) -> list:
-    """Every value at KEY: dots walk into objects, `[]` into each array item.
-    An object that lacks the next key contributes nothing."""
+    """Every value at KEY: dots walk into objects, `[]` into each array item,
+    `*` into every value of a map. An object that lacks the next key
+    contributes nothing."""
     values = [payload]
     for part in key.split("."):
         values = _step(values, part)
@@ -55,6 +57,8 @@ def values_at(payload, key: str) -> list:
 
 
 def _step(values: list, part: str) -> list:
+    if part == "*":
+        return [inner for value in values if isinstance(value, dict) for inner in value.values()]
     name = part.removesuffix("[]")
     found = [value[name] for value in values if _holds(value, name)]
     return _spread(found) if part.endswith("[]") else found
@@ -208,7 +212,7 @@ def _doctor_payloads(repo: Path, capsys) -> list[dict]:
 
 def _mutate_payload(capsys) -> dict:
     """mutate --json as it prints one mutant no test judged and one that survived."""
-    from crapkit.cli._shared import _print_json
+    from crapkit.cli._shared import _print_json, flush_json
     from crapkit.cli.analyses import _mutation_payload
     from crapkit.mutate import Mutant
     from crapkit.mutate_pool import MutantVerdict
@@ -217,7 +221,31 @@ def _mutate_payload(capsys) -> dict:
               Mutant(path="a.py", line=2, op="== -> !=", original="y == 1", mutated="y != 1")]
     _print_json(_mutation_payload(judged, [MutantVerdict.NO_VERDICT, MutantVerdict.SURVIVED],
                                   ["docs/notes.md"]))
+    flush_json(0, False)
     return json.loads(capsys.readouterr().out)
+
+
+# One line verdict per form its fields print in: git failing (fresh, changed
+# and git_error null and a message), files that moved (a list), and fresh (an
+# empty list). The seeded artifacts carry no stamp, so every real run prints
+# the unstamped form; tests/e2e/test_lane_freshness_json_e2e.py drives each
+# state through git.
+_VERDICTS = (LineVerdict(None, None, "fatal: bad object", "git_error", "c" * 40),
+             LineVerdict(False, ("src/app.ts",), None, "changed", "c" * 40),
+             LineVerdict(True, (), None, "fresh", "c" * 40))
+
+
+def _lane_verdicts(out: dict, repo: Path, capsys, monkeypatch) -> None:
+    """coverage --json, verify --json and the ranked payloads under each line
+    verdict in _VERDICTS."""
+    from crapkit.lane_freshness import Freshness
+
+    for verdict in _VERDICTS:
+        with monkeypatch.context() as patched:
+            patched.setattr(Freshness, "line_verdict", lambda self, lane, verdict=verdict: verdict)
+            _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+            _print(out, repo, capsys, "verify --json", "verify", "--reuse-artifacts", "--json")
+            _print_all(out, repo, capsys, _RANKED.items())
 
 
 def _gate_and_errors(out: dict, repo: Path, capsys) -> None:
@@ -229,6 +257,11 @@ def _gate_and_errors(out: dict, repo: Path, capsys) -> None:
            "rescore", "src/app.ts", "src/b.ts", "--gate", "--json")
     (repo / UNREADABLE).write_text(ARROW, encoding="utf-8")
     _print(out, repo, capsys, ERROR_OBJECT, "rescore", "--gate", "--json", UNREADABLE)
+    verdict = mcp_server._call_tool(repo, "check_gate", {"path": UNREADABLE})
+    assert verdict["isError"] is False, verdict["content"][0]["text"][-600:]
+    body = dict(verdict["structuredContent"])
+    body.pop("truncated", None)
+    out.setdefault("rescore --gate --json", []).append(body)
     (repo / UNREADABLE).unlink()
     _print(out, repo, capsys, ERROR_OBJECT, "brief", "src/app.ts", "nosuch", "--json")
     commit_all(repo, "an unread file")
@@ -270,11 +303,11 @@ def _every_kind_payload(capsys) -> dict:
     """verify --json's verdict part holding one finding of every kind, past a
     diff-coverage ceiling, so each kind's findings item and the ceiling's
     integer print: a run over one repo reaches a few kinds at a time."""
-    from crapkit.cli._shared import _print_json
+    from crapkit.cli._shared import _print_json, flush_json
     from crapkit.cli.verifying import _verify_result
     from crapkit.gate import Unread, UnreadableName
-    from crapkit.verify import (Carried, GateViolation, RatchetRegression, Verdict, settle_verdict,
-                                with_diff_coverage)
+    from crapkit.verify import (AddedMark, Carried, GateViolation, RatchetRegression, Suppression,
+                                Verdict, settle_verdict, with_diff_coverage)
 
     gate = GateViolation("src/app.ts", "knotty ( n )", 21, 8, 0.25, 34.75, "decompose", True, "knotty ( n )")
     refused = gate._replace(start=40, mark_ambiguity=TWIN_REFUSAL)
@@ -284,11 +317,18 @@ def _every_kind_payload(capsys) -> dict:
         ratchet_regressions=[RatchetRegression("src/app.ts", "dispatch ( kind )", 9.0, 12.5)],
         new_failures=["tests/t.py::test_a"], overridden=(refused,),
         carried=(Carried("src/app.ts", "knotty ( n , m )", "knotty ( n , m )", "knotty ( n )", 34.75,
-                         True),)))
+                         True),),
+        suppressions=(Suppression("src/app.ts", 23, "/* c8 ignore next */", "  /* c8 ignore next */",
+                                  None, True),
+                      Suppression("pyproject.toml", None, "added", "src/app.ts",
+                                  "pyproject.toml [tool.coverage.run] omit", False)),
+        added_marks=(AddedMark("src/app.ts", "knotty ( n )", "knotty ( n )", 34.75, False, None,
+                               True),)))
     lines = [("src/app.ts", 22)]
     verdict = with_diff_coverage(verdict, lines, 0, {"src/app.ts"})
     _print_json(_verify_result(verdict, 7, {"id": 1, "commit": "a" * 40}, "a" * 40, {"src/app.ts": [(21, 30)]},
                                lines, 0, 0, {"src/app.ts"}))
+    flush_json(0, False)
     return json.loads(capsys.readouterr().out)
 
 
@@ -299,7 +339,7 @@ TWIN_REFUSAL = ('src/twin.py: no mark carries to "rank( x , y = 1 )", "rank( x ,
 def _carried_gate_payload(capsys) -> dict:
     """rescore --gate --json's gate block over a mark carried through a signature
     edit and over twins the carry refuses: a run over one repo prints neither."""
-    from crapkit.cli._shared import _print_json
+    from crapkit.cli._shared import _print_json, flush_json
     from crapkit.cli.scoring import _gate_breaches, _gate_changes, gate_block
     from crapkit.gate import judge
     from crapkit.keys import MarkIndex
@@ -317,6 +357,7 @@ def _carried_gate_payload(capsys) -> dict:
     result = judge(changes, lambda scope: 6, lambda: marks)
     ceilings = {r.path: 6 for r in rows}
     _print_json({"gate": gate_block(result, ceilings, _gate_breaches(result, rows))})
+    flush_json(0, False)
     return json.loads(capsys.readouterr().out)
 
 
@@ -366,6 +407,7 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     out["verify --json"].append(_every_kind_payload(capsys))
     out["rescore --gate --json"].append(_carried_gate_payload(capsys))
     _override(out, repo, capsys)
+    _lane_verdicts(out, repo, capsys, monkeypatch)
     _print(out, repo, capsys, "clean --json", "clean", "--dry-run", "--json")
     _empty_scope(out, repo, capsys)
     _print(out, repo, capsys, "runs prune --json", "runs", "prune", "--json")
@@ -421,6 +463,74 @@ def test_the_walk_keys_a_map_by_star_and_an_item_by_brackets():
 
     assert walked == {"a": {"x.py": 6}, "a.*": 6, "b": [{"c": None}], "b[]": {"c": None},
                       "b[].c": None}
+
+
+@NOT_UTF8_NAMES
+def test_both_payloads_print_each_lane_s_line_verdict_under_its_name(payloads):
+    """coverage's `lanes` and verify's read as maps: `lanes.*.fresh`, keyed by
+    the lane's name, beside coverage's provenance."""
+    coverage, verify = payloads["coverage --json"][0], payloads["verify --json"][0]
+    keys = {"fresh", "changed", "git_error", "state"}
+
+    assert set(coverage["lanes"]) == set(verify["lanes"]) and coverage["lanes"]
+    assert all(keys <= set(lane) and "artifact_sha256" in lane for lane in coverage["lanes"].values())
+    assert all(set(lane) == keys for lane in verify["lanes"].values())
+    assert {"coverage --json lanes.*", "verify --json lanes.*"} <= {
+        f"{name} {key}" for name in ("coverage --json", "verify --json") for key in _maps(name)}
+
+
+def test_the_state_enum_is_every_state_the_verdict_renders():
+    lane = PAYLOADS["verify --json"]["lanes"]["additionalProperties"]["properties"]
+
+    assert sorted(lane["state"]["enum"]) == sorted(_SAY)
+    coverage = PAYLOADS["coverage --json"]["lanes"]["additionalProperties"]["properties"]
+    assert {key: coverage[key] for key in lane} == lane
+    assert [v.fields() for v in _VERDICTS[:1]] == [
+        {"fresh": None, "changed": None, "git_error": "fatal: bad object", "state": "git_error"}]
+
+
+_LANE_KEYS = {"fresh", "changed", "git_error", "state"}
+
+
+def test_the_ranked_payloads_declare_the_verdict_coverage_declares():
+    """worklist, next-item and brief carry the four keys with coverage's types,
+    enum and descriptions; brief beside its 0.8.0 lane record."""
+    verdict = PAYLOADS["coverage --json"]["lanes"]["additionalProperties"]["properties"]
+    ranked = [PAYLOADS[name]["lanes"]["additionalProperties"]["properties"]
+              for name in ("worklist --json", "worklist --batches --json", "next-item")]
+    brief = PAYLOADS["brief --json"]["lane"]["properties"]
+    packet = PAYLOADS["brief --batch"]["packets"]["items"]["properties"]["lane"]["properties"]
+
+    assert ranked == [{key: verdict[key] for key in _LANE_KEYS}] * 3
+    assert {key: brief[key] for key in _LANE_KEYS} == ranked[0] and packet == brief
+    assert set(brief) - _LANE_KEYS == {"name", "command", "artifact", "parser", "cwd", "env",
+                                       "timeout_seconds"}
+
+
+@NOT_UTF8_NAMES
+def test_the_ranked_payloads_print_each_visible_lane_s_verdict(payloads):
+    """`lanes` keyed by every visible lane name on worklist and next-item, and
+    the four keys on brief's lane and each batch packet's."""
+    lanes = {name for payload in payloads["coverage --json"] for name in payload.get("lanes", {})}
+    ranked = [p for name in ("worklist --json", "worklist --batches --json", "next-item")
+              for p in payloads[name]]
+    briefs = [p["lane"] for p in payloads["brief --json"] if "lane" in p] + [
+        packet["lane"] for p in payloads["brief --batch"] for packet in p["packets"]]
+
+    assert ranked and all(set(p["lanes"]) == lanes for p in ranked)
+    assert all(set(lane) == _LANE_KEYS for p in ranked for lane in p["lanes"].values())
+    assert briefs and all(lane is None or _LANE_KEYS <= set(lane) for lane in briefs)
+
+
+def test_the_runs_field_says_visible_only_leaves_held_out_runs_out():
+    """One description serves `runs --json`, every run, and list_runs, which
+    sends --visible-only."""
+    (tool,) = [t for t in mcp_server.TOOLS if t["name"] == "list_runs"]
+    description = PAYLOADS["runs --json"]["runs"]["description"]
+
+    assert "--visible-only" in tool["argv"]
+    assert "every run in the store" in description
+    assert "--visible-only, which list_runs sends, leaves held-out runs out" in description
 
 
 def test_a_bool_is_no_number_and_an_integer_is_one():
@@ -501,7 +611,8 @@ def test_the_unread_finding_has_one_shape_in_every_payload(payloads):
 
 
 FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "new_failure",
-                 "diff_uncovered", "overridden", "carried")
+                 "diff_uncovered", "overridden", "carried", "suppression", "added_mark",
+                 "changed_function")
 
 
 @NOT_UTF8_NAMES
@@ -598,7 +709,11 @@ def _entry_keys(payload: dict, key: str) -> list[list[str]]:
 
 
 def _schema_at(schema: dict, key: str) -> dict:
+    """The fragment at KEY: `[]` steps into items, `*` into a map's values."""
     for part in key.split("."):
+        if part == "*":
+            schema = schema["additionalProperties"]
+            continue
         schema = schema["properties"][part.removesuffix("[]")]
         if part.endswith("[]"):
             schema = schema["items"]
@@ -633,8 +748,116 @@ def test_the_mcp_output_schema_declares_the_same_types(field: AgentField):
     assert schema["description"] == field.description
 
 
-def test_the_agent_page_names_every_added_field():
-    page = (ROOT / "docs" / "agent-json.md").read_text(encoding="utf-8")
-    names = {f.key.rsplit(".", 1)[-1].replace("[]", "") for f in ADDED}
+def test_the_served_tool_listing_matches_its_golden():
+    """Every MCP tool name, description, inputSchema and outputSchema as
+    `tools/list` serves it; schema changes show up as a diff of this file."""
+    served = json.dumps(mcp_server.tool_listing(), indent=2) + "\n"
 
-    assert sorted(name for name in names if f"`{name}`" not in page) == []
+    assert TOOL_LISTING_GOLDEN.read_text(encoding="utf-8") == served
+
+
+@NOT_UTF8_NAMES
+def test_typed_samples_cover_the_retired_key_walk_cases(payloads):
+    """Cases the retired key-name walk pinned, now held by the typed checks:
+    worklist occurrence/handle, check_gate's path-keyed ceilings map, and
+    check_gate's claimed-name gate.unread_files item."""
+    active = payloads["worklist --json"][0]["active"]
+    assert active and all(isinstance(row["occurrence"], int) and isinstance(row["handle"], str)
+                          for row in active)
+    ceilings = payloads["rescore --gate --json"][0]["gate"]["ceilings"]
+    assert ceilings and all(isinstance(k, str) and type(v) is int for k, v in ceilings.items())
+    unread = [item for payload in payloads["rescore --gate --json"]
+              for item in payload["gate"]["unread_files"]]
+    assert any(item["path"] == "src/caf\\xe9.ts" and item["dirty"] is True for item in unread)
+
+
+# Every `_print_json` call site under `src/crapkit/cli`, mapped by (relpath, function)
+# to the declared payload name(s) it prints.
+PRINT_JSON_SITES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("src/crapkit/cli/admin.py", "_emit_doctor"): ("doctor --json",),
+    ("src/crapkit/cli/analyses.py", "cmd_coupling"): ("coupling --json",),
+    ("src/crapkit/cli/analyses.py", "_print_mutation"): ("mutate --json",),
+    ("src/crapkit/cli/analyses.py", "_print_duplication"): ("duplication --json",),
+    ("src/crapkit/cli/maintenance.py", "cmd_clean"): ("clean --json",),
+    ("src/crapkit/cli/parser.py", "_print_version_json"): (VERSION,),
+    ("src/crapkit/cli/parser.py", "_print_error_object"): (ERROR_OBJECT,),
+    ("src/crapkit/cli/queue.py", "_emit_next"): ("next-item",),
+    ("src/crapkit/cli/queue.py", "_print_claims"): ("claims --json",),
+    ("src/crapkit/cli/queue.py", "_print_released"): ("claims release --json",),
+    ("src/crapkit/cli/queue.py", "_print_brief"): ("brief --json",),
+    ("src/crapkit/cli/queue.py", "cmd_brief"): ("brief --batch",),
+    ("src/crapkit/cli/queue.py", "_worklist_print"): ("worklist --json", "worklist --batches --json"),
+    ("src/crapkit/cli/ratchet_cmds.py", "_ratchet_report"): ("ratchet report --json",),
+    ("src/crapkit/cli/reports.py", "_print_trend"): ("trend --json",),
+    ("src/crapkit/cli/reports.py", "_runs_list"): ("runs --json",),
+    ("src/crapkit/cli/reports.py", "_print_prune"): ("runs prune --json",),
+    ("src/crapkit/cli/reports.py", "cmd_overrides"): ("overrides --json",),
+    ("src/crapkit/cli/reports.py", "_print_explain"): ("explain --json",),
+    ("src/crapkit/cli/scoring.py", "cmd_inventory"): ("inventory --json",),
+    ("src/crapkit/cli/scoring.py", "_print_coverage"): ("coverage --json",),
+    ("src/crapkit/cli/scoring.py", "_rescore_json"): ("rescore --json", "rescore --gate --json"),
+    ("src/crapkit/cli/verifying.py", "_report_verify"): ("verify --json",),
+    ("src/crapkit/cli/verifying.py", "_stopped"): ("verify --json",),
+}
+
+
+def _call_name(node: ast.Call) -> str | None:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    return node.func.attr if isinstance(node.func, ast.Attribute) else None
+
+
+def _file_print_json_sites(path: Path, rel: str) -> list[tuple[str, str]]:
+    """Every (rel, enclosing_function) calling `_print_json` in PATH."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    found: list[tuple[str, str]] = []
+    stack: list[str] = []
+
+    def walk(node: ast.AST) -> None:
+        pushed = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        if pushed:
+            stack.append(node.name)
+        if isinstance(node, ast.Call) and _call_name(node) == "_print_json":
+            found.append((rel, ".".join(stack) or "<module>"))
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+        if pushed:
+            stack.pop()
+
+    walk(tree)
+    return found
+
+
+def _print_json_call_sites(root: Path) -> list[tuple[str, str]]:
+    """Every `_print_json` call site under `src/crapkit/cli`, found via git grep."""
+    done = subprocess.run(
+        ["git", "-C", str(root), "grep", "-l", "--no-index", "_print_json", "--", "src/crapkit/cli"],
+        capture_output=True, text=True, check=False)
+    assert done.returncode in (0, 1), done.stderr
+    files = sorted(line.replace("\\", "/") for line in done.stdout.splitlines() if line.endswith(".py"))
+    return sorted({site for rel in files for site in _file_print_json_sites(root / rel, rel)})
+
+
+def _undeclared_print_json_sites(root: Path, mapping: dict[tuple[str, str], tuple[str, ...]]) -> list[str]:
+    return [f"{rel}:{fn}" for rel, fn in _print_json_call_sites(root)
+            if (rel, fn) not in mapping or not all(p in PAYLOADS for p in mapping[(rel, fn)])]
+
+
+def test_every_print_json_call_site_maps_to_a_declared_payload():
+    found = _print_json_call_sites(ROOT)
+    undeclared = _undeclared_print_json_sites(ROOT, PRINT_JSON_SITES)
+    stale = [f"{rel}:{fn}" for rel, fn in sorted(PRINT_JSON_SITES) if (rel, fn) not in found]
+    covered = {payload for payloads in PRINT_JSON_SITES.values() for payload in payloads}
+
+    assert undeclared == [], f"undeclared _print_json call sites: {undeclared}"
+    assert stale == [], f"stale PRINT_JSON_SITES entries: {stale}"
+    assert covered == set(PAYLOADS)
+
+
+def test_an_undeclared_print_json_call_fails_naming_file_and_function(tmp_path):
+    extra = tmp_path / "src" / "crapkit" / "cli" / "extra.py"
+    extra.parent.mkdir(parents=True)
+    extra.write_text("def cmd_extra():\n    _print_json({'ok': True})\n", encoding="utf-8")
+
+    assert _undeclared_print_json_sites(tmp_path, PRINT_JSON_SITES) == [
+        "src/crapkit/cli/extra.py:cmd_extra"]

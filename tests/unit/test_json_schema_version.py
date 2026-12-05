@@ -4,18 +4,23 @@ queue. One version for the whole surface: any removed or retyped field bumps it.
 """
 import json
 
-from crapkit.cli._shared import SCHEMA_VERSION, _print_json
+from crapkit.cli._shared import SCHEMA_VERSION, _print_json, flush_json
+
+
+def _printed(payload: dict, capsys) -> str:
+    """What stdout holds once main flushes the payload a command queued."""
+    _print_json(payload)
+    flush_json(0, False)
+    return capsys.readouterr().out
 
 
 def test_print_json_stamps_the_schema_version(capsys):
-    _print_json({"answer": 42})
-    payload = json.loads(capsys.readouterr().out)
+    payload = json.loads(_printed({"answer": 42}, capsys))
     assert payload == {"answer": 42, "schema": SCHEMA_VERSION}
 
 
 def test_print_json_keeps_keys_sorted(capsys):
-    _print_json({"b": 1, "a": 2})
-    out = capsys.readouterr().out
+    out = _printed({"b": 1, "a": 2}, capsys)
     assert out.index('"a"') < out.index('"b"') < out.index('"schema"')
 
 

@@ -32,8 +32,8 @@ from crapkit import gitio, keys
 from crapkit.cli import main
 from crapkit.errors import GitError
 from crapkit.gitio import blob_at, file_revisions
-from crapkit.marks_history import (Move, MarksRevision, held_history, marks_at, marks_history,
-                                   moves, newest_committed_marks)
+from crapkit.marks_history import (Move, MarksRevision, held_functions, held_history, marks_at,
+                                   marks_history, moves, newest_committed_marks)
 from crapkit.ratchet import KEY_VERSION, MetricStamp, RatchetEntry, dump_ratchet, read_ratchet
 from stamps import FIXED, stamp_lines
 from crapkit.ratchet_report import crap_by_key, held_event, mark_events, report_from_events
@@ -889,6 +889,29 @@ def test_a_depth_one_clone_of_a_renamed_file_reads_its_one_commit(history, tmp_p
     report = report_from_events(mark_events(read))
     assert len(read) == 1 and report["oldest"][0]["age_days"] == 0
     assert _same_events_both_ways(shallow, "debt.tsv") == mark_events(read)
+
+
+def test_a_rename_with_no_older_revisions_and_no_base_reads_as_created_there(
+        tmp_path, monkeypatch):
+    """When a full-history walk follows a rename and the old name yields no
+    older revisions (a shallow boundary with no parent to read), _opened keeps
+    the renaming revision untouched instead of reading commit^."""
+    from crapkit import marks_history as mh
+
+    git(tmp_path, "init", "-q", "-b", "main")
+    commit_file(tmp_path, MARKS, marks(9.0), "seed", "2026-05-01T12:00:00+00:00")
+    git(tmp_path, "mv", MARKS, "debt.tsv")
+    commit_file(tmp_path, "README", "r2\n", "rename", RENAMED)
+    real_revisions = mh.file_revisions
+    monkeypatch.setattr(mh, "file_revisions",
+                        lambda r, p, rev=None: [] if p == MARKS else real_revisions(r, p, rev))
+    monkeypatch.setattr(mh, "_blob", lambda *a: (_ for _ in ()).throw(AssertionError("read parent")))
+
+    read = marks_history(tmp_path, "debt.tsv")
+
+    assert len(read) == 1
+    assert (read[0].time, read[0].before, read[0].marks) == (
+        stamp(RENAMED), None, {("src/a.py", "hot( n )"): 9.0})
 
 
 # A past revision reads by the marks file's own rule and is never refused:
@@ -1992,3 +2015,69 @@ def test_no_diff_setting_moves_what_the_history_reads(tmp_path, attribute):
     assert marks_history(root, MARKS) == plain
     assert [revision.marks for revision in plain] == [
         _whole_read(root, data) for data in revisions]
+
+
+# --- held_functions: the functions a commit's tree holds ------------------------
+
+HELD_BASE = (
+    b"def present(a, b):\n"
+    b"    return a + b\n\n"
+    b"class First:\n"
+    b"    def dup(self, x):\n"
+    b"        return x\n\n"
+    b"class Second:\n"
+    b"    def dup(self, x):\n"
+    b"        return x + 1\n"
+)
+HELD_LATER = HELD_BASE + b"\ndef added_later(n):\n    return n * 2\n"
+NEW_FILE = b"def brand_new(v):\n    return v\n"
+
+
+def test_held_functions_reads_present_added_missing_file_and_twins_in_one_batch(tmp_path, monkeypatch):
+    """One raw_git history: a function present at the commit, one added after
+    it, one whose file the commit lacked, and a twin pair (dup#2). Fetched in
+    one git cat-file --batch process through gitio.blobs_at."""
+    repository(tmp_path)
+    base = raw_commit(tmp_path, files={b"calc/a.py": HELD_BASE}, age_days=10)
+    raw_commit(tmp_path, files={b"calc/a.py": HELD_LATER, b"calc/new.py": NEW_FILE}, age_days=0)
+
+    batches = []
+    real = gitio._batch_stream
+    monkeypatch.setattr(gitio, "_batch_stream",
+                        lambda root, req: batches.append(req) or real(root, req))
+
+    held = held_functions(tmp_path, base, ["calc/a.py", "calc/new.py", "calc/a.py"])
+
+    assert len(batches) == 1
+    assert held == {
+        ("calc/a.py", "present( a , b )"),
+        ("calc/a.py", "dup( self , x )"),
+        ("calc/a.py", "dup( self , x )#2"),
+    }
+    assert ("calc/a.py", "added_later( n )") not in held
+    assert ("calc/new.py", "brand_new( v )") not in held
+
+
+def test_held_functions_with_no_paths_starts_no_process(tmp_path, monkeypatch):
+    repository(tmp_path)
+    base = raw_commit(tmp_path, files={b"calc/a.py": HELD_BASE}, age_days=0)
+    started = []
+    monkeypatch.setattr(gitio.subprocess, "run", lambda *a, **k: started.append(a))
+
+    assert held_functions(tmp_path, base, []) == set()
+    assert started == []
+
+
+def test_held_functions_in_shallow_clone_lacking_commit_names_the_fetch(tmp_path):
+    src = tmp_path / "src"
+    repository(src)
+    base = raw_commit(src, files={b"calc/a.py": HELD_BASE}, age_days=10)
+    raw_commit(src, files={b"calc/a.py": HELD_LATER}, age_days=0)
+    shallow = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth", "1", src.as_uri(), str(shallow))
+
+    with pytest.raises(GitError) as refused:
+        held_functions(shallow, base, ["calc/a.py"])
+
+    assert str(refused.value).endswith(gitio.shallow_fix(shallow))
+

@@ -8,11 +8,12 @@ follow the format, so a pytest lane writing Cobertura has neither.
 """
 import pytest
 
-from crapkit import lanes
-from crapkit.cli.admin import NO_PACKAGES, _junit_hint, _probed_lanes
+from crapkit import lane_command, lanes
+from crapkit.cli.admin import NO_PACKAGES, _FIRST_RUN_PROBES, _first_run_probes, _junit_hint
 from crapkit.config import load_config_text
 from crapkit.doctor import _coverage_data_files
 from crapkit.errors import ConfigError, ToolError
+from crapkit.lane_command import refuse_lint
 
 COMMAND = "python -m pytest --cov --cov-report=xml:.crapkit/cov/py.xml"
 PARSERS = ["coveragepy", "cobertura"]
@@ -29,10 +30,10 @@ def _config(parser: str, command: str = COMMAND, extra: str = ""):
 @pytest.mark.parametrize("parser", PARSERS)
 def test_the_container_refusal_fires_without_container_ok(parser, monkeypatch):
     (lane,) = _config(parser).lanes
-    monkeypatch.setattr(lanes, "_in_container", lambda: True)
+    monkeypatch.setattr(lane_command, "_in_container", lambda: True)
 
     with pytest.raises(ToolError) as refused:
-        lanes._refuse_container_python(lane)
+        lane_command.refuse_container_python(lane.command, lane.container_ok, lane.name)
 
     assert "runs the python suite, which is host-only" in str(refused.value)
 
@@ -41,15 +42,18 @@ def test_the_container_refusal_fires_without_container_ok(parser, monkeypatch):
 def test_doctor_probes_pytest_cov_for_the_lane(parser):
     cfg = _config(parser)
 
-    assert _probed_lanes(cfg.lanes) == list(cfg.lanes)
+    assert _first_run_probes(cfg.lanes, NO_PACKAGES) == [(cfg.lanes[0], _FIRST_RUN_PROBES["pytest"])]
 
 
 @pytest.mark.parametrize("parser", PARSERS)
 def test_a_positional_narrowing_under_full_suite_exits_3(parser):
-    with pytest.raises(ConfigError) as refused:
-        _config(parser, command=COMMAND + " tests/unit")
+    cfg = _config(parser, command=COMMAND + " tests/unit")
 
-    assert refused.value.exit_code == 3
+    with pytest.raises(ConfigError) as refused:
+        refuse_lint(None, cfg.lanes)
+
+    narrows = "positional argument 'tests/unit' narrows a full-suite coverage run"
+    assert refused.value.exit_code == 3 and narrows in str(refused.value)
 
 
 @pytest.mark.parametrize("parser", PARSERS)

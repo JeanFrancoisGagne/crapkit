@@ -1,12 +1,12 @@
 """Bump, publish and verify crapkit's version surfaces from one table.
 
-Twenty-one strings in eleven files say which version this is (pyproject, the
+Twenty-two strings in twelve files say which version this is (pyproject, the
 package, five README strings, the handbook's Action pin, the Claude Code and
-Codex plugin manifests, the registry manifest twice, and the release tag nine
-Codex marketplace lines pin across README, adoption, upgrading, the handbook,
-the onboarding skill and agent-json.md, two of them inside doctor's quoted
-no-install line), and
-a release then has to reach six places (git tag, PyPI, GitHub release, plugin,
+Codex plugin manifests, the registry manifest twice, the npm package, and the
+release tag nine Codex marketplace lines pin across README, adoption,
+upgrading, the handbook, the onboarding skill and agent-json.md, two of them
+inside doctor's quoted no-install line), and
+a release then has to reach seven places (git tag, PyPI, npm, GitHub release, plugin,
 Pages, the MCP registry, plus Glama's sync). Eight releases re-scripted that
 chain by hand and the surfaces drifted once. The table below is the one place
 the surfaces are named; `check` refuses a tree whose surfaces disagree, `bump`
@@ -24,6 +24,7 @@ stage commands publish; `plan` and dry runs make no requests or writes.
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import hashlib
 import importlib.util
@@ -51,6 +52,7 @@ PACKAGE = "crapkit"
 REPO_SLUG = "JeanFrancoisGagne/crapkit"
 GITHUB_REPO = f"github.com/{REPO_SLUG}"
 PYPI_UPLOAD_URL = "https://upload.pypi.org/legacy/"
+NPM_REGISTRY = "https://registry.npmjs.org/"
 RELEASE_DIST = ".crapkit/release-dist"
 REGISTRY_SEARCH = "https://registry.modelcontextprotocol.io/v0/servers?search=crapkit"
 REGISTRY_META = "io.modelcontextprotocol.registry/official"
@@ -59,8 +61,9 @@ REGISTRY_REPOSITORY = f"https://github.com/{REPO_SLUG}"
 PAGES_LATEST = f"https://api.github.com/repos/{REPO_SLUG}/pages/builds/latest"
 GLAMA_SERVER = f"https://glama.ai/mcp/servers/{REPO_SLUG}"
 GITHUB_API = "https://api.github.com/"
-# Stage 2b runs these through this interpreter (`python -m build`, `python -m
-# twine`) before the push, so `check` refuses an interpreter that cannot import one.
+# The candidate stage runs these through this interpreter (`python -m build`,
+# `python -m twine`) before the push, so `check` refuses an interpreter that cannot
+# import one.
 RELEASE_TOOLING = ("build", "twine")
 # Seconds a live read may take. The registry's search answered in 78 and 87
 # seconds on a cold cache (2026-09-23), so its reads get their own bound.
@@ -74,9 +77,9 @@ READBACK_ATTEMPTS = 12
 # Stands in a command for the `gh auth token` value. The command echo prints this
 # text; only the argv handed to the process carries the token.
 GH_TOKEN_ARG = "$(gh auth token)"
-# GitHub refuses a release body longer than this many characters. Stage 2b
-# creates the release after the tag, the push and PyPI, so `check` refuses a
-# changelog section over it before stage 1 bumps anything.
+# GitHub refuses a release body longer than this many characters. The candidate
+# stage makes the draft release after the tag, so `check` refuses a changelog
+# section over it before stage 1 bumps anything.
 GITHUB_BODY_LIMIT = 125_000
 # This repository's py lane runs both unit and E2E suites. A verdict only
 # compares failures with a baseline; publication also requires passing tests.
@@ -115,16 +118,32 @@ SURFACES = (
     # line, which names the Codex line at this release's tag.
     Surface("plugin/skills/crapkit-onboard/SKILL.md", "--ref v{v}", 2),
     Surface("docs/agent-json.md", "--ref v{v}", 1),
+    # The npm package's bin runs the PyPI release of this version through uvx.
+    Surface("npm/package.json", '"version": "{v}"', 1),
 )
 
 # The deploy suite (.github/workflows/deploy.yml) installs the candidate the way
 # users do, through every channel and harness it models. A release waits for a
 # green run of its release cadence at the tag commit, keyed on that commit's
-# git tree id; the published cadence
+# git tree id and the digest of the wheel and sdist it installed; the published cadence
 # then repeats the install from the real surfaces once they hold it.
 DEPLOY_WORKFLOW = "deploy.yml"
 DEPLOY_RELEASE_CADENCE = "release"
 DEPLOY_PUBLISHED_CADENCE = "published"
+
+# Stage 2b publishes the npm package through npm trusted publishing: it
+# dispatches this workflow at the tag with the candidate's tarball, and npm
+# trusts that GitHub-hosted job's OIDC token, so no publish token exists.
+NPM_WORKFLOW = "npm-publish.yml"
+NPM_WORKFLOW_PATH = f".github/workflows/{NPM_WORKFLOW}"
+# Stands in the dispatch's sha256 input for the receipt's npm_artifact digest.
+NPM_DIGEST_ARG = "$(the receipt's npm tarball sha256)"
+# The dispatch's tarball input: the argv carries the file's base64, the echo this text.
+NPM_TARBALL_ARG = re.compile(r"tarball=\$\(base64 (\S+)\)")
+# One stage call waits at most this long for the publish run, reading its state
+# every NPM_POLL_SECONDS; a rerun keeps waiting on the same run.
+NPM_WAIT_SECONDS = 240
+NPM_POLL_SECONDS = 15
 
 # Gates a release ships past while they cannot pass, one row per (version, gate)
 # with the reason a person ruled on. Stage 2b prints a listed gate's problems as
@@ -260,7 +279,7 @@ def _tooling_problems(locate: Callable) -> list[str]:
     missing = ", ".join(name for name in RELEASE_TOOLING if locate(name) is None)
     if not missing:
         return []
-    return [f"the release interpreter cannot import {missing}; stage 2b runs "
+    return [f"the release interpreter cannot import {missing}; the candidate stage runs "
             f"`python -m build` and `python -m twine` before the push, so install {missing} "
             "into the environment that runs release.py"]
 
@@ -279,8 +298,8 @@ def preflight(*, locate: Callable | None = None,
     Every fault of the 0.7.2 release fired after PyPI and the GitHub release were
     already public, because nothing proved the machine first. Both checks here
     take milliseconds. A missing credential costs a published half-release when
-    skipped; a missing build or twine stops stage 2b before the push, and check
-    catches it before stage 1."""
+    skipped; a missing build or twine stops the candidate stage before the push,
+    and check catches it before stage 1."""
     return (_tooling_problems(locate or _module_origin)
             + _credential_problems(credential or _twine_credential))
 
@@ -322,6 +341,19 @@ def _gh_problem(which: Callable, token: Callable) -> str | None:
     return None
 
 
+def npm_preflight(root: Path) -> list[str]:
+    """check's npm line: the workflow stage 2b dispatches to publish the npm
+    package, and the `id-token: write` npm trusted publishing needs from it."""
+    path = root / NPM_WORKFLOW_PATH
+    if not path.is_file():
+        return [f"npm: {NPM_WORKFLOW_PATH} is missing; stage 2b dispatches it to publish the npm package "
+                "through npm trusted publishing"]
+    if re.search(r"^\s*id-token:\s*write\s*$", path.read_text(encoding="utf-8"), re.M) is None:
+        return [f"npm: {NPM_WORKFLOW_PATH} grants no id-token: write; npm trusted publishing takes only the "
+                "job's OIDC token, which that permission lets GitHub issue"]
+    return []
+
+
 # --- bump ------------------------------------------------------------------------
 
 def _rewrite_surfaces(root: Path, path: str, old: str, new: str) -> None:
@@ -332,21 +364,24 @@ def _rewrite_surfaces(root: Path, path: str, old: str, new: str) -> None:
     _write(root, path, text)
 
 
-def bump(root: Path, new: str, *, date: str | None = None) -> list:
+def bump(root: Path, new: str, *, date: str | None = None, dry_run: bool = False) -> list:
     """Rewrite every surface to `new` and date the changelog heading, or write
-    nothing: `check` runs first and a refused tree stays untouched."""
+    nothing: `check` runs first and a refused tree stays untouched. A dry run
+    returns the files it would rewrite and writes none."""
     report = check(root, new)
     if report.problems:
         raise ReleaseError(NL.join(report.problems))
-    date = date or datetime.date.today().isoformat()
-    changed = []
+    changed = [*dict.fromkeys(surface.path for surface in SURFACES), "CHANGELOG.md"]
+    if not dry_run:
+        _stamp(root, report.current, new, date or datetime.date.today().isoformat())
+    return changed
+
+
+def _stamp(root: Path, old: str, new: str, date: str) -> None:
     for path in dict.fromkeys(surface.path for surface in SURFACES):
-        _rewrite_surfaces(root, path, report.current, new)
-        changed.append(path)
+        _rewrite_surfaces(root, path, old, new)
     changelog = _read(root, "CHANGELOG.md").replace(_heading(new, "unreleased"), _heading(new, date))
     _write(root, "CHANGELOG.md", changelog)
-    changed.append("CHANGELOG.md")
-    return changed
 
 
 # --- notes -----------------------------------------------------------------------
@@ -627,6 +662,12 @@ RATCHET_FILE = "crapkit-ratchet.tsv"
 RELEASE_FILES = tuple(sorted({surface.path for surface in SURFACES} | {"CHANGELOG.md", "SECURITY.md"}))
 
 
+def npm_tarball(version: str) -> str:
+    """Where the candidate stage's `npm pack` of npm/ lands: release-dist, beside
+    the wheel and sdist, under the name npm gives it."""
+    return f"{RELEASE_DIST}/{PACKAGE}-{version}.tgz"
+
+
 def _upload_prefix(surface: str, version: str) -> tuple:
     return {"pypi": (PY, "-m", "twine", "upload", "--repository-url", PYPI_UPLOAD_URL, "--non-interactive"),
             "github": ("gh", "release", "upload", f"v{version}", "--repo", GITHUB_REPO)}[surface]
@@ -650,12 +691,60 @@ def _accuracy_step(version: str) -> Step:
              "report")
 
 
+def _npm_step(version: str) -> Step:
+    return Step("npm", "stage2b", (
+        ("gh", "workflow", "run", NPM_WORKFLOW, "--repo", GITHUB_REPO, "--ref", f"v{version}",
+         "-f", f"version={version}", "-f", f"sha256={NPM_DIGEST_ARG}",
+         "-f", f"tarball=$(base64 {npm_tarball(version)})"),),
+        note=f"once PyPI serves the version its bin runs, dispatches {NPM_WORKFLOW} at the tag with "
+             "the candidate's tarball; that GitHub-hosted job publishes it through npm trusted "
+             "publishing, so no publish token exists. The stage finds the run by its name, "
+             "`npm publish VERSION SHA256`, waits for it at most 240 s a call and stops on a red "
+             "run with its URL; a rerun waits on a run still going and dispatches nothing. The "
+             "readback compares the registry's dist.integrity with the local tarball, and a "
+             "confirmed publish is never repeated")
+
+
+# Stands in the draft's `--target` for the tag commit, which only the receipt names.
+TARGET_ARG = "$(the tag commit)"
+
+
+def _candidate_steps(version: str) -> list:
+    """Build once, then park the bytes where the gates and stage 2b read them: the
+    tag commit on the deploy stage's scratch branch, and a draft release there."""
+    tag = (f"v{version}", "--repo", GITHUB_REPO)
+    return [
+        Step("artifacts", "candidate", ((PY, "-m", "build", "-q", "--outdir", RELEASE_DIST),
+                                        (PY, "-m", "twine", "check", f"{RELEASE_DIST}/*")),
+             note="build once from the tag commit and record the wheel and sdist digests in the "
+                  "receipt; a rerun checks and reuses these bytes"),
+        Step("npm pack", "candidate", (("npm", "pack", "./npm", "--pack-destination", RELEASE_DIST, "--json"),),
+             note="pack npm/ once into release-dist, check the shasum and integrity npm pack reports against "
+                  "the file, and record the tarball's sha256 in the receipt as npm_artifact; stage 2b "
+                  "publishes these bytes. The tarball is no asset of the draft"),
+        Step("branch", "candidate", (
+            ("git", "push", "-q", "origin", f"+v{version}^{{commit}}:refs/heads/{deploy_branch(version)}"),),
+             note="the tag commit on the scratch branch, forced onto that one ref; main and the "
+                  "tag stay local until stage 2b"),
+        Step("draft", "candidate", (
+            ("gh", "release", "delete", *tag, "--yes"),
+            ("gh", "release", "create", *tag, "--draft", "--target", TARGET_ARG,
+             "--title", f"crapkit {version}", "--notes-file", f".crapkit/release-notes-{version}.md"),
+            (*_upload_prefix("github", version), f"{RELEASE_DIST}/*")),
+             note="a draft release at the tag commit holding both files, whose digests must equal "
+                  "the receipt's before it records the draft's id; the deploy stage tests this "
+                  "draft and stage 2b publishes it. The delete runs only on an old draft under the "
+                  "tag; a published release there refuses"),
+    ]
+
+
 def plan(version: str) -> list:
     """The chain as a list a person reads before running it. Order is what the
     contracts require: the tag before the contract files (two of them read the
-    newest tag), verify before anything leaves the machine, the accuracy and
-    deploy stages on the tag commit before stage 2b publishes it, PyPI before
-    the registry (the registry validates the README PyPI serves). Stage 1
+    newest tag), the build once on the tag commit before every gate judges it,
+    the accuracy and deploy stages on the tag commit before stage 2b publishes
+    it, PyPI before the registry (the registry validates the README PyPI
+    serves). main and the tag leave the machine only in stage 2b. Stage 1
     measures nothing: seed and prune run after the verify, against its run."""
     _parse(version)
     tool = (PY, "tools/release/release.py")
@@ -670,6 +759,7 @@ def plan(version: str) -> list:
             note="guard: clean main includes origin/main; publication waits for the tagged full verify"),
         Step("tag", "stage2a", (("git", "tag", f"v{version}"),)),
         Step("contracts", "stage2a", (contracts,), note=f"red: git tag -d v{version} and stop"),
+        *_candidate_steps(version),
         Step("verify", "verify", ((PY, "-m", "crapkit", "verify"),), background=True,
              note="run it via `release.py run verify VERSION`: the bare `crapkit verify` stamps no"
                   " watermark and publication then refuses its evidence; a foreground call dies at 600 s"),
@@ -680,16 +770,19 @@ def plan(version: str) -> list:
                   "computed one is saved under .crapkit/"),
         _accuracy_step(version),
         _deploy_step(version),
-        Step("artifacts", "stage2b", ((PY, "-m", "build", "-q", "--outdir", RELEASE_DIST),
-                                      (PY, "-m", "twine", "check", f"{RELEASE_DIST}/*")),
-             note="build once, record wheel and sdist digests; retries verify and reuse these bytes"),
-        Step("push", "stage2b", (("git", "push", "-q", "origin", "main", f"v{version}"),)),
+        Step("push", "stage2b", (("git", "push", "-q", "origin", "main", f"v{version}"),),
+             note="reads the candidate's draft by its id first: an asset that changed since the "
+                  "candidate stage stops the push. Stage 2b builds nothing"),
         Step("pypi", "stage2b", ((*_upload_prefix("pypi", version), f"{RELEASE_DIST}/*"),)),
+        _npm_step(version),
         Step("github release", "stage2b", (
-            ("gh", "release", "create", f"v{version}", "--repo", GITHUB_REPO, "--verify-tag", "--title", f"crapkit {version}",
-             "--notes-file", f".crapkit/release-notes-{version}.md"),
-            (*_upload_prefix("github", version), f"{RELEASE_DIST}/*")),
-            note="the notes file is the changelog section, written by `notes` first"),
+            ("gh", "release", "edit", f"v{version}", "--repo", GITHUB_REPO, "--draft=false"),),
+            note="publishes the candidate's draft, whose notes are the changelog section and whose "
+                 "files the gates judged"),
+        Step("branch delete", "stage2b", (
+            ("git", "push", "-q", "origin", "--delete", f"refs/heads/{deploy_branch(version)}"),),
+            note="the draft named the scratch branch's commit until the tag reached origin; a "
+                 "branch already gone is done"),
         Step("plugin", "stage2b", (("claude", "plugin", "update", "crapkit@crapkit"),)),
         Step("pages", "stage2b", (("gh", "api", "--hostname", "github.com", "-X", "POST",
                                   f"repos/{REPO_SLUG}/pages/builds", "--jq", ".status"),)),
@@ -947,7 +1040,7 @@ def _note_advisory(root: Path, version: str, receipt: dict, found: dict) -> None
 
 
 def _preflight(stage: str, root: Path, version: str) -> dict:
-    guards = {"stage1": _guard_bump, "stage2a": _guard_contracts,
+    guards = {"stage1": _guard_bump, "stage2a": _guard_contracts, "candidate": _guard_receipt,
               "verify": _guard_receipt, "accuracy": _guard_verified, "deploy": _guard_verified,
               "stage2b": _guard_publish, "registry": _guard_publish}
     return guards[stage](root, version) if stage in guards else {}
@@ -1199,6 +1292,58 @@ def bundle_rows(root: Path, version: str) -> list[str]:
     return [line.partition("\t")[0] for line in said if line.strip()]
 
 
+# --- the retro ledger preflight ----------------------------------------------------------
+
+# The accuracy release run's oracles leg (suite-strength, 3.12) runs `retro.py
+# release`, which replays every stale ledger row inside the leg's 115-minute bound
+# (accuracy.yml). The accuracy release run of 2026-10-05 replayed 173 rows in 1619 s,
+# about 9.4 s a row, from cold worktrees and venvs; the leg's setup and other checks
+# took about 5 min. (115 - 5) * 60 / 9.4 is about 702 rows. Half of that leaves room
+# for a slow runner.
+RETRO_STALE_BUDGET = 351
+RETRO_BOUND_MINUTES = 115
+RETRO_TOOL = "tools/accuracy/retro.py"
+RETRO_LEDGER = "tests/accuracy/suite_strength/retro/ledger.tsv"
+RETRO_RECORD = (
+    "record the ledger at this head: dispatch `gh workflow run accuracy.yml -f mode=nightly "
+    "-f ref=SHA -f retro_seconds=10800`, download its retro-verdicts-linux and "
+    "retro-verdicts-windows artifacts and run `CRAPKIT_RETRO_VERDICTS=DIR python "
+    "tools/accuracy/retro.py adopt --env-key KEY` for each (KEY is the folder under DIR), "
+    "replay the bundle rows with `CRAPKIT_RETRO_BUNDLE=BUNDLE python tools/accuracy/retro.py "
+    f"run ID... --record`, and commit {RETRO_LEDGER} before stage 1")
+
+
+def stale_rows(root: Path) -> int:
+    """How many rows `retro.py stale` lists, asked in a child process as bundle_rows
+    asks `needs-bundle`. A retro.py that cannot answer raises: an unknown count is
+    no pass."""
+    done = subprocess.run((PY, RETRO_TOOL, "stale"), cwd=root, env=_child_env(), capture_output=True)
+    if done.returncode != 0:
+        raise ReleaseError(f"`retro.py stale` exited {done.returncode}: "
+                           f"{done.stderr.decode(errors='replace').strip()}")
+    return sum(1 for line in done.stdout.decode(errors="replace").splitlines() if line.strip())
+
+
+def _retro_problem(count: int) -> list[str]:
+    if count <= RETRO_STALE_BUDGET:
+        return []
+    return [f"retro ledger: `retro.py stale` lists {count} rows, more than RETRO_STALE_BUDGET "
+            f"{RETRO_STALE_BUDGET}; the release's oracles leg (suite-strength, 3.12) replays each "
+            f"one, about 9.4 s a row, inside its {RETRO_BOUND_MINUTES}-minute bound, so "
+            f"{RETRO_RECORD}"]
+
+
+def retro_preflight(root: Path) -> list[str]:
+    """check's retro line: a ledger the release cells cannot replay in time, or a
+    retro.py that cannot say. A tree without the retro kit has nothing to replay."""
+    if not (root / RETRO_TOOL).is_file():
+        return []
+    try:
+        return _retro_problem(stale_rows(root))
+    except ReleaseError as exc:
+        return [f"retro ledger: {exc}; the release cannot know how many rows its oracles leg replays"]
+
+
 def _tier_env(root: Path, version: str) -> dict:
     """CRAPKIT_RETRO_BUNDLE for the tier when the bundle is there. Without it the
     tier still runs while no stale bundle row needs it: `retro.py release` reads
@@ -1268,10 +1413,14 @@ def _dispatched(listed: Callable, known: set, missing: str, pause: Callable = ti
     raise ReleaseError(missing)
 
 
+def _run_page(run: dict) -> str:
+    return f"https://{GITHUB_REPO}/actions/runs/{run['id']}"
+
+
 def _watch(run: dict, root: Path, version: str, watched: Watched = ACCURACY_WATCH) -> None:
     argv = [_executable("gh"), "run", "watch", str(run["id"]), "--repo", GITHUB_REPO,
             "--exit-status", "--interval", "60"]
-    page = f"https://{GITHUB_REPO}/actions/runs/{run['id']}"
+    page = _run_page(run)
     rerun = _rerun(version, watched.stage)
     try:
         done = subprocess.run(argv, cwd=root, timeout=watched.seconds, env=_child_env())
@@ -1383,19 +1532,26 @@ def _run_accuracy(step: Step, root: Path, version: str, receipt: dict) -> None:
 #
 # The deploy stage runs deploy.yml's release cadence on the tag commit through a
 # scratch branch, as the accuracy stage runs accuracy.yml. Its record in the
-# release receipt is keyed on that commit's sha and on its git tree id
-# (`git rev-parse vVERSION^{tree}`): the stage dispatches the run with that tree
-# id, and the workflow's scope job refuses a checkout whose HEAD^{tree} differs,
-# so the run's name carries the tree it tested. A tree id names the committed
-# content, so a Windows checkout that holds CRLF on disk and the runner's LF
-# checkout read one key. The record once held candidate.py's hash of the
-# working-tree bytes: the 0.8.1 Windows checkout hashed to 2d2b705b, the runner
-# to fedbb54a, and the scope job refused every run. Stage 2b checks the record's
-# sha against the receipt's head and reads the run back from GitHub. This proves
-# the suite tested the release's source, not the bytes PyPI gets: the deploy kit
-# builds its own wheel from the tree.
+# release receipt is keyed on that commit's sha, its git tree id
+# (`git rev-parse vVERSION^{tree}`) and the digest of the receipt's artifacts,
+# the wheel and sdist the candidate stage built and parked on the draft release.
+# The stage dispatches the run with the tree id, the files digest and the
+# draft's id. The workflow's scope job refuses a checkout whose HEAD^{tree}
+# differs, its fetch job downloads the draft's files and refuses them unless
+# they hash to that digest, and every cell job checks the digest again and
+# installs those files (run.py --prebuilt). So a green run named for the tree
+# and the digest installed exactly the bytes PyPI gets. A tree id names the
+# committed content, so a Windows checkout that holds CRLF on disk and the
+# runner's LF checkout read one key; the record once held candidate.py's hash of
+# the working-tree bytes, the 0.8.1 Windows checkout hashed to 2d2b705b, the
+# runner to fedbb54a, and the scope job refused every run. Stage 2b checks the
+# record against the receipt's head and artifacts and reads the run back from
+# GitHub.
 
 DEPLOY_RUN_ARG = "$(the deploy run)"
+# Stand in for dispatch inputs only the release receipt holds.
+DEPLOY_FILES_ARG = "$(the receipt's artifacts digest)"
+RELEASE_ID_ARG = "$(the candidate's draft id)"
 TREE_ARG = re.compile(r"tree=\$\(git rev-parse (\S+\^\{tree\})\)")
 # The longest release-cadence entry in tests/deploy/MAP.toml has a 100-minute
 # timeout, and every entry starts once the 5-minute scope job ends. The rest is
@@ -1403,14 +1559,28 @@ TREE_ARG = re.compile(r"tree=\$\(git rev-parse (\S+\^\{tree\})\)")
 DEPLOY_WATCH = Watched(DEPLOY_WORKFLOW, "deploy", 150 * 60)
 
 
-def deploy_title(tree: str) -> str:
-    """deploy.yml's run-name for a release dispatch: `deploy release <tree id>`."""
-    return f"deploy {DEPLOY_RELEASE_CADENCE} {tree}"
+def deploy_title(tree: str, files: str) -> str:
+    """deploy.yml's run-name for a release dispatch: `deploy release <tree id> <files digest>`."""
+    return f"deploy {DEPLOY_RELEASE_CADENCE} {tree} {files}"
+
+
+def files_digest(artifacts: dict) -> str:
+    """sha256 over the sorted `<file name> <sha256>` lines of a file name to
+    sha256 map: the deploy record's key for the receipt's artifacts, and the
+    published cadence's for the files PyPI serves (pypi_digest)."""
+    lines = NL.join(f"{name} {digest}" for name, digest in sorted(artifacts.items()))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def _record_title(record: dict) -> str:
+    return deploy_title(record["tree"], record["files"])
 
 
 def deploy_branch(version: str) -> str:
     """The scratch branch that carries the tag commit to GitHub before stage 2b
-    pushes the tag: a dispatched run needs its commit on the remote."""
+    pushes the tag: a dispatched run needs its commit on the remote, and the
+    candidate's draft release names that commit. The candidate stage pushes it
+    and stage 2b deletes it once the draft is published."""
     return f"deploy-release/{version}"
 
 
@@ -1428,36 +1598,42 @@ def _deploy_step(version: str) -> Step:
     return Step("deploy", "deploy", (
         ("git", "push", "-q", "origin", f"v{version}^{{commit}}:refs/heads/{branch}"),
         ("gh", "workflow", "run", DEPLOY_WORKFLOW, "--repo", GITHUB_REPO, "--ref", branch,
-         "-f", f"cadence={DEPLOY_RELEASE_CADENCE}", "-f", f"tree=$(git rev-parse v{version}^{{tree}})"),
+         "-f", f"cadence={DEPLOY_RELEASE_CADENCE}", "-f", f"tree=$(git rev-parse v{version}^{{tree}})",
+         "-f", f"files={DEPLOY_FILES_ARG}", "-f", f"release_id={RELEASE_ID_ARG}"),
         ("gh", "run", "rerun", DEPLOY_RUN_ARG, "--failed", "--repo", GITHUB_REPO),
-        ("gh", "run", "watch", DEPLOY_RUN_ARG, "--repo", GITHUB_REPO, "--exit-status"),
-        ("git", "push", "-q", "origin", "--delete", branch)), background=True,
-        note="runs deploy.yml's release cadence on the tag commit through a scratch branch (up to "
-             "150 min), named for the commit's git tree id; its scope job refuses a checkout "
-             "whose tree differs. The receipt keeps the record, keyed on the commit and the tree "
-             "id. A rerun reuses a run already passed or running, and after a red or cancelled "
-             "run under that key that began within 3 days reruns only its failed and cancelled "
-             "jobs; an older one, or one gh refuses to rerun, gets a new dispatch")
+        ("gh", "run", "watch", DEPLOY_RUN_ARG, "--repo", GITHUB_REPO, "--exit-status")),
+        background=True,
+        note="runs deploy.yml's release cadence on the tag commit through the scratch branch the "
+             "candidate stage pushed (up to 150 min), on the draft release's own wheel and sdist, "
+             "named for the commit's git tree id and the receipt's artifacts digest; its scope job "
+             "refuses a checkout whose tree differs, and its fetch job refuses draft files that "
+             "hash to another digest. The branch stays: the draft names its commit until stage 2b "
+             "pushes the tag, and stage 2b deletes it. The receipt keeps the record, keyed on the "
+             "commit, the tree id and the files digest. A rerun reuses a run already passed or "
+             "running, and after a red or cancelled run under that key that began within 3 days "
+             "reruns only its failed and cancelled jobs; an older one, or one gh refuses to rerun, "
+             "gets a new dispatch, and a rebuild that changed the artifacts names a new run")
 
 
 def _is_tree_id(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is not None
 
 
-def _deploy_runs(head: str) -> list:
-    """deploy.yml's dispatched runs at `head`, as GitHub reports them. The same
-    query as `_accuracy_runs`, which the accuracy calc owns and mutates."""
-    url = (f"{GITHUB_API}repos/{REPO_SLUG}/actions/workflows/{DEPLOY_WORKFLOW}/runs"
+def _workflow_runs(workflow: str, head: str) -> list:
+    """deploy.yml's or npm-publish.yml's dispatched runs at `head`, as GitHub
+    reports them. The same query as `_accuracy_runs`, which the accuracy calc
+    owns and mutates."""
+    url = (f"{GITHUB_API}repos/{REPO_SLUG}/actions/workflows/{workflow}/runs"
            f"?head_sha={head}&event=workflow_dispatch&per_page=100")
     runs = _remote_json(url).get("workflow_runs")
     if not isinstance(runs, list):
-        raise ReleaseError(f"cannot read {DEPLOY_WORKFLOW} runs at {head[:12]}: no workflow_runs list")
+        raise ReleaseError(f"cannot read {workflow} runs at {head[:12]}: no workflow_runs list")
     return [run for run in runs if isinstance(run, dict)]
 
 
 def _record_runs(runs: list, record: dict) -> list:
-    """The release-cadence runs at the record's commit named for its tree id."""
-    wanted = (deploy_title(record["tree"]), record["sha"])
+    """The release-cadence runs at the record's commit named for its tree id and files digest."""
+    wanted = (_record_title(record), record["sha"])
     return [run for run in runs if (run.get("display_title"), run.get("head_sha")) == wanted]
 
 
@@ -1469,7 +1645,7 @@ def _run_label(run: dict) -> str:
     return f"{run.get('conclusion') or 'not finished'} {run.get('html_url', '')}".rstrip()
 
 
-def _record_problems(record, head: str, version: str) -> list:
+def _record_problems(record, head: str, version: str, artifacts) -> list:
     redo = _rerun(version, "deploy")
     if not isinstance(record, dict):
         return [f"deploy gate: the release receipt holds no deploy record; {redo}"]
@@ -1479,22 +1655,34 @@ def _record_problems(record, head: str, version: str) -> list:
                 f"{head[:12]}; {redo}"]
     if not _is_tree_id(record.get("tree")):
         return [f"deploy gate: the deploy record names no git tree id; {redo}"]
+    return _files_problems(record.get("files"), artifacts, version)
+
+
+def _files_problems(files, artifacts, version: str) -> list:
+    """The record's files digest against the receipt's artifacts: a run keyed on
+    other files, or on none, tested other bytes."""
+    if not isinstance(artifacts, dict) or not artifacts:
+        return [f"deploy gate: the release receipt holds no artifacts; {_rerun(version, 'candidate')}"]
+    wanted = files_digest(artifacts)
+    if files != wanted:
+        return [f"deploy gate: the deploy record names files {files or 'none'}, and the receipt's "
+                f"artifacts digest to {wanted}; {_rerun(version, 'deploy')}"]
     return []
 
 
 def _run_problems(record: dict, version: str) -> list:
-    found = _record_runs(_deploy_runs(record["sha"]), record)
+    found = _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record)
     if _green(found):
         return []
     seen = f" (runs by that name: {', '.join(map(_run_label, found))})" if found else ""
     return [f"deploy gate: GitHub holds no successful {DEPLOY_WORKFLOW} run named "
-            f"`{deploy_title(record['tree'])}` at {record['sha'][:12]}{seen}; "
+            f"`{_record_title(record)}` at {record['sha'][:12]}{seen}; "
             f"{_rerun(version, 'deploy')}"]
 
 
 def deploy_problems(version: str, receipt: dict) -> list:
     """Every reason the receipt's deploy record cannot vouch for this release."""
-    problems = _record_problems(receipt.get("deploy"), receipt["head"], version)
+    problems = _record_problems(receipt.get("deploy"), receipt["head"], version, receipt.get("artifacts"))
     if problems:
         return problems
     try:
@@ -1505,8 +1693,9 @@ def deploy_problems(version: str, receipt: dict) -> list:
 
 def deploy_gate(root: Path, version: str, receipt: dict, advisory: frozenset = frozenset()) -> dict | None:
     """Stage 2b's refusal beside the accuracy gate: the receipt's deploy record
-    names the release commit, and GitHub holds a green release-cadence run of
-    deploy.yml at that commit, named for the record's tree id. A tree without
+    names the release commit and the digest of the receipt's artifacts, and
+    GitHub holds a green release-cadence run of deploy.yml at that commit, named
+    for the record's tree id and that digest. A tree without
     the deploy kit is not gated. When `advisory` names "deploy", the problems
     come back instead of refusing; None when nothing is wrong."""
     if not gates_deploy(root):
@@ -1588,34 +1777,59 @@ def _deploy_to_watch(step: Step, root: Path, version: str, record: dict, runs: l
     if run is not None:
         return run
     _run_or_untag(step._replace(commands=step.commands[:1]), root, version, False)
-    listed = lambda: _record_runs(_deploy_runs(record["sha"]), record)  # noqa: E731
+    listed = lambda: _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record)  # noqa: E731
     rerun = _rerun_red(root, step.commands[2], _recent_red(runs), listed, _rerun(version, "deploy"))
     return rerun or _dispatch_deploy(step, root, version, record, runs)
 
 
 def _dispatch_deploy(step: Step, root: Path, version: str, record: dict, runs: list) -> dict:
     _run_or_untag(step._replace(commands=step.commands[1:2]), root, version, False)
-    return _dispatched(lambda: _record_runs(_deploy_runs(record["sha"]), record),
+    return _dispatched(lambda: _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record),
                        {old.get("id") for old in runs},
                        f"{DEPLOY_WORKFLOW} was dispatched but no run named "
-                       f"`{deploy_title(record['tree'])}` appeared at {record['sha'][:12]}; "
+                       f"`{_record_title(record)}` appeared at {record['sha'][:12]}; "
                        f"{_rerun(version, 'deploy')}")
 
 
 def _remote_deploy(step: Step, root: Path, version: str, record: dict) -> None:
     """Watch the record's release run to its end, dispatching one only when none
-    ran under its key. The scratch branch goes afterwards, whichever attempt
-    pushed it; a branch already gone is fine."""
-    runs = _record_runs(_deploy_runs(record["sha"]), record)
+    ran under its key. The scratch branch stays: the candidate's draft names its
+    commit until stage 2b pushes the tag, and stage 2b deletes it."""
+    runs = _record_runs(_workflow_runs(DEPLOY_WORKFLOW, record["sha"]), record)
     if not _green(runs):
         _watch(_deploy_to_watch(step, root, version, record, runs), root, version, DEPLOY_WATCH)
-    _attempt(root, step.commands[-1])
+
+
+def _receipt_files(receipt: dict, version: str) -> str:
+    """The digest of the wheel and sdist the candidate stage built."""
+    artifacts = receipt.get("artifacts")
+    if not isinstance(artifacts, dict) or not artifacts:
+        raise ReleaseError(f"the release receipt holds no artifacts to run the deploy suite on; "
+                           f"{_rerun(version, 'candidate')}")
+    return files_digest(artifacts)
+
+
+def _draft_id(receipt: dict, version: str) -> str:
+    """The candidate's draft release, whose files deploy.yml's fetch job downloads."""
+    release_id = receipt.get("github_release_id")
+    if release_id is None:
+        raise ReleaseError(f"the release receipt names no draft release for deploy.yml to fetch the "
+                           f"files from; {_rerun(version, 'candidate')}")
+    return str(release_id)
+
+
+def _with_inputs(step: Step, files: str, release_id: str) -> Step:
+    """The step with the dispatch's files digest and draft id in place of their stand-ins."""
+    values = {f"files={DEPLOY_FILES_ARG}": f"files={files}", f"release_id={RELEASE_ID_ARG}": f"release_id={release_id}"}
+    return step._replace(commands=tuple(tuple(values.get(arg, arg) for arg in command) for command in step.commands))
 
 
 def _run_deploy(step: Step, root: Path, version: str, receipt: dict) -> None:
-    """Run the release cadence on the tag commit and keep the record stage 2b
-    reads, keyed on the commit and its tree id."""
-    record = {"sha": receipt["head"], "tree": deploy_key(root, version)}
+    """Run the release cadence on the draft's files at the tag commit and keep
+    the record stage 2b reads, keyed on the commit, its tree id and the files digest."""
+    record = {"sha": receipt["head"], "tree": deploy_key(root, version),
+              "files": _receipt_files(receipt, version)}
+    step = _with_inputs(step, record["files"], _draft_id(receipt, version))
     _remote_deploy(step, root, version, record)
     receipt["deploy"] = record
     deploy_gate(root, version, receipt)
@@ -1642,10 +1856,10 @@ def published_title(version: str, files: str) -> str:
     return f"deploy {DEPLOY_PUBLISHED_CADENCE} v{version} {files}"
 
 
-def pypi_digest(files: dict) -> str:
-    """sha256 over the sorted `<filename> <sha256>` lines of a version's PyPI files."""
-    lines = NL.join(f"{name} {digest}" for name, digest in sorted(files.items()))
-    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+# sha256 over the sorted `<filename> <sha256>` lines of a version's PyPI files:
+# the rule the deploy record applies to the receipt's artifacts, so a release's
+# two keys agree on the same bytes.
+pypi_digest = files_digest
 
 
 def _remote_refs(listed: str) -> dict:
@@ -1680,7 +1894,7 @@ def _kept(runs: list, title: str) -> dict | None:
 def _run_published(step: Step, root: Path, version: str, receipt: dict) -> None:
     """Dispatch the published cadence unless a run under the key passed or is running."""
     commit, files = _remote_tag_commit(root, version), _published_files(version)
-    kept = _kept(_deploy_runs(commit), published_title(version, files))
+    kept = _kept(_workflow_runs(DEPLOY_WORKFLOW, commit), published_title(version, files))
     if kept is not None:
         print(f"the published cadence reuses {_run_label(kept)}: it ran v{version} at {commit[:12]} "
               "with the files PyPI serves now")
@@ -1756,6 +1970,9 @@ def _expanded(arg: str, root: Path) -> list[str]:
     tree = TREE_ARG.fullmatch(arg)
     if tree:
         return [f"tree={_git(root, 'rev-parse', tree.group(1))}"]
+    tarball = NPM_TARBALL_ARG.fullmatch(arg)
+    if tarball:
+        return ["tarball=" + base64.b64encode(_inside(root, tarball.group(1)).read_bytes()).decode("ascii")]
     return [arg]
 
 
@@ -1782,7 +1999,8 @@ def _release_dist(root: Path) -> Path:
 
 
 def _release_files(root: Path) -> list[str]:
-    paths = sorted(_release_dist(root).glob("*"))
+    """The wheel and sdist: the npm tarball beside them has its own record."""
+    paths = sorted(path for path in _release_dist(root).glob("*") if path.suffix != ".tgz")
     _check_artifacts(paths)
     return [str(path.relative_to(root)) for path in paths]
 
@@ -1807,6 +2025,9 @@ def _local_artifacts(root: Path, receipt: dict) -> dict:
 
 
 def _prepare_artifacts(root: Path, receipt: dict, step: Step) -> None:
+    """The candidate stage's build: once, before any gate, so the gates judge the
+    bytes PyPI and the GitHub release serve. A receipt that records them makes a
+    rerun check the local bytes and build nothing."""
     if "artifacts" in receipt:
         _local_artifacts(root, receipt)
         return
@@ -1817,25 +2038,227 @@ def _prepare_artifacts(root: Path, receipt: dict, step: Step) -> None:
     manifest = _artifact_manifest(root, receipt["version"])
     _run_or_untag(step._replace(commands=step.commands[1:]), root, receipt["version"], False)
     if _artifact_manifest(root, receipt["version"]) != manifest:
-        raise ReleaseError("release artifacts changed during twine check; nothing was published")
-    _guard_publish(root, receipt["version"])
+        raise ReleaseError("release artifacts changed during twine check; nothing was pushed")
     receipt["artifacts"] = manifest
     _write_receipt(root, receipt)
 
 
-def _remote_json(url: str, *, absent: bool = False) -> dict | None:
+# --- the npm package's tarball ------------------------------------------------------------------
+#
+# The candidate stage packs npm/ once into release-dist and records the tarball's
+# sha256 in the receipt as `npm_artifact`. Stage 2b publishes those bytes to npm
+# once PyPI serves the version the package's bin runs, and reads the registry's
+# dist.integrity back against them. The tarball is not on the draft release.
+
+def _npm_bytes(root: Path, version: str) -> bytes | None:
+    path = _inside(root, npm_tarball(version))
+    return path.read_bytes() if path.is_file() and not path.is_symlink() else None
+
+
+def _npm_digest(receipt: dict) -> str:
+    """The sha256 the receipt records for the candidate's tarball."""
+    version = receipt["version"]
+    record = receipt.get("npm_artifact")
+    digest = record.get(Path(npm_tarball(version)).name) if isinstance(record, dict) else None
+    if not isinstance(digest, str):
+        raise ReleaseError(f"the release receipt records no npm tarball; {_rerun(version, 'candidate')}")
+    return digest
+
+
+def _npm_tarball(root: Path, receipt: dict) -> bytes:
+    """The local tarball, refused unless its sha256 is the receipt's."""
+    digest = _npm_digest(receipt)
+    data = _npm_bytes(root, receipt["version"])
+    found = None if data is None else hashlib.sha256(data).hexdigest()
+    if found != digest:
+        held = "no file" if found is None else f"sha256 {found}"
+        raise ReleaseError(f"{npm_tarball(receipt['version'])} holds {held}, and the release receipt records "
+                           f"sha256 {digest}; restore the confirmed bytes, or {_rerun(receipt['version'], 'candidate')}")
+    return data
+
+
+def _pack_reports(printed: bytes | None) -> list:
+    """The reports `npm pack --json` printed: npm 10 and earlier print a list,
+    npm 11 and later an object keyed by package name. Anything else is none."""
+    try:
+        data = json.loads(printed or b"")
+    except ValueError:
+        return []
+    reports = list(data.values()) if isinstance(data, dict) else data
+    return reports if isinstance(reports, list) else []
+
+
+def _pack_report(printed: bytes | None, version: str) -> dict:
+    """The one package `npm pack --json` describes."""
+    reports = _pack_reports(printed)
+    if len(reports) != 1 or not isinstance(reports[0], dict):
+        raise ReleaseError("npm pack --json printed no report of one package; nothing was recorded, so "
+                           + _rerun(version, "candidate"))
+    return reports[0]
+
+
+def _check_pack_report(printed: bytes | None, data: bytes, version: str) -> None:
+    """npm pack's own filename, shasum (SHA1) and integrity (SHA512) of the
+    tarball, each against the file it wrote: the second of the tarball's three
+    identity checks, after the receipt's sha256 and before the registry's."""
+    report = _pack_report(printed, version)
+    held = {"filename": Path(npm_tarball(version)).name,
+            "shasum": hashlib.sha1(data, usedforsecurity=False).hexdigest(), "integrity": _integrity(data)}
+    for key, value in held.items():
+        if report.get(key) != value:
+            raise ReleaseError(f"npm pack reports {key} {report.get(key)}, and {npm_tarball(version)} holds "
+                               f"{value}; nothing was recorded, so {_rerun(version, 'candidate')}")
+
+
+def _pack_npm(root: Path, receipt: dict, step: Step) -> None:
+    """`npm pack` once; a receipt that records the tarball makes a rerun check
+    the local bytes and pack nothing."""
+    version = receipt["version"]
+    if "npm_artifact" in receipt:
+        _npm_tarball(root, receipt)
+        return
+    _inside(root, npm_tarball(version)).unlink(missing_ok=True)
+    try:
+        printed = _execute(step.commands[0], root, False, capture=True)
+    except subprocess.CalledProcessError as exc:
+        raise ReleaseError(f"{step.name} failed: {exc}") from exc
+    data = _npm_bytes(root, version)
+    if data is None:
+        raise ReleaseError(f"npm pack wrote no {npm_tarball(version)}; npm/package.json must name crapkit "
+                           f"at version {version}")
+    _check_pack_report(printed, data, version)
+    receipt["npm_artifact"] = {Path(npm_tarball(version)).name: hashlib.sha256(data).hexdigest()}
+    _write_receipt(root, receipt)
+
+
+def _integrity(data: bytes) -> str:
+    """npm's dist.integrity of a tarball: its sha512, in Subresource Integrity form."""
+    return "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode("ascii")
+
+
+def _npm_served(version: str) -> str | None:
+    """The dist.integrity the npm registry serves for crapkit@VERSION, or None
+    while it serves no such version."""
+    data = _remote_json(f"{NPM_REGISTRY}{PACKAGE}/{version}", absent=True)
+    if data is None:
+        return None
+    dist = data.get("dist")
+    integrity = dist.get("integrity") if isinstance(dist, dict) else None
+    if data.get("version") != version or not isinstance(integrity, str):
+        raise ReleaseError(f"cannot confirm npm metadata: the registry's {PACKAGE}@{version} lacks its version "
+                           "or dist.integrity")
+    return integrity
+
+
+def _npm_published(version: str, local: str) -> bool:
+    """Whether npm serves this tarball. Another tarball under the version refuses:
+    npm never takes a second publish of one version."""
+    served = _npm_served(version)
+    if served is not None and served != local:
+        raise ReleaseError(f"npm serves {PACKAGE}@{version} with dist.integrity {served}, and the local tarball "
+                           f"{npm_tarball(version)} is {local}; npm never replaces a published version, so "
+                           "stage 2b publishes nothing over it")
+    return served is not None
+
+
+def _npm_title(version: str, digest: str) -> str:
+    """npm-publish.yml's run-name: `npm publish <version> <tarball sha256>`."""
+    return f"npm publish {version} {digest}"
+
+
+def _npm_runs(receipt: dict) -> list:
+    """npm-publish.yml's runs at the tag commit for the receipt's tarball."""
+    title = _npm_title(receipt["version"], _npm_digest(receipt))
+    return [run for run in _workflow_runs(NPM_WORKFLOW, receipt["head"]) if run.get("display_title") == title]
+
+
+def _npm_dispatch(step: Step, receipt: dict) -> tuple:
+    """The step's dispatch with the receipt's tarball sha256 in place of its stand-in."""
+    digest = f"sha256={_npm_digest(receipt)}"
+    return tuple(digest if arg == f"sha256={NPM_DIGEST_ARG}" else arg for arg in step.commands[0])
+
+
+def _npm_run(root: Path, receipt: dict, step: Step) -> dict:
+    """The publish run to wait for: one still going or green for this tarball,
+    else a new dispatch's. A red run is not reused: the rerun after it follows a fix."""
+    version, runs = receipt["version"], _npm_runs(receipt)
+    kept = _unfinished(runs) or next((run for run in runs if run.get("conclusion") == "success"), None)
+    if kept is not None:
+        return kept
+    _guard_publish(root, version)
+    _run_one(step, _npm_dispatch(step, receipt), root, version)
+    return _dispatched(lambda: _npm_runs(receipt), {run.get("id") for run in runs},
+                       f"{NPM_WORKFLOW} was dispatched but no run named "
+                       f"`{_npm_title(version, _npm_digest(receipt))}` appeared at {receipt['head'][:12]}; "
+                       f"{_rerun(version, 'stage2b')}")
+
+
+def _npm_completed(run: dict) -> dict | None:
+    """The run once GitHub reports it completed, else None after NPM_WAIT_SECONDS.
+    It reads the run every NPM_POLL_SECONDS, each read one call of at most
+    READ_TIMEOUT, and starts no read that could end past the wait."""
+    url = f"{GITHUB_API}repos/{REPO_SLUG}/actions/runs/{run['id']}"
+    deadline = time.monotonic() + NPM_WAIT_SECONDS
+    while run.get("status") != "completed" and time.monotonic() + NPM_POLL_SECONDS + READ_TIMEOUT <= deadline:
+        time.sleep(NPM_POLL_SECONDS)
+        run = _remote_json(url)
+    return run if run.get("status") == "completed" else None
+
+
+def _npm_passed(run: dict, version: str) -> None:
+    """Stop the stage unless the run passed, naming its page."""
+    page = _run_page(run)
+    done = _npm_completed(run)
+    if done is None:
+        raise ReleaseError(f"{page} still runs after {NPM_WAIT_SECONDS} s; {_rerun(version, 'stage2b')} to keep "
+                           "waiting on it, which dispatches nothing new")
+    if done.get("conclusion") != "success":
+        raise ReleaseError(f"the npm publish run failed: {page}; fix it, then {_rerun(version, 'stage2b')}, "
+                           "which dispatches a new run")
+
+
+def _publish_npm(root: Path, receipt: dict, step: Step) -> None:
+    """Dispatch npm-publish.yml with the candidate's tarball and wait for its run,
+    unless the registry already serves those bytes. The registry's dist.integrity,
+    not the run, confirms the publish."""
+    version = receipt["version"]
+    local = _integrity(_npm_tarball(root, receipt))
+    confirm = lambda: _npm_published(version, local)  # noqa: E731
+    if not confirm():
+        run = _npm_run(root, receipt, step)
+        _npm_passed(run, version)
+        if not _settled(confirm):
+            raise ReleaseError(f"npm: {_run_page(run)} passed, and npm does not serve {PACKAGE}@{version} yet; "
+                               f"{_rerun(version, 'stage2b')} once the registry answers, which dispatches "
+                               "nothing new")
+    _record_publication(root, receipt, "npm")
+
+
+# What _fetched_json returns for a 404 the caller expects.
+_ABSENT = object()
+
+
+def _remote_json(url: str, *, absent: bool = False, listing: bool = False) -> dict | list | None:
+    """GitHub, PyPI and Pages answer a JSON object, a listing (`listing`) a JSON
+    list. None for a 404 when `absent` says the thing may not exist."""
+    result = _fetched_json(url, absent)
+    if result is _ABSENT:
+        return None
+    if not isinstance(result, list if listing else dict):
+        raise ReleaseError(f"cannot confirm {url}: expected a JSON {'list' if listing else 'object'}")
+    return result
+
+
+def _fetched_json(url: str, absent: bool):
     try:
         with urllib.request.urlopen(_api_request(url), timeout=20) as response:
-            result = json.load(response)
+            return json.load(response)
     except urllib.error.HTTPError as exc:
         if absent and exc.code == 404:
-            return None
+            return _ABSENT
         raise ReleaseError(f"cannot confirm {url}: {exc}") from exc
     except (OSError, ValueError) as exc:
         raise ReleaseError(f"cannot confirm {url}: {exc}") from exc
-    if not isinstance(result, dict):
-        raise ReleaseError(f"cannot confirm {url}: expected a JSON object")
-    return result
 
 
 def _sha256(value: str) -> str:
@@ -1900,14 +2323,17 @@ def _github_digest(asset: dict) -> str:
     return _sha256(digest.removeprefix("sha256:"))
 
 
-def _github_files(version: str) -> dict:
-    data = _github_release(version)
-    if data is None:
-        return {}
+def _asset_digests(data: dict) -> dict:
+    """{asset name: sha256} of a release GitHub answered, draft or published."""
     try:
         return _digest_map(_remote_items(data, "assets"), "name", _github_digest)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ReleaseError("cannot confirm GitHub asset metadata") from exc
+
+
+def _github_files(version: str) -> dict:
+    data = _github_release(version)
+    return {} if data is None else _asset_digests(data)
 
 
 def _matching_files(expected: dict, observed: dict, surface: str) -> set:
@@ -1921,6 +2347,176 @@ def _file_confirmed(receipt: dict, surface: str, name: str) -> bool:
     readers = {"pypi": _pypi_files, "github": _github_files}
     observed = readers[surface](receipt["version"])
     return name in _matching_files(receipt["artifacts"], observed, surface)
+
+
+# --- the candidate's draft release ---------------------------------------------------------------
+#
+# The candidate stage builds the wheel and sdist once, on the tag commit, pushes
+# that commit to the deploy stage's scratch branch and parks both files on a draft
+# GitHub release there. The gates judge those bytes, and stage 2b uploads the same
+# files to PyPI and publishes the same draft: PyPI and the GitHub release serve
+# the bytes the gates judged. GitHub's tags endpoint never returns a draft, so the
+# draft is read by its id. The receipt records that id only once the draft's asset
+# digests equal its `artifacts`; the releases listing finds the drafts the receipt
+# does not name.
+
+RELEASES_URL = f"{GITHUB_API}repos/{REPO_SLUG}/releases?per_page=100"
+
+
+def _candidate_step(step: Step, root: Path, receipt: dict) -> None:
+    """The candidate stage's handler: build once, push the scratch branch, make the draft."""
+    handlers = {"artifacts": _prepare_artifacts, "npm pack": _pack_npm, "branch": _push_branch,
+                "draft": _make_draft}
+    handlers[step.name](root, receipt, step)
+
+
+def _run_one(step: Step, command: tuple, root: Path, version: str) -> None:
+    _run_or_untag(step._replace(commands=(command,)), root, version, False)
+
+
+def _push_branch(root: Path, receipt: dict, step: Step) -> None:
+    """The tag commit onto the scratch branch, a forced update of that one ref, so
+    a release commit amended for its marks moves the branch with it."""
+    _canonical_origin(root)
+    _run_or_untag(step, root, receipt["version"], False)
+
+
+def _make_draft(root: Path, receipt: dict, step: Step) -> None:
+    """The draft the receipt names, else a new one; its id is recorded once every
+    asset digest equals the receipt's."""
+    draft = _recorded_draft(receipt) or _new_draft(root, receipt, step)
+    _fill_draft(root, receipt, step, draft["id"])
+    receipt["github_release_id"] = draft["id"]
+    _write_receipt(root, receipt)
+
+
+def _draft_release(version: str, release_id) -> dict | None:
+    """The release GitHub holds under `release_id`, draft or published, or None
+    when it holds none. One under another tag refuses."""
+    data = _remote_json(f"{GITHUB_API}repos/{REPO_SLUG}/releases/{release_id}", absent=True)
+    if data is not None and data.get("tag_name") != f"v{version}":
+        raise ReleaseError(f"GitHub release {release_id} names {data.get('tag_name')}, not v{version}; "
+                           f"{_rerun(version, 'candidate')}")
+    return data
+
+
+def _held_draft(version: str, release_id) -> dict:
+    data = _draft_release(version, release_id)
+    if data is None:
+        raise ReleaseError(f"GitHub holds no release {release_id} for v{version}; {_rerun(version, 'candidate')}")
+    return data
+
+
+def _recorded_draft(receipt: dict) -> dict | None:
+    """The draft the receipt names, while GitHub holds it. A published release
+    refuses: the candidate stage changes no published release."""
+    release_id = receipt.get("github_release_id")
+    data = None if release_id is None else _draft_release(receipt["version"], release_id)
+    if data is not None and data.get("draft") is not True:
+        raise ReleaseError(f"GitHub release {release_id} is the published v{receipt['version']}; "
+                           "the candidate stage changes no published release")
+    return data
+
+
+def _tag_releases(version: str) -> list:
+    """Every release GitHub lists under vVERSION, drafts included."""
+    return [item for item in _remote_json(RELEASES_URL, listing=True)
+            if isinstance(item, dict) and item.get("tag_name") == f"v{version}"]
+
+
+def _tag_drafts(version: str) -> list:
+    """The drafts GitHub lists under vVERSION. A published release under the tag
+    refuses: the candidate stage never deletes one."""
+    tagged = _tag_releases(version)
+    published = [item.get("id") for item in tagged if item.get("draft") is not True]
+    if published:
+        raise ReleaseError(f"GitHub already holds a published release v{version} (release {published[0]}); "
+                           "the candidate stage never deletes a published release")
+    return tagged
+
+
+def _new_draft(root: Path, receipt: dict, step: Step) -> dict:
+    """Delete every old draft under the tag, then make one at the tag commit whose
+    notes are the changelog section."""
+    version = receipt["version"]
+    _drop_old_drafts(root, version, step)
+    (root / ".crapkit" / f"release-notes-{version}.md").write_text(notes(root, version), encoding="utf-8",
+                                                                  newline=NL)
+    create = tuple(receipt["head"] if arg == TARGET_ARG else arg for arg in step.commands[1])
+    _run_one(step, create, root, version)
+    return _created_draft(version)
+
+
+def _drop_old_drafts(root: Path, version: str, step: Step) -> None:
+    """`gh release delete vVERSION` once for each draft GitHub lists under the tag,
+    then a read that none is left. gh resolves the tag to a draft: a published
+    release under it refused before the first delete."""
+    for draft in _tag_drafts(version):
+        print(f"deleting the old draft v{version} (release {draft.get('id')})")
+        _run_one(step, step.commands[0], root, version)
+    if not _settled(lambda: not _tag_drafts(version)):
+        raise ReleaseError(f"GitHub still lists a draft v{version} after the delete; {_rerun(version, 'candidate')}")
+
+
+def _created_draft(version: str, pause: Callable = time.sleep) -> dict:
+    """The one draft GitHub lists under the tag once the create reads back."""
+    for attempt in range(READBACK_ATTEMPTS):
+        drafts = _tag_drafts(version)
+        if drafts:
+            return _only_draft(drafts, version)
+        pause(READBACK_PAUSE)
+    raise ReleaseError(f"gh made no draft v{version} that GitHub lists; {_rerun(version, 'candidate')}")
+
+
+def _only_draft(drafts: list, version: str) -> dict:
+    if len(drafts) > 1:
+        ids = ", ".join(str(draft.get("id")) for draft in drafts)
+        raise ReleaseError(f"GitHub lists {len(drafts)} drafts v{version} (releases {ids}); "
+                           f"{_rerun(version, 'candidate')}, which deletes them and makes one")
+    return drafts[0]
+
+
+def _asset_problems(expected: dict, observed: dict, version: str) -> list:
+    """An asset the receipt does not list, and each one whose digest differs."""
+    redo = f"delete it from the draft, then {_rerun(version, 'candidate')}"
+    extra = [f"the draft v{version} holds {name}, which the release receipt does not list; {redo}"
+             for name in sorted(observed.keys() - expected.keys())]
+    return extra + [f"the draft v{version} holds {name} with sha256 {observed[name]}, and the release "
+                    f"receipt records {expected[name]}; {redo}"
+                    for name in sorted(expected.keys() & observed.keys()) if observed[name] != expected[name]]
+
+
+def _checked_assets(data: dict, expected: dict, version: str) -> dict:
+    """The draft's asset digests, refused when any is not the receipt's."""
+    observed = _asset_digests(data)
+    problems = _asset_problems(expected, observed, version)
+    if problems:
+        raise ReleaseError(NL.join(problems))
+    return observed
+
+
+def _fill_draft(root: Path, receipt: dict, step: Step, release_id) -> None:
+    """Upload each file the draft lacks and read it back. Never an overwrite: an
+    asset that differs, or one the receipt does not list, refuses first."""
+    version, expected = receipt["version"], receipt["artifacts"]
+    held = _checked_assets(_held_draft(version, release_id), expected, version)
+    for name in sorted(expected.keys() - held.keys()):
+        _run_one(step, (*step.commands[2][:-1], f"{RELEASE_DIST}/{name}"), root, version)
+        if not _settled(lambda: name in _checked_assets(_held_draft(version, release_id), expected, version)):
+            raise ReleaseError(f"{name}: the draft v{version} does not list it after the upload; "
+                               f"{_rerun(version, 'candidate')}")
+
+
+def _candidate_draft(receipt: dict) -> None:
+    """Stage 2b's read of the candidate's draft by its id, before any push: every
+    file the receipt records, at its digest, and nothing else."""
+    version, release_id = receipt["version"], receipt.get("github_release_id")
+    if release_id is None or "artifacts" not in receipt:
+        raise ReleaseError(f"the release receipt records no candidate draft; {_rerun(version, 'candidate')}")
+    held = _checked_assets(_held_draft(version, release_id), receipt["artifacts"], version)
+    missing = sorted(receipt["artifacts"].keys() - held.keys())
+    if missing:
+        raise ReleaseError(f"the draft v{version} lacks {', '.join(missing)}; {_rerun(version, 'candidate')}")
 
 
 def _pending(receipt: dict) -> list:
@@ -2010,13 +2606,35 @@ def _publish_files(root: Path, receipt: dict, surface: str) -> None:
                         lambda: _file_confirmed(receipt, surface, name))
 
 
+def _push_release(root: Path, receipt: dict) -> None:
+    """main and the tag, once the candidate's draft and npm tarball still hold
+    the judged bytes."""
+    _candidate_draft(receipt)
+    _npm_tarball(root, receipt)
+    _publish_push(root, receipt)
+
+
+def _draft_published(receipt: dict) -> bool:
+    """Whether GitHub serves the candidate's draft as the published vVERSION with
+    every recorded file. Another release published under the tag refuses."""
+    data = _github_release(receipt["version"])
+    if data is None:
+        return False
+    if data.get("id") != receipt["github_release_id"]:
+        raise ReleaseError(f"GitHub's published v{receipt['version']} is release {data.get('id')}, "
+                           f"not the candidate's draft {receipt['github_release_id']}")
+    return all(_file_confirmed(receipt, "github", name) for name in sorted(receipt["artifacts"]))
+
+
 def _publish_github(root: Path, receipt: dict, step: Step) -> None:
-    version = receipt["version"]
-    out = root / ".crapkit" / f"release-notes-{version}.md"
-    out.write_text(notes(root, version), encoding="utf-8", newline=NL)
-    _publish_action(root, receipt, "github:create", step.commands[0],
-                    lambda: _github_release(version) is not None)
-    _publish_files(root, receipt, "github")
+    """Publish the draft the candidate stage made; nothing is uploaded here."""
+    _publish_action(root, receipt, "github:publish", step.commands[0], lambda: _draft_published(receipt))
+
+
+def _drop_branch(root: Path, receipt: dict, step: Step) -> None:
+    """The scratch branch goes once the draft is published; a branch already gone is done."""
+    if _git(root, "ls-remote", "origin", f"refs/heads/{deploy_branch(receipt['version'])}"):
+        _run_or_untag(step, root, receipt["version"], False)
 
 
 def _publish_plugin(root: Path, receipt: dict, step: Step) -> None:
@@ -2056,20 +2674,26 @@ def _publish_pages(root: Path, receipt: dict, step: Step) -> None:
 
 
 def _publish_step(step: Step, root: Path, receipt: dict) -> None:
-    handlers = {"artifacts": lambda: _prepare_artifacts(root, receipt, step),
-                "push": lambda: _publish_push(root, receipt),
+    handlers = {"push": lambda: _push_release(root, receipt),
                 "pypi": lambda: _publish_files(root, receipt, "pypi"),
+                "npm": lambda: _publish_npm(root, receipt, step),
                 "github release": lambda: _publish_github(root, receipt, step),
+                "branch delete": lambda: _drop_branch(root, receipt, step),
                 "plugin": lambda: _publish_plugin(root, receipt, step),
                 "pages": lambda: _publish_pages(root, receipt, step)}
     handlers[step.name]()
 
 
-def _execute(command: tuple, root: Path, dry_run: bool, env: dict | None = None) -> None:
+def _execute(command: tuple, root: Path, dry_run: bool, env: dict | None = None,
+             capture: bool = False) -> bytes | None:
+    """Run one release command with the console's stdio; `capture` keeps its
+    stdout and returns it instead."""
     print(f"$ {subprocess.list2cmdline(command)}")
     if dry_run:
-        return
-    subprocess.run(_arguments(command, root), cwd=root, check=True, env={**_child_env(), **(env or {})})
+        return None
+    done = subprocess.run(_arguments(command, root), cwd=root, check=True, env={**_child_env(), **(env or {})},
+                          stdout=subprocess.PIPE if capture else None)
+    return done.stdout if capture else None
 
 
 def _stage1_files(root: Path) -> None:
@@ -2133,7 +2757,8 @@ def _marks_stop(version: str, run: int, saved: str) -> str:
         f"    $ cp {saved} {RATCHET_FILE}",
         f"    $ git add -- {RATCHET_FILE}",
         "    $ git commit --amend --no-edit",
-        f"then rerun `release.py run stage2a {version}` and `release.py run verify {version}`"))
+        f"then rerun `release.py run stage2a {version}`, `release.py run candidate {version}` "
+        f"and `release.py run verify {version}`"))
 
 
 def _check_ratchet(step: Step, root: Path, receipt: dict, before: int, committed: bytes | None) -> None:
@@ -2166,6 +2791,8 @@ def _stage_step(step: Step, root: Path, version: str, receipt: dict, before: int
                 marks: bytes | None = None) -> None:
     if step.stage == "stage2b":
         _publish_step(step, root, receipt)
+    elif step.stage == "candidate":
+        _candidate_step(step, root, receipt)
     elif step.name in ("accuracy", "deploy", "published"):
         _remote_handler(step.name)(step, root, version, receipt)
     elif step.name == "ratchet":
@@ -2248,13 +2875,14 @@ def _parser() -> argparse.ArgumentParser:
 
 def _cmd_check(root: Path, version: str, args: argparse.Namespace) -> int:
     report = check(root, version)
-    problems = report.problems + preflight() + deploy_preflight(root)
+    problems = report.problems + preflight() + deploy_preflight(root) + retro_preflight(root) + npm_preflight(root)
     print(NL.join(problems) or f"ok: every surface at {report.current}, {version} next")
     return 1 if problems else 0
 
 
 def _cmd_bump(root: Path, version: str, args: argparse.Namespace) -> int:
-    print(NL.join(f"bumped {path}" for path in bump(root, version, date=args.date)))
+    said = "would bump" if args.dry_run else "bumped"
+    print(NL.join(f"{said} {path}" for path in bump(root, version, date=args.date, dry_run=args.dry_run)))
     return 0
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -223,3 +224,112 @@ def test_an_unwritable_junit_path_refuses_as_sarif_does_before_any_analysis(tmp_
     assert code == 3
     assert str(sarif.value).replace("--sarif", "--junit") in capsys.readouterr().err
     assert not (tmp_path / "out.xml").exists()
+
+
+def test_an_unwritable_parent_folder_refuses_junit_and_sarif_alike(tmp_path, capsys, monkeypatch):
+    """Walking up from a missing subfolder lands on the nearest existing folder,
+    and refuses both --junit and --sarif before any analysis runs."""
+    repo = _repo(tmp_path / "r")
+    blocked = (repo / "ro").resolve()
+    blocked.mkdir()
+    real_access = os.access
+
+    def access(path, mode, *args, **kwargs):
+        if Path(path).resolve() == blocked and (mode & (os.W_OK | os.X_OK)):
+            return False
+        return real_access(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "access", access)
+    out = "ro/nested/out.xml"
+    with pytest.raises(ConfigError) as sarif:
+        _refuse_unwritable_outputs(repo.resolve(), {"--sarif": out})
+    code = main(["score", "src", "--coverage", "missing.info", "--repo", str(repo), "--junit", out])
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert str(blocked) in str(sarif.value)
+    assert str(sarif.value).replace("--sarif", "--junit") in err
+    assert not (repo / "ro" / "nested").exists()
+
+
+@pytest.mark.parametrize("out", ["run.sh/out.xml", "run.sh/nested/out.xml"])
+def test_an_existing_file_as_parent_refuses_junit_and_sarif_alike(tmp_path, capsys, out):
+    """An existing regular file in the parent chain (even an executable one
+    whose access bits hold W_OK|X_OK) refuses before analysis."""
+    repo = _repo(tmp_path / "r")
+    blocker = (repo / "run.sh").resolve()
+    blocker.write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
+    blocker.chmod(0o755)
+    with pytest.raises(ConfigError) as sarif:
+        _refuse_unwritable_outputs(repo.resolve(), {"--sarif": out})
+    code = main(["score", "src", "--coverage", "missing.info", "--repo", str(repo), "--junit", out])
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert str(blocker) in str(sarif.value)
+    assert "not a directory" in str(sarif.value)
+    assert str(sarif.value).replace("--sarif", "--junit") in err
+
+
+def test_a_probe_refusal_when_os_access_passes_refuses_junit_and_sarif_alike(
+        tmp_path, capsys, monkeypatch):
+    """Windows `os.access` returns True for NTFS deny-write folders; when the
+    create-file probe fails, both --junit and --sarif refuse before analysis."""
+    repo = _repo(tmp_path / "r")
+    blocked = (repo / "ro").resolve()
+    blocked.mkdir()
+    real_open = os.open
+
+    def deny_in_blocked(path, flags, *args, **kwargs):
+        if Path(path).parent.resolve() == blocked:
+            raise PermissionError("access denied")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", deny_in_blocked)
+    out = "ro/nested/out.xml"
+    with pytest.raises(ConfigError) as sarif:
+        _refuse_unwritable_outputs(repo.resolve(), {"--sarif": out})
+    code = main(["score", "src", "--coverage", "missing.info", "--repo", str(repo), "--junit", out])
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert str(blocked) in str(sarif.value)
+    assert str(sarif.value).replace("--sarif", "--junit") in err
+    assert not (repo / "ro" / "nested").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32" and getattr(os, "geteuid", lambda: 1)() == 0,
+                    reason="root bypasses POSIX file mode bits")
+def test_a_read_only_target_file_refuses_junit_and_sarif_alike(tmp_path, capsys):
+    """An existing read-only target refuses before analysis and keeps its bytes."""
+    repo = _repo(tmp_path / "r")
+    target = (repo / "ro.xml").resolve()
+    target.write_bytes(b"older report")
+    target.chmod(0o444)
+    try:
+        with pytest.raises(ConfigError) as sarif:
+            _refuse_unwritable_outputs(repo.resolve(), {"--sarif": "ro.xml"})
+        code = main(["score", "src", "--coverage", "missing.info", "--repo", str(repo),
+                     "--junit", "ro.xml"])
+    finally:
+        target.chmod(0o644)
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert str(target) in str(sarif.value)
+    assert str(sarif.value).replace("--sarif", "--junit") in err
+    assert target.read_bytes() == b"older report"
+
+
+def test_a_writable_existing_target_passes_precheck_without_altering_its_bytes(tmp_path):
+    """The writability check opens no existing target with truncation and leaves
+    no probe file behind in its folder."""
+    repo = _repo(tmp_path / "r")
+    target = repo / "existing.xml"
+    target.write_bytes(b"older report")
+    before = {p.name for p in repo.iterdir()}
+
+    _refuse_unwritable_outputs(repo.resolve(), {"--junit": "existing.xml"})
+
+    assert target.read_bytes() == b"older report"
+    assert {p.name for p in repo.iterdir()} == before

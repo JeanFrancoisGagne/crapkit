@@ -1,4 +1,5 @@
 """Release commands require current repository proof before side effects."""
+import hashlib
 import json
 import shlex
 import subprocess
@@ -9,8 +10,10 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from crapkit.store import SnapshotStore
-from test_release_tool import _tree, release
+from test_release_tool import ROOT, _tree, release
 from repo_copy import copy_repo
+
+NPM_WORKFLOW = Path(".github") / "workflows" / "npm-publish.yml"
 
 
 def git(root, *arguments):
@@ -124,9 +127,22 @@ def tag_command(command, root):
         git(root, *words[1:])
 
 
-def contracts(root, monkeypatch):
+def tagged(root, monkeypatch):
+    """Stage 2a: the local tag and its contract run."""
     capture(monkeypatch, effect=tag_command)
     release.run("stage2a", "0.5.2", root)
+
+
+def contracts(root, monkeypatch):
+    """Stage 2a, then the candidate stage: the tagged release with its wheel and
+    sdist built once and parked on a draft GitHub release, ready for verify."""
+    from test_release_recovery import publish_adapter
+    tagged(root, monkeypatch)
+    with monkeypatch.context() as candidate:
+        # GitHub's releases outlive this adapter in a file beside the bare remote;
+        # its fakes do not outlive the stage.
+        publish_adapter(root, candidate)
+        release.run("candidate", "0.5.2", root)
 
 
 def passing_lanes():
@@ -191,6 +207,39 @@ def test_publish_accepts_only_the_recorded_full_verify_run(tmp_path, monkeypatch
     adapter = publish_adapter(root, monkeypatch)
     release.run("stage2b", "0.5.2", root)
     assert "push" in adapter.events
+
+
+@pytest.mark.parametrize("change", ["replace", "delete", "unrecorded"])
+def test_stage2b_refuses_an_npm_tarball_that_is_not_the_candidate_s_before_any_push(tmp_path, monkeypatch, change):
+    """The tarball npm would publish is the one the candidate stage packed and
+    the gates ran beside: the push waits on its sha256, as on the draft's."""
+    from test_release_recovery import TARBALL, publish_adapter, receipt
+    root = repo(tmp_path, bumped=True)
+    verified(root, monkeypatch)
+    adapter = publish_adapter(root, monkeypatch)
+    path = root / ".crapkit" / "release-dist" / TARBALL
+    recorded = receipt(root)["npm_artifact"][TARBALL]
+    if change == "replace":
+        path.write_bytes(b"another tarball")
+    elif change == "delete":
+        path.unlink()
+    else:
+        saved = receipt(root)
+        del saved["npm_artifact"]
+        (root / ".crapkit" / "release-receipt.json").write_text(json.dumps(saved), encoding="utf-8")
+    remote = tmp_path / "remote.git"
+    main = git(remote, "rev-parse", "refs/heads/main")
+
+    with pytest.raises(release.ReleaseError) as refused:
+        release.run("stage2b", "0.5.2", root)
+
+    found = {"replace": "sha256 " + hashlib.sha256(b"another tarball").hexdigest(), "delete": "no file"}
+    redo = "rerun `python tools/release/release.py run candidate 0.5.2`"
+    assert str(refused.value) == ("the release receipt records no npm tarball; " + redo if change == "unrecorded" else
+                                  f".crapkit/release-dist/{TARBALL} holds {found[change]}, and the release receipt "
+                                  f"records sha256 {recorded}; restore the confirmed bytes, or {redo}")
+    assert adapter.events == []
+    assert git(remote, "rev-parse", "refs/heads/main") == main and git(remote, "tag", "--list") == ""
 
 
 @pytest.mark.parametrize("state", ["failed-later", "head-moved", "dirty", "tag-moved"])
@@ -311,6 +360,61 @@ def test_contracts_require_the_requested_version_on_clean_main(tmp_path, monkeyp
     commands = capture(monkeypatch)
     assert release.main(["run", "stage2a", "0.5.2", "--repo", str(root)]) == 1
     assert commands == []
+
+
+# --- check: the workflow stage 2b publishes the npm package through ----------------------------
+
+NPM_LINES = {
+    "missing": "npm: .github/workflows/npm-publish.yml is missing; stage 2b dispatches it to publish the npm "
+               "package through npm trusted publishing",
+    "no-id-token": "npm: .github/workflows/npm-publish.yml grants no id-token: write; npm trusted publishing "
+                   "takes only the job's OIDC token, which that permission lets GitHub issue",
+}
+
+
+def _npm_workflow_changed(root, change):
+    workflow = root / NPM_WORKFLOW
+    if change == "missing":
+        workflow.unlink()
+    elif change == "no-id-token":
+        workflow.write_text(workflow.read_text(encoding="utf-8").replace("id-token: write", "id-token: none"),
+                            encoding="utf-8")
+    return root
+
+
+def _check(root, monkeypatch, capsys):
+    monkeypatch.setattr(release, "preflight", lambda: [])
+    code = release.main(["check", "0.9.0", "--repo", str(root)])
+    return code, capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize("change", sorted(NPM_LINES))
+def test_check_refuses_a_tree_without_the_npm_workflow_or_its_id_token_in_one_line(tmp_path, monkeypatch, capsys,
+                                                                                   change):
+    root = _npm_workflow_changed(_tree(tmp_path, version="0.8.1", heading="0.9.0"), change)
+
+    assert _check(root, monkeypatch, capsys) == (1, [NPM_LINES[change]])
+
+
+def test_check_passes_a_tree_whose_npm_workflow_grants_id_token_write(tmp_path, monkeypatch, capsys):
+    root = _tree(tmp_path, version="0.8.1", heading="0.9.0")
+
+    assert _check(root, monkeypatch, capsys) == (0, ["ok: every surface at 0.8.1, 0.9.0 next"])
+
+
+def test_the_readme_quotes_each_npm_line_check_prints(tmp_path):
+    readme = (ROOT / "tools" / "release" / "README.md").read_text(encoding="utf-8").splitlines()
+    lines = [line for change in sorted(NPM_LINES)
+             for line in release.npm_preflight(_npm_workflow_changed(_tree(tmp_path / change), change))]
+
+    assert lines == [NPM_LINES[change] for change in sorted(NPM_LINES)]
+    assert [line for line in lines if line not in readme] == []
+
+
+def test_no_publish_token_is_named_by_the_release_tool_or_its_readme():
+    """npm trusts the workflow's OIDC token: nothing on the release machine holds an npm credential."""
+    for path in ("tools/release/release.py", "tools/release/README.md"):
+        assert "NPM_TOKEN" not in (ROOT / path).read_text(encoding="utf-8"), path
 
 
 def test_pages_is_checked_against_the_commit_the_release_tag_names(tmp_path):

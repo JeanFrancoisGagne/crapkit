@@ -335,15 +335,122 @@ as it reads any mark.
 <!-- /0.9.0:m1-readers -->
 
 <!-- 0.9.0:m5-comment-fixture -->
+The MCP server's `check_gate` tool entry (`mcp_server.TOOLS`) no longer has a
+`verdict_exits` key. Code that read it to tell a verdict from a failure calls
+`crapkit.payload.read_outcome(argv, stdout, exit_code)` instead, and reads `failed`
+([public API](public-api.md#crapkitpayloadread_outcome)). The tool's listing, description
+and output schema are unchanged, and so is every answer an MCP client receives.
+
+A `coverage` run over uncommitted edits to the files it scores no longer becomes the
+baseline. It records `dirty` (its run line ends `(dirty: measured uncommitted edits)`, and
+`coverage --json` and `runs --json` carry the key), and `verify`, `ratchet seed` and `ratchet
+prune` pass it over with one warning that names it. A workflow that ran `coverage` before
+committing and then verified or seeded against that run now reads the newest clean run
+instead: commit first and run `coverage` again, or name the run on purpose with `--baseline
+ID`. Uncommitted files no scope scores, such as a fresh crapkit.toml, leave a run clean, and
+every run in a store an older crapkit wrote reads clean
+([docs/ratchet.md](ratchet.md#seed-and-prune-pick-the-run-verify-picks)).
+
+A pull request that deleted tests and passed `verify` on 0.8.0 with a `runs N fewer tests`
+warning now exits 7 when the drop pushed an unmarked function from at or under its ceiling
+to over it: a crossing, one `CROSSED` line per function. Restore the tests, or, when the
+drop is on purpose, accept it with `verify --override REASON` or `ratchet seed` on a passing
+run ([docs/ratchet.md](ratchet.md#a-function-that-crosses-its-ceiling-untouched)).
+
+`crapkit ratchet seed` now refuses, with exit 3 and nothing written, when an added mark sits
+on a function the marks file's newest commit did not hold and no `--reason TEXT` was given.
+Teams or scripts that seed new functions pass `--reason TEXT` (a single non-blank line with
+no tab or newline), which writes one row per new-function mark to `crapkit-reasons.tsv`
+beside the marks file for `verify` and the pull-request comment to quote. A first seed with
+no committed marks file and reseeds of functions the reference commit already held still run
+with no `--reason` ([docs/ratchet.md](ratchet.md#seeding)).
+
+To merge `crapkit-reasons.tsv` line by line without text conflicts in a repo adopted before
+0.9.0, run `crapkit init` again: it leaves `crapkit.toml` and `.gitignore` untouched and adds
+only the missing `crapkit-reasons.tsv merge=union` line to `.gitattributes`
+([docs/ratchet.md](ratchet.md#the-git-merge-driver)).
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->
+### doctor FAILs a vitest lane with no coverage provider
+
+0.9.0's doctor reads each vitest lane's `node_modules` and exits 1 where 0.8.x exited 0 when it holds
+no `@vitest/coverage-v8` or `@vitest/coverage-istanbul`, or no vitest at all. That lane was going to
+fail its first `crapkit coverage` with exit 5. The fix is the line doctor prints: the provider
+install at your vitest major (`npm i -D "@vitest/coverage-v8@5"`, or the pnpm, yarn or bun form your
+lockfile shows), or the install step itself (`npm ci`). A CI job that runs `crapkit doctor` before
+its install step now fails there: move the install first. A Yarn Plug'n'Play repo, and a lane
+whose command runs `cd` ahead of vitest, get a note and keep exit 0.
+
+### doctor FAILs a jest lane with no installed jest
+
+0.9.0's doctor also reads each jest lane's `node_modules` and exits 1 where 0.8.x exited 0 when no
+`node_modules` at or above the lane holds jest. The line names the install step your lockfile shows
+(`npm ci`, `pnpm install`, `yarn install` or `bun install`). jest bundles its coverage, so no
+provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
+Library callers: 0.9.0 removes the three names 0.8.1 kept in `crapkit.lanes` as warning
+shims, and importing any of them raises `ImportError`.
+
+- `crapkit.lanes.lane_sources_unchanged`: read
+  `lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)`, as 0.8.1 said.
+  `lines(lane)` still returns the sentence: an empty string means fresh, any other string
+  is the reason. For a yes or no, read `.line_verdict(lane).fresh`, which is `True`,
+  `False`, or `None` when git could not answer.
+- `crapkit.lanes.staleness_reads`: open `lane_freshness.Freshness(root, lanes, scope_paths)`
+  as a context, `with lane_freshness.Freshness(root, lanes, scope_paths) as fresh:`, which
+  reads the stamp file once for every lane.
+- `crapkit.lanes.suite_drops`: call `lane_results.suite_drops(behind, current)`, where
+  `behind` returns the trusted runs newest first, each with its lane provenance under
+  `lanes`. 0.8.0's `suite_drops(previous, current)` is
+  `lane_results.suite_drops(lambda: [{"lanes": previous}], current)`.
+
+[Public names](public-api.md) lists `Freshness`, `Freshness.lines`,
+`Freshness.line_verdict` and `LineVerdict`.
+
+### Held-out runs need crapkit 0.9.0 on every reader
+
+A 0.9.0 store can hold runs of kind `held_out`: the coverage of a lane that agents never
+see. `crapkit runs` and `crapkit runs prune` list them, and no other 0.9.0 command reads
+them. The store keeps its schema, so crapkit 0.8.x opens it without error, but 0.8.x reads a
+held-out run as untrusted and rowful: its worklist fallback for a repo with no trusted run,
+`crapkit duplication` and the history `crapkit explain` prints can all read one. A harness
+image that writes held-out runs pins `crapkit>=0.9.0`.
+
+### A held-out lane needs crapkit 0.9.0 to stay hidden
+
+0.9.0 reads `role = "held_out"` on a `[[lane]]`: a bare `crapkit coverage` and every
+`crapkit verify` skip that lane, and `crapkit coverage --lane NAME` runs it into a held-out
+run. crapkit 0.8.x reads `role` as an unknown key, which `doctor` notes, and runs the lane
+like any other: a bare coverage measures it into the run agents read, and verify gates on
+it. A harness that declares a held-out lane pins `crapkit>=0.9.0`.
+
+### Set the role before the lane first runs
+
+The role decides how a run is written, not how an old run is read. A run recorded while
+the lane ran as a visible lane is a `coverage` run, and agent readers keep reading it after
+the role is set: brief and the worklist score from it until a newer run replaces it, and
+`explain --history` lists it until it is pruned. So set `role = "held_out"` before the lane
+first runs. When the lane already ran as a visible lane, set the role, run a bare
+`crapkit coverage`, then `crapkit runs prune --keep 1` to delete the runs older than it
+(`--keep` counts trusted runs to keep, newest first).
+
+### A lane command problem no longer stops the reads
+
+0.8.x refused a lane command that narrows its run (a pytest positional in a full-suite lane,
+a vitest file filter beside `--coverage`) at config load, so every command exited 3:
+`worklist`, `trend`, `next-item` and the MCP server too. 0.9.0 refuses it in `coverage` and
+`verify` alone, before any lane runs, and `doctor` shows it as a FAIL row; the reads exit 0
+with their usual output and one stderr line that points at `doctor`. A CI step that relied
+on `worklist` exiting 3 for a bad lane now runs `crapkit doctor` (exit 1 on the FAIL row) or
+`crapkit coverage` (exit 3). The check now also reads the runner a package.json script
+names, so `npm run test -- --coverage src/a.test.ts` under a `test` script that runs vitest
+is refused where 0.8.x let it run.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
@@ -353,6 +460,11 @@ as it reads any mark.
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->
+crapkit now removes each measurement lock file under `~/.cache/crapkit/measurements/<host-id>`
+when the command holding it ends. Earlier versions kept one file there for every output they
+measured, so the folder grew with each checkout. Files an earlier version left in that folder
+can be deleted while no crapkit command runs. The checkout's `.crapkit/measurement.lock` stays
+([Command lifetime](resources.md#command-lifetime)).
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
@@ -362,6 +474,19 @@ as it reads any mark.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
+### Analysis version 14
+
+Since Python 3.12 a replacement field may hold a string in its f-string's own quote, as
+in `f'"{name.replace('"', '""')}"'`. 0.8.1 ended such a literal at its first inner quote
+and read the rest of the file as string text: the function that held the literal took in
+the lines after it, and each function in those lines had no row, no score and no gate.
+0.9.0 ends the literal where Python ends it, so a file that holds one lists every function
+it holds, each with its own lines and ccn. A file with no such literal reads as before.
+
+The change raises the Python analysis number and the analysis version to 14. Your first
+`crapkit verify` under 0.9.0 names each scope that reads Python as a scope whose rules
+moved. For each one, run `crapkit coverage`, then `crapkit ratchet seed --scope NAME`, and
+commit `crapkit-ratchet.tsv`. Scopes that read no Python keep their marks and stamps.
 <!-- /0.9.0:hash-cost -->
 
 ## 0.8.0 to 0.8.1, in order
@@ -934,7 +1059,8 @@ some of its paths as the text typed. 0.8.1 reads each one the way git spells a p
 ([the rules](configuration.md#file-paths-and-root-discovery)). Three of those changes
 can move what an existing config scores. None of them moves the analysis version or
 asks for a re-seed of its own: the re-seed for [analysis version
-13](#analysis-version-13) is the one 0.8.1 asks for. Before upgrading, run
+13](#analysis-version-13) is the one 0.8.1 asks for, and [analysis version
+14](#analysis-version-14) the one 0.9.0 asks for in Python scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.

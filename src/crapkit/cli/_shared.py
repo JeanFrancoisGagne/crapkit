@@ -292,14 +292,63 @@ def _repo_out_path(root: Path, out: str, flag: str = "--out") -> Path:
     return path
 
 
+def _can_create_in(folder: Path) -> bool:
+    """Create and immediately delete a probe file so Windows NTFS deny-write
+    ACLs (which `os.access` ignores) refuse before analysis runs."""
+    probe = folder / f".crapkit-probe-{os.getpid()}-{os.urandom(6).hex()}"
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_TEMPORARY", 0)
+    try:
+        fd = os.open(probe, flags, 0o600)
+    except OSError:
+        return False
+    try:
+        os.close(fd)
+    finally:
+        probe.unlink(missing_ok=True)
+    return True
+
+
+def _folder_writable(folder: Path) -> bool:
+    """Whether `folder` allows creating a file."""
+    return os.access(folder, os.W_OK | os.X_OK) and _can_create_in(folder)
+
+
+def _file_writable(path: Path) -> bool:
+    """Whether an existing target file can be opened for writing without
+    truncating or altering its bytes."""
+    try:
+        fd = os.open(path, os.O_WRONLY)
+    except OSError:
+        return False
+    os.close(fd)
+    return True
+
+
+def _check_out_parent(path: Path, out: str, flag: str) -> None:
+    """Refuse when the nearest existing ancestor of `path` is not a writable
+    directory."""
+    ancestors = (path.parent, *path.parent.parents)
+    ancestor = next(filter(os.path.lexists, ancestors), ancestors[-1])
+    if not os.path.isdir(ancestor):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"{quoted_path(ancestor)} is not a directory")
+    if not _folder_writable(ancestor):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"folder {quoted_path(ancestor)} is not writable")
+
+
 def _out_target(root: Path, out: str, flag: str) -> Path:
     """The file `flag` names, or the refusal of one crapkit cannot write: a
-    relative path that climbs out of the tree, or a directory, which ended in
-    a PermissionError traceback at exit 1 after the run was stored."""
+    relative path that climbs out of the tree, a directory, a path through a
+    non-directory, an unwritable ancestor folder, or a read-only target."""
     named = typed_path(out)
     path = named if rooted(named) else _inside_the_tree(root, named, out)
-    if path.is_dir():
+    if os.path.isdir(path):
         raise ConfigError(f"{flag} {quoted_path(out)} is a directory; name a file to write")
+    _check_out_parent(path, out, flag)
+    if os.path.isfile(path) and not _file_writable(path):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"file {quoted_path(path)} is not writable")
     return path
 
 
@@ -320,10 +369,30 @@ def _refuse_unwritable_outputs(root: Path, outputs: dict[str, str | None]) -> No
             _out_target(root, out, flag)
 
 
+# The one payload a command hands `cli.parser.main`, which prints it with
+# `flush_json` once the command's exit code is known and empties it on every
+# way out of main. One slot, because stdout holds one object.
+_queued: list[dict] = []
+
+
 def _print_json(payload: dict) -> None:
     """Every machine-readable payload leaves through here, so a wrapper can pin
-    the shape it parses and fail loudly when the shape moves."""
-    print(json.dumps({**payload, "schema": SCHEMA_VERSION}, sort_keys=True))
+    the shape it parses and fail loudly when the shape moves. It queues the
+    payload; main prints it after the command returns. A second payload in one
+    command is a bug, since stdout holds one object, so it raises naming both."""
+    if _queued:
+        raise RuntimeError(f"one command queued two JSON payloads, and stdout holds one: "
+                           f"{_queued[0]!r}, then {payload!r}")
+    _queued.append(dict(payload))
+
+
+def flush_json(exit_code: int, raised: bool) -> None:
+    """Print the queued object, called once by main when the command has ended:
+    the payload a command returned with, or the error object main queued in
+    its place when the command raised under --json. `exit_code` and `raised`
+    are that ending, handed to the one place that prints the object."""
+    if _queued:
+        print(json.dumps({**_queued.pop(), "schema": SCHEMA_VERSION}, sort_keys=True))
 
 
 def _analysis_tools():
@@ -351,6 +420,17 @@ def _load_repo_config(root: Path):
     if not config_path.is_file():
         raise ConfigError(no_config(root))
     return load_config_text(repo_text(config_path, "crapkit.toml"), root=root)
+
+
+def _lane_lint_pointer(root: Path, cfg) -> None:
+    """One stderr line when a visible lane's command has a problem coverage and
+    verify refuse, naming no lane, so a read answers as usual and still points
+    at the command that names it. stdout and the exit code stay the read's."""
+    from ..lane_command import lint
+
+    if any(finding.severity == "fail" for lane in cfg.visible_lanes for finding in lint(lane, root)):
+        print(f"crapkit: a lane command has a problem that stops coverage and verify; "
+              f"`{_self()} doctor` names it", file=sys.stderr)
 
 
 def no_config(root: Path) -> str:

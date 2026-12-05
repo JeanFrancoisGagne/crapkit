@@ -5,7 +5,7 @@ laptop and in CI.
         [--cell ID ...] [--packet KEY] [--os linux|windows|macos]
         [--image cells|cells-arm64|core|full|full-latest|ci|gui] [--native] [--build-only]
         [--bake] [--online] [--repeat N] [--no-cache] [--cache local|gha] [--builder NAME]
-        [--faketime HH:MM:SS|+400d] [-n N] [--shard PART/PARTS] [--out DIR]
+        [--faketime HH:MM:SS|+400d] [-n N] [--shard PART/PARTS] [--prebuilt DIR] [--out DIR]
 
 Linux runs build the image, export the tree under test with export.py into
 <out>/in, and run tests/deploy inside the image as uid 1000 with no network.
@@ -24,6 +24,17 @@ a crapkit source change rebuilds nothing:
 
     docker run --rm --network none --user 1000:1000 -v <out>:/out -e CRAPKIT_DEPLOY=1 \\
         crapkit-deploy:<image> sh /out/in/entry.sh -m '<expr>' -n <N>
+
+Before the cells start, entry.sh (or run_native) stamps the tree one patch
+past the newest release and builds the candidate wheel and sdist from
+tree.tar. `--prebuilt DIR` runs the cells on a release's own files instead,
+and builds nothing and stamps nothing: run.py copies DIR into <out>/in/prebuilt
+and candidate.py installs it. DIR holds one wheel, one sdist and SHA256SUMS,
+one `<64 hex digits>  <file name>` line per file (a `*` before the name, a
+UTF-8 BOM and CRLF line ends read the same). A copy whose sha256 differs from
+its line, a file missing from DIR or from SHA256SUMS, a wheel whose file name
+or METADATA gives another version than the tree's, or a tree not above the
+newest release stops the run before any cell, naming the file and both values.
 
 `--native` runs the same cells on this machine against the toolchain
 toolchain.py installed (Windows and macOS always run native, and so does
@@ -57,6 +68,10 @@ and run it again. Environment:
     CRAPKIT_DEPLOY_BASETEMP        --native: pytest's basetemp (C:\\dt on
                                    Windows); pytest empties it when it starts,
                                    so each native run at once needs its own
+    CRAPKIT_DEPLOY_WHEEL_CACHE     the wheel cache an image build's wheelhouse
+                                   is fetched through (lock.py), in place of
+                                   crapkit-deploy-wheels in the user cache
+                                   directory
 
 tools/deploy/README.md has what each image holds, their sizes and build
 times, and the fake clock's limits.
@@ -78,6 +93,7 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import export
+import lock
 import pins as pinsfile
 
 HERE = Path(__file__).resolve().parent
@@ -218,14 +234,37 @@ def choose_builder(pins: dict, requested: str | None, cache: str) -> str:
 
 
 def build_command(pins: dict, image: str, cache: str, no_cache: bool, builder: str = CONTAINER_BUILDER,
-                  inputs: str = "") -> list[str]:
+                  inputs: str = "", wheels: Path | None = None) -> list[str]:
     argv = ["docker", "buildx", "build", "--builder", builder, "--progress", "plain",
             "--platform", pinsfile.platform(pins, image), "--target", pinsfile.target(image), "-f", str(DOCKERFILE),
             "-t", image_tag(image), "--load"]
     argv += [f"--build-arg={key}={value}" for key, value in build_args(pins, image).items()]
     argv += [f"--label={INPUTS_LABEL}={inputs}"] if inputs else []
+    argv += [f"--build-context={WHEELS_CONTEXT}={wheels}"] if wheels else []
     argv += cache_flags(cache, image) + (["--no-cache"] if no_cache else [])
     return argv + [str(ROOT)]
+
+
+# --- the wheelhouse ---------------------------------------------------------------
+# The Dockerfile's wheelhouse stage copies its files from the `wheels` build
+# context, a folder lock.fetch fills on this host through the wheel cache, so
+# an image build downloads nothing and a host downloads each file once per lock
+# change. wheelhouse.lock is in the build context, so a lock change still
+# changes the image's inputs fingerprint and rebuilds it.
+WHEELS_CONTEXT = "wheels"
+
+
+def wheel_arch(pins: dict, image: str) -> str:
+    """The wheelhouse row arch of the image's platform: linux/arm64 -> aarch64."""
+    return "aarch64" if pinsfile.platform(pins, image) == "linux/arm64" else "x86_64"
+
+
+def fetch_wheels(pins: dict, image: str, out: Path) -> Path:
+    """<out>/wheels-<arch>: the image's Linux wheelhouse, fetched through the wheel cache."""
+    arch = wheel_arch(pins, image)
+    wheels = out / f"wheels-{arch}"
+    lock.fetch(lock.read(), lock.row_names(pins, "linux", arch), wheels)
+    return wheels
 
 
 # --- a no-change rebuild ----------------------------------------------------------
@@ -339,12 +378,28 @@ def emulation_problem(pins: dict, image: str, runner=subprocess.run) -> str | No
 BUILD_TAIL = 30
 
 
+# A registry or mirror that answered 429 (ghcr.io with a retry-after near 1 ms)
+# or dropped a connection failed a whole image job before any cell ran; one
+# more build clears it. A step that failed on its own fails the same again.
+TRANSIENT_BUILD = re.compile(r"429 Too Many Requests|toomanyrequests|UNEXPECTED_EOF_WHILE_READING"
+                             r"|connection reset by peer|i/o timeout"
+                             r"|\b50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)", re.IGNORECASE)
+
+
+def build_tail(log: Path) -> list[str]:
+    return log.read_text(encoding="utf-8", errors="replace").splitlines()[-BUILD_TAIL:]
+
+
+def transient_build_error(log: Path) -> str | None:
+    """The first line of the log's tail that names a transient registry or network error, or None."""
+    return next((line for line in build_tail(log) if TRANSIENT_BUILD.search(line)), None)
+
+
 def build_failure(pins: dict, image: str, log: Path, code: int) -> str:
     """What a failed build tells its user: where the whole log is, its last
     lines, and, when an emulated platform can no longer run, that the QEMU
     handler went away during the build (its log says only 'Exec format error')."""
-    tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-BUILD_TAIL:]
-    said = [f"run: building {image} exited {code}; the whole log is {log}", *tail]
+    said = [f"run: building {image} exited {code}; the whole log is {log}", *build_tail(log)]
     problem = emulation_problem(pins, image)
     lost = [f"run: the QEMU handler went away during the build: {problem}"] if problem else []
     return "\n".join(said + lost)
@@ -355,7 +410,9 @@ def build(pins: dict, image: str, cache: str, no_cache: bool, out: Path, request
     `docker system df` before and after in <out>/build.json. An image already
     built from the same inputs is kept, and the record says so. A host that
     cannot run the image's platform stops here either way: with the build
-    skipped, its cells stopped at `exec format error` and nothing named QEMU."""
+    skipped, its cells stopped at `exec format error` and nothing named QEMU.
+    The wheelhouse folder the build reads is removed after it, so <out>, the
+    job's artifact, never carries it."""
     started, tag = time.monotonic(), image_tag(image)
     problem = emulation_problem(pins, image)
     if problem:
@@ -366,15 +423,36 @@ def build(pins: dict, image: str, cache: str, no_cache: bool, out: Path, request
                              "seconds": round(time.monotonic() - started, 1)})
     builder = choose_builder(pins, requested, cache)
     before = disk_usage()
-    with (out / f"build-{image}.log").open("w", encoding="utf-8") as stream:
-        done = subprocess.run(build_command(pins, image, cache, no_cache, builder, inputs), stdout=stream,
-                              stderr=subprocess.STDOUT)
-    if done.returncode != 0:
-        raise SystemExit(build_failure(pins, image, out / f"build-{image}.log", done.returncode))
+    wheels = fetch_wheels(pins, image, out)
+    argv = build_command(pins, image, cache, no_cache, builder, inputs, wheels)
+    try:
+        attempts = build_attempts(pins, image, argv, out)
+    finally:
+        remove(wheels)
     seconds = round(time.monotonic() - started, 1)
     unpack(tag)
     return _record(out, {"image": image, "builder": builder, "seconds": seconds, "size_bytes": image_size(tag),
-                         "no_cache": no_cache, "df_before": before, "df_after": disk_usage()})
+                         "no_cache": no_cache, **attempts, "df_before": before, "df_after": disk_usage()})
+
+
+def _run_build(argv: list[str], log: Path) -> int:
+    with log.open("w", encoding="utf-8") as stream:
+        return subprocess.run(argv, stdout=stream, stderr=subprocess.STDOUT).returncode
+
+
+def build_attempts(pins: dict, image: str, argv: list[str], out: Path) -> dict:
+    """Run the build, and once more, into its own log beside the first, when
+    the first log's tail names a transient registry or network error. Any
+    other failure, or a second one, stops with build_failure's message."""
+    log = out / f"build-{image}.log"
+    code = _run_build(argv, log)
+    retried_for = transient_build_error(log) if code else None
+    if retried_for:
+        log = out / f"build-{image}-attempt-2.log"
+        code = _run_build(argv, log)
+    if code:
+        raise SystemExit(build_failure(pins, image, log, code))
+    return {"attempts": 2, "retried_for": retried_for} if retried_for else {"attempts": 1}
 
 
 def _record(out: Path, record: dict) -> dict:
@@ -431,12 +509,15 @@ def reset_out(out: Path) -> Path:
     return out
 
 
-def export_into(out: Path) -> Path:
-    """<out>/in: the tree under test (export.py) and entry.sh."""
+def export_into(out: Path, prebuilt: Path | None = None) -> Path:
+    """<out>/in: the tree under test (export.py), entry.sh and, with --prebuilt,
+    a copy of that directory at <out>/in/prebuilt for candidate.py to install."""
     (out / "in").mkdir()
     os.chmod(out / "in", 0o777)
     export.export(ROOT, out / "in")
     shutil.copyfile(ENTRY, out / "in" / "entry.sh")
+    if prebuilt is not None:
+        shutil.copytree(prebuilt, out / "in" / "prebuilt")
     return out
 
 
@@ -534,13 +615,20 @@ def native_command(runner: str, src: Path, basetemp: Path, selected: list[str], 
             "--basetemp", str(basetemp), f"--junitxml={out / f'junit-{run_index}.xml'}", *selected]
 
 
+def candidate_command(runner: str, src: Path, out: Path, work: Path) -> list[str]:
+    """candidate.py's argv, with --prebuilt when run.py copied a release's files into <out>/in/prebuilt."""
+    argv = [runner, str(src / "tools/deploy/candidate.py"), "--tree", str(out / "in" / "tree.tar"),
+            "--out", str(work / "candidate")]
+    prebuilt = out / "in" / "prebuilt"
+    return argv + (["--prebuilt", str(prebuilt)] if prebuilt.is_dir() else [])
+
+
 def run_native(args, out: Path, run_index: int) -> int:
     import toolchain as toolchainfile
     chain = toolchainfile.read(toolchainfile.default_root())
     work = out / f"native-{run_index}"
     src = _unpack(out, work)
-    subprocess.run([chain["runner_python"], str(src / "tools/deploy/candidate.py"), "--tree",
-                    str(out / "in" / "tree.tar"), "--out", str(work / "candidate")], check=True)
+    subprocess.run(candidate_command(chain["runner_python"], src, out, work), check=True)
     env = native_env(toolchainfile.default_root() / "toolchain.json", out)
     env.update(CRAPKIT_DEPLOY_CANDIDATE=str(work / "candidate"), CRAPKIT_DEPLOY_MIRROR=str(work / "src.git"),
                CRAPKIT_DEPLOY_SRC=str(src))
@@ -615,17 +703,31 @@ def build_parser() -> argparse.ArgumentParser:
                         help="run one part of the selection, so PARTS machines split it: in test-id order, "
                              "every PARTS-th test starting at the PART-th (ci.yml's deploy-linux runs 1/2 and 2/2 "
                              "side by side)")
+    parser.add_argument("--prebuilt", type=Path, metavar="DIR",
+                        help="install DIR's wheel and sdist, each checked against DIR/SHA256SUMS, instead of "
+                             "building the tree; builds and stamps nothing (tools/deploy/README.md, Run a release "
+                             "candidate's files)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, metavar="DIR",
                         help="where the JUnit files, transcripts and build records land (default "
                              ".crapkit/deploy-out)")
     return parser
 
 
+def _conflict(args) -> str | None:
+    """Two flags no run can honour together, said in a line."""
+    if args.faketime and args.native:
+        return "--faketime runs cells in an image; a native run has no libfaketime to load"
+    if args.prebuilt and args.prebuilt.resolve().is_relative_to(args.out.resolve()):
+        return f"--prebuilt {args.prebuilt} is inside --out {args.out}, which a run empties before it copies DIR"
+    return None
+
+
 def parse(argv: list[str] | None) -> argparse.Namespace:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.faketime and args.native:
-        parser.error("--faketime runs cells in an image; a native run has no libfaketime to load")
+    conflict = _conflict(args)
+    if conflict:
+        parser.error(conflict)
     args.os = args.os or host_os(args.native)
     return args
 
@@ -708,12 +810,19 @@ def _verdict(out: Path, repeat: int, codes: list[int]) -> int:
     return codes[0]
 
 
+def check_prebuilt(prebuilt: Path | None) -> None:
+    """Stop before any build when --prebuilt names no directory."""
+    if prebuilt is not None and not prebuilt.is_dir():
+        raise SystemExit(f"run: --prebuilt {prebuilt} is not a directory")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
+    check_prebuilt(args.prebuilt)
     out = reset_out(args.out.resolve())
     if not args.native and _build(args, out):
         return 0
-    export_into(out)
+    export_into(out, args.prebuilt)
     args.tag = None if args.native else _image_tag(args, out)
     codes = [_run_once(args, out, index) for index in range(args.repeat)]
     return _verdict(out, args.repeat, codes)

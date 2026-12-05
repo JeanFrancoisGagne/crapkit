@@ -1,0 +1,22 @@
+id	file	function	metric	expected	source	ruling
+gap_endless_top-sign	gap_endless_top.rb	sign	rows	1	Ruby reference, doc/syntax/methods.rdoc: the functions the file declares under this name	AO-RB-ENDLESS-TOP
+gap_endless_top-sign	gap_endless_top.rb	sign	start	3	Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_endless_top-sign	gap_endless_top.rb	sign	end	3	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_endless_top-sign	gap_endless_top.rb	sign	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_endless_top-sign	gap_endless_top.rb	sign	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_endless_top-sign	gap_endless_top.rb	sign	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_endless_class-sign	gap_endless_class.rb	sign	start	5	Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_endless_class-sign	gap_endless_class.rb	sign	end	5	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	AO-RB-ENDLESS-CLASS
+gap_endless_class-sign	gap_endless_class.rb	sign	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_endless_class-sign	gap_endless_class.rb	sign	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+gap_endless_class-sign	gap_endless_class.rb	sign	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+gap_endless_class-after	gap_endless_class.rb	after	start	7	Ruby reference, doc/syntax/methods.rdoc: a function starts on the line holding its name	
+gap_endless_class-after	gap_endless_class.rb	after	end	9	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+gap_endless_class-after	gap_endless_class.rb	after	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gaps_shapes-negated	gaps_shapes.rb	negated	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	AO-RB-UNLESS
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	end	21	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	AO-RB-END-EARLY
+gaps_shapes-until_loop	gaps_shapes.rb	until_loop	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gaps_shapes-matched	gaps_shapes.rb	matched	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	AO-RB-CASE-IN
+gaps_shapes-trailing	gaps_shapes.rb	trailing	ccn_std	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+gap_end_blocks-mixed	gap_end_blocks.rb	mixed	end	30	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	
+kinds-cases	kinds.rb	cases	end	39	Ruby reference, doc/syntax/methods.rdoc: a function ends on the last line of its body	

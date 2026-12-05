@@ -1,6 +1,7 @@
 """Repo sniffing for `crapkit init`: tracked files in, a starter crapkit.toml out. Pure."""
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import NamedTuple
 
@@ -53,6 +54,9 @@ DEFAULT_EXCLUDES = (
     # suite does use are already covered by `**/*.test.*` and `**/*.spec.*`.
     # runner config files the docs themselves tell users to create
     "**/*.config.ts", "**/*.config.js", "**/*.config.mts",
+    # Gradle build scripts are build configuration, as runner configs are; a
+    # kotlin scope over a module would otherwise score app/build.gradle.kts.
+    "**/*.gradle.kts",
 )
 
 _MATCH_DEFAULT_EXCLUDE = exclude_matcher(DEFAULT_EXCLUDES)
@@ -95,6 +99,76 @@ def sniff_scopes(files: list[str]) -> dict[str, tuple[str, ...]]:
             continue
         langs.setdefault(top, set()).add(_language_of(path))
     return {d: tuple(sorted(v)) for d, v in sorted(langs.items())}
+
+
+# Past this many top-level packages of one language, init writes one scope for
+# that language over all of them. docs/adoption.md names the three fixtures
+# that set it: 100 layered packages fold, 3 and 12 stay one scope per package.
+FOLD_PAST = 12
+
+# The most packages of one language each `--scopes` layout leaves a scope
+# apiece; one more and it folds them. None is init's default.
+_FOLD_FLOORS = {None: FOLD_PAST, "per-language": 0, "per-package": math.inf}
+
+
+class ScopeCut(NamedTuple):
+    """The scopes init writes, by name: each one's languages and its paths."""
+    languages: dict[str, tuple[str, ...]]
+    paths: dict[str, tuple[str, ...]]
+
+
+def cut_scopes(scopes: dict[str, tuple[str, ...]], layout: str | None = None,
+               package_json: PackageJson = None) -> ScopeCut:
+    """`sniff_scopes`'s one scope per package, folded per language past FOLD_PAST.
+
+    A folded scope is named after its language and lists every package holding
+    it; a package keeps its own scope for the languages left. A directory
+    holding a workspace that names its own runner is never folded: a lane runs
+    there. Accepted clash: a package named after a folded language loses the
+    scope for its other languages to the folded scope of that name.
+    """
+    folded = _folded(scopes, _FOLD_FLOORS[layout], _routed_tops(package_json))
+    kept = _kept(scopes, folded)
+    languages = {**kept, **{language: (language,) for language in folded}}
+    paths = {**{name: (name,) for name in kept}, **folded}
+    return ScopeCut(languages, paths)
+
+
+def _folded(scopes: dict[str, tuple[str, ...]], floor: float,
+            keep: frozenset[str]) -> dict[str, tuple[str, ...]]:
+    """language -> the packages its one scope takes, for each language held by
+    more than `floor` packages outside `keep`."""
+    holders = _holders({name: langs for name, langs in scopes.items() if name not in keep})
+    return {lang: names for lang, names in holders.items() if len(names) > floor}
+
+
+def _holders(scopes: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    """language -> the packages holding it, languages sorted, packages in order."""
+    holders: dict[str, list[str]] = {}
+    for name, languages in scopes.items():
+        for language in languages:
+            holders.setdefault(language, []).append(name)
+    return {lang: tuple(names) for lang, names in sorted(holders.items())}
+
+
+def _kept(scopes: dict[str, tuple[str, ...]],
+          folded: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    """Each package's languages no folded scope took; a package left with none
+    gets no scope of its own."""
+    rest = {name: _unfolded(name, languages, folded) for name, languages in scopes.items()}
+    return {name: languages for name, languages in rest.items() if languages}
+
+
+def _unfolded(name: str, languages: tuple[str, ...],
+              folded: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+    return tuple(lang for lang in languages if name not in folded.get(lang, ()))
+
+
+def _routed_tops(package_json: PackageJson) -> frozenset[str]:
+    """The top-level directories holding a workspace whose package.json names a
+    runner: the lanes `_unrouted_workspaces_note` asks for run in each one."""
+    return frozenset(directory.partition("/")[0]
+                     for directory, _ in _runner_workspaces(_packages(package_json)))
 
 
 class LaneSpec(NamedTuple):
@@ -193,19 +267,22 @@ def _js_runner_command(dev_dependencies: frozenset[str]) -> str | None:
 
 
 class NpmPackage(NamedTuple):
-    """The two package.json fields init reads, in the shapes npm reads them.
+    """The package.json fields crapkit reads, in the shapes npm reads them.
 
-    Built once, where init reads the file (`cli.admin._package_json`), so no
+    Built once, where the file is read (`cli.admin._read_package`), so no
     reader meets a raw value: `.get("scripts", {})` covered an absent key only,
     and a key present as null, a number, a list or a string reached `in` and
-    ended init in a TypeError, or named a script npm does not have.
+    ended init in a TypeError, or named a script npm does not have. `name` and
+    `version` are None unless the file holds a string there.
     """
     scripts: dict[str, str]
     dev_dependencies: frozenset[str]
+    name: str | None
+    version: str | None
 
 
 # What a directory with no package.json reads as: no scripts, no runner.
-NO_PACKAGE = NpmPackage({}, frozenset())
+NO_PACKAGE = NpmPackage({}, frozenset(), None, None)
 # package.json per directory holding one, "" for the root; a bare package is the
 # root's alone, and None a repo with none.
 Packages = Mapping[str, NpmPackage]
@@ -213,9 +290,15 @@ PackageJson = NpmPackage | Packages | None
 
 
 def npm_package(data: dict) -> NpmPackage:
-    """The fields init reads out of one package.json object."""
+    """The fields crapkit reads out of one package.json object."""
     return NpmPackage(_npm_scripts(data.get("scripts")),
-                      _dependency_names(data.get("devDependencies")))
+                      _dependency_names(data.get("devDependencies")),
+                      _npm_string(data.get("name")), _npm_string(data.get("version")))
+
+
+def _npm_string(value) -> str | None:
+    """A field npm reads as a string, or None for any other value."""
+    return value if isinstance(value, str) else None
 
 
 def _npm_scripts(value) -> dict[str, str]:
@@ -403,10 +486,18 @@ def _quoted(names) -> str:
     return ", ".join(f'"{name}"' for name in names)
 
 
-def _scope_stanza(name: str, languages: tuple[str, ...]) -> list[str]:
+def _scope_stanza(name: str, paths: tuple[str, ...], languages: tuple[str, ...]) -> list[str]:
     optional = ["coverage_optional = true"] if cc_only_scope(languages) else []
-    return ["[[scope]]", f'name = "{name}"', f'paths = ["{name}"]',
+    return ["[[scope]]", f'name = "{name}"', *_paths_lines(paths),
             f"languages = [{_quoted(languages)}]", *optional, ""]
+
+
+def _paths_lines(paths: tuple[str, ...]) -> list[str]:
+    """One line for one path, the line init always wrote; a folded scope's list
+    one path per line, since a hundred of them on one line is unreadable."""
+    if len(paths) == 1:
+        return [f"paths = [{_quoted(paths)}]"]
+    return ["paths = [", *(f'  "{path}",' for path in paths), "]"]
 
 
 # What a reader editing the list needs to know before they add to it: why one
@@ -640,11 +731,11 @@ def _test_top(path: str) -> str:
     return top if sep and is_test_file(path) else ""
 
 
-def _repo_test_dir(tracked, scopes: dict[str, tuple[str, ...]]) -> str:
-    """The one top-level directory outside every scope that holds test files,
-    or "" when there is none or more than one to name. Naming one of two would
-    run half the suite and call it whole."""
-    tops = {top for top in map(_test_top, tracked) if top and top not in scopes}
+def _repo_test_dir(tracked, claimed: frozenset[str]) -> str:
+    """The one top-level directory outside every scope's paths (`claimed`) that
+    holds test files, or "" when there is none or more than one to name. Naming
+    one of two would run half the suite and call it whole."""
+    tops = {top for top in map(_test_top, tracked) if top and top not in claimed}
     return next(iter(tops)) if len(tops) == 1 else ""
 
 
@@ -728,12 +819,15 @@ def _scoped_lines(scopes: dict[str, tuple[str, ...]],
     return live, rest
 
 
-def _scoped_facts(scopes: dict[str, tuple[str, ...]], lanes: tuple[LaneSpec, ...],
+def _scoped_facts(declared: dict[str, tuple[str, ...]], lanes: tuple[LaneSpec, ...],
                   launcher: str, testpaths: tuple[str, ...], tracked,
                   package_json: PackageJson) -> _ScopedFacts:
-    test_dir = _repo_test_dir(tracked, scopes)
+    """`declared` maps each scope to its paths: a test belongs to a scope by
+    path, and a folded scope's name is no directory."""
+    test_dir = _repo_test_dir(tracked, frozenset(path for paths in declared.values()
+                                                 for path in paths))
     return _ScopedFacts(launcher, _confirmed_languages(lanes),
-                        scopes_with_tests(tracked, {name: (name,) for name in scopes}),
+                        scopes_with_tests(tracked, declared),
                         test_dir, _covered_by_testpaths(test_dir, testpaths),
                         _packages(package_json))
 
@@ -864,30 +958,27 @@ def starter_toml(scopes: dict[str, tuple[str, ...]], lanes: tuple[LaneSpec, ...]
                  *, interpreter: str = _DEFAULT_PYTHON,
                  testpaths: tuple[str, ...] = (), tracked=(),
                  package_json: PackageJson = None,
-                 markers: frozenset[str] = frozenset()) -> str:
-    """The starter crapkit.toml. `interpreter` is the python a committed config
-    on this repo can call, the lockfile's manager prefix included; every python
-    line the file holds names it, commented templates as much as live lanes.
-
-    `testpaths` is what the repo's pytest config collects. More than one of them
-    and the file also carries the fallback for a suite that cannot collect them
-    together, commented out: one lane per testpath at `full_suite = false`.
-
-    `tracked` is the repo's tracked file list and `package_json` the packages
-    `detect_lanes` read; together they decide which scoped-test form each scope
-    gets. A caller passing neither gets the whole-suite form for python and
-    the placeholder for js, the two forms that cannot collect nothing.
-    `markers` are the repo-root files init read; a toolchain they show gets
-    its lane commented (`commented_lanes`).
+                 markers: frozenset[str] = frozenset(),
+                 paths: Mapping[str, tuple[str, ...]] | None = None) -> str:
+    """The starter crapkit.toml. Every python line, live or commented, names
+    `interpreter`: the python a committed config can call, lockfile prefix
+    included. More than one pytest `testpaths` adds the one-lane-per-testpath
+    fallback, commented out, each at `full_suite = false`. `tracked` and
+    `package_json` (the packages `detect_lanes` read) pick each scope's
+    scoped-test form; without them python gets the whole-suite form and js the
+    placeholder. `markers` are the repo-root files init read; a toolchain they
+    show gets its lane commented (`commented_lanes`). `paths` holds each scope
+    `cut_scopes` folded; any other scope's one path is its name.
     """
+    declared = {name: (paths or {}).get(name, (name,)) for name in scopes}
     lines = ["[crapkit]", "target = 6", ""]
     for name, languages in scopes.items():
-        lines += _scope_stanza(name, languages)
+        lines += _scope_stanza(name, declared[name], languages)
     lines += _exclude_stanza()
     live, covered = _live_lanes(lanes, scopes)
     live += _testpath_lane_stubs(lanes, scopes, testpaths)
     launcher = python_launcher(lanes, interpreter)
-    facts = _scoped_facts(scopes, lanes, launcher, testpaths, tracked, package_json)
+    facts = _scoped_facts(declared, lanes, launcher, testpaths, tracked, package_json)
     commented = commented_lanes(scopes, lanes, markers)
     return "\n".join(lines + live + _template_lines(covered, scopes, launcher, commented)
                      + _scoped_tests_stub(scopes, facts))
@@ -942,3 +1033,27 @@ def gitignore_update(current: str, lanes: tuple[LaneSpec, ...]) -> tuple[str, li
     if not added:
         return current, []
     return _appended(current, added), added
+
+
+GITATTRIBUTES_LINE = "crapkit-reasons.tsv merge=union"
+
+
+def _carries_reasons_union(line: str) -> bool:
+    tokens = line.split()
+    return len(tokens) >= 2 and tokens[0] == "crapkit-reasons.tsv" and "merge=union" in tokens[1:]
+
+
+def has_gitattributes_line(text: str) -> bool:
+    """True when `text` already assigns `merge=union` to `crapkit-reasons.tsv`."""
+    return any(_carries_reasons_union(line) for line in text.splitlines())
+
+
+def gitattributes_update(current: str) -> tuple[str, list[str]]:
+    """The .gitattributes this repo needs, and the lines it gained. Pure.
+
+    Idempotent: when the file already assigns `merge=union` to
+    `crapkit-reasons.tsv`, it is returned unchanged with no added lines.
+    """
+    if has_gitattributes_line(current):
+        return current, []
+    return _appended(current, [GITATTRIBUTES_LINE]), [GITATTRIBUTES_LINE]
