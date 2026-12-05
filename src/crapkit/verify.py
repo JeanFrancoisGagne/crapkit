@@ -536,7 +536,7 @@ def _crapkit_settings(text: str, root: Path | None) -> dict[str, tuple[str, ...]
         out["[exclude] globs"] = cfg.exclude_globs
     for scope in cfg.scopes:
         out[f"scope {scope.name} paths"] = scope.paths
-    for lane in cfg.lanes:
+    for lane in cfg.visible_lanes:
         words = _lane_cov_words(lane.command)
         if words:
             out[f"lane {lane.name} --cov"] = words

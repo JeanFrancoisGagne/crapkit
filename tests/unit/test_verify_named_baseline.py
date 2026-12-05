@@ -99,6 +99,19 @@ def test_an_id_no_run_carries_says_so_and_lists_the_trusted_ones():
     assert "trusted runs: 9" in msg, msg
 
 
+def test_a_held_out_run_is_refused_as_an_id_the_store_does_not_hold(tmp_path):
+    """The refusal reads the store's agent listing, which leaves the held-out run
+    out, so naming one cannot confirm that it exists."""
+    from crapkit.store import SnapshotStore
+
+    store = SnapshotStore(tmp_path / "crap.sqlite")
+    for kind in ("coverage", "held_out"):
+        store.write_run(commit="tree", tool_versions={}, rows=[], lanes={"py": {}}, kind=kind)
+
+    assert refusal(store, 2) == refusal(Store(run(1, "coverage")), 2)
+    assert refusal(store, 2).startswith("no run 2 in the store"), refusal(store, 2)
+
+
 def test_an_empty_store_keeps_the_line_that_was_written_for_it():
     msg = refusal(Store(), 1)
 

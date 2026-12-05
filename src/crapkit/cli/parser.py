@@ -317,6 +317,7 @@ _EXCLUDE_HELP = ("skip items whose path or function name contains this (repeatab
 # A file a writer flag writes or a flag opens is typed like any path
 # (repopath.typed_path): Git Bash and WSL spellings name their drive.
 _TYPED = "; on Windows /c/... and /mnt/c/... name the drive"
+_SENT_BY_MCP = "; the MCP tools check_config and list_runs send it"
 _REPO_FLAG = {"default": None,
               "help": "crapkit root (default: the nearest crapkit.toml at or above cwd); a "
                       "leading ~ is your home directory"}
@@ -365,11 +366,17 @@ def build_parser() -> argparse.ArgumentParser:
     inv.add_argument("--json", action="store_true", help="print the run summary as JSON")
     inv.set_defaults(func=_Handler("scoring", "cmd_inventory"))
 
-    cov = sub.add_parser("coverage", help="run coverage lanes, join onto a fresh inventory, write a scored run")
+    cov = sub.add_parser("coverage", help="run coverage lanes, join onto a fresh inventory, write a scored run",
+                         description="Run coverage lanes, join onto a fresh inventory, write a scored "
+                                     "run. Before any lane runs it checks each selected lane's "
+                                     "command and exits 3 on one that narrows the run, naming the "
+                                     "lane, the token and the fix.")
     cov.add_argument("--repo", **_REPO_FLAG)
     cov.add_argument("--lane", default=None,
-                     help="run only this lane (default: all); the run is partial and never a "
-                          "baseline, so rerun the rest with --reuse-unchanged")
+                     help="run only this lane, named among every lane (default: every lane "
+                          "without role = \"held_out\"); the run is partial and never a "
+                          "baseline, so rerun the rest with --reuse-unchanged; a held-out lane "
+                          "runs only by name, into a run agents never read")
     cov.add_argument("--reuse-artifacts", action="store_true", help="skip lane commands, parse existing artifacts")
     cov.add_argument("--reuse-unchanged", action="store_true",
                      help="reuse a lane whose stamp proves nothing it reads changed (the same "
@@ -421,6 +428,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="prune: newest trusted runs to keep (default 5). A floor, not "
                              "a cap - the digest pair, passing verify baselines, runs an "
                              "override names and the newest non-hook run are kept too")
+    runs_p.add_argument("--visible-only", action="store_true",
+                        help="list: leave out held-out runs, the runs of lanes with "
+                             'role = "held_out"' + _SENT_BY_MCP)
     runs_p.add_argument("--repo", **_REPO_FLAG)
     runs_p.add_argument("--json", action="store_true", help="machine output")
     runs_p.set_defaults(func=_Handler("reports", "cmd_runs"))
@@ -534,7 +544,12 @@ def build_parser() -> argparse.ArgumentParser:
     tsc.add_argument("--repo", **_REPO_FLAG)
     tsc.set_defaults(func=_Handler("verifying", "cmd_test_scoped"))
 
-    ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures")
+    ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",
+                         description="Full verdict vs the baseline snapshot: gate, ratchet, new failures. "
+                                     "It runs the visible lanes, every lane without role = \"held_out\"; "
+                                     "a held-out lane never gates it. Before any lane runs it checks "
+                                     "their commands and exits 3 on one that narrows the run, naming "
+                                     "the lane, the token and the fix.")
     ver.add_argument("--repo", **_REPO_FLAG)
     # one baseline, named one way: two of these would leave the losing flag
     # silently ignored, and which one lost would be argument order
@@ -608,12 +623,20 @@ def build_parser() -> argparse.ArgumentParser:
                           "init never walks up)")
     ini.set_defaults(func=_Handler("admin", "cmd_init"))
 
-    doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo")
+    doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo",
+                         description="Check that crapkit.toml still describes this repo. It checks "
+                                     "every lane's command: a FAIL row for each problem coverage "
+                                     "and verify refuse with exit 3, a WARN for a command it cannot "
+                                     "read whole.")
     doc.add_argument("--repo", **_REPO_FLAG)
     doc.add_argument("--show-files", action="store_true", help="list every file each scope matched")
     doc.add_argument("--json", action="store_true",
                      help="one machine-readable report instead of lines: versions, store, "
                           "newest run, per-lane artifact stamps, problems, warnings")
+    doc.add_argument("--visible-only", action="store_true",
+                     help='leave out lanes with role = "held_out" and held-out runs: lint and '
+                          "list only the lanes agents read, with no note on a scope only "
+                          "held-out lanes measure" + _SENT_BY_MCP)
     doc.add_argument("--tune", action="store_true",
                      help="print suggested [crapkit] parallelism knobs for this machine from "
                           "cpu count and recorded lane durations; writes nothing")

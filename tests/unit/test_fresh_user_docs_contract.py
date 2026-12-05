@@ -138,7 +138,17 @@ def test_the_sample_payload_carries_every_envelope_key_the_command_emits():
 
     assert set(sample) == {"schema", "empty", "item", "run_id", "commit",
                            "skipped_no_lane", "stale", "scored_changes", "commands",
-                           "shallow"}
+                           "shallow", "lanes"}
+
+
+def test_step_4_tells_the_agent_to_read_the_lane_before_trusting_a_line():
+    """The onboarding change: the sample's lane verdict, and the sentence that
+    says to read `lanes.<name>.fresh` before trusting uncovered lines."""
+    block = _section(_doc(README), "### 4. Take the top item")
+    lane = _sample_payload()["lanes"]
+
+    assert lane and all(set(v) == {"fresh", "changed", "git_error", "state"} for v in lane.values())
+    assert "`lanes.<name>.fresh`" in block and "uncovered_lines" in block
 
 
 def test_the_sample_item_carries_every_key_the_payload_builder_returns():

@@ -15,6 +15,7 @@ from .. import config, lane_results
 from ..errors import ConfigError, CrapkitError, ToolError
 from ..invariants import STORED, UNSETTLED, check_rows, check_verdict
 from ..invocation import _self
+from ..lane_command import refuse_lint
 from ..named import first_few
 from ..repopath import typed_path
 from ..store import SnapshotStore
@@ -52,12 +53,13 @@ def _no_baseline(root: Path, runs: list[dict] = ()) -> str:
     return (f"no trusted scored baseline in {root}: run {partial['id']} is partial, measured "
             f"without {_missing_lanes(root, partial)} (a lane that failed, or one `--lane` "
             f"left out), and a partial run never serves as a baseline; `{_self()} coverage` "
-            "records one once every lane passes")
+            "records one once every visible lane passes")
 
 
 def _missing_lanes(root: Path, run: dict) -> str:
-    """`lane ui` or `lanes a, b`: the declared lanes a run holds no provenance for."""
-    missing = [lane.name for lane in _load_repo_config(root).lanes if lane.name not in run["lanes"]]
+    """`lane ui` or `lanes a, b`: the visible lanes a run holds no provenance
+    for. A held-out lane is never part of a baseline, so it is never missing."""
+    missing = [lane.name for lane in _load_repo_config(root).visible_lanes if lane.name not in run["lanes"]]
     return f"lane{'s' if len(missing) > 1 else ''} {', '.join(missing)}"
 
 
@@ -1130,7 +1132,7 @@ def _stop_payload(verdict, cfg, stop: _Stop) -> dict:
     item in `findings`."""
     return {**_verify_result(verdict, None, stop.baseline, stop.commit, {}, [], cfg.diff_uncovered_max, 0),
             **_receipt(_tool_versions(), stop.saved, stop.judged, None),
-            "lanes_without_results": [], "lanes_without_baseline_results": [],
+            "lanes": {}, "lanes_without_results": [], "lanes_without_baseline_results": [],
             "unreadable_names": [], "untracked_in_scope": stop.untracked}
 
 
@@ -1169,7 +1171,7 @@ def _config_sides(root: Path, basis: str, cfg, touched: set[str]
     from ..gitio import blob_at
     from ..universe import exclude_matcher
 
-    lane_dirs = frozenset(lane.cwd.rstrip("/") for lane in cfg.lanes if lane.cwd)
+    lane_dirs = frozenset(lane.cwd.rstrip("/") for lane in cfg.visible_lanes if lane.cwd)
     match_exclude = exclude_matcher(cfg.exclude_globs)
     paths = sorted(path for path in touched if _is_watched_config(path, lane_dirs, match_exclude))
     return {path: (blob_at(root, basis, path), _tree_bytes(root, path)) for path in paths}
@@ -1247,6 +1249,12 @@ def _added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _Judge
         return ()
 
 
+def _lane_verdicts(freshness) -> dict:
+    """verify --json's `lanes`: each visible lane the run ran or reused, by
+    name, to the fields of the line verdict its reuse warning read."""
+    return {name: line.fields() for name, line in freshness.items()}
+
+
 def _refuse_failed_lanes(run) -> None:
     if run.lane_errors:
         raise ToolError(f"verify cannot conclude with failed lanes: {'; '.join(run.lane_errors)}")
@@ -1265,6 +1273,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     cfg = _load_repo_config(root)
     _require_override_alert(args.override, cfg)
     _refuse_lane_less_verify(cfg)
+    refuse_lint(root, cfg.visible_lanes)
     _refuse_unwritable_outputs(root, {"--sarif": args.sarif, "--emit-baseline": args.emit_baseline})
     store = _verify_store(root, args.baseline_tsv)
     saved = RatchetFile.read(root / cfg.ratchet_file)
@@ -1285,12 +1294,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return _stopped(args, root, cfg, claimed, _Stop(baseline, git.head_commit(), saved, judged, untracked))
 
     # Corpus and cache_hits are coverage's report line, not verdict inputs.
-    run = _scored_run(root, cfg, list(cfg.lanes), reuse_artifacts=args.reuse_artifacts,
+    # verify runs the visible lanes only: a held-out lane never gates it.
+    lanes = list(cfg.visible_lanes)
+    run = _scored_run(root, cfg, lanes, reuse_artifacts=args.reuse_artifacts,
                       reuse_unchanged=args.reuse_unchanged, git=git)
     commit, scored, provenance = run.commit, run.scored, run.provenance
     tool_versions, fresh_failures = run.tool_versions, run.test_failures
     _refuse_failed_lanes(run)
-    _refuse_unreadable_junits(cfg.lanes, provenance)
+    _refuse_unreadable_junits(lanes, provenance)
 
     patch = diff_since(root, basis)
     ranges = worktree_ranges(patch, root)
@@ -1308,7 +1319,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
                        allow_carry=allow_carry,
                        baseline_rows=baseline_rows,
-                       lane_drops=_lane_drops(cfg.lanes, baseline, provenance))
+                       lane_drops=_lane_drops(cfg.visible_lanes, baseline, provenance))
     verdict = verdict._replace(
         suppressions=_added_suppressions(
             patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)),
@@ -1317,7 +1328,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)
     _warn_suite_shrink(baseline, provenance, behind)
-    _warn_unseen_failures(cfg.lanes, provenance)
+    _warn_unseen_failures(lanes, provenance)
     # diff_uncovered walks the changed ranges, so an empty diff is [] whatever
     # the artifacts say — and reading every lane's artifact to spell that [] is
     # the whole cost of the post-commit verify on an unchanged tree.
@@ -1348,6 +1359,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                    {**_verify_result(verdict, run_id, baseline, commit, ranges,
                                      uncovered, cfg.diff_uncovered_max, len(unmarked), dirty),
                     **_receipt(tool_versions, saved, judged, changes),
+                    "lanes": _lane_verdicts(run.freshness),
                     "lanes_without_results": lane_results.without_results(provenance),
                     "lanes_without_baseline_results": unjudged,
                     "unreadable_names": _unreadable_json(run.corpus.unreadable),
@@ -1361,9 +1373,10 @@ def _flake_retry(root: Path, cfg, provenance: dict, new_failures: set) -> set:
     """Rerun just the newly-failed ids in lanes that declare retest_command.
     An id leaves the survivors only when every lane that failed it reran it
     and the rerun passed: a lane without retest_command keeps its failures,
-    whatever another lane's rerun said about the same id."""
+    whatever another lane's rerun said about the same id. Only the visible
+    lanes ran, so only they rerun."""
     passed, kept = set(), set()
-    for lane in cfg.lanes:
+    for lane in cfg.visible_lanes:
         lane_new = lane_results.recorded_failures(provenance, lane.name) & new_failures
         cleared = _rerun_passes(root, lane, lane_new)
         passed |= cleared

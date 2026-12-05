@@ -67,7 +67,7 @@ def _one_commit_repo(root: Path) -> None:
     _git(root, "commit", "-q", "-m", "one")
 
 
-# -- the 0.8.0 staleness reader stays, and warns ---------------------------------
+# -- what 0.8.1 told callers of the 0.8.0 staleness reader --------------------
 
 def test_the_changelog_no_longer_tells_library_callers_to_rename():
     """0.8.1 keeps `lanes.lane_sources_unchanged` through 0.8.x as a wrapper that
@@ -78,18 +78,6 @@ def test_the_changelog_no_longer_tells_library_callers_to_rename():
     assert "is now `lanes.lane_sources_moved`" not in section
     assert "`lanes.lane_sources_unchanged`" in section
     assert "`DeprecationWarning`" in section and "0.9.0 removes it" in section
-
-
-def test_the_shim_the_changelog_names_answers_a_bool_and_warns(tmp_path):
-    from crapkit.config import Lane
-
-    lane = Lane(name="py", command="true", artifact=".crapkit/cov/py.json",
-                parser="coveragepy", scopes=("calc",))
-
-    with pytest.warns(DeprecationWarning):
-        answer = lanes.lane_sources_unchanged(tmp_path, lane, {"calc": ("calc",)})
-
-    assert answer is False, "no stamp vouches for the artifact, so its lines are not fresh"
 
 
 # -- the same-size edit under a restored modification time -----------------------
@@ -897,18 +885,6 @@ def test_both_lane_kinds_prove_the_crapkit_version(tmp_path, inputs):
 
 
 @pytest.mark.parametrize("page", ["CHANGELOG.md", "docs/upgrading.md"])
-def test_the_pages_keep_the_0_8_0_staleness_reads_as_a_shim_and_name_its_replacement(page):
-    """A 0.8.0 library name stays through 0.8.x as a warning shim. A page
-    saying it is gone sends a caller to rewrite code that still runs."""
-    text = _prose(_release() if page == "CHANGELOG.md" else _upgrading_freshness())
-
-    assert callable(lanes.staleness_reads) and hasattr(_FRESHNESS.Freshness, "__enter__")
-    assert "`lanes.staleness_reads` keeps" in text or "`lanes.staleness_reads` stays" in text
-    assert "lane_freshness.Freshness(root, lanes, scope_paths)" in text
-    assert "staleness_reads` is gone" not in text and "exported, is gone" not in text
-
-
-@pytest.mark.parametrize("page", ["CHANGELOG.md", "docs/upgrading.md"])
 def test_the_limit_names_each_reader_that_trusts_git_s_stat_cache(page):
     text = _prose(_release() if page == "CHANGELOG.md" else _upgrading_freshness())
 
@@ -1005,21 +981,71 @@ def test_an_unreadable_stamp_file_refuses_the_artifact_and_says_why(tmp_path):
 
 # -- what the lane-freshness change hands library callers and git --------------------
 
-def test_the_replacement_the_pages_name_for_the_shim_gives_the_shim_s_answer(tmp_path):
+@pytest.mark.parametrize("repo", [False, True], ids=["bare-directory", "one-commit-repo"])
+def test_the_line_verdict_the_pages_name_is_fresh_exactly_where_the_lines_are_empty(tmp_path, repo):
+    """0.9.0 removes `lanes.lane_sources_unchanged`, which answered
+    `not Freshness(...).lines(lane)`. The pages send a caller to `.lines(lane)`
+    or to `.line_verdict(lane).fresh`, and the two agree on the cases the shim's
+    tests used: no stamp vouches for the artifact, in a bare directory and in a
+    one-commit repo."""
     from crapkit.config import Lane
 
     lane = Lane(name="py", command="true", artifact=".crapkit/cov/py.json",
                 parser="coveragepy", scopes=("calc",))
-    _one_commit_repo(tmp_path)
+    if repo:
+        _one_commit_repo(tmp_path)
 
     with _FRESHNESS.Freshness(tmp_path, [lane], {"calc": ("calc",)}) as fresh:
-        reason = fresh.lines(lane)
-    with pytest.warns(DeprecationWarning):
-        shim = lanes.lane_sources_unchanged(tmp_path, lane, {"calc": ("calc",)})
+        reason, verdict = fresh.lines(lane), fresh.line_verdict(lane)
 
     call = "`lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)`"
-    assert isinstance(reason, str) and shim is (reason == "")
+    assert isinstance(reason, str) and reason, "no stamp vouches for the artifact"
+    assert (verdict.fresh is True) is (reason == "")
     assert call in _prose(_release()) and call in _upgrading_freshness()
+
+
+# 0.9.0 removes the three 0.8.x warning shims in lanes.py; each pair is the
+# removed name and what the pages tell a library caller to call instead.
+_REMOVED_SHIMS = (
+    ("`crapkit.lanes.lane_sources_unchanged`",
+     "`lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)`"),
+    ("`crapkit.lanes.lane_sources_unchanged`", "`.line_verdict(lane).fresh`"),
+    ("`crapkit.lanes.staleness_reads`", "`lane_freshness.Freshness(root, lanes, scope_paths)`"),
+    ("`crapkit.lanes.suite_drops`", "`lane_results.suite_drops(behind, current)`"),
+)
+
+
+def _upgrading_to_0_9_0() -> str:
+    return _prose(_upgrading_section(_page("docs/upgrading.md"), "Upgrading to 0.9.0"))
+
+
+@pytest.mark.parametrize("page", ["CHANGELOG.md", "docs/upgrading.md"])
+@pytest.mark.parametrize("removed, replacement", _REMOVED_SHIMS)
+def test_the_0_9_0_notes_name_each_removed_shim_and_what_to_call_instead(page, removed, replacement):
+    notes = _prose(_release("0.9.0")) if page == "CHANGELOG.md" else _upgrading_to_0_9_0()
+    name = removed.strip("`").rsplit(".", 1)[1]
+
+    assert not hasattr(lanes, name)
+    assert removed in notes and replacement in notes
+
+
+def test_the_0_9_0_upgrade_notes_say_lines_still_returns_the_sentence():
+    notes = _upgrading_to_0_9_0()
+
+    assert "Library callers" in notes
+    assert "`lines(lane)` still returns the sentence" in notes
+
+
+def test_the_public_names_page_lists_the_freshness_names_that_replace_the_shims():
+    """The upgrade notes send library callers to lane_freshness, so its names
+    sit on the public names page, each with what it answers."""
+    page = _prose(_page("docs/public-api.md"))
+
+    for name in ("Freshness", "LineVerdict"):
+        assert hasattr(_FRESHNESS, name) and f"`crapkit.lane_freshness.{name}`" in page
+    for method in ("lines", "line_verdict"):
+        assert callable(getattr(_FRESHNESS.Freshness, method)) and f"`Freshness.{method}" in page
+    assert "lane_sources_unchanged" not in page
 
 
 def _git_environment() -> dict:

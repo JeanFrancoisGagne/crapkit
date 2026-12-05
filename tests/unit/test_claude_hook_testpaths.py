@@ -1,18 +1,22 @@
-"""The advisory hook loads a lane whose positional is pytest's own `testpaths`.
+"""The advisory hook judges an edit whatever the lane lint says of a lane.
 
 The hook parses crapkit.toml on its own (`claude_hook._config`), not through
-`cli._shared`, so the root it found has to reach the loader there too. Without
-it the full-suite guard reads `pytest tests` beside `testpaths = ["tests"]` as
-narrowing, the ConfigError lands in the hook's catch-all, and an over-ceiling
-edit in that repo draws exit 0 and silence: the one repo shape every other
-command accepts was the one the hook stayed quiet in.
+`cli._shared`. Config load no longer runs the lane lint, so a lane whose
+`pytest tests` narrows a full-suite run (no `testpaths` names `tests`) leaves
+the hook advising as it does beside a lane the lint passes; only coverage,
+verify and doctor refuse that lane.
 """
 import argparse
 import io
 import json
 from pathlib import Path
 
+import pytest
+
 from crapkit.cli.claude_hook import cmd_claude_hook
+from crapkit.config import load_config_text
+from crapkit.errors import ConfigError
+from crapkit.lane_command import refuse_lint
 
 PYPROJECT = '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
 TOML = """[crapkit]
@@ -70,13 +74,22 @@ def test_an_edit_beside_a_lane_naming_the_configured_testpaths_is_advised(
             in capsys.readouterr().err)
 
 
-def test_the_same_edit_is_silent_where_no_testpaths_names_the_positional(
+def test_the_lint_passes_the_lane_the_configured_testpaths_name(tmp_path):
+    _repo(tmp_path, testpaths=True)
+
+    refuse_lint(tmp_path, load_config_text(TOML, root=tmp_path).lanes)
+
+
+def test_the_same_edit_is_advised_where_no_testpaths_names_the_positional(
         tmp_path, monkeypatch, capsys):
-    """The control, and the hook's standing contract: a configuration crapkit
-    refuses is a rung that fails to advance, exit 0 and nothing said."""
+    """The control: with no `testpaths` the lint refuses the lane as narrowing,
+    and the hook, which never lints, still advises on the edit."""
     edited = _repo(tmp_path, testpaths=False)
 
     code = _hook(edited, monkeypatch)
 
-    assert code == 0
-    assert capsys.readouterr().err == ""
+    assert code == 2
+    assert ("crapkit advisory: 1 function(s) over ceiling 6 in pylib/hot.py"
+            in capsys.readouterr().err)
+    with pytest.raises(ConfigError, match="positional argument 'tests' narrows a full-suite"):
+        refuse_lint(tmp_path, load_config_text(TOML, root=tmp_path).lanes)

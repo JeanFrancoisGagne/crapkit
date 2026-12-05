@@ -295,6 +295,7 @@ Every other agent takes the MCP server from its own config file, and
 | Cursor, GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([Cursor](harnesses.md#cursor), [GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools |
 | every other MCP client | `crapkit mcp` as a stdio server, from [its section](harnesses.md): twelve read-side tools, no skills, no hook; calls can write caches and store metadata |
 | Aider | `crapkit rescore --gate` as its [lint command](harnesses.md#aider) |
+| an agent-evaluation harness | its private suite declared as a lane with `role = "held_out"` and run by name, `crapkit coverage --lane NAME --json`; the agent it scores never sees the lane or its runs ([Held-out lanes](lanes.md#held-out-lanes)) |
 | anything else | the pre-commit hook and CI, which are git and shell and need no harness at all |
 
 A runtime with a skills directory but no marketplace can copy `plugin/skills/*` into it and

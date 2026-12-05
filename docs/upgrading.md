@@ -378,6 +378,63 @@ only the missing `crapkit-reasons.tsv merge=union` line to `.gitattributes`
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
+Library callers: 0.9.0 removes the three names 0.8.1 kept in `crapkit.lanes` as warning
+shims, and importing any of them raises `ImportError`.
+
+- `crapkit.lanes.lane_sources_unchanged`: read
+  `lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)`, as 0.8.1 said.
+  `lines(lane)` still returns the sentence: an empty string means fresh, any other string
+  is the reason. For a yes or no, read `.line_verdict(lane).fresh`, which is `True`,
+  `False`, or `None` when git could not answer.
+- `crapkit.lanes.staleness_reads`: open `lane_freshness.Freshness(root, lanes, scope_paths)`
+  as a context, `with lane_freshness.Freshness(root, lanes, scope_paths) as fresh:`, which
+  reads the stamp file once for every lane.
+- `crapkit.lanes.suite_drops`: call `lane_results.suite_drops(behind, current)`, where
+  `behind` returns the trusted runs newest first, each with its lane provenance under
+  `lanes`. 0.8.0's `suite_drops(previous, current)` is
+  `lane_results.suite_drops(lambda: [{"lanes": previous}], current)`.
+
+[Public names](public-api.md) lists `Freshness`, `Freshness.lines`,
+`Freshness.line_verdict` and `LineVerdict`.
+
+### Held-out runs need crapkit 0.9.0 on every reader
+
+A 0.9.0 store can hold runs of kind `held_out`: the coverage of a lane that agents never
+see. `crapkit runs` and `crapkit runs prune` list them, and no other 0.9.0 command reads
+them. The store keeps its schema, so crapkit 0.8.x opens it without error, but 0.8.x reads a
+held-out run as untrusted and rowful: its worklist fallback for a repo with no trusted run,
+`crapkit duplication` and the history `crapkit explain` prints can all read one. A harness
+image that writes held-out runs pins `crapkit>=0.9.0`.
+
+### A held-out lane needs crapkit 0.9.0 to stay hidden
+
+0.9.0 reads `role = "held_out"` on a `[[lane]]`: a bare `crapkit coverage` and every
+`crapkit verify` skip that lane, and `crapkit coverage --lane NAME` runs it into a held-out
+run. crapkit 0.8.x reads `role` as an unknown key, which `doctor` notes, and runs the lane
+like any other: a bare coverage measures it into the run agents read, and verify gates on
+it. A harness that declares a held-out lane pins `crapkit>=0.9.0`.
+
+### Set the role before the lane first runs
+
+The role decides how a run is written, not how an old run is read. A run recorded while
+the lane ran as a visible lane is a `coverage` run, and agent readers keep reading it after
+the role is set: brief and the worklist score from it until a newer run replaces it, and
+`explain --history` lists it until it is pruned. So set `role = "held_out"` before the lane
+first runs. When the lane already ran as a visible lane, set the role, run a bare
+`crapkit coverage`, then `crapkit runs prune --keep 1` to delete the runs older than it
+(`--keep` counts trusted runs to keep, newest first).
+
+### A lane command problem no longer stops the reads
+
+0.8.x refused a lane command that narrows its run (a pytest positional in a full-suite lane,
+a vitest file filter beside `--coverage`) at config load, so every command exited 3:
+`worklist`, `trend`, `next-item` and the MCP server too. 0.9.0 refuses it in `coverage` and
+`verify` alone, before any lane runs, and `doctor` shows it as a FAIL row; the reads exit 0
+with their usual output and one stderr line that points at `doctor`. A CI step that relied
+on `worklist` exiting 3 for a bad lane now runs `crapkit doctor` (exit 1 on the FAIL row) or
+`crapkit coverage` (exit 3). The check now also reads the runner a package.json script
+names, so `npm run test -- --coverage src/a.test.ts` under a `test` script that runs vitest
+is refused where 0.8.x let it run.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->

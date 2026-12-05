@@ -96,7 +96,7 @@ def test_line_display_shares_git_facts_without_requiring_measurement_reuse(tmp_p
 
     lanes = [_stamped_lane(tmp_path, name, f"{name}.json", "beef" * 10)
              for name in ("first", "second")]
-    cfg = SimpleNamespace(lanes=lanes, scope_paths={"src": ("src",)})
+    cfg = SimpleNamespace(visible_lanes=lanes, scope_paths={"src": ("src",)})
 
     assert lane_states(tmp_path, cfg, GitFacts(tmp_path)) == [("first", ""), ("second", "")]
     assert counted == {"head": 0, "status": 1, "diff": 1, "ancestor": 1}
@@ -122,7 +122,7 @@ def test_line_display_withholds_unproved_artifact_locations(tmp_path, counted, m
         def unavailable(*_args):
             raise GitError("git unavailable")
         monkeypatch.setattr(gitio, "diff_names_since", unavailable)
-    cfg = SimpleNamespace(lanes=[lane], scope_paths={"src": ("src",)})
+    cfg = SimpleNamespace(visible_lanes=[lane], scope_paths={"src": ("src",)})
 
     note = lane_states(tmp_path, cfg, GitFacts(tmp_path))[0][1]
 
@@ -146,7 +146,7 @@ def test_line_display_obeys_an_exact_file_scope(tmp_path, counted, monkeypatch, 
     from crapkit.uncovered import lane_states
 
     lane = _stamped_lane(tmp_path, "unit", "a.json", "beef" * 10)
-    cfg = SimpleNamespace(lanes=[lane], scope_paths={"src": ("src/a.py",)})
+    cfg = SimpleNamespace(visible_lanes=[lane], scope_paths={"src": ("src/a.py",)})
     monkeypatch.setattr(gitio, "status_names", lambda *_args: [changed])
 
     assert bool(lane_states(tmp_path, cfg, GitFacts(tmp_path))[0][1]) is stale

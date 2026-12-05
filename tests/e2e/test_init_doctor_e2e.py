@@ -238,6 +238,27 @@ def test_doctor_names_the_runner_of_the_pytest_lane_init_wrote(pytest_repo: Path
     assert "ok   lane 'py': runs pytest (named in its command)" in lines, res.stdout
 
 
+def test_a_hand_edited_narrowing_lane_is_a_doctor_fail_and_worklist_still_answers(pytest_repo):
+    """The walkthrough: init, then a lane hand-edited to run one directory.
+    doctor shows the FAIL row where config load used to exit 3, and the
+    queue still answers, with one line on stderr that points at doctor."""
+    assert run_cli(pytest_repo, "init").returncode == 0
+    assert run_cli(pytest_repo, "inventory").returncode == 0
+    toml = pytest_repo / "crapkit.toml"
+    text = toml.read_text(encoding="utf-8")
+    toml.write_text(text.replace(" -m pytest ", " -m pytest pylib ", 1), encoding="utf-8")
+
+    doctor = run_cli(pytest_repo, "doctor")
+    worklist = run_cli(pytest_repo, "worklist")
+
+    assert doctor.returncode == 1, doctor.stdout + doctor.stderr
+    assert [line for line in doctor.stdout.splitlines() if line.startswith("FAIL lane 'py': "
+            "positional argument 'pylib' narrows a full-suite coverage run")], doctor.stdout
+    assert worklist.returncode == 0 and worklist.stdout.strip(), worklist.stderr
+    assert [line for line in worklist.stderr.splitlines() if "doctor" in line] == [
+        worklist.stderr.strip()], worklist.stderr
+
+
 def test_init_stays_quiet_when_pytest_cov_is_importable(pytest_repo: Path):
     res = run_cli(pytest_repo, "init")
     assert res.returncode == 0, res.stderr

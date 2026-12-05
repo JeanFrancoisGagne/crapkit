@@ -194,6 +194,11 @@ _ADDED_COLUMNS = {"functions": {"cov", "flag", "crap", "remedy", "cognitive", "i
                   "attempts": {"handle", "key_name", "key_version"}}
 
 _JOINED = "FROM functions f JOIN identities i ON i.id = f.identity_id"
+# The runs agent readers may read. A held-out run scores a lane agents never
+# see: every reader that lists runs or walks a function's history goes through
+# this one rule, so no command can rank, compare or explain against one.
+_AGENT_RUN = "kind != 'held_out'"
+
 # Path-scoped reads, identities first. CROSS JOIN is SQLite's documented way to
 # pin the outer table, and pinning it is the whole difference: a path names a
 # handful of identities, a run names a hundred thousand rows, and with no
@@ -1364,10 +1369,13 @@ class SnapshotStore:
         """artifact -> the sha256 of the leftover its lane's last attempt left."""
         return dict(self._conn.execute("SELECT artifact, sha256 FROM lane_refusals"))
 
-    def list_runs(self) -> list[dict]:
+    def list_runs(self, *, held_out: bool = False) -> list[dict]:
+        """The runs agent readers may read, oldest first; `held_out=True` adds the
+        held-out runs, for the two commands that list and prune every stored run."""
+        where = "" if held_out else f"WHERE {_AGENT_RUN} "
         cur = self._conn.execute(
             "SELECT id, commit_sha, tool_versions, lanes, kind, verdict_ok, findings, "
-            "created_at, dirty FROM runs ORDER BY id")
+            f"created_at, dirty FROM runs {where}ORDER BY id")
         return [
             {"id": rid, "commit": sha, "tool_versions": json.loads(tv),
              "lanes": json.loads(_inflate(lanes)), "kind": kind,
@@ -1535,7 +1543,8 @@ class SnapshotStore:
         return earlier[-1]["id"] if earlier else None
 
     def latest_run(self, *, commit: str) -> int | None:
-        cur = self._conn.execute("SELECT MAX(id) FROM runs WHERE commit_sha = ?", (commit,))
+        cur = self._conn.execute(
+            f"SELECT MAX(id) FROM runs WHERE commit_sha = ? AND {_AGENT_RUN}", (commit,))
         (rid,) = cur.fetchone()
         return rid
 
@@ -1554,11 +1563,12 @@ class SnapshotStore:
 
         Joined to functions rather than read off identities alone: a prune drops
         the rows of a run and leaves its identities behind, and a name no
-        surviving run scored is a name `brief` cannot resolve.
+        surviving run scored is a name `brief` cannot resolve. A name only a
+        held-out run scored is no name here.
         """
         cur = self._conn.execute(
-            f"SELECT DISTINCT i.long_name {_BY_PATH} WHERE i.path = ? "
-            "ORDER BY i.long_name", (path,))
+            f"SELECT DISTINCT i.long_name {_BY_PATH} JOIN runs r ON r.id = f.run_id "
+            f"WHERE i.path = ? AND {_AGENT_RUN} ORDER BY i.long_name", (path,))
         return [n for (n,) in cur]
 
     def function_history(self, path: str, long_name: str) -> list[dict]:
@@ -1583,7 +1593,7 @@ class SnapshotStore:
                        ROW_NUMBER() OVER (PARTITION BY f.run_id, f.start, f.occurrence
                                           ORDER BY f.crap DESC, i.scope) AS copy
                 {_BY_PATH} JOIN runs r ON r.id = f.run_id
-                WHERE i.path = ? AND i.long_name = ?)
+                WHERE i.path = ? AND i.long_name = ? AND {_AGENT_RUN})
                 SELECT run_id, commit_sha, kind, created_at, ccn, cov, flag, crap
                 FROM history WHERE twin = ? AND copy = 1 ORDER BY run_id""",
             (path, name, ordinal))
@@ -1918,7 +1928,8 @@ def _refused_baseline(runs: list[dict], requested: int, trusted: list[dict]) -> 
 # The kinds `is_trusted` refuses, worded for the operator who named one.
 _UNTRUSTED_KINDS = {"hook": "a hook run",
                     "partial": "a partial run (a lane subset, or a lane that failed)",
-                    "inventory": "an inventory run (no coverage was measured)"}
+                    "inventory": "an inventory run (no coverage was measured)",
+                    "held_out": "a held-out run (a lane agents never see)"}
 
 
 def untrusted_reason(run: dict) -> str:
@@ -1944,7 +1955,7 @@ def is_trusted(r: dict) -> bool:
     from before the column existed, so one label covers their inventory runs and
     their coverage runs alike and only provenance tells the two apart.
     """
-    if r["kind"] == "hook":
+    if r["kind"] in ("hook", "held_out"):
         return False
     if r["kind"] == "coverage":
         return True
@@ -1958,14 +1969,15 @@ def trusted_runs(store: SnapshotStore) -> list[dict]:
 
 
 def is_rowful(r: dict) -> bool:
-    """Does this run carry scored rows? Hook-override runs carry none.
+    """Does this run carry rows a reader may read? Hook-override runs carry none,
+    and a held-out run's rows belong to a lane agents never see.
 
     Rowfulness is not trust and never stands in for it. It answers "is there
     anything here to read", which `duplication` and the `explain` context ask
     because they describe whatever the store last measured, and which `worklist`
     asks only as the fallback for a repo with no trusted run yet.
     """
-    return r["kind"] != "hook"
+    return r["kind"] not in ("hook", "held_out")
 
 
 def rowful_runs(store: SnapshotStore) -> list[dict]:

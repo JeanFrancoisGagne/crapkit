@@ -10,8 +10,8 @@ declarations one row per field: dots into objects, `[]` into the items of an
 array, `*` for any key of a map.
 
 JSON schema 1 keeps every existing field's meaning, and a release may add
-fields. ADDED names each field 0.8.1 adds, and a payload takes such a field's
-entry from there (schema_of). tests/unit/test_agent_fields.py prints every
+fields. ADDED names each field a release added since 0.8.0, and a payload takes
+such a field's entry from there (schema_of). tests/unit/test_agent_fields.py prints every
 payload over a real repo and fails on a key no declaration names, on a value
 whose type its declaration does not allow, a null included, and on an added
 field docs/agent-json.md does not name.
@@ -274,9 +274,58 @@ def _copied(payload: str, keys: tuple[str, ...], to: str, prefix: str = "") -> t
                  if f.payload == payload and f.key in keys)
 
 
+# A lane's line verdict (lane_freshness.LineVerdict.fields), as coverage --json
+# and verify --json print it for each lane the command ran or reused.
+_LANE_VERDICT = (
+    ("fresh", ("boolean", "null"),
+     "true when every file under the lane's scopes holds the bytes its artifact measured; false "
+     "when one moved or no stamp vouches for the artifact; null when git could not say"),
+    ("changed", ("array", "null"),
+     "every path under the lane's scopes that moved since its artifact measured them, sorted, "
+     "root-relative and uncapped; [] when fresh; null when no complete list is known: no stamp, "
+     "a stamp commit git cannot diff, or git failing"),
+    ("git_error", ("string", "null"),
+     "git's message when it could not say which files moved, the text the stderr reuse warning "
+     "quotes; null otherwise"),
+    ("state", ("string",),
+     "which answer this is: fresh, changed (a file's blob id moved), legacy_changed (a stamp "
+     "from crapkit 0.8.0 or older, judged by git's diff since its commit), not_behind (that "
+     "commit is not behind HEAD), commit_absent (this clone does not hold it), no_artifact, "
+     "refused (a failed attempt's leftover), unstamped (no stamp records the artifact) or "
+     "git_error"),
+)
+_LANE_STATES = ("fresh", "changed", "legacy_changed", "not_behind", "commit_absent", "no_artifact",
+               "refused", "unstamped", "git_error")
+
+
+def _lane_verdict_fields(payload: str, prefix: str = "lanes.*.") -> tuple:
+    return tuple(AgentField(payload, prefix + key, types, description)
+                 for key, types, description in _LANE_VERDICT)
+
+
+_RANKED_LANES = ("each visible lane, by name, to its line verdict, from the one read that "
+                 "judged the dark lines: read lanes.<name>.fresh before trusting uncovered_lines; "
+                 "a held-out lane is never listed, and {} when no lane is declared")
+
+
+def _ranked_lanes(payload: str) -> tuple:
+    """`lanes` on a payload that ranks one run, beside its stale and scored_changes."""
+    return (AgentField(payload, "lanes", ("object",), _RANKED_LANES),
+            *_lane_verdict_fields(payload))
+
+
 _RANKED = ("shallow", "scored_changes", "commands.refresh")
 ADDED = (
     *_ADDED,
+    *_lane_verdict_fields("coverage --json"),
+    AgentField("verify --json", "lanes", ("object",),
+               "each visible lane the run ran or reused, by name, to its line verdict: the one "
+               "the stderr reuse warning reads"),
+    *_lane_verdict_fields("verify --json"),
+    *(field for payload in ("worklist --json", "worklist --batches --json", "next-item")
+      for field in _ranked_lanes(payload)),
+    *_lane_verdict_fields("brief --json", "lane."),
+    *_lane_verdict_fields("brief --batch", "packets[].lane."),
     AgentField("next-item", "items[].unmeasured", ("boolean",), _UNMEASURED),
     *_copied("worklist --json", _RANKED, "worklist --batches --json"),
     *_copied("brief --json", ("shallow", "scored_changes"), "brief --batch"),
@@ -295,6 +344,21 @@ def added_field(payload: str, key: str) -> AgentField:
 def schema_of(payload: str, key: str) -> dict:
     """The schema fragment of one added field, from its one declaration."""
     return added_field(payload, key).schema()
+
+
+def _lane_verdict_schema(payload: str, prefix: str = "lanes.*.") -> dict:
+    """The four line-verdict keys of a payload's lane object, each from its one
+    declaration in ADDED."""
+    schema = {key: schema_of(payload, prefix + key) for key, _, _ in _LANE_VERDICT}
+    return {**schema, "changed": {**schema["changed"], "items": {"type": "string"}},
+            "state": {**schema["state"], "enum": _LANE_STATES}}
+
+
+def _lanes_schema(payload: str) -> dict:
+    """A payload's `lanes` map: lane name to that lane's line verdict."""
+    return {**schema_of(payload, "lanes"), "additionalProperties": {
+        "type": "object", "description": "one lane's line verdict",
+        "properties": _lane_verdict_schema(payload)}}
 
 
 # The scorer's remedy vocabulary, said once: a structured result carrying a value
@@ -469,6 +533,7 @@ _NEXT_ITEM = {
     "scored_changes": schema_of("next-item", "scored_changes"),
     "commands": _refresh_commands("next-item"),
     "shallow": _SHALLOW_CHURN,
+    "lanes": _lanes_schema("next-item"),
     "empty": {
         "type": "boolean",
         "description": ("true when the queue has nothing to hand out; then reasons is present "
@@ -539,6 +604,7 @@ _WORKLIST = {
     "scored_changes": schema_of("worklist --json", "scored_changes"),
     "commands": _refresh_commands("worklist --json"),
     "shallow": _SHALLOW_CHURN,
+    "lanes": _lanes_schema("worklist --json"),
     "floor": {
         "type": "integer",
         "description": ("the effective worklist_floor: rows under this ccn are listed only "
@@ -571,7 +637,9 @@ _RUNS = {
         "description": "payload schema version, 1"},
     "runs": {
         "type": "array",
-        "description": "every run in the store, oldest first",
+        "description": ("the runs, oldest first: the plain command lists every run in the "
+                        "store, and --visible-only, which list_runs sends, leaves held-out runs "
+                        "out"),
         "items": {
             "type": "object",
             "description": "one run",
@@ -581,10 +649,11 @@ _RUNS = {
                     "description": "run id, the run_id other payloads cite"},
                 "kind": {
                     "type": "string",
-                    "description": ("inventory, coverage, partial, verify, hook or legacy; "
-                    "only coverage, legacy and passing verify runs can be "
-                    "trusted baselines"),
-                    "enum": ("inventory", "coverage", "partial", "verify", "hook", "legacy")},
+                    "description": ("inventory, coverage, partial, verify, hook, held_out "
+                    "or legacy; only coverage, legacy and passing verify runs can be "
+                    "trusted baselines, and no other command reads a held_out run"),
+                    "enum": ("inventory", "coverage", "partial", "verify", "hook", "held_out",
+                             "legacy")},
                 "verdict_ok": {
                     "type": ("boolean", "null"),
                     "description": "the verify verdict; null on every kind that renders none"},
@@ -884,7 +953,7 @@ _BRIEF = {
     "lane": {
         "type": ("object", "null"),
         "description": ("the lane whose artifact produced cov and uncovered_lines, verbatim "
-        "from the config; null when no lane covers the scope"),
+        "from the config, with its line verdict; null when no visible lane covers the scope"),
         "properties": {
             "name": {
                 "type": "string",
@@ -908,7 +977,8 @@ _BRIEF = {
                 "description": "environment overrides declared for the lane"},
             "timeout_seconds": {
                 "type": "integer",
-                "description": "declared timeout, 0 for none"}}},
+                "description": "declared timeout, 0 for none"},
+            **_lane_verdict_schema("brief --json", "lane.")}},
     "versions": {
         "type": "object",
         "description": "what produced these numbers",
@@ -1608,9 +1678,11 @@ _INVENTORY = _run_summary("inventory --json")
 
 _COVERAGE = {
     **_run_summary("coverage --json"),
-    "kind": {"type": "string", "enum": ("coverage", "partial"),
+    "kind": {"type": "string", "enum": ("coverage", "partial", "held_out"),
              "description": ("coverage for a full run, partial when a lane was skipped (--lane) "
-                             "or failed; a partial run is never a baseline")},
+                             "or failed; a partial run is never a baseline; held_out when "
+                             "--lane named a held-out lane, failed or not, which no agent "
+                             "reader reads")},
     "measured": _count("functions flagged measured; the five flag counts sum to functions"),
     "untested": _count("functions flagged untested"),
     "excluded": _count("functions flagged excluded: a lane's artifact measured the file and was "
@@ -1659,7 +1731,8 @@ _COVERAGE = {
                 "rerun_reason": {"type": "string",
                                  "description": ("under --reuse-unchanged: empty when the "
                                                  "artifact was reused, else why the lane "
-                                                 "reran")}}}},
+                                                 "reran")},
+                **_lane_verdict_schema("coverage --json")}}},
     "lane_failures": {
         "type": "object",
         "description": ("lane name to failure text for each lane that produced no artifact or "
@@ -1799,6 +1872,7 @@ _VERIFY = {
         "properties": {"dropped": _count("marks whose function is now at or under its ceiling"),
                        "tightened": _count("marks that fell"),
                        "rekeyed": schema_of("verify --json", "ratchet_changes.rekeyed")}},
+    "lanes": _lanes_schema("verify --json"),
     "lanes_without_results": _added_strings("verify --json", "lanes_without_results"),
     "lanes_without_baseline_results": _added_strings("verify --json",
                                                      "lanes_without_baseline_results"),
@@ -1900,6 +1974,7 @@ _WORKLIST_BATCHES = {
     "scored_changes": schema_of("worklist --batches --json", "scored_changes"),
     "commands": _refresh_commands("worklist --batches --json"),
     "shallow": schema_of("worklist --batches --json", "shallow"),
+    "lanes": _lanes_schema("worklist --batches --json"),
     "batches": {
         "type": "array",
         "description": ("the active list split into batches that share no file, co-changing "

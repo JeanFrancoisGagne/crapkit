@@ -16,6 +16,7 @@ from crapkit import config
 from crapkit.churn import parse_git_log
 from crapkit.config import load_config_text
 from crapkit.errors import ConfigError
+from crapkit.lane_command import refuse_lint
 from crapkit.lanes import lane_reuse_commit, run_lane, write_stamps
 from crapkit.repotext import lenient
 from crapkit.scaffold import sniff_scopes
@@ -344,13 +345,13 @@ def test_a_wrapped_js_command_loads_and_doctor_says_its_runner_is_unknown(repo: 
     assert "lane 'unit': runner unknown" in res.stdout, res.stdout
 
 
-def test_a_vitest_command_under_the_coveragepy_parser_is_refused_at_load(repo: Path):
+def test_a_vitest_command_under_the_coveragepy_parser_is_a_doctor_fail(repo: Path):
     _with_command(repo, "npx vitest run --coverage src/app.ts", parser="coveragepy")
 
     res = _run_cli(repo, "doctor")
 
-    assert res.returncode == 3, res.stdout + res.stderr
-    assert "file filter 'src/app.ts' combined with --coverage" in res.stdout + res.stderr
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "FAIL" in res.stdout and "file filter 'src/app.ts' combined with --coverage" in res.stdout
 
 
 # --- coveragepy lane command validation -------------------------------------
@@ -378,7 +379,11 @@ def _toml_string(command: str) -> str:
 
 
 def _covpy_lane(command: str):
-    return load_config_text(COVPY.format(command=_toml_string(command))).lanes[0]
+    """The lane, once config load and the lane lint coverage and verify run
+    before any lane have both passed it."""
+    lane = load_config_text(COVPY.format(command=_toml_string(command))).lanes[0]
+    refuse_lint(None, [lane])
+    return lane
 
 
 def test_a_command_that_does_not_run_pytest_keeps_its_positional_arguments():
@@ -640,7 +645,9 @@ def test_a_redirection_touching_the_word_before_it_leaves_that_word(monkeypatch,
 def _covpy_lane_basic(command: str):
     """A TOML basic string, so the command can hold a line feed."""
     escaped = command.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-    return load_config_text(COVPY.format(command=f'"{escaped}"')).lanes[0]
+    lane = load_config_text(COVPY.format(command=f'"{escaped}"')).lanes[0]
+    refuse_lint(None, [lane])
+    return lane
 
 
 def test_under_sh_a_line_feed_ends_the_command(monkeypatch):

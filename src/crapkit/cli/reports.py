@@ -14,9 +14,9 @@ from ..errors import ConfigError, CrapkitError, GitError, ToolError
 from ..invocation import _self
 from ..store import SnapshotStore
 from ..uncovered import MissingLines, load_uncovered
-from ._shared import (_command_root, _load_repo_config, _not_a_directory, _open_store,
-                      _print_json, _stand, _ratchet_entries, _ratchet_key_version, _repo_out_path,
-                      _repo_relative, behind_head)
+from ._shared import (_command_root, _lane_lint_pointer, _load_repo_config, _not_a_directory,
+                      _open_store, _print_json, _stand, _ratchet_entries, _ratchet_key_version,
+                      _repo_out_path, _repo_relative, behind_head)
 
 
 def _digest_pair(store):
@@ -79,6 +79,7 @@ def cmd_digest(args: argparse.Namespace) -> int:
 
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     store = _digest_store(root)
     pair = _digest_pair(store)
     if pair is None:
@@ -139,6 +140,7 @@ def _trend_payload(cfg, store: SnapshotStore) -> dict:
 def cmd_trend(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     payload = _trend_payload(cfg, _open_store(root))
     _print_trend(args.json, payload["runs"], cfg.target)
     return 0
@@ -210,22 +212,37 @@ def cmd_report(args: argparse.Namespace) -> int:
 
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     payload = _report_payload(root, cfg, _open_store(root))
     _write_report(root, args.out, render_report(payload))
     return 0
 
 
 def cmd_runs(args: argparse.Namespace) -> int:
-    """History without SQL: every run with kind, verdict, commit, lane set."""
+    """History without SQL: every run with kind, verdict, commit, lane set.
+    `--visible-only` leaves held-out runs out, as list_runs sends it."""
     root = _command_root(args.repo)
+    _runs_pointer(root)
     store = _open_store(root)
     if args.action == "prune":
         return _runs_prune(store, keep=args.keep, as_json=args.json)
-    return _runs_list(store, root, as_json=args.json)
+    return _runs_list(store, root, as_json=args.json, held_out=not args.visible_only)
 
 
-def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool) -> int:
-    """Every run, with the one `verify` compares against today marked.
+def _runs_pointer(root: Path) -> None:
+    """The lane-lint pointer, when crapkit.toml loads. runs reads the store
+    alone, so a config that does not load skips the pointer and never stops
+    the listing or a prune."""
+    try:
+        cfg = _load_repo_config(root)
+    except ConfigError:
+        return
+    _lane_lint_pointer(root, cfg)
+
+
+def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool, held_out: bool) -> int:
+    """Every run, held-out runs only when `held_out`, with the one `verify`
+    compares against today marked.
 
     "Which run is my baseline" is the question the taint rule turns on, and this
     is the command a reader reaches for to answer it. Asked with verify's own
@@ -235,7 +252,7 @@ def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool) -> int:
     from ..gitio import GitFacts
     from ..store import pick_baseline
 
-    history = store.list_runs()
+    history = store.list_runs(held_out=held_out)
     picked = pick_baseline(history, behind_head(GitFacts(root))).run
     baseline_id = picked["id"] if picked else None
     runs = [{"id": r["id"], "kind": r["kind"], "verdict_ok": r["verdict_ok"],
@@ -274,7 +291,7 @@ def _runs_prune(store: SnapshotStore, *, keep: int, as_json: bool) -> int:
 
     if keep < 1:
         raise ConfigError(f"runs prune --keep must be >= 1, got {keep}")
-    history = store.list_runs()
+    history = store.list_runs(held_out=True)
     keep_ids = prune_keep_set(history, store.override_run_ids(), keep=keep,
                               identity_run_ids=store.identity_witness_run_ids())
     before = store.size_bytes()
@@ -339,6 +356,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
     """
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     store = _open_store(root)
     # from where the user stands; a directory holds no function to explain
     args.path = _not_a_directory(_repo_relative(args.path, root, _stand(args.repo)), root)
@@ -591,7 +609,7 @@ def _tests_fields(contexts: dict, span, withheld: str = "") -> dict:
 
 
 def _contexts_for_path(root: Path, cfg, path: str) -> dict[int, set]:
-    """line -> test ids for ONE file, off every lane artifact, parsed once.
+    """line -> test ids for ONE file, off every visible lane's artifact, parsed once.
 
     Every matched function used to reparse every artifact to ask the same
     question about the same file. Each lane's format adapter answers; istanbul
@@ -600,7 +618,7 @@ def _contexts_for_path(root: Path, cfg, path: str) -> dict[int, set]:
     from ..coverage_format import lane_format
 
     by_line: dict[int, set] = {}
-    for lane in cfg.lanes:
+    for lane in cfg.visible_lanes:
         artifact = root / lane.artifact
         if not artifact.is_file():
             continue

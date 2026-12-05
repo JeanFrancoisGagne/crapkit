@@ -10,6 +10,7 @@ import pytest
 from crapkit.cli import admin
 from crapkit.config import load_config_text
 from crapkit.errors import ConfigError
+from crapkit.lane_command import refuse_lint
 
 TOML = """
 [[scope]]
@@ -32,8 +33,9 @@ def _load(command: str, parser: str = "lcov", root: Path | None = None):
 
 
 def _refusal(command: str, parser: str = "lcov", root: Path | None = None) -> str:
+    cfg = _load(command, parser, root)
     with pytest.raises(ConfigError) as refused:
-        _load(command, parser, root)
+        refuse_lint(None, cfg.lanes)
     assert refused.value.exit_code == 3
     return str(refused.value)
 

@@ -79,7 +79,7 @@ def test_stale_artifact_note_names_uncommitted_edits_and_the_remedy():
     from crapkit import lane_freshness, uncovered
     import inspect
 
-    assert "uncommitted" in inspect.getsource(lane_freshness._scope_drift), \
+    assert "uncommitted" in inspect.getsource(lane_freshness._say_legacy_changed), \
         "the note must name the real cause"
     assert "rerun" in inspect.getsource(uncovered._artifact_state)
     assert "rerun" in inspect.getsource(lane_freshness.Freshness._file_note)

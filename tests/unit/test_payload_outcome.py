@@ -287,7 +287,8 @@ def test_every_name_the_public_api_page_lists_imports_from_the_package():
     names = _listed_names(_page("public-api.md"))
 
     assert {"crapkit.payload.read_outcome", "crapkit.payload.Outcome",
-            "crapkit.lanes.lane_sources_unchanged"} <= set(names)
+            "crapkit.lane_freshness.Freshness",
+            "crapkit.lane_freshness.LineVerdict"} <= set(names)
     for name in names:
         module, attribute = name.rsplit(".", 1)
         assert hasattr(importlib.import_module(module), attribute), name
@@ -301,7 +302,6 @@ def test_the_public_api_page_names_each_field_and_each_kind():
         assert f"`{field}`" in entry, field
     for kind in ("payload", "error", "prose", "nothing"):
         assert f"`{kind}`" in entry, kind
-    assert "deprecated" in _section(page, "### `crapkit.lanes.lane_sources_unchanged`").lower()
 
 
 def test_the_errors_section_sends_a_wrapper_to_the_reader_with_one_example_per_kind():

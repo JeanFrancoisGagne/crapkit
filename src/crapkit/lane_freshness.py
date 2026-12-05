@@ -30,7 +30,7 @@ from . import __version__
 from .errors import GitError
 from .gitio import GitFacts, worktree_root
 from .lane_outputs import config_bytes, configured_outputs, declared_outputs
-from .lane_sources import declared_paths, lane_matchers, listing, moved, record
+from .lane_sources import declared_paths, lane_matchers, listing, moved
 from .lane_stamps import LEGACY, STAMPS_FILE, Stamps, read
 from .named import first_few
 from .universe import owning_scope
@@ -214,22 +214,68 @@ def _environment_moved(now: dict, then) -> list[str]:
 
 # --- line freshness ------------------------------------------------------------------
 
-def _git_unanswered(commit: str, exc: GitError) -> str:
-    return f"git cannot say which files in its scopes changed since {commit[:11]} ({exc})"
+# The states a LineVerdict names. The first two answer from blob ids, the next
+# three from a legacy stamp's commit, the last four say no answer exists.
+FRESH = "fresh"
+CHANGED = "changed"
+LEGACY_CHANGED = "legacy_changed"
+NOT_BEHIND = "not_behind"
+COMMIT_ABSENT = "commit_absent"
+NO_ARTIFACT = "no_artifact"
+REFUSED = "refused"
+UNSTAMPED = "unstamped"
+GIT_ERROR = "git_error"
 
 
-def _scope_drift(facts, lane, scope_paths: dict, commit: str) -> str:
-    """The files under this lane's scopes that moved since the commit, named, or
-    why git cannot say; "" when none did. A legacy stamp's answer."""
+class LineVerdict(NamedTuple):
+    """Whether a lane's line numbers still hold, as a record every sentence
+    renders from.
+
+    `fresh` is True when every file under the lane's scopes holds the bytes its
+    run measured, False when one moved or no stamp vouches for the artifact,
+    and None only when git could not answer; `git_error` then holds git's
+    message. `changed` is every moved path, sorted and root-relative, () when
+    fresh, and None whenever no complete list is known. `state` names which
+    answer this is, and `commit` is the stamp commit judged, "" when no stamp
+    vouches for the artifact on disk."""
+    fresh: bool | None
+    changed: tuple[str, ...] | None
+    git_error: str | None
+    state: str
+    commit: str
+
+    def fields(self) -> dict:
+        """The verdict as `coverage --json` and `verify --json` print it for a
+        lane: `changed` as a list, every path, or null like the record's."""
+        changed = None if self.changed is None else list(self.changed)
+        return {"fresh": self.fresh, "changed": changed, "git_error": self.git_error,
+                "state": self.state}
+
+
+def _listed(state: str, changed, commit: str) -> LineVerdict:
+    """An answer git gave as a complete list: fresh when it is empty."""
+    names = tuple(sorted(changed))
+    return LineVerdict(not names, names, None, state if names else FRESH, commit)
+
+
+def _unlisted(state: str, commit: str = "") -> LineVerdict:
+    """A stale answer that names no files: no stamp, or a commit git cannot diff."""
+    return LineVerdict(False, None, None, state, commit)
+
+
+def _git_unanswered(commit: str, exc: GitError) -> LineVerdict:
+    return LineVerdict(None, None, str(exc), GIT_ERROR, commit)
+
+
+def _scope_drift(facts, lane, scope_paths: dict, commit: str) -> LineVerdict:
+    """The files under this lane's scopes that moved since the commit, or why
+    git cannot say. A legacy stamp's answer."""
     matchers = lane_matchers(lane, scope_paths)
     try:
         changed = _owned_changes(facts, matchers, commit)
     except GitError as exc:
         return _git_unanswered(commit, exc)
-    if not changed:
-        return ""
-    return (f"{len(changed)} file(s) in its scopes changed since {commit[:11]} "
-            f"({first_few(sorted(changed))}), uncommitted edits included")
+    return _listed(LEGACY_CHANGED, changed, commit)
 
 
 def _owned_changes(facts, matchers, commit: str) -> list[str]:
@@ -241,13 +287,72 @@ def _owned_changes(facts, matchers, commit: str) -> list[str]:
     return sorted(path for path in changed if owning_scope(path, matchers))
 
 
+# --- the one renderer: each state's sentence -------------------------------------------
+#
+# Each takes the verdict, the lane and the Freshness that judged it, and ""
+# says the line numbers hold.
+
+def _say_fresh(verdict: LineVerdict, lane, fresh) -> str:
+    return ""
+
+
+def _say_changed(verdict: LineVerdict, lane, fresh) -> str:
+    return (f"{len(verdict.changed)} file(s) in its scopes changed since it measured them "
+            f"({first_few(verdict.changed)})")
+
+
+def _say_legacy_changed(verdict: LineVerdict, lane, fresh) -> str:
+    return (f"{len(verdict.changed)} file(s) in its scopes changed since {verdict.commit[:11]} "
+            f"({first_few(verdict.changed)}), uncommitted edits included")
+
+
+def _say_not_behind(verdict: LineVerdict, lane, fresh) -> str:
+    return f"its artifact was built at {verdict.commit[:11]}, which is not behind HEAD"
+
+
+def _say_commit_absent(verdict: LineVerdict, lane, fresh) -> str:
+    """git answers "not an ancestor" for a commit this clone does not hold, the
+    way a shallow CI checkout with .crapkit/ restored arrives; that is not a
+    rewritten history, and it moved no file."""
+    from .gitio import shallow_fix
+
+    return (f"git cannot say which files in its scopes changed since {verdict.commit[:11]}, "
+            f"which this clone does not hold{shallow_fix(fresh.root)}")
+
+
+def _say_no_artifact(verdict: LineVerdict, lane, fresh) -> str:
+    return f"no artifact at {lane.artifact}"
+
+
+def _say_refused(verdict: LineVerdict, lane, fresh) -> str:
+    return fresh.stamps.refusal(lane.artifact).cause(lane.artifact)
+
+
+def _say_unstamped(verdict: LineVerdict, lane, fresh) -> str:
+    why = fresh.stamps.refusal(lane.artifact).why
+    unread = f" ({STAMPS_FILE}: {why})" if why else ""
+    return f"no stamp records the commit {lane.artifact} was built at{unread}"
+
+
+def _say_git_error(verdict: LineVerdict, lane, fresh) -> str:
+    """A stamp that records blob ids asks about the bytes measured, a legacy
+    one about its commit."""
+    since = "it measured them" if fresh.recorded(lane) is not None else verdict.commit[:11]
+    return f"git cannot say which files in its scopes changed since {since} ({verdict.git_error})"
+
+
+_SAY = {FRESH: _say_fresh, CHANGED: _say_changed, LEGACY_CHANGED: _say_legacy_changed,
+        NOT_BEHIND: _say_not_behind, COMMIT_ABSENT: _say_commit_absent,
+        NO_ARTIFACT: _say_no_artifact, REFUSED: _say_refused, UNSTAMPED: _say_unstamped,
+        GIT_ERROR: _say_git_error}
+
+
 class _Lane:
     """One lane's memoized answers inside a Freshness."""
 
     def __init__(self) -> None:
-        self.lines: str | None = None
+        self.lines: LineVerdict | None = None
         self.reuse: ReuseVerdict | None = None
-        self.changed: frozenset | GitError | None = None
 
 
 class Freshness:
@@ -285,6 +390,15 @@ class Freshness:
     def _of(self, lane) -> _Lane:
         return self._memo.setdefault(lane, _Lane())
 
+    def restamp(self, written: dict) -> None:
+        """Take the stamps the command just wrote, artifact to entry, as the
+        file now holds them without reading it again, and forget the answers
+        for the lanes they stamp. A reused lane keeps its warning's verdict."""
+        self.stamps = Stamps(self.root, {**self.stamps.raw, **{a: e for a, e in written.items() if e}})
+        for lane in self.lanes:
+            if lane.artifact in written:
+                self._memo.pop(lane, None)
+
     # --- what the stamp can vouch for ------------------------------------------
 
     def commit(self, lane) -> str:
@@ -306,15 +420,23 @@ class Freshness:
 
     def no_commit(self, lane) -> str:
         """Why no stamp vouches for the artifact on disk."""
+        return self.sentence(lane, _unlisted(self._unvouched(lane)))
+
+    def _unvouched(self, lane) -> str:
+        """Which state holds when no stamp vouches for the artifact on disk."""
         if not (self.root / lane.artifact).is_file():
-            return f"no artifact at {lane.artifact}"
-        refusal = self.stamps.refusal(lane.artifact)
-        if refusal.kind == "leftover":
-            return refusal.cause(lane.artifact)
-        unread = f" ({STAMPS_FILE}: {refusal.why})" if refusal.why else ""
-        return f"no stamp records the commit {lane.artifact} was built at{unread}"
+            return NO_ARTIFACT
+        return REFUSED if self.stamps.refusal(lane.artifact).kind == "leftover" else UNSTAMPED
 
     # --- line numbers ------------------------------------------------------------
+
+    def line_verdict(self, lane) -> LineVerdict:
+        """Whether this artifact's line locations still hold, as a record:
+        computed once per lane, and every sentence here renders from it."""
+        memo = self._of(lane)
+        if memo.lines is None:
+            memo.lines = self._lines(lane)
+        return memo.lines
 
     def lines(self, lane) -> str:
         """Why this artifact's line locations may be stale, or "" when every
@@ -323,34 +445,33 @@ class Freshness:
         Each answer names its cause: no stamp to vouch for the file, the files
         that moved, a legacy stamp commit HEAD does not descend from, or the
         git failure that left the question open."""
-        memo = self._of(lane)
-        if memo.lines is None:
-            memo.lines = self._lines(lane)
-        return memo.lines
+        return self.sentence(lane, self.line_verdict(lane))
 
-    def _lines(self, lane) -> str:
+    def sentence(self, lane, verdict: LineVerdict) -> str:
+        """The one renderer: the sentence every reader prints for `verdict`."""
+        return _SAY[verdict.state](verdict, lane, self)
+
+    def _lines(self, lane) -> LineVerdict:
         commit = self.commit(lane)
         if not commit:
-            return self.no_commit(lane)
+            return _unlisted(self._unvouched(lane))
         recorded = self.stamps.blobs(lane.artifact)
         if recorded is not None:
-            return self._record_drift(lane, recorded)
+            return self._record_drift(lane, recorded, commit)
         return self._commit_drift(lane, commit)
 
-    def _record_drift(self, lane, recorded: dict) -> str:
+    def _record_drift(self, lane, recorded: dict, commit: str) -> LineVerdict:
         """The files under the lane's scopes whose blob ids differ from the ones
-        its run measured, named; new files and deleted ones count."""
+        its run measured; new files and deleted ones count."""
         declared = declared_paths(lane, self.scope_paths)
         try:
             changed = moved(self.root, recorded,
                             listing(self.root, lane, self.scope_paths, self.outputs(lane)), declared)
         except GitError as exc:
-            return f"git cannot say which files in its scopes changed since it measured them ({exc})"
-        if not changed:
-            return ""
-        return f"{len(changed)} file(s) in its scopes changed since it measured them ({first_few(sorted(changed))})"
+            return _git_unanswered(commit, exc)
+        return _listed(CHANGED, changed, commit)
 
-    def _commit_drift(self, lane, commit: str) -> str:
+    def _commit_drift(self, lane, commit: str) -> LineVerdict:
         """A legacy stamp's verdict: git's diff since its commit, which needs that
         commit behind HEAD. The next `crapkit coverage` writes a stamp that needs
         neither."""
@@ -366,7 +487,7 @@ class Freshness:
     def warning(self, lane) -> str:
         """What the `--reuse-artifacts` warning says, "" for nothing: a lane
         with no stamp to compare against is not called stale on reuse."""
-        return self.lines(lane) if self.commit(lane) else ""
+        return self.lines(lane) if self.line_verdict(lane).commit else ""
 
     def file_note(self, path: str) -> str:
         """Why `path`'s line numbers are stale, from the first lane whose record
@@ -374,35 +495,24 @@ class Freshness:
         holds is not judged here: no lane measured it."""
         for lane in self.lanes:
             recorded = self.recorded(lane)
-            note = self._file_note(lane, recorded, path) if recorded and path in recorded else ""
+            note = self._file_note(lane, path) if recorded and path in recorded else ""
             if note:
                 return note
         return ""
 
-    def _file_note(self, lane, recorded: dict, path: str) -> str:
+    def _file_note(self, lane, path: str) -> str:
+        """Read from the lane's one verdict, whatever the number of files asked about."""
         from .invocation import _self
 
-        changed = self._changed(lane, recorded)
-        if isinstance(changed, GitError):
+        verdict = self.line_verdict(lane)
+        if verdict.git_error is not None:
             return (f"lane {lane.name!r}: git cannot say whether {path} changed since "
-                    f"{lane.artifact} measured it ({changed}), so its line numbers there are "
-                    f"withheld - rerun `{_self()} coverage` once git answers")
-        if path not in changed:
+                    f"{lane.artifact} measured it ({verdict.git_error}), so its line numbers there "
+                    f"are withheld - rerun `{_self()} coverage` once git answers")
+        if path not in verdict.changed:
             return ""
         return (f"lane {lane.name!r}: {path} changed since {lane.artifact} measured it, so its "
                 f"line numbers there are stale - rerun `{_self()} coverage` to measure it again")
-
-    def _changed(self, lane, recorded: dict):
-        """The recorded files whose blob id moved, or the GitError that kept git
-        from saying: asked once per lane, whatever the number of files asked about."""
-        memo = self._of(lane)
-        if memo.changed is None:
-            try:
-                now = record(self.root, recorded, declared_paths(lane, self.scope_paths))
-                memo.changed = frozenset(p for p, blob in recorded.items() if now.get(p) != blob)
-            except GitError as exc:
-                memo.changed = exc
-        return memo.changed
 
     def facts(self):
         """The git answers a legacy stamp is judged by: the command's own, or
@@ -449,7 +559,8 @@ class Freshness:
         between its commit's tree and the working tree. Either way the stamp's
         `proof` has to equal the key the lane would stamp now and the artifact
         bytes have to match the stamp. A stamp without a `proof` is never reused
-        automatically. Explicit artifact reuse remains a separate request.
+        automatically, and neither is a results artifact that records a failing
+        test. Explicit artifact reuse remains a separate request.
         """
         memo = self._of(lane)
         if memo.reuse is None:
@@ -460,7 +571,7 @@ class Freshness:
         stamp = self.stamps.entry(lane.artifact)
         commit = self.commit(lane)
         reason = (self._stamp_gap(lane, stamp, commit) or self._proof_gap(lane, stamp, commit)
-                  or _artifact_gap(self.root, lane, stamp))
+                  or _artifact_gap(self.root, lane, stamp) or _results_gap(self.root, lane))
         return ReuseVerdict("" if reason else commit, reason)
 
     def leaves_out(self, lane) -> str:
@@ -523,20 +634,17 @@ class Freshness:
         return f"{len(changed)} change(s) under its inputs since {commit[:11]}: {first_few(sorted(changed))}"
 
 
-def _not_behind(root: Path, commit: str) -> str:
-    """git answers "not an ancestor" for a commit this clone does not hold, the
-    way a shallow CI checkout with .crapkit/ restored arrives; that is not a
-    rewritten history, and it moved no file."""
-    from .gitio import has_commit, shallow_fix
+def _not_behind(root: Path, commit: str) -> LineVerdict:
+    """A legacy stamp commit git says is not behind HEAD: a rewritten history,
+    a commit this clone does not hold (_say_commit_absent), or git failing to
+    say which."""
+    from .gitio import has_commit
 
     try:
         held = has_commit(root, commit)
     except GitError as exc:
         return _git_unanswered(commit, exc)
-    if held:
-        return f"its artifact was built at {commit[:11]}, which is not behind HEAD"
-    return (f"git cannot say which files in its scopes changed since {commit[:11]}, which this "
-            f"clone does not hold{shallow_fix(root)}")
+    return _unlisted(NOT_BEHIND if held else COMMIT_ABSENT, commit)
 
 
 def _commit_absent(root: Path, commit: str) -> str:
@@ -559,6 +667,21 @@ def _artifact_gap(root: Path, lane, stamp: dict) -> str:
         if state:
             by_state.setdefault(state, []).append(name)
     return "; ".join(f"{first_few(sorted(names))}: {state}" for state, names in by_state.items())
+
+
+def _results_gap(root: Path, lane) -> str:
+    """Why a lane whose results artifact records a failing or erroring test
+    runs again, or "". Reuse would report the same failure without running
+    it, so a test that failed once stayed failed. Called once _artifact_gap
+    found the stamped bytes, which this crapkit version parsed when it ran."""
+    from .junitparse import failed_test_ids
+
+    if not lane.results_artifact:
+        return ""
+    failed = len(failed_test_ids((root / lane.results_artifact).read_bytes()))
+    if not failed:
+        return ""
+    return f"its last run recorded {failed} failing test{'' if failed == 1 else 's'}; it runs again"
 
 
 def _file_state(path: Path, expected) -> str:
