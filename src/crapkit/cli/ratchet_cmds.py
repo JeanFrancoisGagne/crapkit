@@ -291,13 +291,26 @@ def _move_path(raw: str, root: Path, cwd: Path | None) -> str:
     return path + "/" if raw.endswith(("/", os.sep)) else path
 
 
+def _path_moves(prior: list, old: str, new: str) -> list[tuple[tuple[str, str], tuple[str, str]]]:
+    """`(old_key, new_key)` pairs for `ratchet move OLD NEW`, matching `ratchet.move_marks`."""
+    from ..keys import MarkIndex
+    from ..ratchet import _moved_path
+
+    moves: list[tuple[tuple[str, str], tuple[str, str]]] = []
+    for path, name in MarkIndex(prior).keys():
+        dest = _moved_path(path, old, new)
+        if dest is not None:
+            moves.append(((path, name), (dest, name)))
+    return moves
+
+
 def _ratchet_move(root: Path, cfg, files: list, cwd: Path | None, function: list | None = None) -> int:
     """`cwd` is where the user typed the paths (`_stand`), None under --repo.
     It has no default: leaving it out read every path root-relative from any
     directory, and nothing said so. FUNCTION is `--function PATH OLD NEW`, the
     form that re-keys one mark instead of re-pathing marks."""
     from ..ratchet import move_marks
-    from ..ratchetfile import RatchetFile
+    from ..ratchetfile import RatchetFile, ReasonsFile, reasons_path
 
     if function is not None:
         return _ratchet_move_function(root, cfg, files, function, cwd)
@@ -311,6 +324,8 @@ def _ratchet_move(root: Path, cfg, files: list, cwd: Path | None, function: list
         raise ConfigError(f"ratchet move: no mark under {old} in {cfg.ratchet_file} "
                           "(a directory must end in '/')")
     saved.publish(saved.kept(entries))  # values never change, so both stamps stay
+    ReasonsFile.read(reasons_path(saved.path)).follow(
+        saved.entries, entries, _path_moves(saved.entries, old, new))
     print(f"{cfg.ratchet_file}: moved {moved} mark(s) from {old} to {new}")
     return 0
 
@@ -325,7 +340,7 @@ def _ratchet_move_function(root: Path, cfg, files: list, function: list, cwd: Pa
     It reads PATH and the marks file only, so it works right after an edit no
     run measured: one lizard parse and no store. The key goes through
     `rekey_marks`, the one writer of a mark's key."""
-    from ..ratchetfile import RatchetFile
+    from ..ratchetfile import RatchetFile, ReasonsFile, reasons_path
 
     if files:
         raise ConfigError("ratchet move takes OLD NEW or --function PATH OLD NEW, not both")
@@ -334,7 +349,9 @@ def _ratchet_move_function(root: Path, cfg, files: list, function: list, cwd: Pa
     saved = RatchetFile.read(root / cfg.ratchet_file)
     old = _marked_key(path, old_name, saved.entries)
     new = _function_key(path, new_name, _parsed(root, path))
-    saved.publish(saved.kept(_rekeyed(saved.entries, old, new)))  # the value moves as written
+    written = _rekeyed(saved.entries, old, new)
+    saved.publish(saved.kept(written))  # the value moves as written
+    ReasonsFile.read(reasons_path(saved.path)).follow(saved.entries, written, [(old, new)])
     print(f"{cfg.ratchet_file}: re-keyed 1 mark in {path} from {old[1]} to {new[1]}")
     return 0
 
@@ -577,7 +594,7 @@ def _oldest_held(root: Path, runs: list[dict]) -> dict | None:
     return None
 
 
-def _pruned(root: Path, store: SnapshotStore, prior: list, fresh: list, carry: bool) -> tuple[list, str]:
+def _pruned(root: Path, store: SnapshotStore, prior: list, fresh: list, carry: bool) -> tuple[list, str, list]:
     """Prune, renames first: a file git moved is a relocated mark, not repaid debt.
     A marks file whose key identity is unproved (CARRY False) follows and
     keeps only the marks whose own key a row holds, as 0.8.1 did."""
@@ -588,9 +605,12 @@ def _pruned(root: Path, store: SnapshotStore, prior: list, fresh: list, carry: b
     entries, _ = prune_ratchet(followed if carry else exact_marks(followed, fresh), fresh)
     _refuse_unseen_renames(root, renames, _left_the_corpus(followed, entries, fresh))
     _note_window(renames)
+    kept = set(followed)
+    moves = [((e.path, e.long_name), (renames.pairs[e.path], e.long_name))
+             for e in prior if e not in kept]
     return entries, (f"pruned {len(followed) - len(entries)}, followed {moved} rename(s)"
                      f"{_rekeyed_note(followed, entries, fresh)}"
-                     f"{_followed_names(prior, followed, renames.pairs)}")
+                     f"{_followed_names(prior, followed, renames.pairs)}"), moves
 
 
 def _rekeyed_note(prior: list, entries: list, fresh: list) -> str:
@@ -602,11 +622,13 @@ def _rekeyed_note(prior: list, entries: list, fresh: list) -> str:
     return f", re-keyed {rekeyed}" if rekeyed else ""
 
 
-def _print_kept(name: str, entries: list, fresh: list) -> None:
+def _print_kept(name: str, entries: list, fresh: list, carry: bool = True) -> None:
     """One line per file whose marks no single function carries, naming them
     and the command that re-keys one."""
     from ..ratchet import ambiguous_marks
 
+    if not carry:
+        return
     for path, kept in ambiguous_marks(entries, fresh).items():
         print(f"{name}: kept {len(kept)} mark(s) in {path} that no single function carries: "
               f"{', '.join(kept)}; run {_self()} ratchet move --function {path} OLD NEW")
@@ -897,7 +919,7 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     from ..gitio import GitFacts
     from ..keys import require_unambiguous
     from ..ratchet import KEY_VERSION, running_stamp
-    from ..ratchetfile import RatchetFile
+    from ..ratchetfile import RatchetFile, ReasonsFile, reasons_path
     from ._shared import _check_ratchet_identity
 
     reason = _validate_reason(reason)
@@ -915,20 +937,23 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     # prune read each mark under its own key, as 0.8.1 did.
     carry = key_version == KEY_VERSION
     sidecar_write = None
+    moves: list = []
     if action == "seed":
         entries, note, text, sidecar_write = _seed(
             root, saved, _SeedRead(work, fresh, key_version), cfg, scope, reason)
     else:
-        entries, note = _pruned(root, store, marks, fresh, carry)
+        entries, note, moves = _pruned(root, store, marks, fresh, carry)
         text = saved.kept(entries, keys=key_version, new_file_stamp=running_stamp(cfg))
     _publish_checked(saved, text, entries, fresh, latest["tool_versions"])
     if sidecar_write is not None:
         sidecar_write[0].publish(sidecar_write[1])
+    elif action == "prune":
+        ReasonsFile.read(reasons_path(saved.path)).follow(marks, entries, moves)
     # A scoped seed refused a run that measured its scope under other rules.
     metric_note = "" if scope else _metric_note(work, action, cfg, created=saved.text is None)
     print(f"{cfg.ratchet_file}: {note} - {len(entries)} mark(s) vs run {latest['id']} "
           f"({latest['commit'][:11]}){_skip_note(work.skipped, work.newer)}{metric_note}")
-    _print_kept(cfg.ratchet_file, entries if carry else [], fresh)
+    _print_kept(cfg.ratchet_file, entries, fresh, carry)
     _print_seed_next(action, cfg.ratchet_file, metric_note, wrote_reasons=sidecar_write is not None)
     return 0
 

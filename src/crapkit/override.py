@@ -8,6 +8,7 @@ No environment-variable or silent bypass exists anywhere in crapkit.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import os
 import subprocess
 from pathlib import Path
@@ -16,7 +17,7 @@ from .errors import ConfigError, ToolError
 from .keys import MarkIndex, stated_key
 from .plaintext import printed_text
 from .ratchet import RatchetEntry, ScopeStamps
-from .ratchetfile import RatchetFile
+from .ratchetfile import RatchetFile, ReasonsFile, reasons_path
 from .repotext import child_input, os_text
 from .store import SnapshotStore
 from .verify import GateViolation
@@ -64,10 +65,13 @@ def record_override(
     the store refused it after the alert had already gone out."""
     reason = os_text(reason)
     saved = ratchet_input or RatchetFile.read(root / ratchet_file)
-    text = _checked_grant_text(saved, violations, raise_marks=raise_marks, keys=key_version,
+    granted = _granted_marks(saved.entries, violations, raise_marks=raise_marks)
+    text = _checked_grant_text(saved, granted, raise_marks=raise_marks, keys=key_version,
                                metric=metric, marked_scopes=marked_scopes)
     _validate_override_keys(text, identity_rows, key_version)
     _require_auditable_override(reason, alert_command)
+    added = _added_marks(saved, granted)
+    sidecar, reasons_text = _checked_reasons(saved, granted, added, reason, raise_marks=raise_marks)
     _alert_or_refuse(alert_command, root, violations, reason)
 
     # Audit before grant: the snapshot record lands BEFORE the ratchet write,
@@ -75,17 +79,38 @@ def record_override(
     # the two leaves an audit trail with no grant, never a grant with no trail.
     store.write_overrides(run_id, [(*stated_key(v), v.crap, reason) for v in violations])
 
-    # A hook grant that only keeps marks changes no value, so it leaves the
-    # file's bytes alone: a re-render would add a key-format line to a file a
+    # A hook grant that only keeps marks changes no value, so it leaves both
+    # files' bytes alone: a re-render would add a key-format line to a file a
     # release before 0.8.1 wrote and pad a hand-typed 7.5 to 7.5000.
-    if raise_marks or _adds_a_mark(saved, violations):
+    if raise_marks or added:
         saved.publish(text)  # the functional exemption: the debt enters the ratchet, diff-visible
+        if reasons_text is not None:
+            sidecar.publish(reasons_text)
 
 
-def _adds_a_mark(saved: RatchetFile, violations: list[GateViolation]) -> bool:
-    """Whether the grant enters a function the marks file does not hold yet."""
+def _utc_date() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _added_marks(saved: RatchetFile, granted: list[RatchetEntry]) -> list[RatchetEntry]:
+    """Marks the grant enters that the marks file did not hold yet."""
     index = MarkIndex(saved.entries)
-    return any(stated_key(v) not in index for v in violations)
+    return [entry for entry in granted if (entry.path, entry.long_name) not in index]
+
+
+def _checked_reasons(saved: RatchetFile, granted: list[RatchetEntry],
+                     added: list[RatchetEntry], reason: str, *,
+                     raise_marks: bool) -> tuple[ReasonsFile, str | None]:
+    """Sidecar text beside the grant, checked before the alert fires.
+
+    A grant adding no mark under `raise_marks=False` (a marked refusal) leaves
+    both files alone. Adding marks creates the sidecar when absent; a grant
+    adding none under `raise_marks=True` follows an existing sidecar only.
+    """
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    if not added and (not raise_marks or sidecar.text is None):
+        return sidecar, None
+    return sidecar, sidecar.follow_merged(saved.entries, granted, added, reason, _utc_date())
 
 
 def _validate_override_keys(text: str, rows, key_version: int | None) -> None:
@@ -100,7 +125,7 @@ def _validate_override_keys(text: str, rows, key_version: int | None) -> None:
         raise ConfigError(str(exc)) from exc
 
 
-def _checked_grant_text(saved: RatchetFile, violations: list[GateViolation], *,
+def _checked_grant_text(saved: RatchetFile, granted: list[RatchetEntry], *,
                         raise_marks: bool, keys: int | None, metric: ScopeStamps,
                         marked_scopes: frozenset) -> str:
     """The marks file after the grant, refused before any side effect when a
@@ -112,7 +137,6 @@ def _checked_grant_text(saved: RatchetFile, violations: list[GateViolation], *,
     file it wrote.
     """
     _check_reader(saved.text or "")
-    granted = _granted_marks(saved.entries, violations, raise_marks=raise_marks)
     text = _grant_text(saved, granted, raise_marks=raise_marks, keys=keys, metric=metric,
                        marked_scopes=marked_scopes)
     _check_reader(text)

@@ -191,7 +191,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # for 4,327.
 # Requiring --reason for new-function marks and crapkit-reasons.tsv
 # (m5-comment-fixture-09) added 23, for 4,350.
-SRC_DEFS = 4350
+# Keeping crapkit-reasons.tsv in step across marks writers and overrides
+# (m5-comment-fixture-10) added 8, for 4,358.
+SRC_DEFS = 4358
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
