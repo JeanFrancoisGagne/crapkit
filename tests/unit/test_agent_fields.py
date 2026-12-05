@@ -171,8 +171,9 @@ def _forget_content(repo: Path) -> None:
 
 
 def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
-    """`--version --json` run from a checkout, then from an installed build, so
-    `commit` and `dirty` print their value once and their null once."""
+    """`--version --json` run from a checkout, an unstamped install, and a
+    stamped release build, so `commit`, `dirty` and `released` each print both
+    a value and null."""
     from crapkit.cli import parser
 
     checkout = where / "checkout"
@@ -182,8 +183,13 @@ def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
     commit_all(checkout, "a build")
     installed = where / "site-packages" / "crapkit"
     installed.mkdir(parents=True)
+    released = where / "release" / "crapkit"
+    released.mkdir(parents=True)
+    (released / parser._BUILD_STAMP).write_text(
+        json.dumps({"commit": "a" * 40, "dirty": False, "release": True,
+                    "released": "2026-12-01"}), encoding="utf-8")
     printed = []
-    for package in (checkout / "src" / "crapkit", installed):
+    for package in (checkout / "src" / "crapkit", installed, released):
         monkeypatch.setattr(parser, "_package_dir", lambda package=package: package)
         main(["--version", "--json"])
         printed.append(json.loads(capsys.readouterr().out))

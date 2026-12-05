@@ -355,6 +355,33 @@ Each call starts node, then uvx, then crapkit. A warm `npx crapkit --version` to
 hooks start crapkit on every commit and every edit, so give them a `uv tool install crapkit`
 or `pip install crapkit` of the same version instead.
 
+### Staying current
+
+crapkit makes no network calls, so it never checks for newer releases on its own.
+`crapkit doctor` prints how old the running release is from the date stamped into its
+build, and `crapkit --version --json` reports that date under `released`. To hear about
+new releases in a repo that pins crapkit, let your own tooling open the update:
+
+- **Dependabot** (`.github/dependabot.yml`): the `pip` ecosystem watches a
+  `requirements*.txt` or `pyproject.toml` pin, and `github-actions` watches
+  `uses: JeanFrancoisGagne/crapkit@v...`:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+```
+
+- **pre-commit**: `pre-commit autoupdate` advances the hook's `rev` in
+  `.pre-commit-config.yaml` to the newest tag.
+
 ## Upgrading
 
 Keep the CLI and plugin versions aligned, measure fresh coverage after upgrading,

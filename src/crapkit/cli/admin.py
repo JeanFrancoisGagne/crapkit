@@ -1632,6 +1632,24 @@ def _doctor_tools() -> list[Finding]:
                             f"- run `{_lizard_install(requirement)}`")]
 
 
+def _today_utc():
+    """Today's date in UTC from the local clock, kept in one helper for tests."""
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).date()
+
+
+def _doctor_release_age() -> list[Finding]:
+    """One INFO finding naming this release's date and age from the build stamp
+    and local clock, or [] for a build with no release date."""
+    from ..doctor import release_age_finding
+    from .parser import _build_identity, _version_number
+
+    _commit, _dirty, _release, released = _build_identity()
+    finding = release_age_finding(_version_number(), released, _today_utc())
+    return [finding] if finding else []
+
+
 def _store_path(root: Path) -> Path:
     return root / ".crapkit" / "crap.sqlite"
 
@@ -2062,6 +2080,7 @@ def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
             + _doctor_marks_stamp(root, cfg)
             + _doctor_launchers()
             + _doctor_tools()
+            + _doctor_release_age()
             + _doctor_scoped_tests(shown, named)
             + _doctor_unmeasured(root, cfg, named)
             + _doctor_unread(root, cfg, named))

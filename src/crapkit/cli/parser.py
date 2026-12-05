@@ -154,7 +154,7 @@ def _build_words(stream) -> str:
     no version at all. `--version --json` carries the commit for a program."""
     if not _on_a_terminal(stream):
         return ""
-    commit, dirty, release = _build_identity()
+    commit, dirty, release, _released = _build_identity()
     if commit is None or release:
         return ""
     return f" (commit {commit}, {'dirty' if dirty else 'clean'})"
@@ -162,16 +162,14 @@ def _build_words(stream) -> str:
 
 # The file setup.py's build writes into the package; a test holds the two names equal.
 _BUILD_STAMP = "_build.json"
-_NO_BUILD = (None, None, False)
+_NO_BUILD = (None, None, False, None)
 
 
-def _build_identity() -> tuple[str | None, bool | None, bool]:
-    """The commit this crapkit was built from, whether its checkout held changes
-    the commit does not (staged or unstaged edits, or a file git neither tracks
-    nor ignores), and whether the build is a release. A source checkout or an
-    editable install answers from git now and is no release; an installed build
-    answers from the stamp its build wrote. (None, None, False) for a build made
-    with no checkout at hand and for a checkout git cannot read."""
+def _build_identity() -> tuple[str | None, bool | None, bool, str | None]:
+    """The commit this crapkit was built from, whether its checkout held changes,
+    whether it is a release, and its UTC release date (None unless a release
+    stamp carries one). A source checkout or editable install answers from git
+    and is no release; an installed build answers from its build stamp."""
     package = _package_dir()
     top = _checkout_of(package)
     if top is None:
@@ -179,16 +177,15 @@ def _build_identity() -> tuple[str | None, bool | None, bool]:
     from .. import gitio
 
     try:
-        return gitio.head_commit(top), bool(gitio.status_names(top)), False
+        return gitio.head_commit(top), bool(gitio.status_names(top)), False, None
     except GitError:
         return _NO_BUILD
 
 
-def _stamped_identity(package) -> tuple[str | None, bool | None, bool]:
-    """The commit, dirty flag and release flag setup.py wrote into the installed
-    package, or (None, None, False) when there is no stamp or it does not hold a
-    full sha and a boolean dirty flag. Read leniently: a byte that is not UTF-8
-    makes the stamp unreadable JSON, not a UnicodeDecodeError."""
+def _stamped_identity(package) -> tuple[str | None, bool | None, bool, str | None]:
+    """The commit, dirty flag, release flag and release date setup.py wrote into
+    the installed package, or _NO_BUILD when there is no valid stamp. Read
+    leniently so non-UTF-8 bytes read as unreadable JSON, not UnicodeDecodeError."""
     import json
 
     from ..repotext import lenient
@@ -200,13 +197,28 @@ def _stamped_identity(package) -> tuple[str | None, bool | None, bool]:
     return _stamp_fields(stamp) if isinstance(stamp, dict) else _NO_BUILD
 
 
-def _stamp_fields(stamp: dict) -> tuple[str | None, bool | None, bool]:
+def _released_date(value: object) -> str | None:
+    """A YYYY-MM-DD calendar date from a release build stamp, else None."""
+    import re
+    from datetime import date
+
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def _stamp_fields(stamp: dict) -> tuple[str | None, bool | None, bool, str | None]:
     import re
 
     commit, dirty = stamp.get("commit"), stamp.get("dirty")
     if isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit) \
             and isinstance(dirty, bool):
-        return commit, dirty, stamp.get("release") is True
+        release = stamp.get("release") is True
+        return commit, dirty, release, _released_date(stamp.get("released")) if release else None
     return _NO_BUILD
 
 
@@ -241,15 +253,14 @@ def _version_json_asked(argv: list[str] | None) -> bool:
 
 
 def _print_version_json() -> int:
-    """The version, the build's commit and dirty flag (null for a build made
-    with no checkout at hand), and the analysis version the ratchet stamp and
-    doctor carry."""
+    """The version, the build's commit, dirty flag and release date (null for a
+    build that is not a release), and the analysis version."""
     from ..analyze import ANALYSIS_VERSION
     from ._shared import _print_json
 
-    commit, dirty, _release = _build_identity()
+    commit, dirty, _release, released = _build_identity()
     _print_json({"analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": dirty,
-                 "version": _version_number()})
+                 "released": released, "version": _version_number()})
     return 0
 
 
@@ -367,7 +378,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="print the program name and its version; on a terminal, a crapkit "
                              "built from a git checkout, other than a release, adds that commit "
                              "and whether the checkout was dirty. --version --json prints one "
-                             "object: version, commit, dirty, analysis_version and schema")
+                             "object: version, commit, dirty, released, analysis_version and schema")
     sub = parser.add_subparsers(dest="command", required=True)
 
     inv = sub.add_parser("inventory", help="build the per-function complexity inventory snapshot")
