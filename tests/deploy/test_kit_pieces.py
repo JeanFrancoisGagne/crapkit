@@ -462,7 +462,7 @@ EXPECTED = {"py-pytest": "calc/grade.py", "ts-vitest-only": "package-lock.json",
             "pdm-project": "pyproject.toml", "pipenv-project": "Pipfile", "dot-venv": ".venv",
             "subdir-root": "packages/api/calc/grade.py", "submodule": "vendor/lib/go/main.go",
             "zero-commit": "calc/grade.py", "not-git": "calc/grade.py", "brownfield": "calc/legacy_4.py",
-            "consumer": "calc/grade.py"}
+            "consumer": "calc/grade.py", "signature-carry": "crapkit-ratchet.tsv"}
 
 
 @pytest.mark.parametrize("name", sorted(repos.TEMPLATES))

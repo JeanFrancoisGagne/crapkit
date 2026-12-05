@@ -30,18 +30,18 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-import os
 import re
 import shlex
-import subprocess
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from kit import docsnip, gitmirror, gitsurf, hooks_rules, profiles, repos, state, wheels
+from kit import docsnip, gitmirror, gitsurf, hooks_rules, profiles, repos, sandbox, state, wheels, writers
 from kit.cells import cell
 from kit.mcp_client import McpClient
+from kit.transcript import Step, Transcript
 from test_override_commit import ALERT, set_alert
 
 PACKET = "mission-4-09"
@@ -303,8 +303,20 @@ def stage(box, repo: Path, text: str, relative: str = GRADE) -> None:
     box.run(["git", "add", relative], cwd=repo, expect=0)
 
 
+def shell_text(command: str, shell: str) -> str:
+    """PowerShell `-File` (both 5.1 and pwsh) exits 0 after a failing native
+    command unless the script explicitly exits with `$LASTEXITCODE`."""
+    return f"{command}\nexit $LASTEXITCODE" if shell in ("powershell", "pwsh") else command
+
+
+def run_shell(box, command: str, *, shell: str = "sh", cwd=None, env: dict | None = None,
+              expect: int | None = None):
+    return box.script(shell_text(command, shell), shell=shell, cwd=cwd, env=env, expect=expect)
+
+
 def commit(box, repo: Path, message: str, shell: str = "sh", env: dict | None = None):
-    return box.script(f'git commit -q -m "{message}"', shell=shell, cwd=repo, env={**box.commit_env(), **(env or {})})
+    return run_shell(box, f'git commit -q -m "{message}"', shell=shell, cwd=repo,
+                     env={**box.commit_env(), **(env or {})})
 
 
 def digest(repo: Path) -> str:
@@ -397,10 +409,32 @@ def _sdk_call(box, templates, profile, server, started, tool: str, arguments: di
     return json.loads(step.stdout)["call"]
 
 
-def mcp_call(box, templates, found: Surfaces, repo: Path, tool: str, arguments: dict) -> dict:
+def _without_toml_table(text: str, header: str) -> str:
+    """`text` with `[header]` and any `[header.*]` subtable removed."""
+    kept, skipping = [], False
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith("["):
+            skipping = stripped == f"[{header}]" or stripped.startswith(f"[{header}.")
+        if not skipping:
+            kept.append(line)
+    return "".join(kept).rstrip("\n") + "\n"
+
+
+def configured_server(box, repo: Path, profile):
+    """Write the harness's MCP config for `repo` idempotently so TOML configs
+    such as codex's never declare `[mcp_servers.crapkit]` twice."""
+    target = writers.target(profile, box, repo)
+    if target.is_file() and target.suffix == ".toml":
+        cleaned = _without_toml_table(target.read_text(encoding="utf-8"), "mcp_servers.crapkit")
+        target.write_text(cleaned, encoding="utf-8", newline="\n")
+    return profiles.doc_server(box, repo, profile.key)
+
+
+def mcp_call(box, templates, found: Surfaces, repo: Path, tool: str, arguments: dict, server=None) -> dict:
     """The tool's payload, asked through the MCP client profile the kit gives the harness."""
     profile = found.profile
-    server = profiles.doc_server(box, repo, profile.key)
+    server = server or configured_server(box, repo, profile)
     started = profiles.launch(profile, server, box, repo)
     if profile.initialize["client"] == "ts-sdk":
         result = _sdk_call(box, templates, profile, server, started, tool, arguments)
@@ -420,12 +454,15 @@ class Run:
     repo: Path
     found: Surfaces
     shell: str = "sh"
+    _server: object = None
 
     def gate(self, path: str = GRADE):
-        return self.box.script(f"{page_commands()[0].replace(GRADE, path)}", shell=self.shell, cwd=self.repo)
+        return run_shell(self.box, f"{page_commands()[0].replace(GRADE, path)}", shell=self.shell, cwd=self.repo)
 
     def mcp(self, tool: str, arguments: dict) -> dict:
-        return mcp_call(self.box, self.templates, self.found, self.repo, tool, arguments)
+        if self._server is None:
+            self._server = configured_server(self.box, self.repo, self.found.profile)
+        return mcp_call(self.box, self.templates, self.found, self.repo, tool, arguments, server=self._server)
 
 
 # --- R1 and R3: the harness row's gates -------------------------------------------------------
@@ -444,7 +481,7 @@ def observe_r1(run: Run) -> dict:
     seen.update(_raised(run, ccn))
     stage(box, repo, repos.CLASSIFY_SIGNED)
     seen["git commit"] = commit(box, repo, "classify takes c", run.shell).exit
-    seen["verify"] = box.script(page_commands()[1], shell=run.shell, cwd=repo).exit
+    seen["verify"] = run_shell(box, page_commands()[1], shell=run.shell, cwd=repo).exit
     return seen
 
 
@@ -478,7 +515,7 @@ def observe_r3(run: Run) -> dict:
         seen["check_gate mark_ambiguity names"] = keys_in(" ".join(b.get("mark_ambiguity") or "" for b in breaches))
     if run.found.hook:
         seen["claude-hook"] = hook_verdict(box, run.found, repo)
-    box.script(MOVE.search(refused.stdout + refused.stderr)[0], shell=run.shell, cwd=repo, expect=0)
+    run_shell(box, MOVE.search(refused.stdout + refused.stderr)[0], shell=run.shell, cwd=repo, expect=0)
     box.run(["git", "add", MARKS], cwd=repo, expect=0)
     seen["git commit after the move"] = commit(box, repo, "a twin, its mark moved", run.shell).exit
     return seen
@@ -509,7 +546,7 @@ def observe_r4(run: Run) -> dict:
     box, repo = run.box, run.repo
     stage(box, repo, repos.CLASSIFY_SIGNED)
     commit(box, repo, "classify takes c", run.shell)
-    verified = box.script(page_commands()[1], shell=run.shell, cwd=repo)
+    verified = run_shell(box, page_commands()[1], shell=run.shell, cwd=repo)
     ok = next((line.strip() for line in verified.stdout.splitlines() if "re-keyed" in line), None)
     box.run(["git", "checkout", "--", MARKS], cwd=repo, expect=0)
     changes = verify_json(box, repo)["ratchet_changes"]
@@ -536,10 +573,10 @@ def observe_r5(run: Run, path: str = GRADE) -> dict:
     before = digest(repo)
     old, new = repos_keys()
     stage(box, repo, repos.CLASSIFY_SIGNED)
-    box.script(typed_move(path, old, new), shell=run.shell, cwd=repo, expect=0)
+    run_shell(box, typed_move(path, old, new), shell=run.shell, cwd=repo, expect=0)
     moved = {row[1]: row[2] for row in merged_rows((repo / MARKS).read_text(encoding="utf-8"))}
     stage(box, repo, repos.CLASSIFY_PY)
-    box.script(typed_move(path, new, old), shell=run.shell, cwd=repo, expect=0)
+    run_shell(box, typed_move(path, new, old), shell=run.shell, cwd=repo, expect=0)
     return {"moved": moved, "sha256 after moving back": digest(repo) == before}
 
 
@@ -607,15 +644,15 @@ def observe_r8(run: Run) -> dict:
     stage(box, repo, repos.CLASSIFY_SIGNED)
     commit(box, repo, "classify takes c", run.shell)
     box.run(["crapkit", "coverage"], cwd=repo, expect=0)
-    seed = box.script("crapkit ratchet seed", shell=run.shell, cwd=repo, expect=0)
-    prune = box.script("crapkit ratchet prune", shell=run.shell, cwd=repo, expect=0)
+    seed = run_shell(box, "crapkit ratchet seed", shell=run.shell, cwd=repo, expect=0)
+    prune = run_shell(box, "crapkit ratchet prune", shell=run.shell, cwd=repo, expect=0)
     box.run(["git", "reset", "-q", "--hard", base], cwd=repo, expect=0)
     box.run(["git", "mv", GRADE, "calc/grading.py"], cwd=repo, expect=0)
     stage(box, repo, repos.CLASSIFY_SIGNED, "calc/grading.py")
     box.run(["git", "commit", "-q", "--no-verify", "-m", "grade.py is grading.py, classify takes c"], cwd=repo,
             env=box.commit_env(), expect=0)
     box.run(["crapkit", "coverage"], cwd=repo, expect=0)
-    renamed = box.script("crapkit ratchet prune", shell=run.shell, cwd=repo, expect=0)
+    renamed = run_shell(box, "crapkit ratchet prune", shell=run.shell, cwd=repo, expect=0)
     return {"prune": prune_seed_line(prune, "pruned"), "seed": prune_seed_line(seed, "added"),
             "prune after git mv": prune_seed_line(renamed, "pruned")}
 
@@ -648,7 +685,7 @@ def observe_r7(run: Run) -> dict:
     aged = config.read_text(encoding="utf-8").replace("target = 6\n", "target = 6\ndebt_max_age_months = 12\n")
     config.write_text(aged, encoding="utf-8", newline="\n")
     seen = {"age_days after the re-key": age_of(report, new),
-            "report --enforce": box.script("crapkit ratchet report --enforce", shell=run.shell, cwd=repo).exit}
+            "report --enforce": run_shell(box, "crapkit ratchet report --enforce", shell=run.shell, cwd=repo).exit}
     if run.found.mcp:
         seen["get_ratchet_report age_days"] = age_of(run.mcp("get_ratchet_report", {}), new)
     return seen
@@ -664,7 +701,7 @@ def observe_r9(run: Run) -> dict:
     stage(box, repo, repos.CLASSIFY_SIGNED)
     commit(box, repo, "classify takes c", run.shell)
     box.run(["crapkit", "coverage"], cwd=repo, expect=0)
-    brief = box.script(f'crapkit brief {GRADE} "{new}" --json', shell=run.shell, cwd=repo, expect=0)
+    brief = run_shell(box, f'crapkit brief {GRADE} "{new}" --json', shell=run.shell, cwd=repo, expect=0)
     seen = {"brief --json": shown(json.loads(brief.stdout))}
     if run.found.mcp:
         seen["get_function_brief"] = shown(run.mcp("get_function_brief", {"path": GRADE, "name": new}))
@@ -770,6 +807,8 @@ def teammate(box, templates, candidate, record_property, plan: dict[str, int]) -
     box.run(["git", "checkout", "-q", "HEAD~1"], cwd=clone, expect=0)
     box.run([str(old_crapkit), "coverage"], cwd=clone, expect=0)
     box.run(["git", "checkout", "-q", "main"], cwd=clone, expect=0)
+    touched = repos.CLASSIFY_SIGNED.replace("return b\n", "# teammate edit\n    return b\n")
+    (clone / GRADE).write_text(touched, encoding="utf-8", newline="\n")
     before = box.run([str(old_crapkit), "rescore", GRADE, "--gate"], cwd=clone)
     box.run(["crapkit", "verify"], cwd=origin, expect=0)
     box.run(["git", "add", MARKS], cwd=origin, expect=0)
@@ -777,6 +816,7 @@ def teammate(box, templates, candidate, record_property, plan: dict[str, int]) -
     box.run(["git", "pull", "-q", "--ff-only"], cwd=clone, expect=0)
     after = box.run([str(old_crapkit), "rescore", GRADE, "--gate"], cwd=clone)
     assert (before.exit, after.exit) == (6, 0), before.stderr + after.stderr
+    assert "1 changed function(s) judged" in after.stdout, after.stdout
     return copies
 
 
@@ -1025,6 +1065,28 @@ def test_a_carried_line_reads_back_as_the_sentence_the_table_gives():
     assert keys_in(line) == sorted(repos_keys())
 
 
+@pytest.mark.kit
+def test_configured_server_replaces_codex_toml_table_instead_of_duplicating(box):
+    profile = profiles.load("codex")
+    first, second = box.root / "r1", box.root / "r3"
+    configured_server(box, first, profile)
+    configured_server(box, first, profile)
+    server = configured_server(box, second, profile)
+    parsed = tomllib.loads((box.home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+
+    assert parsed["check_for_update_on_startup"] is False
+    assert server.args == ["mcp", "--repo", second.as_posix()]
+    assert parsed["mcp_servers"]["crapkit"]["args"] == server.args
+
+
+@pytest.mark.kit
+def test_shell_text_propagates_lastexitcode_for_powershell_shells():
+    command = f"crapkit rescore {GRADE} --gate"
+
+    assert [shell_text(command, shell) for shell in ("powershell", "pwsh")] == [f"{command}\nexit $LASTEXITCODE"] * 2
+    assert [shell_text(command, shell) for shell in ("bash", "sh")] == [command] * 2
+
+
 # --- an upgrade row reads the state N-1 left --------------------------------------------------
 
 ONE_STAMP = "# crapkit-analysis="
@@ -1032,44 +1094,33 @@ PER_SCOPE = "# crapkit-stamp=2 lizard=1.24.0\n#scope\tcalc\tanalysis python=13; 
 
 
 @dataclass
-class Step:
-    exit: int
-    stdout: str = ""
-    stderr: str = ""
-
-
-@dataclass
 class StubBox:
-    """Enough of a sandbox to carry a row through an upgrade offline: git runs
-    for real, apart from the machine's git config; `crapkit` is `release`,
-    called with its arguments and the repo."""
-    root: Path
+    """A deploy sandbox whose `crapkit` calls `release` in-process while git
+    runs inside the real sandbox."""
+    inner: sandbox.Sandbox
     release: object
 
-    def commit_env(self) -> dict:
-        return {"GIT_AUTHOR_NAME": "kit", "GIT_AUTHOR_EMAIL": "kit@example.com", "GIT_COMMITTER_NAME": "kit",
-                "GIT_COMMITTER_EMAIL": "kit@example.com"}
+    @property
+    def root(self) -> Path:
+        return self.inner.root
 
-    def run(self, argv: list[str], cwd=None, env=None, expect=None, **_) -> Step:
+    def commit_env(self) -> dict:
+        return self.inner.commit_env()
+
+    def run(self, argv: list[str], cwd=None, env=None, expect=None, **kwargs):
         if argv[0] == "crapkit":
             self.release(argv[1:], Path(cwd))
-            step = Step(0)
-        else:
-            isolated = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-                        **self.commit_env(), **(env or {})}
-            done = subprocess.run(argv, cwd=cwd, env=isolated, capture_output=True, text=True, check=False)
-            step = Step(done.returncode, done.stdout, done.stderr)
-        assert expect is None or step.exit == expect, (argv, step)
-        return step
+            step = Step(argv, str(cwd or self.root), 0, "", "", 0.0)
+            assert expect is None or step.exit == expect, (argv, step)
+            return step
+        return self.inner.run(argv, cwd=cwd, env=env, expect=expect, **kwargs)
 
-    def script(self, line: str, cwd=None, env=None, expect=None, **_) -> Step:
-        return self.run(shlex.split(line), cwd=cwd, env=env, expect=expect)
+    def script(self, line: str, cwd=None, env=None, expect=None, **kwargs):
+        return self.run(shlex.split(line), cwd=cwd, env=env, expect=expect, **kwargs)
 
 
-def stub_box(where: Path) -> StubBox:
-    box = StubBox(where / "box", stub_n1)
-    box.root.mkdir(parents=True)
-    return box
+def stub_box(where: Path, toolchain) -> StubBox:
+    return StubBox(sandbox.make(where / "box", Transcript("stub"), toolchain=toolchain), stub_n1)
 
 
 def ran(repo: Path, release: str) -> None:
@@ -1104,11 +1155,11 @@ def stub_candidate(misreads: bool):
     return release
 
 
-def r5_after_the_upgrade(where: Path, made_by_n1: bool, misreads: bool) -> list[str]:
+def r5_after_the_upgrade(where: Path, toolchain, templates: Path, made_by_n1: bool, misreads: bool) -> list[str]:
     """R5's differences on a copy N-1 made before the upgrade, or on one the
     candidate checks out and seeds after it."""
-    box = stub_box(where)
-    copies = Copies(box, where / "templates", {"r5": 0})
+    box = stub_box(where, toolchain)
+    copies = Copies(box, templates, {"r5": 0})
     if made_by_n1:
         copies.under_n1()
     box.release = stub_candidate(misreads)
@@ -1116,19 +1167,19 @@ def r5_after_the_upgrade(where: Path, made_by_n1: bool, misreads: bool) -> list[
 
 
 @pytest.mark.kit
-def test_a_candidate_that_misreads_the_marks_n1_left_turns_the_upgrade_row_red(tmp_path):
+def test_a_candidate_that_misreads_the_marks_n1_left_turns_the_upgrade_row_red(tmp_path, toolchain, templates):
     """An upgrade row's copy keeps N-1's one-stamp marks file, so a candidate
     that misreads that line fails R5 naming the value; a copy the candidate
     seeded after the upgrade hides the defect."""
-    assert r5_after_the_upgrade(tmp_path / "planted", True, misreads=True) == [
+    assert r5_after_the_upgrade(tmp_path / "planted", toolchain, templates, True, misreads=True) == [
         "sha256 after moving back: wanted True, saw False"]
-    assert r5_after_the_upgrade(tmp_path / "sound", True, misreads=False) == []
-    assert r5_after_the_upgrade(tmp_path / "reseeded", False, misreads=True) == []
+    assert r5_after_the_upgrade(tmp_path / "sound", toolchain, templates, True, misreads=False) == []
+    assert r5_after_the_upgrade(tmp_path / "reseeded", toolchain, templates, False, misreads=True) == []
 
 
 @pytest.mark.kit
-def test_a_copy_whose_n1_state_moved_before_its_row_is_refused(tmp_path):
-    copies = Copies(stub_box(tmp_path), tmp_path / "templates", {"r5": 0})
+def test_a_copy_whose_n1_state_moved_before_its_row_is_refused(box, templates):
+    copies = Copies(StubBox(box, stub_n1), templates, {"r5": 0})
     copies.under_n1()
     (copies.made["r5"][0] / MARKS).write_text("moved\n", encoding="utf-8")
 
