@@ -259,6 +259,9 @@ class Config(NamedTuple):
     ratchet_file: str = "crapkit-ratchet.tsv"
     alert_command: str = ""
     scoped_tests: tuple[tuple[str, str], ...] = ()
+    # [crapkit.step_coverage], read like scoped_tests. Absent is off, and no
+    # default turns it on: init never writes it, doctor never asks for it.
+    step_coverage: tuple[tuple[str, str], ...] = ()
     mutation_command: str = ""  # the suite run once per mutant; nonzero = killed, 5 = no verdict
     mutation_timeout_seconds: int = 300  # past it a mutant counts as killed, reported as timed_out
     mutation_workers: int = 1  # one retained detached worktree per worker
@@ -489,11 +492,11 @@ def _refuse_second(earlier: Lane | None, lane: Lane) -> None:
                       f"log .crapkit/lane-{lane.name}.log; rename one")
 
 
-def _scoped_tests(main: dict) -> tuple[tuple[str, str], ...]:
-    """Each scope's test-scoped template, by scope name, with its launcher
-    token expanded; `{files}` stays for test-scoped to fill in."""
+def _scope_templates(main: dict, table: str) -> tuple[tuple[str, str], ...]:
+    """Each scope's template in [crapkit.<table>], by scope name, with its
+    launcher token expanded; `{files}` stays for the command to fill in."""
     return tuple(sorted((name, _expanded(template))
-                        for name, template in main.get("scoped_tests", {}).items()))
+                        for name, template in main.get(table, {}).items()))
 
 
 def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
@@ -515,7 +518,8 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
         lanes=tuple(lanes),
         ratchet_file=_path("crapkit.ratchet_file", main.get("ratchet_file", "crapkit-ratchet.tsv")),
         alert_command=main.get("alert_command", ""),
-        scoped_tests=_scoped_tests(main),
+        scoped_tests=_scope_templates(main, "scoped_tests"),
+        step_coverage=_scope_templates(main, "step_coverage"),
         mutation_command=_expanded(main.get("mutation_command", "")),
         mutation_timeout_seconds=main.get("mutation_timeout_seconds", 300),
         mutation_workers=main.get("mutation_workers", 1),

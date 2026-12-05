@@ -86,21 +86,21 @@ def test_stale_artifact_note_names_uncommitted_edits_and_the_remedy():
 
 
 def test_test_files_route_to_the_only_templated_scope():
-    from crapkit.cli.verifying import _group_files_by_scope
+    from crapkit.universe import route_to_templates
 
-    grouped = _group_files_by_scope(["tests/test_grade.py"],
-                                    {"calc": ("calc",)},
-                                    {"calc": "python -m pytest {files} -q"})
+    grouped = route_to_templates(["tests/test_grade.py"],
+                                 {"calc": ("calc",)},
+                                 {"calc": "python -m pytest {files} -q"}, "scoped_tests")
     assert grouped == {"calc": ["tests/test_grade.py"]}
 
 
 def test_test_files_with_several_templates_error_naming_them():
-    from crapkit.cli.verifying import _group_files_by_scope
+    from crapkit.universe import route_to_templates
 
     with pytest.raises(ConfigError) as err:
-        _group_files_by_scope(["tests/test_grade.py"],
-                              {"calc": ("calc",), "web": ("web",)},
-                              {"calc": "a {files}", "web": "b {files}"})
+        route_to_templates(["tests/test_grade.py"],
+                           {"calc": ("calc",), "web": ("web",)},
+                           {"calc": "a {files}", "web": "b {files}"}, "scoped_tests")
     assert "calc" in str(err.value) and "web" in str(err.value)
 
 

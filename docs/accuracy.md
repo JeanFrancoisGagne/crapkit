@@ -142,6 +142,10 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | Digest deltas | `score_model` | `test_rollups.py::test_only_identical_lane_sets_pair` | 1 | 1 | 0 |
 | Coverage run summary | `score_model` | `test_rollups.py::test_the_coverage_summary_is_the_scored_rows_counted` | 0 | 0 | 0 |
 | doctor --tune knobs and lane cost | `score_model` | `test_tune.py::test_the_cost_line_is_lpt_within_graham_s_bound` | 2 | 1 | 0 |
+| step-cov | `step_coverage` | `test_step_coverage_oracles.py::test_cov_is_coverage_py_s_ratio_for_the_function` | 0 | 0 | 0 |
+| step-crap | `step_coverage` | `test_step_coverage_oracles.py::test_crap_is_the_formula_over_lizard_s_ccn_and_that_cov` | 0 | 0 | 0 |
+| step-uncovered-changed-lines | `step_coverage` | `test_step_coverage_oracles.py::test_the_unrun_changed_lines_are_the_diff_s_lines_coverage_py_lists_missing` | 0 | 0 | 0 |
+| step-no-test-loads | `step_coverage` | `test_step_coverage_oracles.py::test_no_test_loads_a_file_coverage_py_lists_with_no_executed_line` | 0 | 0 | 0 |
 | Mutation results | `suite_strength` | `test_mutate_results.py::test_negation_dies_and_boundary_survives` | 0 | 0 | 4 |
 | Retro replay verdict | `suite_strength` | `test_retro_tool.py::test_a_planted_bug_reads_red_before_and_passes_after` | 0 | 0 | 0 |
 | Mutation survivor verdict | `suite_strength` | `test_mutation_tool.py::test_a_recorded_weekly_run_reads_the_verdict_worked_by_hand` | 0 | 0 | 1 |

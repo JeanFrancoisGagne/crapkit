@@ -194,10 +194,11 @@ def test_universe_verifying_and_the_packet_name_the_same_owner(path, owner):
     the first scope declared, verifying took the deepest, and the packet mixed
     them, taking the lane and the test command from one and the ceiling from the
     other. Deepest wins, which is what README documents for test-scoped."""
-    from crapkit.cli.verifying import _owning_scope
+    from crapkit.universe import route_to_templates
 
+    templates = dict.fromkeys(NESTED.scope_paths, "run {files}")
     assert assign_files([path], NESTED)[owner] == [path]
-    assert _owning_scope(path, NESTED.scope_paths) == owner
+    assert route_to_templates([path], NESTED.scope_paths, templates, "scoped_tests") == {owner: [path]}
     assert _packet_scope(NESTED, path, "a") == owner
 
 

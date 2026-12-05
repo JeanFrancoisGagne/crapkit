@@ -1841,7 +1841,8 @@ def _doctor_commit_encoding(root: Path) -> list[Finding]:
 
 def _doctor_container(cfg) -> list[Finding]:
     """A pytest lane `crapkit coverage` refuses in this container (WARN)."""
-    from ..doctor import container_lane_findings, container_marker
+    from ..doctor import container_lane_findings
+    from ..lane_command import container_marker
 
     marker = container_marker(os.environ, Path("/.dockerenv").exists())
     return list(container_lane_findings(cfg.lanes, marker))
@@ -2059,11 +2060,15 @@ def _doctor_inputs(root: Path, lanes) -> list[Finding]:
 
 def _doctor_scoped_tests(cfg, files: list[str]) -> list[Finding]:
     """The scope a lane measures with no template (WARN), and the {files}
-    template on a scope that holds no test file (FAIL)."""
+    template on a scope that holds no test file (FAIL), in [crapkit.scoped_tests]
+    and [crapkit.step_coverage] alike. A scope with no step_coverage template
+    gets no WARN: that mode is off unless written."""
     from ..doctor import files_template_gaps, scoped_test_gaps
 
     return (list(scoped_test_gaps(cfg.lanes, cfg.scoped_tests))
-            + list(files_template_gaps(cfg.scoped_tests, cfg.scope_paths, files)))
+            + list(files_template_gaps(cfg.scoped_tests, cfg.scope_paths, files))
+            + list(files_template_gaps(cfg.step_coverage, cfg.scope_paths, files,
+                                       "step_coverage", "crapkit step-coverage")))
 
 
 def _at_level(findings: list[Finding], level: str) -> list[str]:

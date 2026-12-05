@@ -8,7 +8,7 @@ follow the format, so a pytest lane writing Cobertura has neither.
 """
 import pytest
 
-from crapkit import lanes
+from crapkit import lane_command, lanes
 from crapkit.cli.admin import NO_PACKAGES, _FIRST_RUN_PROBES, _first_run_probes, _junit_hint
 from crapkit.config import load_config_text
 from crapkit.doctor import _coverage_data_files
@@ -30,10 +30,10 @@ def _config(parser: str, command: str = COMMAND, extra: str = ""):
 @pytest.mark.parametrize("parser", PARSERS)
 def test_the_container_refusal_fires_without_container_ok(parser, monkeypatch):
     (lane,) = _config(parser).lanes
-    monkeypatch.setattr(lanes, "_in_container", lambda: True)
+    monkeypatch.setattr(lane_command, "_in_container", lambda: True)
 
     with pytest.raises(ToolError) as refused:
-        lanes._refuse_container_python(lane)
+        lane_command.refuse_container_python(lane.command, lane.container_ok, lane.name)
 
     assert "runs the python suite, which is host-only" in str(refused.value)
 

@@ -270,6 +270,19 @@ _HOOK_PRECOMMIT = (
     "that owns a staged file.")
 
 
+_STEP_COVERAGE = (
+    "This pass is advisory, writes no run and is never a baseline. It snapshots the working "
+    "tree as a commit on top of HEAD, lends a pooled worktree at it, and runs the [crapkit.step_coverage] template of each scope a "
+    "changed file belongs to there, started as the first lane claiming the scope starts. It "
+    "prints one row per function a changed line touches: ccn, cov, CRAP, the changed lines no "
+    "test ran (or 'no test loads this file') and the remedy. HEAD, the index, the working tree, "
+    "the store and the marks file stay as they were. Exit "
+    "0 answered; 1 a scope's runner exited nonzero (its rows still print when it wrote its "
+    "artifact); 3 an input refusal; 5 the template exited 0 and wrote no artifact.")
+_STEP_FILES = ("a changed file to measure (repo-relative; without --repo, read from the working "
+               "directory); none measures every changed file a templated scope owns")
+
+
 def cmd_help(args) -> int:
     """`crapkit help [TOPIC]`, the habit git, npm and docker all answer to.
 
@@ -543,6 +556,13 @@ def build_parser() -> argparse.ArgumentParser:
     tsc.add_argument("files", nargs="+", help="test files" + _WHERE)
     tsc.add_argument("--repo", **_REPO_FLAG)
     tsc.set_defaults(func=_Handler("verifying", "cmd_test_scoped"))
+
+    stp = sub.add_parser("step-coverage", help="advisory, writes no run: the functions the "
+                         "working tree changed, scored with the coverage their scope's "
+                         "[crapkit.step_coverage] template measures", description=_STEP_COVERAGE)
+    stp.add_argument("files", nargs="*", metavar="FILE", help=_STEP_FILES)
+    stp.add_argument("--repo", **_REPO_FLAG)
+    stp.set_defaults(func=_Handler("step_coverage", "cmd_step_coverage"))
 
     ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",
                          description="Full verdict vs the baseline snapshot: gate, ratchet, new failures. "

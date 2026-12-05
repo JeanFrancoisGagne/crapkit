@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from .coverage_format import lane_format
 from .gitpaths import readable
+from .lane_command import refused_in_container
 from .named import first_few
 from .repotext import lenient
 from .scaffold import DEFAULT_EXCLUDES
-from .toolchain import command_spells
 from .universe import LANGUAGE_EXTENSIONS, exclude_matcher, excluded, is_test_file, scopes_with_tests
 
 from .config_contract import known_keys
@@ -105,8 +105,8 @@ def scoped_test_gaps(lanes, scoped_tests) -> tuple[Finding, ...]:
 
 
 _FILES_WITHOUT_TESTS = (
-    "scope {name!r} template names {{files}} but no test file lives under {paths}: "
-    "`crapkit test-scoped` would hand the runner source paths to collect from and find "
+    "scope {name!r} {template} names {{files}} but no test file lives under {paths}: "
+    "`{command}` would hand the runner source paths to collect from and find "
     "no tests (runner exit 5, crapkit exit 1); drop {{files}} so the template runs the "
     "whole suite, or point it at the tests"
 )
@@ -117,10 +117,17 @@ def _files_without_tests(name: str, template: str, scope_paths: dict,
     return name in scope_paths and "{files}" in template and name not in tested
 
 
-def files_template_gaps(scoped_tests, scope_paths: dict[str, tuple[str, ...]],
-                        tracked) -> tuple[Finding, ...]:
-    """A `{files}` template on a scope whose declared paths hold no test file,
-    sorted by scope. FAIL.
+def _template_noun(table: str) -> str:
+    """How the FAIL names the template. 0.8.1's scoped_tests line predates a
+    second template table and stays byte-identical; any other table is named."""
+    return "template" if table == "scoped_tests" else f"[crapkit.{table}] template"
+
+
+def files_template_gaps(templates, scope_paths: dict[str, tuple[str, ...]], tracked,
+                        table: str = "scoped_tests",
+                        command: str = "crapkit test-scoped") -> tuple[Finding, ...]:
+    """A `{files}` template in [crapkit.<table>] on a scope whose declared paths
+    hold no test file, sorted by scope. FAIL. `command` is the one that fills it.
 
     That template is the one init wrote for every python scope before 0.5.0,
     and on the ordinary pkg/ + tests/ layout it hands pytest a source file to
@@ -129,10 +136,11 @@ def files_template_gaps(scoped_tests, scope_paths: dict[str, tuple[str, ...]],
     the loader's business, not this check's.
     """
     tested = scopes_with_tests(tracked, scope_paths)
-    gaps = sorted(name for name, template in scoped_tests
+    gaps = sorted(name for name, template in templates
                   if _files_without_tests(name, template, scope_paths, tested))
     return tuple(Finding("FAIL", _FILES_WITHOUT_TESTS.format(
-        name=name, paths=", ".join(scope_paths[name]))) for name in gaps)
+        name=name, template=_template_noun(table), command=command,
+        paths=", ".join(scope_paths[name]))) for name in gaps)
 
 
 def _coverage_data_files(lanes) -> dict[str, str]:
@@ -902,33 +910,18 @@ _CONTAINER_LANE = (
 )
 
 
-def container_marker(environ, dockerenv: bool) -> str | None:
-    """What makes this machine a container for the lane runner, in the words a
-    user can check, or None. lanes.py's guard reads this same function, so
-    doctor cannot pass a lane `crapkit coverage` then refuses."""
-    if environ.get("CRAPKIT_INSIDE_CONTAINER") == "1":
-        return "CRAPKIT_INSIDE_CONTAINER=1"
-    return "/.dockerenv exists" if dockerenv else None
-
-
-def refused_in_container(lane) -> bool:
-    """A lane the runner refuses inside a container: one whose command spells
-    pytest and that does not say container_ok = true. The command alone is
-    read (toolchain.command_spells), whatever the lane's parser: a lane running
-    `make cov` names no pytest and runs."""
-    return not lane.container_ok and command_spells(lane.command, "pytest")
-
-
 def container_lane_findings(lanes, marker: str | None) -> tuple[Finding, ...]:
     """The pytest lanes `crapkit coverage` will refuse here, one WARN each.
 
     A devcontainer, Codespaces, Codex cloud or a CI job in a container passed
     doctor and then refused its first coverage run; the refusal is right, and
-    doctor is where a user asks whether the setup will run."""
+    doctor is where a user asks whether the setup will run. The runner's own
+    rule decides (lane_command.refused_in_container), so the WARN and the
+    refusal cannot part."""
     if marker is None:
         return ()
     return tuple(Finding("WARN", _CONTAINER_LANE.format(name=lane.name, marker=marker))
-                 for lane in lanes if refused_in_container(lane))
+                 for lane in lanes if refused_in_container(lane.command, lane.container_ok))
 
 
 _SENT_UNSET = "core.hooksPath is unset and git runs {effective}"

@@ -1464,19 +1464,19 @@ artifact by design; run fresh coverage when those inputs change. `--reuse-artifa
 remains an explicit request to read saved artifacts and keeps its warning about stale
 source coverage.
 
-Commands running as the same user on the same host cannot own the same
-measurement outputs. Ownership covers
-execution, coverage/JUnit parsing and artifact stamps, including absolute artifact
-paths shared by different checkouts. A conflicting command refuses before it
-runs. Independent output paths can run in parallel. Coordination files live under
-`~/.cache/crapkit/measurements/<host-id>`, outside report directories that runners
-may delete and recreate. The key uses the full resolved artifact path. `TEMP`,
-`TMP` and `CRAPKIT_RESOURCE_DIR` do not select another measurement domain. A process
-started without `USERPROFILE` (Windows) or `HOME` (POSIX) still finds the same `~`
-through the operating system; [resources.md](resources.md#analysis-workers) says how.
-If the CLI dies, its helper stops registered test processes before releasing
-ownership. Small stable lease files remain as coordination state; do not delete
-them as idle evidence.
+Commands running as the same user on the same host cannot own the same measurement
+outputs. Ownership covers execution, coverage/JUnit parsing and artifact stamps,
+including absolute artifact paths shared by different checkouts. A conflicting command
+refuses before it runs. Independent output paths can run in parallel. crapkit keeps its
+lock files under `~/.cache/crapkit/measurements/<host-id>`, outside report directories
+that runners may delete and recreate. The key uses the full resolved artifact path.
+`TEMP`, `TMP` and `CRAPKIT_RESOURCE_DIR` do not select another measurement domain. A
+process started without `USERPROFILE` (Windows) or `HOME` (POSIX) still finds the same
+`~` through the operating system; [resources.md](resources.md#analysis-workers) says
+how. If the CLI dies, its helper stops registered test processes before releasing
+ownership. crapkit removes each lock file when the command holding it ends. A command
+killed before then leaves its file until the same output is measured again. Files an
+earlier version left there can be deleted while no crapkit command runs.
 
 Before 0.7.1, adjacent artifact locks could also coordinate different users or
 hosts when their shared filesystem supported those locks. The new per-user/host
@@ -1694,6 +1694,17 @@ Set it above the longest quiet stretch your runner has. A suite that prints a li
 stalls in seconds; one that runs a silent build step first needs that step's duration.
 Leave it `0` (the default) and the total deadline is the only one.
 
+A machine that sleeps while a lane runs costs the lane neither deadline. While it watches
+the log, crapkit reads the clock every half second, and a jump of more than 30 s between
+two reads is a sleep: the silence count starts again and `timeout_seconds` moves out by the
+jump. Windows' clock keeps counting through a sleep; Linux's stops, so there no jump shows.
+Each sleep writes one line into the lane log, and silence after the machine wakes still
+counts, so a suite that hangs after a sleep is killed as before:
+
+```
+[crapkit] the clock jumped 1500s between two checks (the machine slept?); silence and deadline timers moved by 1500s
+```
+
 ---
 
 ## Flake retest
@@ -1740,6 +1751,31 @@ Rules that keep this from hiding real failures:
   so (`baseline run 4 was written by crapkit 0.7.6, which kept a failure that passed its
   flake retry in its failure list`). Reading that list as it stood forgave a real failure of
   the test that once passed its rerun.
+
+### A long list on Windows
+
+On Windows the retest runs through cmd.exe, which holds a command line to 8,191 characters
+once it expands each `%NAME%`, matching names in any case. The expansion holds the list,
+which crapkit passes in an environment variable with a caret before every character (so
+twice its length), and each variable the template names: `%CD%`, a `[lane.env]` entry or
+one from crapkit's environment. Past the limit, cmd drops the list or refuses the line.
+
+So on Windows a list too long for one line runs in batches: crapkit splits the sorted ids
+into the fewest runs whose expanded lines stay under the limit, and fills `{files}` and
+`{names}` from each batch's own ids, so each `-k` value is a whole alternation. Each batch
+runs under the lane's `timeout_seconds` and counts only its own report: a batch that times
+out, crashes or writes no report keeps its ids failed, and the other batches' passes still
+count. The lane log names each batch and its id count:
+
+```
+--- flake retest, batch 2 of 3: 55 ids ---
+$ python -m pytest --junitxml=.crapkit/cov/junit.xml -q -k "{names}"
+```
+
+An id too long to run even alone (about 4,000 characters, since the carets double it) stops
+the command with an error that names the placeholder and the id's length. `crapkit
+test-scoped` splits a long `{files}` list the same way, runs the batches in order and exits
+1 at the first one that fails. On Linux and macOS the command runs once with the whole list.
 
 ---
 
@@ -2059,6 +2095,27 @@ ESC there as the text `#x1B`, and the collection refusal an xdist lane draws dro
 sequences too. Tail the file, or open it in a CI viewer that renders colour, to see the
 original.
 
+### A rerun keeps the previous run's log
+
+A fresh lane run first moves the last run's `.crapkit/lane-<name>.log` to
+`.crapkit/lane-<name>.previous.log`, and its rotated `.1` block to
+`.crapkit/lane-<name>.previous.log.1`. A last run that never rotated has no block, so the
+older `lane-<name>.previous.log.1` is deleted in the same step: a block of an earlier run
+never reads as the start of the newer previous log. One previous run is kept, and the next
+fresh run replaces both files with its own last run's. A retry attempt inside one run and a
+flake retest append to the current log and move nothing. Each file holds at most the
+`log_max_bytes` its run wrote it under, so a lane keeps at most four files of that size.
+
+Once `lane-<name>.previous.log` exists, every lane failure names it after the current log:
+
+```
+crapkit: lane 'py' FAILED: lane 'py' wrote no output for 600s (attempt 1), so crapkit killed it; log: /repo/.crapkit/lane-py.log; previous run's log: /repo/.crapkit/lane-py.previous.log
+```
+
+Rerunning is the usual next step after a failure. Until 0.9.0 the rerun opened the log from
+zero and deleted its `.1` block, so a run that lost its workers near the end and was killed
+had no record left by the time anyone looked for the order they died in.
+
 ### A Python child writes its log in UTF-8
 
 crapkit reads `.crapkit/lane-<name>.log` as UTF-8 and quotes its tail in the refusal. A
@@ -2077,9 +2134,10 @@ locale's, and a child that is not Python ignores it.
 ### When the measurement owner stops
 
 A lane run holds its locks through a helper process, the measurement owner, which also
-stops each command's process tree. When that helper stops early the command exits 5 with
-one of three lines, `before confirming ownership`, `during command registration` or
-`before publication`, and each names the file the helper's stderr went to:
+stops each command's process tree. When that helper fails the command, it exits 5 with
+one of four lines, and each names the file the helper's stderr went to. Three say it
+stopped early, `before confirming ownership`, `during command registration` or
+`before publication`:
 
 ```
 crapkit: measurement owner stopped before confirming ownership; its error is at the end of /repo/.crapkit/owner.log
@@ -2094,6 +2152,20 @@ to` in place of `its error is at the end of` means no Python error ended the own
 signal did, such as the one the OOM killer sends. When the file cannot be opened, the
 line ends at the reason. Before 0.8.1 the owner's stderr went nowhere, so one process on a
 Linux host whose name was not UTF-8 stopped every lane run with this line and no cause.
+
+The fourth says the owner started but never said it holds its locks:
+
+```
+crapkit: measurement owner did not answer within 300 s of its start; it wrote nothing to /repo/.crapkit/owner.log
+```
+
+The owner answers once it has opened its locks, one file per declared output in
+`~/.cache/crapkit/measurements/` and the checkout's `.crapkit/measurement.lock`. That took
+under 2 s on most hosts timed, one at 91% CPU, and over a minute on a Windows host running
+several test suites at once. When 300 s pass first, crapkit kills the owner and every
+process it started, so no lock stays held. `its error is at the end of` means the owner
+wrote why before it was killed: read that entry. `it wrote nothing to` means it raised no
+error while it started: rerun. Before 0.9.0 the command waited for that answer without end.
 
 ### A killed run leaves its coverage shards behind
 
@@ -2620,3 +2692,51 @@ mode line (a run killed before it wrote the profile), a mode Go does not write, 
 a dropped count, a missing or malformed position range, a negative or non-numeric count, and a
 profile with no block are each refused, naming the line. A lane whose `cwd` has no `go.mod` at
 or above it is refused with the one-lane-per-module fix. Each is exit 5; rerun the lane.
+
+---
+
+## A step run is never a baseline
+
+`crapkit step-coverage` borrows a lane to answer for one step. The step is the working
+tree against HEAD: crapkit writes it as a commit that no ref names, the mutation pool
+lends a worktree at that commit ([mutation worktrees](configuration.md#mutation-worktrees)),
+and each scope a changed file belongs to runs its `[crapkit.step_coverage]` template there
+([Advanced: per-step coverage](configuration.md#advanced-per-step-coverage)). The first
+`[[lane]]` that claims the scope, in config order, supplies the template's `cwd` and
+`[lane.env]`, the `artifact` path it must write, and the `parser` that reads that artifact.
+Its `{files}` are the step's files in that scope that the lent worktree holds, spelled from
+that `cwd`: a file the step deleted or renamed away is left out, and a scope the step only
+deleted files from runs no template. A scope two lanes claim takes the first, and the
+answer names the lane it took. A step that adds
+`band_of` to `calc/report.py`, with no test that calls it, prints:
+
+```
+step-coverage: 1 changed file(s), 1 function(s) touched (advisory, writes no run)
+  scope 'calc': lane 'py', runner exit 0, 3.1s
+  calc/report.py:36  band_of( score , curve )  ccn 5  cov 0%  crap 30.0  add-tests; changed lines no test ran: 38,39,40,41,42,43,44,45,46
+```
+
+The artifact lands in the lent worktree, never in this checkout's `.crapkit/cov/`, and the
+answer is printed and kept nowhere. No run enters the store, no lane log, stamp or marks
+file is written, and `verify` never compares with it: only a lane's own run can be a
+baseline. HEAD, the index and the working tree are left as they were, and so they are
+when the run is stopped partway; the template's process tree stops with it.
+
+A row says `no test loads this file` when no test imported the file at all, so none of
+its lines ran. The changed lines no test ran follow when the report lists the file anyway,
+as coverage.py does for a module under its `source` that nothing imports.
+
+A template whose tests import the live checkout, through an editable install of it,
+measures the live code and not the step, and is refused before any row prints a number:
+
+```
+crapkit: lane 'py''s artifact names 1 file(s) in the live checkout (/home/user/repo/calc/grade.py): the tests loaded the live checkout, not the step's snapshot, so no number here is the step's; keep the [crapkit.step_coverage] command cwd-relative, since an editable install of this checkout imports the live code
+```
+
+The refusal reads where each key lands the way the lane's
+[wrong-tree check](#an-artifact-that-measured-a-different-tree) does, so a lane with
+`path_prefix` whose report spells absolute paths into the live checkout gets it too.
+
+A template that spells pytest takes the lane's [container rule](#containers): inside a
+container it is refused with the lane's own sentence, at exit 3, unless that lane says
+`container_ok = true`.

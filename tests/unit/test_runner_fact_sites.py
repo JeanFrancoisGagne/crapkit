@@ -174,11 +174,11 @@ def test_a_python_reads_past_its_own_options_to_the_module(tmp_path, monkeypatch
     ends the options, so the narrowing and container refusals still read the
     pytest that `-m` runs, as they did when the parser chose them."""
     assert _loads(tmp_path, command, "coveragepy", None) is not spells
-    monkeypatch.setattr(lanes_module, "_in_container", lambda: True)
+    monkeypatch.setattr("crapkit.lane_command._in_container", lambda: True)
 
     refused = True
     try:
-        lanes_module._refuse_container_python(_lane(command.replace(" tests/unit", "")))
+        lanes_module.refuse_container_python(command.replace(" tests/unit", ""), False, "t")
     except ToolError:
         pass
     else:
@@ -238,11 +238,11 @@ def test_the_runner_token_and_its_flag_values_are_never_filters(command):
 @pytest.mark.parametrize("inference, command, root_package, fires", CONTAINER, ids=_ids(CONTAINER))
 def test_the_container_refusal_fires_on_a_command_that_spells_pytest(monkeypatch, inference, command,
                                                                      root_package, fires):
-    monkeypatch.setattr(lanes_module, "_in_container", lambda: True)
+    monkeypatch.setattr("crapkit.lane_command._in_container", lambda: True)
 
     refused = True
     try:
-        lanes_module._refuse_container_python(_lane(command))
+        lanes_module.refuse_container_python(command, False, "t")
     except ToolError as exc:
         assert "host-only" in str(exc)
     else:
@@ -253,11 +253,11 @@ def test_the_container_refusal_fires_on_a_command_that_spells_pytest(monkeypatch
 
 @pytest.mark.parametrize("parser", ["istanbul", "coveragepy"])
 def test_container_ok_clears_the_container_refusal_whatever_the_parser(monkeypatch, parser):
-    monkeypatch.setattr(lanes_module, "_in_container", lambda: True)
+    monkeypatch.setattr("crapkit.lane_command._in_container", lambda: True)
 
-    lanes_module._refuse_container_python(_lane("python -m pytest --cov", parser, container_ok=True))
+    lanes_module.refuse_container_python("python -m pytest --cov", True, "t")
     with pytest.raises(ToolError, match="host-only"):
-        lanes_module._refuse_container_python(_lane("python -m pytest --cov", parser))
+        lanes_module.refuse_container_python("python -m pytest --cov", False, "t")
 
 
 # --- doctor and init: the command, or the script it runs ---------------------------

@@ -230,7 +230,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # lizardlua (mission-2-16), added 4; landing into 090/integration met at 4,603.
 # The deferred JSON print (schema-2-04) added 2 on 090/schema-2, and the
 # landing into 090/integration met at 4,605.
-SRC_DEFS = 4605
+# 090/m6-step-coverage reached 4,096 across m6-step-coverage-01..05, -12, -13,
+# -15, -16, -17 (+78 defs), and the landing into 090/integration met at 4,683.
+SRC_DEFS = 4683
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -26,12 +26,11 @@ from typing import IO, NamedTuple
 
 from .config import Lane
 from .coverage_format import lane_format
-from .doctor import container_marker, refused_in_container
 from .errors import GitError, ToolError
 from .gitio import GitFacts, untracked_files
 from .gitpaths import readable, shown
 from .invocation import shell_arg
-from .lane_command import install_python, launch_spec, pytest_python
+from .lane_command import install_python, launch_spec, pytest_python, refuse_container_python
 from .lane_freshness import (Freshness, Proof, ReuseVerdict, measurement_proof,  # noqa: F401
                              uncommitted_changes, unproved)
 from .lane_outputs import declared_files, declared_outputs, owned, owners, put_back, retest_owner
@@ -48,21 +47,24 @@ from .universe import ScopeMatch, owning_scope
 from .userhome import user_home
 
 
-def _in_container() -> bool:
-    return container_marker(os.environ, Path("/.dockerenv").exists()) is not None
-
-
-def _refuse_container_python(lane: Lane) -> None:
-    if refused_in_container(lane) and _in_container():
-        raise ToolError(
-            f"lane {lane.name!r} runs the python suite, which is host-only "
-            f"(container runs OOM); set container_ok = true only if this environment truly differs")
+def _lane_log(root: Path, lane: Lane) -> Path:
+    return root / ".crapkit" / f"lane-{lane.name}.log"
 
 
 def _lane_log_path(root: Path, lane: Lane) -> Path:
-    log_path = root / ".crapkit" / f"lane-{lane.name}.log"
+    log_path = _lane_log(root, lane)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     return log_path
+
+
+def _previous_named(root: Path, lane: Lane) -> str:
+    """`; previous run's log: <path>` while the lane has one, else nothing. A
+    rerun is the usual answer to a failure, so every failure that names the
+    lane's log also names where a rerun moved the run before it."""
+    from .logs import previous_log
+
+    previous = previous_log(_lane_log(root, lane))
+    return f"; previous run's log: {shown(str(previous))}" if previous.is_file() else ""
 
 
 _TAIL_BUDGET = 500
@@ -176,7 +178,7 @@ def _log_header(fh: IO[str], command: str, attempt: int) -> None:
     fh.flush()
 
 
-def _raise_stalled(fh: IO[str], lane: Lane, log_path: Path, attempt: int,
+def _raise_stalled(fh: IO[str], root: Path, lane: Lane, log_path: Path, attempt: int,
                    seconds: float) -> None:
     """A lane killed for silence, not for running long. The message says which:
     the command was still alive and had written nothing since the header.
@@ -186,13 +188,15 @@ def _raise_stalled(fh: IO[str], lane: Lane, log_path: Path, attempt: int,
     """
     fh.write(f"\n[crapkit] no output for {seconds:g}s; killed\n")
     raise ToolError(f"lane {lane.name!r} wrote no output for {seconds:g}s "
-                    f"(attempt {attempt}), so crapkit killed it; log: {log_path}")
+                    f"(attempt {attempt}), so crapkit killed it; log: {log_path}"
+                    f"{_previous_named(root, lane)}")
 
 
 def _stream_command(root: Path, lane: Lane, log_path: Path, attempt: int, owner=None) -> int:
     from .logs import command_log
 
-    with command_log(log_path, max_bytes=lane.log_max_bytes, append=attempt > 1) as fh:
+    with command_log(log_path, max_bytes=lane.log_max_bytes, append=attempt > 1,
+                     keep_previous=True) as fh:
         _log_header(fh, lane.command, attempt)
         # Ownership stops descendants before the log drains. Its byte counter
         # measures progress even when the bounded files rotate.
@@ -201,7 +205,7 @@ def _stream_command(root: Path, lane: Lane, log_path: Path, attempt: int, owner=
                                no_progress=_no_progress(lane), owner=owner,
                                **launch_spec(root, lane).popen_kwargs())
         except NoProgress as stalled:
-            _raise_stalled(fh, lane, log_path, attempt, stalled.seconds)
+            _raise_stalled(fh, root, lane, log_path, attempt, stalled.seconds)
         except CwdMissing as missing:
             raise _told_the_cwd_fix(fh, lane, missing) from missing
         except ToolError as failed:  # a failed start: the log says why, as it does for a kill
@@ -210,7 +214,7 @@ def _stream_command(root: Path, lane: Lane, log_path: Path, attempt: int, owner=
         if code is None:
             fh.write(f"\n[crapkit] timed out after {lane.timeout_seconds}s; killed\n")
             raise ToolError(f"lane {lane.name!r} timed out after {lane.timeout_seconds}s "
-                            f"(attempt {attempt}); log: {log_path}")
+                            f"(attempt {attempt}); log: {log_path}{_previous_named(root, lane)}")
         fh.write(f"\n(exit {code})\n")
     return code
 
@@ -407,7 +411,8 @@ def _raise_no_artifact(root: Path, lane: Lane, log_path: Path, exit_code: int | 
     hint = f"; last output: {tail}" if tail else ""
     raise UnwrittenArtifact(
         f"lane {lane.name!r} {_no_artifact_head(root, lane, list(refused), reuse)}{detail}"
-        f"; lane log: {shown(str(log_path))}{hint}{_missing_plugin_hint(tail, root, lane)}"
+        f"; lane log: {shown(str(log_path))}{_previous_named(root, lane)}{hint}"
+        f"{_missing_plugin_hint(tail, root, lane)}"
         f"{_shard_hint(root, lane)}", refused)
 
 
@@ -932,21 +937,39 @@ def retest_lane(root: Path, lane: Lane, tests: set[str]) -> set[str]:
 
 
 def _retest_owned(root: Path, lane: Lane, tests: set[str], owner) -> set[str]:
-    """Run the lane's retest_command on just these ids; return the ones that
-    PASS the rerun (the flakes). Any doubt — no artifact, a crash, a timeout —
-    keeps everything failed."""
+    """Run the lane's retest_command on just these ids, one batch at a time
+    (procs.prepare_batches), and return the ones that PASS the rerun (the
+    flakes). Each batch runs under the lane's deadline and is judged on its own
+    report: no artifact, a crash or a timeout keeps that batch's ids failed."""
     from .logs import command_log
+    from .procs import prepare_batches
 
-    command, additions = _retest_template(lane.retest_command, tests)
-    kwargs = launch_spec(root, lane).popen_kwargs(additions)
-    log_path = _lane_log_path(root, lane)
+    spec = launch_spec(root, lane)
+    batches = prepare_batches(lane.retest_command, "tests", sorted(tests), cwd=spec.cwd, env=spec.child_env(),
+                              render=_retest_template)
+    passes: set[str] = set()
     with owned(root, retest_owner(lane), (lane.results_artifact,)) as outputs:
-        with command_log(log_path, max_bytes=lane.log_max_bytes, append=True) as fh:
-            fh.write(f"\n--- flake retest ---\n$ {command}\n")
-            fh.flush()
-            code = _retest_exit(command, lane, fh, owner, kwargs)
-        passes = _retested_passes(root, lane) if outputs.written(lane.results_artifact) else set()
-    return tests & passes if code in (0, 1) else set()
+        with command_log(_lane_log_path(root, lane), max_bytes=lane.log_max_bytes, append=True) as fh:
+            for number, batch in enumerate(batches, 1):
+                # The template, not the render: on Windows the render holds
+                # %CRAPKIT_LITERAL_n%, which says nothing about the ids it carries.
+                fh.write(f"\n--- flake retest, batch {number} of {len(batches)}: "
+                         f"{len(batch.values)} ids ---\n$ {lane.retest_command}\n")
+                passes |= _batch_passes(root, lane, batch, fh, owner, outputs)
+    return passes
+
+
+def _batch_passes(root: Path, lane: Lane, batch, fh, owner, outputs) -> set[str]:
+    """The ids of one retest batch that its own report says passed. The
+    report an earlier batch wrote is cleared first, so a batch that writes
+    none reads none."""
+    outputs.clear()
+    fh.flush()
+    kwargs = launch_spec(root, lane).popen_kwargs(batch.environment)
+    code = _retest_exit(batch.command, lane, fh, owner, kwargs)
+    if code not in (0, 1) or not outputs.written(lane.results_artifact):
+        return set()
+    return set(batch.values) & _retested_passes(root, lane)
 
 
 def _retest_exit(command: str, lane: Lane, fh, owner, kwargs: dict) -> int | None:
@@ -1004,7 +1027,7 @@ def _run_or_reuse(lane: Lane, fresh: Freshness, reuse_artifact: bool,
         _refuse_unwritten_artifact(fresh.root, lane, fresh.stamps)
         _warn_stale_artifact(fresh.git, lane, fresh.scope_paths, fresh)
         return None, 0.0
-    _refuse_container_python(lane)
+    refuse_container_python(lane.command, lane.container_ok, lane.name)
     started = time.monotonic()
     return _run_attempts(fresh.root, lane, owner), time.monotonic() - started
 
@@ -1103,14 +1126,14 @@ def measurement_owner(root: Path, lanes):
     under .crapkit/aside/ was left by an attempt that never finished (a kill, a
     CI timeout): it goes back before anything reads the lane's paths. Without
     that, --reuse-artifacts found no artifact and the next attempt's exit
-    removed the copy."""
+    removed the copy. The output locks go on release, so the per-user folder
+    holds no file per checkout ever measured; the checkout's own lock stays."""
     if not lanes:
         yield None
         return
-    outputs = {root / name for lane in lanes for name in declared_files(lane)}
-    paths = {_output_lock(path) for path in outputs}
-    paths.add(root / ".crapkit" / "measurement.lock")
-    with own_processes(sorted(paths)) as owner:
+    outputs = {_output_lock(root / name) for lane in lanes for name in declared_files(lane)}
+    paths = sorted({*outputs, root / ".crapkit" / "measurement.lock"})
+    with own_processes(paths, remove_on_release=outputs) as owner:
         _put_back_strays(root, lanes)
         yield owner
 

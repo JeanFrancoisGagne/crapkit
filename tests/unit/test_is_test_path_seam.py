@@ -4,8 +4,8 @@ The report named `_is_test_path` (cli/verifying.py): it split on `/` only, so
 `tests\test_a.py` would read as no test file at all. It never received one.
 test-scoped now routes a file outside every scope by `universe.in_test_dir`,
 the rule the scored corpus drops tests by, and that predicate reads `/` only
-too. Its caller from outside git, `_group_files_by_scope`, reads every argument
-through `_repo_relative` first. The fold belongs to that boundary, and this
+too. Its caller from outside git, `cmd_test_scoped`, reads every argument
+through `_repo_relative` before `universe.route_to_templates` asks it. The fold belongs to that boundary, and this
 file holds both halves: the predicate receives `tests/test_a.py` for each
 spelling the report's loop typed, and called directly with a backslash it
 still answers as the text reads, so a second fold inside it shows up here as a
@@ -24,7 +24,8 @@ from pathlib import Path
 import pytest
 
 from cli_inproc_repo import git
-from crapkit.cli import main, verifying
+from crapkit import universe
+from crapkit.cli import main
 from crapkit.universe import in_test_dir
 
 from path_spellings import WINDOWS, linked_checkout, need_case_insensitive, only_posix
@@ -58,15 +59,15 @@ def routed(tmp_path: Path) -> Path:
 
 
 def _spy(monkeypatch) -> list[str]:
-    """Every path test-scoped's `in_test_dir` is asked about, in order."""
+    """Every path `universe.route_to_templates` asks `in_test_dir` about, in order."""
     seen: list[str] = []
-    real = verifying.in_test_dir
+    real = universe.in_test_dir
 
     def spy(path: str) -> bool:
         seen.append(path)
         return real(path)
 
-    monkeypatch.setattr(verifying, "in_test_dir", spy)
+    monkeypatch.setattr(universe, "in_test_dir", spy)
     return seen
 
 

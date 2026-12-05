@@ -275,7 +275,7 @@ def test_the_lanes_page_quotes_the_container_refusal_a_pytest_lane_draws(monkeyp
     monkeypatch.setenv("CRAPKIT_INSIDE_CONTAINER", "1")
     lane = Lane("py", "python -m pytest --cov", ".crapkit/cov/py.json", "coveragepy", ("calc",))
     with pytest.raises(ToolError) as raised:
-        lanes._refuse_container_python(lane)
+        lanes.refuse_container_python(lane.command, lane.container_ok, lane.name)
 
     assert f"crapkit: lane 'py' FAILED: {raised.value}" in _page("docs/lanes.md").splitlines()
 
