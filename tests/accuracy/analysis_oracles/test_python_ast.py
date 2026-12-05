@@ -117,29 +117,34 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # met at 3,839, and 3,840 once the analysis pool started its workers under
 # PYTHONSAFEPATH (gate-group-17). 090/integration then reached 3,810 once the
 # runner refusals and hints read the spelled runner (m1-foundations-09), and
-# the second sync met at 3,846.
+# the second sync met at 3,846. On 090/m5-comment-fixture it reached 3,851
+# once crapkit.payload read every command's outcome (m5-comment-fixture-01).
+# 090/m1-foundations reached 3,813 once the producer facts read the coverage
+# format adapter (m1-foundations-10), the third sync met at 3,849, and its
+# sync into 090/m5-comment-fixture met at 3,854. It reached 3,868 once a
+# coverage run over uncommitted edits recorded dirty (m5-comment-fixture-07).
 # A src change that adds or drops a def moves it on purpose: recount with
-# py_ast_oracle.functions and change it in the same commit. 090/m1-foundations
-# reached 3,813 once the producer facts read the coverage format adapter
-# (m1-foundations-10), and the third sync met at 3,849. 090/metric-stamp reached
-# 3,850 with analyze.analysis_version_of (metric-stamp-02), and 3,866 once each
-# marks revision carried the marks of the one it changed (gate-group-04a), and
-# 3,862 once verify --json dropped the 0.8.1 per-kind keys (gate-group-13). The
-# repair that names the js lane init wrote in its workspace note
-# (m1-foundations-09) added one, the typed ratchet.MetricStamp and its members
-# (metric-stamp-01) added six, and the repair that names a runner the root test
-# script names in that note (m1-foundations-09) one more. 090/mission-3 reached
-# 3,745 once gitio.blobs_at read a set of paths' bytes at one revision
-# (mission-3-01), and the sync met at 3,878. It reached 3,884 once
+# py_ast_oracle.functions and change it in the same commit. 090/metric-stamp
+# reached 3,850 with analyze.analysis_version_of (metric-stamp-02), and 3,866
+# once each marks revision carried the marks of the one it changed
+# (gate-group-04a), and 3,862 once verify --json dropped the 0.8.1 per-kind
+# keys (gate-group-13). The repair that names the js lane init wrote in its
+# workspace note (m1-foundations-09) added one, the typed ratchet.MetricStamp
+# and its members (metric-stamp-01) added six, and the repair that names a
+# runner the root test script names in that note (m1-foundations-09) one more.
+# 090/mission-3 reached 3,745 once gitio.blobs_at read a set of paths' bytes at
+# one revision (mission-3-01), and the sync met at 3,878. It reached 3,884 once
 # hook-precommit refused a marked rise with a block and a fix line of its own
 # (mission-3-04). On 090/integration the one decode init and the full-suite
-# guard read pytest's config files with (build-map-18) added one, and the
-# next sync met at 3,885. It reached 3,892 once hook-precommit warned about a
-# straddling marked function whose ccn rose since the diff base (mission-3-05).
-# The per-scope stamp's reader and writer and keys.expression_language
-# (metric-stamp-04) added 35 on 090/metric-stamp, and the sync met at 3,927.
-# 090/mission-3 reached 3,898 once claude-hook spoke on marked functions
-# (mission-3-06), and the sync met at 3,933.
+# guard read pytest's config files with (build-map-18) added one, for 3,871,
+# whose sync into 090/m5-comment-fixture at 3,868 met at 3,890, and the next
+# sync on 090/integration met at 3,885. It reached 3,892 once hook-precommit
+# warned about a straddling marked function whose ccn rose since the diff base
+# (mission-3-05). The per-scope stamp's reader and writer and
+# keys.expression_language (metric-stamp-04) added 35 on 090/metric-stamp, and
+# the sync met at 3,927. 090/mission-3 reached 3,898 once claude-hook spoke on
+# marked functions (mission-3-06), and the sync met at 3,933. Its sync into
+# 090/m5-comment-fixture at 3,890 met at 3,952.
 # It reached 3,896 on the lane once the hook's override grant named the marks
 # it kept and left a marks file it only kept marks in unwritten (mission-3-07),
 # and the landing met at 3,937. The per-scope stamp merge (metric-stamp-09)
@@ -170,14 +175,34 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The unread-def net's record of the defs lizard ends and of those it never
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
 # 3, and the sync met at 4,243. score reading a report under the directory
-# that holds its keys (m1-readers-11: _placed, _prefixes) added 2. The
-# unproved-key guard's Marks index (mission-4-03b repair) added 1, and
-# _rescore_marks (mission-4-03a repair) added 1. Excluding rising scopes
-# from seed's refused marks and kept-marks line (mission-4-07 repair:
-# _drop_rising_refused, _in_scopes) added 2. `_out_target` checking
-# non-directory ancestors, Windows folder writability, and read-only
-# targets (m1-readers-12 repair) added 4, and the sync met at 4,253.
-SRC_DEFS = 4253
+# that holds its keys (m1-readers-11: _placed, _prefixes) added 2, for 4,245
+# on 090/integration. The unproved-key guard's Marks index (mission-4-03b
+# repair) added 1, and _rescore_marks (mission-4-03a repair) added 1.
+# Excluding rising scopes from seed's refused marks and kept-marks line
+# (mission-4-07 repair: _drop_rising_refused, _in_scopes) added 2.
+# `_out_target` checking non-directory ancestors, Windows folder writability,
+# and read-only targets (m1-readers-12 repair) added 4, and the sync met at
+# 4,253.
+# 090/m5-comment-fixture's syncs met at 3,956, 3,988, 4,036, 4,088 and 4,092,
+# 19 defs over 090/integration's 4,073. The Crossing row, the one baseline
+# pass and the SARIF rules it derives (m5-comment-fixture-03) added 17, for
+# 4,109, and its sync with 090/integration at 4,243 met at 4,279.
+# The changed functions of each verify (m5-comment-fixture-04) added 4, for
+# 4,283, and its sync with 090/integration at 4,245 met at 4,285.
+# The suppression comments a change adds (m5-comment-fixture-05) added 9, for
+# 4,294.
+# The coverage-setting edits pass under Suppression (m5-comment-fixture-06)
+# added 22, for 4,316.
+# The added-marks listing and held_functions (m5-comment-fixture-08) added 11,
+# for 4,327.
+# Requiring --reason for new-function marks and crapkit-reasons.tsv
+# (m5-comment-fixture-09) added 23, for 4,350.
+# Keeping crapkit-reasons.tsv in step across marks writers and overrides
+# (m5-comment-fixture-10) added 8, for 4,358.
+# Adding crapkit-reasons.tsv merge=union to .gitattributes
+# (m5-comment-fixture-11) added 10, for 4,368, and the landing into
+# 090/integration met at 4,376.
+SRC_DEFS = 4376
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

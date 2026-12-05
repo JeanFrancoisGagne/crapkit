@@ -780,11 +780,14 @@ def _advisory_lines(rel: str, breaches: list, ceiling: int) -> list[str]:
     an agent its landed edit was rejected when it was not. The head line says the
     opposite outright, because the reader is a model holding a nonzero exit code.
     """
+    from ..invocation import _self
+
     head = (f"crapkit advisory: {len(breaches)} function(s) over ceiling {ceiling} "
             f"in {rel} (the edit landed; nothing was blocked)")
     body = [f"  ccn {rec.ccn}  {rel}:{rec.start}  {rec.long_name}" for rec in breaches]
-    return [head, *body,
-            "the commit gate enforces this; decompose there or mark the debt"]
+    closing = (f"the commit gate enforces this; decompose it, or sign it as new debt with "
+               f"{_self()} ratchet seed --reason TEXT, which the pull request shows its reviewer")
+    return [head, *body, closing]
 
 
 def _over_lines(rel: str, breaches, ceiling: int) -> list[str]:

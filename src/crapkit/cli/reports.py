@@ -240,7 +240,8 @@ def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool) -> int:
     baseline_id = picked["id"] if picked else None
     runs = [{"id": r["id"], "kind": r["kind"], "verdict_ok": r["verdict_ok"],
              "findings": r["findings"], "baseline": r["id"] == baseline_id,
-             "commit": r["commit"], "lanes": sorted(r["lanes"]), "created_at": r["created_at"]}
+             "commit": r["commit"], "lanes": sorted(r["lanes"]), "created_at": r["created_at"],
+             "dirty": r["dirty"]}
             for r in history]
     if as_json:
         _print_json({"runs": runs})
@@ -251,11 +252,14 @@ def _runs_list(store: SnapshotStore, root: Path, *, as_json: bool) -> int:
 
 
 def _run_line(r: dict) -> str:
-    """`verdict=-` means a run that produces no verdict, not a run that failed."""
+    """`verdict=-` means a run that produces no verdict, not a run that failed.
+    `dirty` marks a run that measured uncommitted edits, which is why a newer
+    run than the one marked `baseline` can stand above it."""
     verdict = {True: "ok", False: "FAILED", None: "-"}[r["verdict_ok"]]
-    mark = "  baseline" if r["baseline"] else ""
+    marks = "".join(f"  {word}" for word, on in (("dirty", r["dirty"]), ("baseline", r["baseline"]))
+                    if on)
     return (f"run {r['id']:>3} @ {r['commit'][:11]} {r['created_at']} {r['kind']:<9} "
-            f"verdict={verdict:<6} lanes={','.join(r['lanes']) or '-'}{mark}")
+            f"verdict={verdict:<6} lanes={','.join(r['lanes']) or '-'}{marks}")
 
 
 def _runs_prune(store: SnapshotStore, *, keep: int, as_json: bool) -> int:

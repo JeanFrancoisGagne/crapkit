@@ -16,9 +16,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from crapkit import invocation
 from crapkit.cli import claude_hook
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def console_script(monkeypatch):
+    """The pages show `$ crapkit`, so the advisory closing line names that spelling."""
+    monkeypatch.setattr(invocation, "_runs_here", lambda found: True)
+
+
 PAGES = (
     "README.md",
     "AGENTS.md",

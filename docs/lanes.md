@@ -1819,6 +1819,10 @@ run 2 @ df858be0149: 1 functions scored: 1 measured, 0 over ceiling 6, CRAP load
 
 A warning, never a failure: deleting a test file is a legitimate way to get there. `verify`
 reports **any** shrink against its own baseline, which is the strict half of the same check.
+A drop can still fail `verify`: when the deleted tests were all that kept an unmarked
+function at or under its ceiling, that function is a
+[crossing](ratchet.md#a-function-that-crosses-its-ceiling-untouched) and verify exits 7,
+naming the lane and how many fewer tests it ran.
 
 Both counts are optional and neither absence is an error. A baseline recorded before the
 lane declared a `results_artifact` carries no count and compares nothing. A lane that

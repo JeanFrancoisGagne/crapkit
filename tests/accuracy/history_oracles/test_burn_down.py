@@ -295,3 +295,157 @@ def test_report_matches_the_history_walk_at_every_commit(make_repo, oracle, spec
     built = make_repo(spec)
 
     assert _walked_at_every_commit(built.root, names) == len(names)
+
+
+# --- added marks since the baseline commit: hand table + plain git show oracle ---
+
+_ADDED_CONFIG = """[crapkit]
+target = 6
+
+[[scope]]
+name = "calc"
+paths = ["calc"]
+languages = ["python"]
+coverage_optional = true
+"""
+_LEGACY_SRC = "".join([
+    "def legacy(x):\n",
+    *[f"    if x == {i}:\n        return {i}\n" for i in range(1, 8)],
+    "    return 0\n",
+])
+_FRESH_SRC = _LEGACY_SRC.replace("def legacy(x):", "def fresh(a, b):").replace("x ==", "a ==")
+
+
+def _parse_marks(cell: str) -> dict[tuple[str, str], str]:
+    if cell == "-":
+        return {}
+    out: dict[tuple[str, str], str] = {}
+    for entry in cell.split(";"):
+        key_part, value = entry.rsplit("=", 1)
+        path, name = key_part.split("::", 1)
+        out[(path, name)] = value
+    return out
+
+
+def _parse_moves(cell: str) -> list[tuple[tuple[str, str], tuple[str, str]]]:
+    if cell == "-":
+        return []
+    pairs = []
+    for item in cell.split(";"):
+        old_s, new_s = item.split("->", 1)
+        old_p, old_n = old_s.split("::", 1)
+        new_p, new_n = new_s.split("::", 1)
+        pairs.append(((old_p, old_n), (new_p, new_n)))
+    return pairs
+
+
+def _parse_keys(cell: str) -> set[tuple[str, str]]:
+    if cell == "-":
+        return set()
+    return {tuple(item.split("::", 1)) for item in cell.split(";")}
+
+
+def _added_rows() -> list[dict]:
+    with (HERE / "hand_added_marks.tsv").open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+@pytest.mark.parametrize("row", _added_rows(), ids=lambda row: row["case"])
+def test_hand_added_marks_table_matches_walk_oracle(row):
+    baseline = _parse_marks(row["baseline"])
+    current = _parse_marks(row["current"])
+    moves = _parse_moves(row["moves"])
+    expected = _parse_keys(row["expected"])
+
+    assert marks_history_walk.added_marks(baseline, current, moves) == expected
+
+
+def _verify_added_keys(driver: drive.Driver, baseline_id: int) -> set[tuple[str, str]]:
+    res = driver.run("verify", "--baseline", str(baseline_id), "--no-tighten", "--json")
+    assert res.code == 0, res.stderr
+    return {(item["path"], item["key_name"]) for item in res.json()["findings"]
+            if item["kind"] == "added_mark"}
+
+
+def _seed_added_repo(root: Path, config: str = _ADDED_CONFIG) -> drive.Driver:
+    (root / "calc").mkdir(parents=True)
+    (root / "calc" / "base.py").write_text(_LEGACY_SRC, encoding="utf-8", newline="\n")
+    (root / "crapkit.toml").write_text(config, encoding="utf-8", newline="\n")
+    (root / ".gitignore").write_text(".crapkit/\n", encoding="utf-8", newline="\n")
+    repos.git(root, "init", "-q", "-b", "main")
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "base")
+    driver = drive.Driver(root)
+    assert driver.run("coverage").code == 0
+    assert driver.run("ratchet", "seed").code == 0
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "seed")
+    assert driver.run("coverage").code == 0
+    return driver
+
+
+def test_verify_added_marks_matches_plain_git_show_oracle_across_moves_and_new_debt(tmp_path):
+    """Fresh mark beside a signature re-key: verify's added_mark keys equal
+    marks_history_walk.added_since (plain `git show` + key diff)."""
+    root = tmp_path / "repo"
+    driver = _seed_added_repo(root)
+    base_sha = repos.git(root, "rev-parse", "HEAD").strip()
+
+    (root / "calc" / "base.py").write_text(
+        _LEGACY_SRC.replace("def legacy(x):", "def legacy(x, y=0):"),
+        encoding="utf-8", newline="\n")
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "rekey")
+    assert driver.run("verify", "--baseline", "2").code == 0
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "commit rekey")
+
+    (root / "calc" / "new.py").write_text(_FRESH_SRC, encoding="utf-8", newline="\n")
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "add fresh")
+    assert driver.run("coverage").code == 0
+    assert driver.run("ratchet", "seed", "--reason", "oracle probe").code == 0
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "seed fresh")
+
+    expected = marks_history_walk.added_since(root, base_sha, MARKS)
+    assert expected == {("calc/new.py", "fresh( a , b )")}
+    assert _verify_added_keys(driver, 2) == expected
+
+
+@pytest.mark.parametrize("mode", ["renamed", "utf16"])
+def test_verify_added_marks_matches_plain_git_show_oracle_for_rename_and_utf16(tmp_path, mode):
+    root = tmp_path / mode
+    old_name = "old-marks.tsv" if mode == "renamed" else MARKS
+    cfg = _ADDED_CONFIG.replace("[crapkit]\n", f'[crapkit]\nratchet_file = "{old_name}"\n', 1)
+    driver = _seed_added_repo(root, config=cfg)
+
+    if mode == "utf16":
+        raw = (root / MARKS).read_bytes().decode("utf-8").replace("\n", "\r\n")
+        (root / MARKS).write_bytes(codecs.BOM_UTF16_LE + raw.encode("utf-16-le"))
+        repos.git(root, "add", "-A")
+        repos.git(root, "commit", "-q", "-m", "utf16")
+        assert driver.run("coverage").code == 0
+        baseline_id = 3
+    else:
+        baseline_id = 2
+
+    base_sha = repos.git(root, "rev-parse", "HEAD").strip()
+
+    if mode == "renamed":
+        repos.git(root, "mv", old_name, MARKS)
+        (root / "crapkit.toml").write_text(_ADDED_CONFIG, encoding="utf-8", newline="\n")
+        repos.git(root, "add", "-A")
+        repos.git(root, "commit", "-q", "-m", "rename marks")
+
+    (root / "calc" / "new.py").write_text(_FRESH_SRC, encoding="utf-8", newline="\n")
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "add fresh")
+    assert driver.run("coverage").code == 0
+    assert driver.run("ratchet", "seed", "--reason", "oracle probe").code == 0
+    repos.git(root, "add", "-A")
+    repos.git(root, "commit", "-q", "-m", "seed fresh")
+
+    expected = marks_history_walk.added_since(root, base_sha, MARKS, base_name=old_name)
+    assert expected == {("calc/new.py", "fresh( a , b )")}
+    assert _verify_added_keys(driver, baseline_id) == expected

@@ -312,8 +312,9 @@ def _ts_fix(box, repo) -> None:
 
 def ts_quickstart(box, templates) -> tuple[Path, list[str]]:
     """The TypeScript quickstart from step 1 to step 7 on a vitest-only repo
-    whose node_modules the user already installed. Returns the repo, and what
-    init and step 3's commands printed, in order."""
+    whose node_modules the user already installed. Step 7 opens with the fix
+    and its tests committed, so its coverage run measures the commit. Returns
+    the repo, and what init and step 3's commands printed, in order."""
     repo = repos.checkout(box, "ts-vitest-only", cache=templates)
     box.run(["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=repo, expect=0)
     printed = [_ts_scaffold(box, repo)]
@@ -321,6 +322,7 @@ def ts_quickstart(box, templates) -> tuple[Path, list[str]]:
     printed += [said(step) for step in _run_step(box, repo, "3. Score the repo")]
     _run_step(box, repo, "4. Seed the ratchet and commit")
     _ts_fix(box, repo)
+    installers.commit(box, repo, "grade: split into pieces", "src/grade.ts", "src/grade.test.ts")
     _run_step(box, repo, "7. Verify")
     return repo, printed
 

@@ -974,6 +974,11 @@ INIT_FILES = [
      {"FORCE_COLOR": "1"}, 0,
      "crapkit: left .gitignore as it was: it is UTF-16 (first bytes ff fe, the PowerShell 5.1 "
      "Out-File default), which git cannot read; save it as UTF-8 and add .crapkit/"),
+    ("utf16-gitattributes-force-color", ".gitattributes", "*.png binary\n".encode("utf-16"),
+     {"FORCE_COLOR": "1"}, 0,
+     "crapkit: left .gitattributes as it was: it is UTF-16 (first bytes ff fe, the PowerShell 5.1 "
+     "Out-File default), which git cannot read; save it as UTF-8 and add "
+     "crapkit-reasons.tsv merge=union"),
     ("utf8-bom-gitignore-force-color", ".gitignore", b"\xef\xbb\xbfbuild/\n",
      {"FORCE_COLOR": "1"}, 0, ""),
     ("utf8-gitignore", ".gitignore", b"build/\n", {}, 0, ""),
@@ -1042,3 +1047,38 @@ def test_init_reads_a_package_json_whose_fields_are_null(tmp_path: Path, shape: 
     (lane,) = load_config_text((repo / "crapkit.toml").read_text(encoding="utf-8")).lanes
     assert lane.command.startswith(command), lane.command
     assert lane.cwd == cwd
+
+
+def test_init_adds_reasons_union_line_to_gitattributes_and_git_check_attr_sees_it(bare_repo: Path):
+    """Fresh init writes `crapkit-reasons.tsv merge=union` to `.gitattributes`,
+    and `git check-attr merge` reports `union` for root and nested sidecar paths."""
+    res = run_cli(bare_repo, "init")
+
+    assert res.returncode == 0, res.stderr
+    assert "added to .gitattributes: crapkit-reasons.tsv merge=union" in res.stdout
+    lines = (bare_repo / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert "crapkit-reasons.tsv merge=union" in lines
+    for rel in ("crapkit-reasons.tsv", "debt/sub/crapkit-reasons.tsv"):
+        attr = subprocess.run(["git", "check-attr", "merge", "--", rel], cwd=bare_repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
+        assert attr.endswith(": merge: union"), attr
+
+
+def test_second_init_upgrades_pre_090_repo_with_only_gitattributes(bare_repo: Path):
+    """A repo initialized before 0.9.0 has crapkit.toml and .gitignore but no
+    .gitattributes; a second `crapkit init` leaves both untouched and adds only
+    the missing union line."""
+    assert run_cli(bare_repo, "init").returncode == 0
+    toml_before = (bare_repo / "crapkit.toml").read_bytes()
+    ignore_before = (bare_repo / ".gitignore").read_bytes()
+    (bare_repo / ".gitattributes").unlink()
+
+    res = run_cli(bare_repo, "init")
+
+    assert res.returncode == 0, res.stderr
+    assert (bare_repo / "crapkit.toml").read_bytes() == toml_before
+    assert (bare_repo / ".gitignore").read_bytes() == ignore_before
+    assert "added to .gitattributes: crapkit-reasons.tsv merge=union" in res.stdout
+    assert "added to .gitignore" not in res.stdout
+    assert "crapkit-reasons.tsv merge=union" in (bare_repo / ".gitattributes").read_text(encoding="utf-8")
+

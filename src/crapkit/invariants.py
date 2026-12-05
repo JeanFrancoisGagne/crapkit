@@ -68,6 +68,7 @@ _LOW, _HIGH = 1.0 - _REL, 1.0 + _REL
 _BANDS = ((2, "A"), (5, "B"), (10, "C"), (20, "D"))
 # README "Exit codes": verify reports the first of these that fires.
 _PRECEDENCE = ((6, "gate_violations"), (6, "unread_files"), (7, "ratchet_regressions"),
+               (7, "crossings"),
                (8, "new_failures"), (9, "uncovered_violations"))
 
 COST: dict[str, list[int]] = {}

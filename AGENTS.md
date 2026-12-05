@@ -173,6 +173,11 @@ what you are editing, `gate_rule.ceiling` is the number to land under.
 - New file: `rescore --gate` gates it in full (every function, with an `untracked`
   warning on stderr) because git diff cannot scope it. `git add` it so later runs judge
   only your edits; the pre-commit hook only ever sees staged content.
+- A pragma or an omit edit is not a fix. `# pragma: no cover`, an `istanbul`, `c8` or
+  `v8` ignore comment, or a path added to coverage's omit list takes lines out of the
+  count, so the score drops and no test runs them. verify lists each suppression
+  comment the change adds as a `SUPPRESSION` line, and the reviewer reads it there.
+  Use one only for a line no test can reach, such as `if TYPE_CHECKING:`.
 
 ## 3. Gate the edit
 
@@ -284,7 +289,7 @@ This is the slow step and the only authoritative one.
 | 0 | pass | baseline advanced, ratchet tightened, finished claims released. Commit |
 | 5 | a lane produced no artifact, one that measured a different tree, or one that measured this tree and reported it in absolute paths; or, under `--reuse-artifacts`, a lane whose declared `results_artifact` is missing or unreadable | tooling, not your code. For the first two, read the lane log the message names and fix the lane command in crapkit.toml. The third names the runner's own switch instead, `relative_files = true` under `[tool.coverage.run]` for coverage.py or the reporter's `cwd`/`root` option for istanbul, because the lane command is fine and only the spelling of the paths is not. For the junit, rerun `commands.verify` as given: it runs the lanes and writes the file. No run was stored, so nothing passed |
 | 6 | gate: a touched function is over its ceiling on CRAP and above any ratchet mark it carries, or a changed file no reader could read (`UNREAD`) | decompose it, or cover it; for `UNREAD`, change what the reason names |
-| 7 | ratchet: a recorded score got worse | restore that function below its mark |
+| 7 | ratchet: a recorded score got worse; or a crossing (`CROSSED`): an unmarked function no line of the diff touched went over its ceiling, most often because tests that ran it were deleted | restore that function below its mark; for a crossing, restore the deleted tests first, and only a human accepts the drop with `--override` or `ratchet seed` |
 | 8 | a test that passed in the baseline fails now | fix the test or the code |
 | 9 | more uncovered changed lines than `diff_uncovered_max` | cover the changed lines |
 
@@ -336,7 +341,7 @@ arrive as added context instead, and the hook exits 0:
 
     crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py (the edit landed; nothing was blocked)
       ccn 9  calc/grade.py:67  curve( scores , mode , floor , ceiling , skip_none )
-    the commit gate enforces this; decompose there or mark the debt
+    the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer
 
 Nothing was blocked and nothing in your tree was written. Read it as the earliest warning
 that step 3 will fail, not as a rejected edit. A repo with no `crapkit.toml` never hears

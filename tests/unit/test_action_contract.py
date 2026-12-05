@@ -479,6 +479,14 @@ def _builder():
     return module
 
 
+def _read(command: str, payload, exit_code: int = 0):
+    """A step's saved file as the comment reads it, through crapkit.payload.
+    None stands for the empty file a failed or skipped step leaves."""
+    from crapkit.payload import read_outcome
+
+    return read_outcome([command, "--json"], "" if payload is None else json.dumps(payload), exit_code)
+
+
 # The verify keys 0.8.1 printed one list or number per kind under. The comment
 # reads `findings` and `counts` instead, so it names none of these.
 OLD_KEYS = ("gate_violations", "unread_files", "ratchet_regressions", "new_failures",
@@ -624,7 +632,7 @@ def test_the_verdict_line_carries_the_exit_code_and_the_counts():
 def test_a_verify_that_wrote_no_verdict_reports_its_exit_code():
     """A read command with no run behind it exits 1 and writes nothing to the
     redirect. The comment says which command failed and stays a comment."""
-    line = _builder().verdict_line(None, 1)
+    line = _builder().verify_line(_read("verify", None, 1))
 
     assert "exited 1" in line
     assert "tooling" in line
@@ -632,7 +640,7 @@ def test_a_verify_that_wrote_no_verdict_reports_its_exit_code():
 
 def test_the_body_leads_with_the_marker():
     """A body GitHub truncates still has to be findable on the next push."""
-    text = _builder().body(None, None, 1, None, [], 5)
+    text = _builder().body(_read("coverage", None), _read("verify", None, 1), _read("worklist", None), [], 5)
 
     assert text.startswith(_builder().MARKER)
 
@@ -1129,7 +1137,7 @@ def test_a_failed_coverage_yields_no_verdict_and_quotes_the_lane_failures_first_
     coverage = {"functions": 4, "files": 2, "lane_failures": {
         "py": "lane 'py' wrote no artifact on its last attempt; the .crapkit/cov/py.json on disk predates it\nsecond line"}}
 
-    line = _builder().no_verdict_line(coverage, 5)
+    line = _builder().no_verdict_line(_read("coverage", coverage, 5))
 
     assert line.startswith("**no verdict: `crapkit coverage` exited 5 (")
     assert "lane 'py' failed: lane 'py' wrote no artifact on its last attempt" in line
@@ -1140,7 +1148,7 @@ def test_a_failed_coverage_yields_no_verdict_and_quotes_the_lane_failures_first_
 def test_no_verdict_falls_back_to_the_job_log_when_coverage_printed_no_summary():
     """When every lane fails, coverage raises before any summary and the
     redirect target is empty; the lane names are only in the job log."""
-    line = _builder().no_verdict_line(None, 5)
+    line = _builder().no_verdict_line(_read("coverage", None, 5))
 
     assert "exited 5" in line
     assert "job log" in line
@@ -1151,7 +1159,7 @@ def test_no_verdict_quotes_the_error_object_when_coverage_printed_one():
     coverage = {"error": {"exit": 5, "kind": "tool", "message": "lizard is not importable\n"},
                 "schema": 1}
 
-    line = _builder().no_verdict_line(coverage, 5)
+    line = _builder().no_verdict_line(_read("coverage", coverage, 5))
 
     assert "(lizard is not importable)" in line
 
@@ -1163,11 +1171,11 @@ def test_every_lane_failing_points_at_the_job_log_not_above():
                           "message": "every lane failed (1 of 1); the errors are above\n"},
                 "schema": 1}
 
-    line = _builder().no_verdict_line(coverage, 5)
+    line = _builder().no_verdict_line(_read("coverage", coverage, 5))
 
     assert "(every lane failed (1 of 1); the lane errors are in the job log)" in line, line
     assert "above" not in line, line
-    assert f"`({_builder().coverage_failure(coverage)})`" in " ".join(_readme_section().split()), \
+    assert f"`({_builder().coverage_failure(_read('coverage', coverage, 5))})`" in " ".join(_readme_section().split()), \
         "the README quotes the line the builder prints"
 
 
@@ -1189,7 +1197,7 @@ def test_no_crapkit_toml_in_the_checkout_names_the_input_that_moves_the_steps(tm
     """A monorepo job that leaves the input out ran coverage at the top and
     exited 3. The comment named the directory it looked in and no way out;
     a flag or a cd is no step a workflow author can take, the input is."""
-    line = _builder().no_verdict_line(_refusal_without_config(tmp_path), 3)
+    line = _builder().no_verdict_line(_read("coverage", _refusal_without_config(tmp_path), 3))
 
     assert line == (f"**no verdict: `crapkit coverage` exited 3 (no crapkit.toml at {tmp_path} - "
                     f"nothing to analyze; {_WORKING_DIRECTORY_STEP}); verify did not run.**")
@@ -1199,7 +1207,8 @@ def test_no_crapkit_toml_in_the_checkout_names_the_input_that_moves_the_steps(tm
 def test_the_body_renders_no_verdict_in_place_of_the_verify_line_when_coverage_failed():
     coverage = {"lane_failures": {"py": "lane 'py' wrote no artifact on its last attempt"}}
 
-    text = _builder().body(coverage, None, 1, None, [], 5, coverage_exit=5)
+    text = _builder().body(_read("coverage", coverage, 5), _read("verify", None, 5),
+                           _read("worklist", None), [], 5)
 
     assert "**no verdict: `crapkit coverage` exited 5" in text
     assert "wrote no verdict" not in text
@@ -1294,7 +1303,7 @@ def _scanned_key_reads(source: str) -> set[tuple[str, str]]:
 # The two places an old key's name is still read, each off its own object: the
 # counts verify prints beside findings, and the error object's refused names.
 _ALLOWED_READS = {("_counts(verify)", "diff_uncovered_count"), ("_counts(verify)", "diff_uncovered_max"),
-                  ("error", "unread_files")}
+                  ("error or {}", "unread_files")}
 
 # The old keys no 0.9.0 name reuses, so comment.py holds none of them as text.
 # The read scan sees only a constant key, and a tuple of names read through a
@@ -1388,7 +1397,8 @@ def test_a_flood_of_findings_prints_fifty_of_a_kind_and_counts_the_rest(name):
     back 422, and the pull request got no comment at all."""
     over, code, shown, rest = _FLOODS[name]
 
-    text = _builder().body(None, _failing_verify(**over), code, None, [], 5)
+    text = _builder().body(_read("coverage", None), _read("verify", _failing_verify(**over), code),
+                           _read("worklist", None), [], 5)
 
     assert len(text) <= _GITHUB_COMMENT_LIMIT
     assert len([ln for ln in text.splitlines() if ln.startswith("- ") and " more " not in ln]) == shown
@@ -1511,8 +1521,8 @@ def test_a_marked_row_is_labelled_accepted_debt():
 
     text = _builder().table([marked, fresh])
 
-    assert "| `legacy_router( a , b , c , d , e )` | 8 | 4.0 | decompose (accepted debt) |" in text
-    assert "| `route( a , b , c , d )` | 8 | 4.0 | decompose |" in text
+    assert "| `legacy_router( a , b , c , d , e )` | 8 | - | - | 4.0 | decompose (accepted debt) |" in text
+    assert "| `route( a , b , c , d )` | 8 | - | - | 4.0 | decompose |" in text
 
 
 def test_a_row_without_the_mark_field_renders_as_before():
@@ -1569,6 +1579,23 @@ def test_the_readme_comment_is_the_render_of_the_recorded_payloads(tmp_path):
     assert fence.group(1) == out.read_text(encoding="utf-8")
 
 
+def test_the_fixture_readme_s_command_regenerates_the_fence(tmp_path):
+    """The command a maintainer copies passes every exit code, the worklist's
+    included, and says crapkit must be installed for the render to import."""
+    import shlex
+
+    page = (FIXTURES / "README.md").read_text(encoding="utf-8")
+    command = shlex.split(page.split("Regenerate the fence")[1].split("\n\n")[1].replace("\\\n", " "))
+    argv = command[2:command.index("--out") + 1] + [str(tmp_path / "comment.md")]
+    _builder().main([str(ROOT / arg) if arg.startswith("tests/") else arg for arg in argv])
+    fence = re.search(r"```markdown\n(<!-- crapkit-action -->\n.*?)```", _readme_section(), re.S)
+
+    assert "needs crapkit installed" in page
+    assert command[command.index("--worklist-exit") + 1] == "0"
+    assert command[:2] == ["python", "tools/action/comment.py"]
+    assert fence.group(1) == (tmp_path / "comment.md").read_text(encoding="utf-8")
+
+
 def _documented_verify_keys() -> set[str]:
     """The top-level keys of the `crapkit verify --json` sample in docs/agent-json.md,
     which test_cli_verifying_inproc.py holds to the keys verify prints."""
@@ -1595,9 +1622,14 @@ def _recorded_verify() -> dict:
 
 
 def test_the_recorded_findings_name_the_function_the_old_lists_named():
-    """0.8.1's gate_violations, ratchet_regressions and overridden lists named
-    route() alone in this payload; the findings name the same pair."""
-    assert _builder().named_by_findings(_recorded_verify()) == {("app/calc.py", "route( a , b , c , d )")}
+    """The recorded findings carry route (gate violation & changed), score_tier
+    (crossing), parse_rule (added mark & changed) and normalize_tag (changed)."""
+    assert _builder().named_by_findings(_recorded_verify()) == {
+        ("app/calc.py", "route( a , b , c , d )"),
+        ("app/calc.py", "parse_rule( a , b , c , d , e )"),
+        ("app/calc.py", "normalize_tag( tag )"),
+        ("app/tiers.py", "score_tier( a , b , c , d )"),
+    }
 
 
 # --- the counts line, checked three ways ----------------------------------------------
@@ -1656,14 +1688,27 @@ def test_the_recorded_counts_are_the_lengths_of_its_findings_per_kind():
                           _counted(verify["counts"]["diff_uncovered_count"], "uncovered changed line")])
     fence = _readme_section().split("```markdown\n", 1)[1].split("```", 1)[0]
 
-    assert per_kind == {"gate_violation": 1, "diff_uncovered": 11}
-    assert f"Run 3 against baseline 1, 1 changed file (`app/calc.py`): {expected}.\n" in fence
+    assert per_kind == {
+        "gate_violation": 1,
+        "crossing": 1,
+        "diff_uncovered": 18,
+        "suppression": 2,
+        "added_mark": 1,
+        "changed_function": 3,
+    }
+    assert (
+        "Run 2 against baseline 1, 5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`, "
+        f"`crapkit-reasons.tsv` and 2 more): {expected}.\n"
+    ) in fence
 
 
 def test_the_readme_fence_names_the_file_behind_verify_s_count():
     fence = _readme_section().split("```markdown\n", 1)[1].split("```", 1)[0]
 
-    assert "Run 3 against baseline 1, 1 changed file (`app/calc.py`): 1 gate violation" in fence
+    assert (
+        "Run 2 against baseline 1, 5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`, "
+        "`crapkit-reasons.tsv` and 2 more): 1 gate violation"
+    ) in fence
 
 
 # --- the scored line quotes the ceilings and a lane failure (spec item 11) -----
@@ -1718,7 +1763,7 @@ def test_the_scored_line_quotes_the_error_message_when_coverage_died_under_json(
     coverage = {"error": {"exit": 5, "kind": "tool", "message": "lane 'py' cannot import pytest-cov; pip install pytest-cov\n"},
                 "schema": 1}
 
-    line = _builder().scored_line(coverage)
+    line = _builder().coverage_line(_read("coverage", coverage, 5))
 
     assert line == "`crapkit coverage` exited 5: lane 'py' cannot import pytest-cov; pip install pytest-cov."
 
@@ -1731,7 +1776,7 @@ def test_a_verify_error_object_is_quoted_and_never_counted():
                "which does not hold it; set fetch-depth: 0 on the checkout or run git fetch --unshallow")
     verify = {"error": {"exit": 4, "kind": "git", "message": message + "\n"}, "schema": 1}
 
-    line = _builder().verdict_line(verify, 4)
+    line = _builder().verify_line(_read("verify", verify, 4))
 
     assert line == f"**`crapkit verify` exited 4 and wrote no verdict: {message}.**"
 
@@ -1784,7 +1829,7 @@ def test_a_file_baseline_is_named_by_its_commit_not_as_none():
 def test_no_summary_at_all_blames_a_crash_and_not_every_lane():
     """Since 0.5.0 a run whose every lane failed prints an error object, so an
     empty payload means crapkit printed nothing: it crashed or was killed."""
-    line = _builder().no_verdict_line(None, 1)
+    line = _builder().no_verdict_line(_read("coverage", None, 1))
 
     assert "every lane failed" not in line, line
     assert line == ("**no verdict: `crapkit coverage` exited 1 (it printed no run summary, so "
@@ -1799,7 +1844,8 @@ def test_a_worklist_error_object_is_quoted_and_not_read_as_an_empty_ranking():
                           "message": "no snapshot in /repo/.crapkit/crap.sqlite: run "
                                      "`crapkit coverage` first\n"}}
 
-    text = _builder().body(None, None, 1, worklist, ["src/a.py"], 5)
+    text = _builder().body(_read("coverage", None), _read("verify", None, 1),
+                           _read("worklist", worklist, 1), ["src/a.py"], 5)
 
     assert "No ranked function" not in text, text
     assert ("`crapkit worklist` exited 1: no snapshot in /repo/.crapkit/crap.sqlite: run "
@@ -1807,7 +1853,7 @@ def test_a_worklist_error_object_is_quoted_and_not_read_as_an_empty_ranking():
 
 
 def test_a_worklist_that_printed_nothing_says_so_and_ranks_no_top_zero():
-    text = _builder().body(None, None, 1, None, [], 5)
+    text = _builder().body(_read("coverage", None), _read("verify", None, 1), _read("worklist", None), [], 5)
 
     assert "No ranked function" not in text and "top 0" not in text, text
     assert "\n### Worklist: the whole repository\n" in text, text
@@ -1815,9 +1861,151 @@ def test_a_worklist_that_printed_nothing_says_so_and_ranks_no_top_zero():
 
 
 def test_a_worklist_that_ran_and_ranks_nothing_in_the_diff_still_says_so():
-    text = _builder().body(None, None, 1, _worklist(), ["docs/readme.md"], 5)
+    text = _builder().body(_read("coverage", None), _read("verify", None, 1), _read("worklist", _worklist()),
+                           ["docs/readme.md"], 5)
 
     assert "No ranked function in these files." in text, text
+
+
+# --- each saved file read through crapkit.payload ---------------------------------
+
+def _rendered(tmp_path, coverage, verify, worklist, *, coverage_exit=0, verify_exit=0,
+              worklist_exit=None) -> list[str]:
+    """The lines main renders from three saved files holding these texts. A
+    text given as None leaves no file: the step that writes it was skipped."""
+    argv = ["--out", str(tmp_path / "c.md"), "--coverage-exit", str(coverage_exit),
+            "--verify-exit", str(verify_exit)]
+    for name, text in (("coverage", coverage), ("verify", verify), ("worklist", worklist)):
+        if text is not None:
+            (tmp_path / f"{name}.json").write_text(text, encoding="utf-8")
+        argv += [f"--{name}", str(tmp_path / f"{name}.json")]
+    if worklist_exit is not None:
+        argv += ["--worklist-exit", str(worklist_exit)]
+    assert _builder().main(argv) == 0
+    return (tmp_path / "c.md").read_text(encoding="utf-8").splitlines()
+
+
+def _error_text(exit_code: int, message: str) -> str:
+    return json.dumps({"error": {"exit": exit_code, "kind": "tool", "message": message + "\n"}, "schema": 1})
+
+
+_SUMMARY = json.dumps({"functions": 1, "files": 1, "over_target": 0, "crap_load": 1.0, "grade": "A",
+                       "ceilings": {"default": 6}})
+_PASSED = json.dumps({"ok": True, "run_id": 2, "baseline_run": 1, "changed_files": 0})
+_RANKED = json.dumps({"active": [{"path": "a.py", "start": 1, "function": "f( )", "ccn": 9, "risk": 3.0,
+                                  "remedy": "decompose"}]})
+_ROW = "| `a.py:1` | `f( )` | 9 | - | - | 3.0 | decompose |"
+_NO_RANKING = "`crapkit worklist` printed no ranking; its error is in the job log."
+_NOT_SHOWN = "`crapkit worklist` exited 1, so its ranking is not shown; its error is in the job log."
+
+
+@pytest.mark.parametrize("coverage, scored, why", [
+    ("", "`crapkit coverage` wrote no run summary.",
+     "it printed no run summary, so it crashed or was killed before scoring; its error is in the job log"),
+    (_error_text(5, "lizard is not importable"), "`crapkit coverage` exited 5: lizard is not importable.",
+     "lizard is not importable"),
+    (_error_text(5, "every lane failed (1 of 1); the errors are above"),
+     "`crapkit coverage` exited 5: every lane failed (1 of 1); the errors are above.",
+     "every lane failed (1 of 1); the lane errors are in the job log"),
+], ids=["empty-after-a-crash", "error-object", "every-lane-failed"])
+def test_a_failed_coverage_renders_its_sentence_from_saved_files(tmp_path, coverage, scored, why):
+    """The verify file stays empty: the verdict step writes nothing after a
+    failed coverage and records coverage's code as its own."""
+    lines = _rendered(tmp_path, coverage, "", _RANKED, coverage_exit=5, verify_exit=5)
+
+    assert lines[4:7] == [scored, "", f"**no verdict: `crapkit coverage` exited 5 ({why}); verify did not run.**"]
+    assert not [line for line in lines if "wrote no verdict" in line], lines
+
+
+@pytest.mark.parametrize("text", [None, "", '{"functions": 1, "fil', "Traceback (most recent call last):"],
+                         ids=["missing", "empty", "truncated-json", "prose"])
+def test_a_missing_empty_truncated_or_prose_file_reads_as_nothing_never_a_traceback(tmp_path, text):
+    lines = _rendered(tmp_path, text, text, text, verify_exit=4, worklist_exit=0)
+
+    assert (lines[4], lines[6], lines[-1]) == (
+        "`crapkit coverage` wrote no run summary.",
+        "**`crapkit verify` exited 4 and wrote no verdict.** Read the job log: this is tooling, not a score.",
+        _NO_RANKING)
+
+
+@pytest.mark.parametrize("worklist, gap", [
+    (_error_text(1, "no snapshot in /repo/.crapkit/crap.sqlite: run `crapkit coverage` first"),
+     "`crapkit worklist` exited 1: no snapshot in /repo/.crapkit/crap.sqlite: run `crapkit coverage` first."),
+    ("", _NO_RANKING),
+    (_RANKED, _NOT_SHOWN),
+], ids=["error-object", "empty-file", "ranking"])
+def test_a_worklist_at_exit_1_says_why_it_shows_no_ranking(tmp_path, worklist, gap):
+    lines = _rendered(tmp_path, _SUMMARY, _PASSED, worklist, worklist_exit=1)
+
+    assert lines[-3:] == ["### Worklist: the whole repository", "", gap], lines
+
+
+@pytest.mark.parametrize("worklist_exit, last", [(None, _ROW), (0, _ROW), (1, _NOT_SHOWN)],
+                         ids=["flag-left-out", "exit-0", "exit-1"])
+def test_one_worklist_payload_is_a_table_at_exit_0_and_a_gap_at_exit_1(tmp_path, worklist_exit, last):
+    """The saved-payload route passes no --worklist-exit, which reads as 0."""
+    assert _rendered(tmp_path, _SUMMARY, _PASSED, _RANKED, worklist_exit=worklist_exit)[-1] == last
+
+
+def test_a_baseline_file_verdict_names_its_commit_from_saved_files(tmp_path):
+    """`verify --baseline-tsv` measures against a file, so baseline_run is null."""
+    verify = json.dumps({"ok": True, "run_id": 3, "baseline_run": None, "baseline_commit": "abc1234def5678",
+                         "changed_files": 1})
+
+    lines = _rendered(tmp_path, _SUMMARY, verify, _RANKED)
+
+    assert lines[6] == "**verify passed.** Run 3 against the baseline file at abc1234def5, 1 changed file."
+    assert not [line for line in lines if "baseline None" in line], lines
+
+
+_CLAIMED = {"ok": False, "run_id": None, "baseline_run": 1, "counts": {"diff_uncovered_count": 0},
+            "findings": [{"kind": "unreadable_name", "fails": True, "exit_code": 3, "rule": "unreadable name",
+                          "path": "src/caf\\xe9.py", "scope": "src", "reason": "rename it (git mv)"}]}
+
+
+def test_a_claimed_name_at_exit_3_is_a_verdict_with_its_bullet(tmp_path):
+    """The payload reader reads verify's exit 3 beside a payload as a verdict,
+    since the unreadable_name row of verify.FINDING_KINDS exits 3."""
+    lines = _rendered(tmp_path, _SUMMARY, json.dumps(_CLAIMED), _RANKED, verify_exit=3)
+
+    assert lines[6:9] == ["**verify failed, exit 3: unreadable name.**", "",
+                          "- unreadable name: `src/caf\\xe9.py`: rename it (git mv)"], lines
+
+
+def test_a_verify_payload_beside_an_exit_no_finding_kind_has_is_no_verdict(tmp_path):
+    """No finding kind exits 1, so a payload printed beside it comes from a
+    verify that failed, and the reviewer never reads it as a verdict."""
+    lines = _rendered(tmp_path, _SUMMARY, json.dumps(_CLAIMED), _RANKED, verify_exit=1)
+
+    assert lines[6] == ("**`crapkit verify` exited 1 and wrote no verdict.** Read the job log: this is "
+                        "tooling, not a score.")
+
+
+def test_the_builder_reads_no_error_key_of_its_own():
+    """crapkit.payload decides what an error object is; a second check here
+    would be a private copy of that rule."""
+    source = BUILDER.read_text(encoding="utf-8")
+
+    assert not re.findall(r"""(?:\.get\(|\[)\s*["']error["']""", source)
+    assert "from crapkit.payload import Outcome, read_outcome" in source
+
+
+def test_the_worklist_step_records_its_exit_and_the_comment_step_hands_it_over():
+    ranked = _step_named("the ranked worklist")["run"]
+    line = next(ln for ln in _logical_lines(_step_named("build the comment")["run"]) if "comment.py" in ln)
+
+    assert 'echo "$code" > "$CRAPKIT_STATE/crapkit-worklist.exit"' in ranked
+    assert '--worklist-exit "$(cat "$CRAPKIT_STATE/crapkit-worklist.exit")"' in line
+    assert _builder()._parse(["--out", "x", "--worklist-exit", "1"]).worklist_exit == 1
+    assert _builder()._parse(["--out", "x"]).worklist_exit == 0
+
+
+def test_the_builders_help_lists_the_worklist_exit_and_its_default(capsys):
+    with pytest.raises(SystemExit):
+        _builder()._parse(["--help"])
+
+    assert ("--worklist-exit WORKLIST_EXIT worklist's exit code (default 0); non-zero means its "
+            "ranking is not shown") in " ".join(capsys.readouterr().out.split())
 
 
 # --- a ranking read off a shallow clone -----------------------------------------
@@ -1836,7 +2024,8 @@ def test_the_table_repeats_the_shallow_clone_line_above_the_ranking(payload, sai
     """`risk` is ccn times churn, and a depth-1 checkout counts one commit per
     file: the ranking inverts and the job log is the only place worklist said
     so. `{}` is a payload an older crapkit wrote, which names nothing."""
-    text = _builder().body(None, None, 0, {**_worklist(), **payload}, [], 5)
+    text = _builder().body(_read("coverage", None), _read("verify", None),
+                           _read("worklist", {**_worklist(), **payload}), [], 5)
 
     assert text.count(SHALLOW_LINE) == (1 if said else 0), text
     if said:
@@ -2288,8 +2477,8 @@ _GIT_ERROR = "fatal: Invalid symmetric difference expression 1234abc...HEAD"
 
 
 def test_a_failed_base_diff_says_why_the_whole_repository_is_ranked():
-    text = _builder().body(None, _passing_verify(), 0, _worklist(), [], 5,
-                           changed_error=_GIT_ERROR + "\n")
+    text = _builder().body(_read("coverage", None), _read("verify", _passing_verify()),
+                           _read("worklist", _worklist()), [], 5, changed_error=_GIT_ERROR + "\n")
     lines = text.splitlines()
     heading = lines.index("### Worklist: the whole repository, top 2")
 
@@ -2300,7 +2489,8 @@ def test_a_failed_base_diff_says_why_the_whole_repository_is_ranked():
 
 
 def test_a_base_diff_that_ran_adds_no_note():
-    text = _builder().body(None, _passing_verify(), 0, _worklist(), ["calc/report.py"], 5)
+    text = _builder().body(_read("coverage", None), _read("verify", _passing_verify()),
+                           _read("worklist", _worklist()), ["calc/report.py"], 5)
 
     assert "The base diff failed" not in text
 
@@ -2371,3 +2561,331 @@ def test_the_changed_files_step_logs_the_builders_line():
 
     assert line.strip() == ('python "$GITHUB_ACTION_PATH/tools/action/comment.py" '
                             '--changed-z "$changed" --changed-line')
+
+
+# --- crossings: the generic bullet builder ------------------------------------------------
+
+def _crossing_item(n: int = 0) -> dict:
+    return {"kind": "crossing", "fails": True, "exit_code": 7, "overridable": True, "dirty": False,
+            "rule": "ceiling crossings", "path": "pkg/core.py", "long_name": f"band{n}( x )",
+            "key_name": f"band{n}( x )", "start": 3 + n, "baseline_crap": 4.0, "crap": 13.2593,
+            "ccn": 4, "cov": 0.25, "tests_dropped": 3}
+
+
+def _crossing_verify(*items: dict) -> dict:
+    return {"ok": False, "run_id": 3, "baseline_run": 1, "changed_files": 1,
+            "changed_paths": ["tests/test_core.py"], "findings": list(items),
+            "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None}}
+
+
+def test_a_crossing_only_exit_7_reads_ceiling_crossings_with_one_generic_bullet():
+    lines = _builder().verdict_line(_crossing_verify(_crossing_item()), 7).splitlines()
+
+    assert lines[0] == "**verify failed, exit 7: ceiling crossings.**"
+    assert [line for line in lines if line.startswith("- ")] == [
+        "- ceiling crossings: `pkg/core.py` `band0( x )`: key_name `band0( x )`, start 3, "
+        "baseline_crap 4.0, crap 13.2593, ccn 4, cov 0.25, tests_dropped 3"]
+
+
+def test_a_ratchet_regression_beside_a_crossing_still_names_the_regression():
+    regression = {"kind": "ratchet_regression", "fails": True, "exit_code": 7, "overridable": False,
+                  "dirty": False, "rule": "ratchet regressions", "path": "lib/m.py",
+                  "long_name": "g( y )", "recorded": 4.0, "fresh_crap": 9.0, "carried_from": None}
+
+    line = _builder().verdict_line(_crossing_verify(regression, _crossing_item()), 7)
+
+    assert line.startswith("**verify failed, exit 7: ratchet regressions.**")
+    assert "- ceiling crossings: `pkg/core.py` `band0( x )`" in line
+
+
+def test_25_crossings_show_20_bullets_and_the_rest_counted():
+    lines = _builder().verdict_line(_crossing_verify(*map(_crossing_item, range(25))), 7).splitlines()
+    bullets = [line for line in lines if line.startswith("- ")]
+
+    assert len(bullets) == 21 and bullets[-1] == "- and 5 more ceiling crossings"
+    assert bullets[19].startswith("- ceiling crossings: `pkg/core.py` `band19( x )`")
+
+
+def test_a_generic_bullet_quotes_text_and_places_a_line_or_a_bare_file():
+    builder = _builder()
+    odd = {"kind": "later", "rule": "later | rule", "path": "a`b.py", "line": 9, "why": "x|y"}
+
+    assert builder._generic_bullet(odd) == r"- later \| rule: `a\u0060b.py:9`: why `x\|y`"
+    assert builder._generic_bullet({"kind": "later", "rule": "r", "path": "a.py"}) == "- r: `a.py`"
+
+
+def test_crossing_functions_sort_first_in_the_table():
+    worklist = {"active": [{"path": "pkg/core.py", "function": "other( )", "start": 1},
+                           {"path": "pkg/core.py", "function": "band0( x )", "start": 3}]}
+    named = _builder().named_by_findings(_crossing_verify(_crossing_item()))
+
+    picked = _builder().rows(worklist, ["pkg/core.py"], 2, named)
+
+    assert [row["function"] for row in picked] == ["band0( x )", "other( )"]
+
+
+# --- changed functions: report-only items through the generic builder ---------------------
+
+def _changed_item(n: int = 0, baseline: float | None = 3.0, status: str = "worse") -> dict:
+    return {"baseline_crap": baseline, "dirty": False, "exit_code": None, "fails": False,
+            "fresh_crap": 5.8, "key_name": f"route{n}( a )", "kind": "changed_function",
+            "long_name": f"route{n}( a )", "overridable": False, "path": "app/calc.py",
+            "rule": "changed functions", "start": 40 + n, "status": status}
+
+
+def _passed(*items: dict) -> dict:
+    return {**_crossing_verify(*items), "ok": True}
+
+
+def test_a_passing_verify_lists_each_changed_function_under_its_line():
+    lines = _builder().verdict_line(_passed(_changed_item(), _changed_item(1, None, "new")), 0)
+
+    assert lines.splitlines() == [
+        "**verify passed.** Run 3 against baseline 1, 1 changed file (`tests/test_core.py`).", "",
+        "- changed functions: `app/calc.py` `route0( a )`: baseline_crap 3.0, fresh_crap 5.8, "
+        "key_name `route0( a )`, start 40, status `worse`",
+        "- changed functions: `app/calc.py` `route1( a )`: baseline_crap null, fresh_crap 5.8, "
+        "key_name `route1( a )`, start 41, status `new`"]
+
+
+def test_a_failing_verify_lists_its_changed_functions_after_every_failing_bullet():
+    lines = _builder().verdict_line(_crossing_verify(_crossing_item(), _changed_item()), 7).splitlines()
+    bullets = [line for line in lines if line.startswith("- ")]
+
+    assert [bullet.split(":", 1)[0] for bullet in bullets] == ["- ceiling crossings", "- changed functions"]
+    assert lines[-1].startswith("Run 3 against baseline 1")
+
+
+def test_60_changed_functions_show_20_bullets_and_the_rest_counted():
+    lines = _builder().verdict_line(_passed(*map(_changed_item, range(60))), 0).splitlines()
+    bullets = [line for line in lines if line.startswith("- ")]
+
+    assert len(bullets) == 21 and bullets[-1] == "- and 40 more changed functions"
+
+
+def test_a_report_only_item_never_turns_a_failure_into_its_rule_phrase():
+    lines = _builder().verdict_line(_crossing_verify(_changed_item(), _crossing_item()), 7)
+
+    assert lines.startswith("**verify failed, exit 7: ceiling crossings.**")
+
+
+def test_no_function_in_the_builder_names_the_changed_function_kind():
+    assert "changed_function" not in (ROOT / "tools" / "action" / "comment.py").read_text(encoding="utf-8")
+
+
+# --- added marks: row label and generic bullets -------------------------------------------
+
+def _added_mark_item(path: str = "calc/new.py", name: str = "fresh( a , b )",
+                     key_name: str | None = None, mark: float = 72.0,
+                     held: bool = False, reason: str | None = None) -> dict:
+    return {"dirty": False, "exit_code": None, "fails": False, "held_at_baseline": held,
+            "key_name": key_name or name, "kind": "added_mark", "long_name": name, "mark": mark,
+            "overridable": False, "path": path, "reason": reason,
+            "rule": "marks added on this branch"}
+
+
+def test_comment_labels_added_mark_row_marked_on_this_branch_and_legacy_accepted_debt():
+    """On a synthetic payload: the added mark's row reads `(marked on this branch)`,
+    a legacy marked row reads `(accepted debt)`, and each added mark gets one bullet
+    from the generic builder."""
+    from crapkit.payload import Outcome
+
+    coverage = Outcome("payload", False, 0, {"functions": 2, "files": 2, "over_target": 2,
+                                             "ceilings": {"default": 6}, "crap_load": 144.0,
+                                             "grade": "F"}, None)
+    verify = Outcome("payload", False, 0, _passed(_added_mark_item()), None)
+    worklist = Outcome("payload", False, 0, {"active": [
+        {"path": "calc/new.py", "start": 1, "function": "fresh( a , b )", "handle": "fresh",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+        {"path": "calc/old.py", "start": 1, "function": "legacy( x )", "handle": "legacy",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+    ]}, None)
+
+    rendered = _builder().body(coverage, verify, worklist, ["calc/new.py", "calc/old.py"], 5)
+
+    assert ("- marks added on this branch: `calc/new.py` `fresh( a , b )`: "
+            "held_at_baseline false, key_name `fresh( a , b )`, mark 72.0, reason null") in rendered
+    assert "| `fresh( a , b )` | 8 | - | - | 8.0 | decompose (marked on this branch) |" in rendered
+    assert "| `legacy( x )` | 8 | - | - | 8.0 | decompose (accepted debt) |" in rendered
+
+
+def test_comment_labels_only_the_added_twin_marked_on_this_branch():
+    """When twin #1 is legacy debt and twin #2 is added on this branch, only twin #2
+    gets `(marked on this branch)` and twin #1 keeps `(accepted debt)`."""
+    from crapkit.payload import Outcome
+
+    coverage = Outcome("payload", False, 0, {"functions": 2, "files": 1, "over_target": 2,
+                                             "ceilings": {"default": 6}, "crap_load": 144.0,
+                                             "grade": "F"}, None)
+    verify = Outcome("payload", False, 0, _passed(_added_mark_item("calc/t.py", "dup( x )", "dup( x )#2")),
+                     None)
+    worklist = Outcome("payload", False, 0, {"active": [
+        {"path": "calc/t.py", "start": 1, "function": "dup( x )", "handle": "dup",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+        {"path": "calc/t.py", "start": 20, "function": "dup( x )", "handle": "dup#2",
+         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+    ]}, None)
+
+    rendered = _builder().body(coverage, verify, worklist, ["calc/t.py"], 5)
+
+    assert "| `calc/t.py:1` | `dup( x )` | 8 | - | - | 8.0 | decompose (accepted debt) |" in rendered
+    assert "| `calc/t.py:20` | `dup( x )` | 8 | - | - | 8.0 | decompose (marked on this branch) |" in rendered
+
+
+def test_comment_generic_bullet_quotes_added_mark_reason_through_cell_text():
+    """The generic builder quotes `reason` on an `added_mark` item through
+    `_cell_text` (escaping pipes and backticks) with no per-kind branch."""
+    lines = _builder().verdict_line(
+        _passed(_added_mark_item(reason="spike | `hot` path, split in #12")), 0
+    )
+    assert (
+        "- marks added on this branch: `calc/new.py` `fresh( a , b )`: "
+        "held_at_baseline false, key_name `fresh( a , b )`, mark 72.0, "
+        "reason `spike \\| \\u0060hot\\u0060 path, split in #12`"
+    ) in lines
+
+
+# --- cov and crap columns in the comment's worklist table -----------------------------
+
+def test_the_worklist_table_shows_cov_and_crap_columns_and_dashes_for_null():
+    """The table carries ccn, cov, crap, risk and remedy, and a row with null
+    or missing cov and crap renders `-` in both cells."""
+    rows = [
+        {"path": "a.py", "start": 1, "function": "zero( x )", "ccn": 8, "cov": 0.0, "crap": 72.0,
+         "risk": 4.0, "remedy": "decompose"},
+        {"path": "a.py", "start": 20, "function": "full( x )", "ccn": 1, "cov": 1.0, "crap": 1.0,
+         "risk": 0.5, "remedy": "ok"},
+        {"path": "a.py", "start": 30, "function": "part( x )", "ccn": 8, "cov": 2 / 3, "crap": 10.3704,
+         "risk": 4.0, "remedy": "decompose"},
+        {"path": "a.py", "start": 50, "function": "huge( x )", "ccn": 32, "cov": 0.0, "crap": 1056.0,
+         "risk": 16.0, "remedy": "decompose"},
+        {"path": "a.py", "start": 90, "function": "unscored( x )", "ccn": 7, "cov": None, "crap": None,
+         "risk": 3.5, "remedy": None},
+    ]
+
+    lines = _builder().table(rows).splitlines()
+
+    assert lines == [
+        "| File | Function | ccn | cov | crap | risk | remedy |",
+        "|---|---|---:|---:|---:|---:|---|",
+        "| `a.py:1` | `zero( x )` | 8 | 0% | 72.0 | 4.0 | decompose |",
+        "| `a.py:20` | `full( x )` | 1 | 100% | 1.0 | 0.5 | ok |",
+        "| `a.py:30` | `part( x )` | 8 | 67% | 10.4 | 4.0 | decompose |",
+        "| `a.py:50` | `huge( x )` | 32 | 0% | 1056.0 | 16.0 | decompose |",
+        "| `a.py:90` | `unscored( x )` | 7 | - | - | 3.5 | - |",
+    ]
+
+
+def test_displayed_cov_and_crap_match_worklist_json_and_worklist_text_and_null_dash(tmp_path):
+    """Accuracy checks: displayed cov and crap match (1) worklist JSON rounded
+    by _percent/_crap, (2) `crapkit worklist` plain text for the same rows at
+    0%, 100%, a fraction, 1.0 and >1000, and (3) `-` for null on an inventory run."""
+    repo = tmp_path / "repo"
+    (repo / "app").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    branches_32 = "".join(f"    if x == {i}:\n        return {i}\n" for i in range(1, 32))
+    (repo / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "app" / "calc.py").write_text(
+        "def leaf(x):\n"
+        "    return x + 1\n\n"
+        "def half(a, b, c):\n"
+        "    if a:\n"
+        "        return 1\n"
+        "    if b:\n"
+        "        return 2\n"
+        "    if c:\n"
+        "        return 3\n"
+        "    return 0\n\n"
+        f"def giant(x):\n{branches_32}    return 0\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (repo / "tests" / "test_calc.py").write_text(
+        "from app.calc import half, leaf\n\n"
+        "def test_leaf():\n    assert leaf(1) == 2\n\n"
+        "def test_half():\n    assert half(True, False, False) == 1\n"
+        "    assert half(False, False, False) == 0\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (repo / "crapkit.toml").write_text(
+        "[crapkit]\ntarget = 6\nworklist_floor = 1\n\n"
+        "[[scope]]\nname = \"app\"\npaths = [\"app\"]\nlanguages = [\"python\"]\n\n"
+        "[[lane]]\nname = \"py\"\n"
+        f"command = \"{sys.executable.replace(chr(92), '/')} -m pytest -q --cov=app --cov-branch --cov-report=json:cov.json\"\n"
+        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-qm", "init")):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", *args],
+                       cwd=repo, check=True, capture_output=True, text=True)
+
+    def run_cli(*args):
+        return subprocess.run([sys.executable, "-m", "crapkit", *args],
+                              cwd=repo, check=True, capture_output=True, text=True).stdout
+
+    run_cli("coverage")
+    wl_json = json.loads(run_cli("worklist", "--json"))
+    wl_text = run_cli("worklist")
+    wl_file = tmp_path / "worklist.json"
+    wl_file.write_text(json.dumps(wl_json), encoding="utf-8")
+    out = tmp_path / "comment.md"
+    assert _builder().main(["--worklist", str(wl_file), "--worklist-exit", "0", "--top", "10",
+                            "--out", str(out)]) == 0
+    comment_lines = out.read_text(encoding="utf-8").splitlines()
+    table_rows = {}
+    for line in comment_lines:
+        if line.startswith("| `app/calc.py:"):
+            parts = [cell.strip() for cell in line.strip("|").split("|")]
+            table_rows[parts[1].strip("`")] = {"cov": parts[3], "crap": parts[4]}
+    text_rows = {}
+    row_re = re.compile(r"crap\s+(\S+)\s+cov\s+(\S+)\s+\d+c/\d+a\s+app/calc\.py:\d+\s+(.+?)(?:\s{2}(?:ok|no-lane))?$")
+    for line in wl_text.splitlines():
+        m = row_re.search(line)
+        if m:
+            text_rows[m.group(3).strip()] = {"crap": m.group(1), "cov": m.group(2)}
+
+    assert set(table_rows) == {"leaf( x )", "half( a , b , c )", "giant( x )"}
+    for entry in wl_json["active"]:
+        fn = entry["function"]
+        assert table_rows[fn]["cov"] == _builder()._percent(entry["cov"])
+        assert table_rows[fn]["crap"] == _builder()._crap(entry["crap"])
+        assert table_rows[fn] == text_rows[fn]
+    assert table_rows["leaf( x )"] == {"cov": "100%", "crap": "1.0"}
+    assert table_rows["giant( x )"]["cov"] == "0%" and float(table_rows["giant( x )"]["crap"]) > 1000
+    assert table_rows["half( a , b , c )"]["cov"] not in {"0%", "100%", "-"}
+
+    # Inventory-only run: cov and crap are null in JSON and `-` in both worklist text and comment.
+    shutil.rmtree(repo / ".crapkit")
+    run_cli("inventory")
+    inv_json = json.loads(run_cli("worklist", "--json"))
+    inv_text = run_cli("worklist")
+    inv_file = tmp_path / "inv_worklist.json"
+    inv_file.write_text(json.dumps(inv_json), encoding="utf-8")
+    inv_out = tmp_path / "inv_comment.md"
+    assert _builder().main(["--worklist", str(inv_file), "--worklist-exit", "0", "--top", "10",
+                            "--out", str(inv_out)]) == 0
+    for line in inv_out.read_text(encoding="utf-8").splitlines():
+        if line.startswith("| `app/calc.py:"):
+            parts = [cell.strip() for cell in line.strip("|").split("|")]
+            assert (parts[3], parts[4]) == ("-", "-")
+    assert "crap       -  cov    -" in inv_text
+
+
+def test_the_readme_fence_shows_every_kind_and_the_new_columns():
+    """The recorded README example carries the 7-column header, a branch-added
+    mark with its reason, a legacy mark, a crossing, changed functions and both
+    suppression kinds (comment marker and settings edit)."""
+    fence = _readme_section().split("```markdown\n", 1)[1].split("```", 1)[0]
+
+    assert "| File | Function | ccn | cov | crap | risk | remedy |" in fence
+    assert "(marked on this branch)" in fence
+    assert "(accepted debt)" in fence
+    assert "- marks added on this branch:" in fence and "reason `" in fence
+    assert "- ceiling crossings:" in fence
+    assert "- changed functions:" in fence
+    assert "- coverage suppressions:" in fence
+    assert "marker `" in fence and "setting `" in fence
+
+

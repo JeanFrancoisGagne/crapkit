@@ -16,7 +16,7 @@ session works in does not hold those pages.
 |---|---|
 | Before opening the file | `crapkit brief PATH NAME --json`, or the MCP `get_function_brief` tool where the server is registered. A `carried_from` value means the mark followed the function through a signature edit: it is the function's own debt, and a passing `crapkit verify` re-keys it |
 | Which house rules bind here | `notes.repo` and `notes.scope` in the packet |
-| An advisory fired on the edit you just made | Decompose that function now, not at the commit wall. The edit landed and nothing was blocked, but the gate refuses the same function later |
+| An advisory fired on the edit you just made | Decompose that function now, not at the commit wall, or sign it as new debt with `crapkit ratchet seed --reason TEXT` (which the pull request shows its reviewer). The edit landed and nothing was blocked, but the gate refuses the same function later |
 | An advisory says a file could not be read | No function in it was judged, and the commit gate refuses the file once staged. Change what the `UNREAD` line's reason names, or list the file under `[exclude]` |
 | An advisory says a marked function rose past its ratchet mark | The marked block: its ccn alone puts its CRAP above the mark at any coverage, and the commit gate refuses it. Decompose until the ccn sits at or under the mark; the mark does not rise |
 | An advisory says a marked function rose in ccn and may pass its ratchet mark | The warn block: the commit will go through with a warn, and `crapkit verify` judges the mark with coverage. Add tests that run the new branches, or decompose, before `verify` runs |
@@ -29,6 +29,8 @@ session works in does not hold those pages.
 | Which branches need tests | `uncovered_lines` and `est_uncovered_paths` in the packet |
 | Running the owning scope's tests | `commands.scoped_tests`, run verbatim, never retyped |
 | Before a PR | `crapkit verify --reuse-artifacts`, or `crapkit verify --base REF` |
+| Seeding standing or accepted debt | `crapkit ratchet seed` on a first seed or legacy functions; once a marks file is committed, adding a mark on a new function requires `crapkit ratchet seed --reason TEXT` (recorded in `crapkit-reasons.tsv` and quoted by `verify` and the PR comment) |
+| verify prints a `SUPPRESSION` line | The change adds a coverage-suppression comment (`# pragma: no cover`, an istanbul, c8 or v8 ignore). It fails nothing, but the score it lowers is not a fix: write the test that runs those lines, or keep the comment only on a line no test can reach |
 | Did the last refactor hold | `crapkit explain PATH NAME`, and the packet's `regrowth` |
 | What this session changed | `crapkit digest` |
 | Handing the state to a human who will not run a command | `crapkit report`, which writes `.crapkit/report.html` and prints the path |

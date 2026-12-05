@@ -446,6 +446,40 @@ def _content_record(root: Path, rows) -> dict | None:
         return None
 
 
+def _measured_uncommitted(root: Path, commit: str, sources: dict | None) -> bool:
+    """Whether a run read a scored file in bytes `commit` does not hold: a
+    recorded blob id its tree holds at no such path, or another id there.
+    coverage and verify store it as the run's `dirty` flag (store.write_run).
+
+    Blob ids, not `git status`: a touched file git reports modified holds its
+    commit's id, and a CRLF checkout under core.autocrlf hashes through git's
+    clean filter to the id it was committed under, so neither reads dirty. A
+    new file the index holds is scored at a path the tree does not hold, so it
+    does; a file git does not track is never scored. A run with no record (git
+    could not give one) reads clean, as every run before the flag does: the
+    flag only ever passes a run over."""
+    if not sources:
+        return False
+    try:
+        held = _tree_blobs(root, commit)
+    except GitError:
+        return False
+    return any(held.get(path) != blob for path, blob in sources.items())
+
+
+def _tree_blobs(root: Path, commit: str) -> dict[str, str]:
+    """path -> object id for every entry of `commit`'s tree under `root`, from
+    `mode type id<TAB>path` records; ls-tree names them from the cwd, as the
+    content record does, so a root below the checkout's top lines up."""
+    from ..gitio import _git_paths
+
+    blobs = {}
+    for entry in _git_paths(root, "ls-tree", "-r", "-z", commit):
+        meta, _, path = entry.partition("\t")
+        blobs[path] = meta.split(" ")[2]
+    return blobs
+
+
 _SPANS_NAMED = 3
 
 
@@ -638,10 +672,20 @@ def _ceiling_label(ceilings: dict[str, int]) -> str:
 def _summary_line(summary: dict) -> str:
     buckets = _bucket_text(summary)
     counted = f": {buckets}" if buckets else ""
-    return (f"run {summary['run_id']} @ {summary['commit'][:11]}: "
+    return (f"run {summary['run_id']} @ {summary['commit'][:11]}{_dirty_tag(summary)}: "
             f"{summary['functions']} functions scored{counted}, "
             f"{summary['over_target']} over {_ceiling_label(summary['ceilings'])}, "
             f"CRAP load {summary['crap_load']}, grade {summary['grade']}")
+
+
+# What the run line says of a run that measured uncommitted edits: the commit
+# beside it is HEAD's, which git reads, and without the tag the line read as a
+# measurement of HEAD (store.pick_baseline passes such a run over).
+_DIRTY_TAG = " (dirty: measured uncommitted edits)"
+
+
+def _dirty_tag(summary: dict) -> str:
+    return _DIRTY_TAG if summary["dirty"] else ""
 
 
 def _next_command(kind: str, root: Path) -> str:
@@ -713,14 +757,17 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     _warn_suite_drop(store, run.provenance)
     shape = _run_shape(lanes, cfg, run)
     check_rows(run.scored, cfg.ceiling_of)
+    dirty = _measured_uncommitted(root, run.commit, run.sources)
     run_id = store.write_run(commit=run.commit, tool_versions=run.tool_versions, rows=run.scored,
-                             lanes=run.provenance, kind=shape.kind, sources=run.sources)
+                             lanes=run.provenance, kind=shape.kind, sources=run.sources,
+                             dirty=dirty)
     _record_twin_index(root, store, run_id)
     if args.export:
         _export_scored(root, args.export, run.scored)
     _emit_coverage_findings(root, args, run.scored, cfg)
 
-    _print_coverage(args.json, _coverage_summary(run_id, run, cfg, shape, db_path), shape, root)
+    summary = {**_coverage_summary(run_id, run, cfg, shape, db_path), "dirty": dirty}
+    _print_coverage(args.json, summary, shape, root)
     return 5 if run.lane_errors else 0
 
 

@@ -19,10 +19,10 @@ from urllib.parse import urlsplit
 from ._package import upgraded_to
 from .agent_fields import PAYLOADS
 from .cli._shared import SCHEMA_VERSION, _load_repo_config, _on_its_drive
-from .cli.scoring import GATE_VERDICT_EXITS
 from .errors import CrapkitError
 from .gitpaths import readable
 from .invocation import _self
+from .payload import Outcome, read_outcome
 from .repotext import repo_text
 from .plaintext import strip_escapes
 from .repopath import typed, typed_path
@@ -301,7 +301,6 @@ TOOLS: tuple[dict, ...] = (
         "json_flag": True,
         "positional": ("path",),
         "flags": {},
-        "verdict_exits": GATE_VERDICT_EXITS,
         "unread_verdict": True,
         "description": ("Checks an edited file by rescore --gate's rule: each changed function's "
         "ccn against its scope's ceiling, pardoned only while its crap is at or under its "
@@ -477,9 +476,9 @@ def _run_cli(tool: dict, arguments: dict, repo: str, *, owner=None) -> dict:
     refusal reaches the caller as text, with its escape codes removed: the
     child shares the client's environment, and under FORCE_COLOR or
     PYTHON_COLORS=1 a 3.13+ traceback or a 3.14 argparse message arrives
-    coloured. An exit the tool declares in `verdict_exits` that printed its
-    payload is an answer, not a failure (`_verdict_answer`).
-    A call that came before the client named its workspace folders waits for
+    coloured. Whether the command failed is the payload reader's answer
+    (`payload.read_outcome`): a verdict exit that printed its payload is an
+    answer, not a failure. A call that came before the client named its workspace folders waits for
     them here, in the worker. The command a cut answer names is spelled before
     the spawn: an upgrade that lands while the command runs must not load the
     next release's packet.py into this process."""
@@ -495,23 +494,9 @@ def _run_cli(tool: dict, arguments: dict, repo: str, *, owner=None) -> dict:
     # PYTHONSAFEPATH, so doctor's probes start the lane's python as the lane does.
     proc = run_owned([sys.executable, "-Pm", "crapkit", *argv], cwd=repo,
                      capture_output=True, timeout=600, owner=owner)
-    text = proc.stdout if proc.stdout.strip() else strip_escapes(proc.stderr)
-    failed = proc.returncode != 0 and not _verdict_answer(tool, proc)
-    return _structured(_result(text, is_error=failed), lambda: full)
-
-
-def _verdict_answer(tool: dict, proc) -> bool:
-    """An exit the tool declares in `verdict_exits` that printed its payload:
-    `gate` exits 3 on a name no reader can key and 6 on a breach, and its
-    payload says so in `gate.ok`. The same exit 3 with the error object a
-    refusal prints stays a tool error."""
-    if proc.returncode not in tool.get("verdict_exits", ()):
-        return False
-    try:
-        payload = json.loads(proc.stdout)
-    except ValueError:
-        return False
-    return isinstance(payload, dict) and "error" not in payload
+    outcome = read_outcome(argv, proc.stdout, proc.returncode)
+    text = proc.stdout if outcome.kind != "nothing" else strip_escapes(proc.stderr)
+    return _answer(outcome, text, lambda: full)
 
 
 def _full_command(tool: dict, arguments: dict, repo: str) -> str:
@@ -633,11 +618,11 @@ def _unread_name_answer(tool: dict, root: Path, rel: str) -> dict:
     from .cli._shared import _name_refusal
 
     if tool.get("unread_verdict"):
-        return _unread_name_result(root, rel)
+        return _unread_name_result(tool["argv"], root, rel)
     return _result(_error_text(_name_refusal(rel, root)), is_error=True)
 
 
-def _unread_name_result(root: Path, rel: str) -> dict:
+def _unread_name_result(argv, root: Path, rel: str) -> dict:
     """check_gate's answer on a file whose name is not UTF-8, decided here.
 
     Every CLI gate exits 3 on such a name when a scope takes it, since no
@@ -645,22 +630,26 @@ def _unread_name_result(root: Path, rel: str) -> dict:
     protocol, where a tool error reads as a broken tool: the answer is the
     verdict the refusal is. A name no scope takes judges 0 and passes, as any
     unscoped file does. A repo the CLI would refuse first (no config, no
-    scored run) answers that refusal as the CLI's error object."""
+    scored run) answers that refusal as the CLI's error object. The payload
+    reader reads the verdict at the exit the CLI would give it, as it reads
+    any other answer."""
     try:
-        payload = _unread_name_verdict(root, rel)
+        payload, code = _unread_name_verdict(root, rel)
     except CrapkitError as exc:
         return _result(_error_text(exc), is_error=True)
-    return _structured(_result(json.dumps(payload, sort_keys=True), is_error=False))
+    text = json.dumps(payload, sort_keys=True)
+    return _answer(read_outcome(argv, text, code), text)
 
 
-def _unread_name_verdict(root: Path, rel: str) -> dict:
+def _unread_name_verdict(root: Path, rel: str) -> tuple[dict, int]:
     """`rescore --gate --json`'s payload for the one file: the baseline every
     verdict names, no function, and the gate module's finding on the name
     through the rescore adapter's mapping. A name a scope takes is the gate's
     unreadable-name finding, listed in `gate.unread_files` (`dirty` is true,
     since the gate judges the working tree); a name no scope takes is no
-    change the gate reads, so it judges 0 and passes."""
-    from .cli.scoring import RESCORE_NOTE, _rescore_baseline, gate_block
+    change the gate reads, so it judges 0 and passes. The exit is the one
+    `rescore --gate` gives that verdict."""
+    from .cli.scoring import RESCORE_NOTE, _rescore_baseline, gate_block, gate_exit
     from .gate import WHOLE, ChangedFile, UnreadableName, judge
     from .keys import MarkIndex
     from .universe import claiming_scope
@@ -671,8 +660,9 @@ def _unread_name_verdict(root: Path, rel: str) -> dict:
     scope = claiming_scope(rel, cfg)
     changes = [] if scope is None else [ChangedFile(rel, WHOLE, UnreadableName(rel, scope, True))]
     result = judge(changes, cfg.ceiling_of, lambda: MarkIndex(()))
-    return {"baseline_run": latest["id"], "baseline_commit": latest["commit"], "functions": [],
-            "note": RESCORE_NOTE, "schema": SCHEMA_VERSION, "gate": gate_block(result, {})}
+    payload = {"baseline_run": latest["id"], "baseline_commit": latest["commit"], "functions": [],
+               "note": RESCORE_NOTE, "schema": SCHEMA_VERSION, "gate": gate_block(result, {})}
+    return payload, gate_exit(result)
 
 
 def _error_text(exc: CrapkitError) -> str:
@@ -1137,31 +1127,24 @@ def _negotiated(params: dict) -> str:
     return offered if offered in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0]
 
 
-def _structured(result: dict, full=lambda: "") -> dict:
-    """Attach the parsed object beside the text when the text is a JSON object,
-    both cut to ANSWER_CHARS when the object is longer.
+def _answer(outcome: Outcome, text: str, full=lambda: "") -> dict:
+    """The tool result for one outcome: isError is `failed`, and the object
+    stdout printed is cut to ANSWER_CHARS when longer.
 
     The --json commands print for machines; a client on the 2025-06-18 revision
-    reads structuredContent directly. Prose, JSON arrays and error text stay
-    text-only rather than getting wrapped into shapes the tools never promised.
-    An error whose text is a JSON object, such as a failing doctor's report,
-    stays text-only and is cut the same way.
+    reads structuredContent directly, so a payload that did not fail goes there
+    too. Prose, JSON arrays and error text stay text-only rather than getting
+    wrapped into shapes the tools never promised. A failure whose text is a JSON
+    object, such as a failing doctor's report, stays text-only and is cut the
+    same way.
     """
-    parsed = _json_object(result["content"][0]["text"])
-    if parsed is None:
+    result, document = _result(text, is_error=outcome.failed), outcome.payload
+    if document is None:
         return result
-    if _text_chars(parsed) > ANSWER_CHARS:
-        parsed = _budgeted(parsed, full)
-        result = _json_result(parsed, is_error=result["isError"])
-    return result if result["isError"] else {**result, "structuredContent": parsed}
-
-
-def _json_object(text: str) -> dict | None:
-    try:
-        parsed = json.loads(text)
-    except ValueError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    if _text_chars(document) > ANSWER_CHARS:
+        document = _budgeted(document, full)
+        result = _json_result(document, is_error=outcome.failed)
+    return result if outcome.failed else {**result, "structuredContent": document}
 
 
 def _json_result(payload: dict, *, is_error: bool) -> dict:

@@ -188,9 +188,12 @@ def test_a_subdir_root_advises_on_a_bash_written_file(nested: Path, where: str):
 
 def test_a_subdir_root_gates_on_rescore_and_verify(nested: Path):
     """Both scoring gates filter on `diff_since(root, ...)`, so under a nested
-    root no scored row was ever a candidate and both exited 0 on a crap 156 row."""
-    app = _stage_breach(nested)
+    root no scored row was ever a candidate and both exited 0 on a crap 156 row.
+    The reader scores the clean tree, then edits: a run over the staged breach
+    would be dirty, and verify takes no dirty run as its baseline."""
+    app = nested / "app"
     assert run_cli(app, "coverage").returncode == 0
+    _stage_breach(nested)
 
     gated = run_cli(app, "rescore", "--gate", "core/hot.py")
     verified = run_cli(app, "verify")

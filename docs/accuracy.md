@@ -156,7 +156,8 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 | Ratchet regressions | `verdict_model` | `test_history_machine.py::test_seed_then_verify_same_run_passes` | 0 | 0 | 0 |
 | Test failure classes | `verdict_model` | `test_failure_classes.py::test_failure_classes_follow_the_model` | 0 | 0 | 0 |
 | Verdict exit code and dirty split | `verdict_model` | `test_exit_and_settle.py::test_exit_json_and_stored_run_name_one_verdict` | 0 | 0 | 0 |
-| Standing unmarked debt | `verdict_model` | `test_exit_and_settle.py::test_the_hand_table_holds_all_16_subsets_and_the_model_reads_it` | 0 | 1 | 0 |
+| Standing unmarked debt | `verdict_model` | `test_exit_and_settle.py::test_the_hand_table_holds_all_128_subsets_and_the_model_reads_it` | 0 | 1 | 0 |
+| Ceiling crossings | `verdict_model` | `test_exit_and_settle.py::test_a_crossing_beside_each_subset_names_one_verdict` | 0 | 0 | 0 |
 | Baseline and run trust selection | `verdict_model` | `test_history_machine.py::test_every_step_in_one_scripted_history` | 0 | 0 | 1 |
 | Metric stamp guard | `verdict_model` | `test_history_machine.py::test_seed_stamps_the_metric_of_the_run_it_read` | 0 | 0 | 1 |
 | Audited override grant | `verdict_model` | `test_history_machine.py::test_every_step_in_one_scripted_history` | 0 | 0 | 1 |

@@ -20,19 +20,26 @@ since the rewrite would save U+FFFD in place of the name that held it.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property
 import hashlib
+import math
 import os
 from pathlib import Path
 import stat
 from tempfile import NamedTemporaryFile
+from typing import NamedTuple
 
 from .errors import ConfigError, ToolError
 from .locks import exclusive_lock
-from .ratchet import (MetricStamp, ScopeStamps, StampConflict, dump_ratchet, load_ratchet,
+from .ratchet import (MetricStamp, RatchetEntry, ScopeStamps, StampConflict, dump_ratchet, load_ratchet,
                       read_key_version, read_stamp, rescoped, stamp_conflict)
+from .records import decode_record, encode_record, record_lines
 from .repotext import marks_bytes, marks_codec, marks_text, unreadable_byte
+
+REASONS_FILE = "crapkit-reasons.tsv"
+_REASONS_HEADER = "path\tlong_name\tcrap\treason\tdate"
 
 
 def _read(path: Path) -> bytes | None:
@@ -223,4 +230,204 @@ class RatchetFile:
         if _lf(text) == _lf(self.text):
             return False
         _replace(self.path, marks_bytes(_lf(text).replace("\n", _newline(self.text)), self.codec))
+        return True
+
+
+class ReasonEntry(NamedTuple):
+    """One row of `crapkit-reasons.tsv`: path, key name, mark, reason, UTC date."""
+    path: str
+    long_name: str
+    crap: float
+    reason: str
+    date: str
+
+
+def reasons_path(marks_path: Path) -> Path:
+    """`crapkit-reasons.tsv` beside `marks_path`."""
+    return marks_path.parent / REASONS_FILE
+
+
+def _finite_reason_mark(text: str) -> float:
+    mark = float(text)
+    if not math.isfinite(mark):
+        raise ValueError("reason mark must be finite")
+    return float(f"{mark:.4f}")
+
+
+def _read_reason_row(line: str, number: int) -> ReasonEntry:
+    try:
+        parts = decode_record(line)
+    except ValueError as exc:
+        raise ValueError(f"reasons line {number} has an unreadable record: {exc}") from exc
+    if len(parts) != 5:
+        raise ValueError(f"reasons line {number} has {len(parts)} fields, expected 5: {line!r}")
+    try:
+        mark = _finite_reason_mark(parts[2])
+    except ValueError as exc:
+        raise ValueError(f"reasons line {number} has an unreadable mark: {line!r}") from exc
+    return ReasonEntry(parts[0], parts[1], mark, parts[3], parts[4])
+
+
+def read_reasons(text: str) -> tuple[list[ReasonEntry], list[str]]:
+    """Every readable reason row, and one complaint per malformed line."""
+    entries, complaints = [], []
+    for number, line in enumerate(record_lines(text), 1):
+        if not line.strip() or line == _REASONS_HEADER:
+            continue
+        try:
+            entries.append(_read_reason_row(line, number))
+        except ValueError as exc:
+            complaints.append(str(exc))
+    return entries, complaints
+
+
+def load_reasons(text: str) -> list[ReasonEntry]:
+    """Every reason row, refusing a file that holds a malformed line."""
+    entries, complaints = read_reasons(text)
+    if complaints:
+        raise ValueError(complaints[0])
+    return entries
+
+
+def dump_reasons(entries: Iterable[ReasonEntry]) -> str:
+    """Header plus one UTF-8 LF row per reason, sorted by `(path, long_name)`."""
+    ordered = sorted(entries, key=lambda e: (e.path, e.long_name))
+    rows = [encode_record((e.path, e.long_name, f"{e.crap:.4f}", e.reason, e.date)) for e in ordered]
+    return "\n".join([_REASONS_HEADER, *rows]) + "\n"
+
+
+def _follow_moves(prior: set[tuple[str, str]], written: set[tuple[str, str]],
+                  moves) -> dict[tuple[str, str], tuple[str, str]]:
+    """Explicit `(old, new)` moves plus same-file `keys.pair_moves` pairings."""
+    from .keys import pair_moves
+
+    dest = dict(moves)
+    dropped = prior - written - dest.keys()
+    added = written - prior - set(dest.values())
+    for path in sorted({key[0] for key in dropped} & {key[0] for key in added}):
+        dest.update(pair_moves(path, dropped, added).pairs)
+    return dest
+
+
+def _follow_rows(entries: list[ReasonEntry], written: set[tuple[str, str]],
+                 move_map: dict[tuple[str, str], tuple[str, str]]) -> dict[tuple[str, str], ReasonEntry]:
+    """Keep rows still in `written`, re-key rows mapped into `written`, drop the rest."""
+    from .keys import MarkIndex
+
+    out: dict[tuple[str, str], ReasonEntry] = {}
+    moved: list[tuple[tuple[str, str], ReasonEntry]] = []
+    for key, entry in MarkIndex(entries).working_copy().items():
+        if key in written:
+            out[key] = entry
+        elif (dest := move_map.get(key)) in written:
+            moved.append((dest, entry._replace(path=dest[0], long_name=dest[1])))
+    for dest, entry in moved:
+        out.setdefault(dest, entry)
+    return out
+
+
+@dataclass(frozen=True)
+class ReasonsFile:
+    """`crapkit-reasons.tsv` beside `RatchetFile`, decoded through `marks_text`
+    and published under the same lock and digest guard as UTF-8 with LF."""
+    path: Path
+    text: str | None
+    sha256: str | None
+    codec: str = "utf-8"
+    unreadable: str | None = None
+
+    @classmethod
+    def read(cls, path: Path) -> ReasonsFile:
+        data = _read(path)
+        if data is None:
+            return cls(path.resolve(), None, None)
+        return cls(path.resolve(), marks_text(data), _digest(data), marks_codec(data),
+                   unreadable_byte(data))
+
+    @classmethod
+    def committed(cls, path: Path, data: bytes) -> ReasonsFile:
+        """One committed revision of the sidecar, decoded for reading only."""
+        return cls(path.resolve(), marks_text(data), _digest(data), marks_codec(data),
+                   unreadable_byte(data))
+
+    @property
+    def blank(self) -> bool:
+        return not (self.text or "").strip()
+
+    @cached_property
+    def entries(self) -> list[ReasonEntry]:
+        try:
+            return load_reasons(self.text or "")
+        except ValueError as exc:
+            raise ConfigError(f"unreadable reasons file {self.path.name}: {exc}") from exc
+
+    def reasons_map(self) -> dict[tuple[str, str], str]:
+        """Read-only `(path, long_name) -> reason`, salvaging readable rows."""
+        from .keys import MarkIndex
+
+        entries, _ = read_reasons(self.text or "")
+        return {key: entry.reason for key, entry in MarkIndex(entries).working_copy().items()}
+
+    def merged(self, added: Iterable[RatchetEntry], reason: str, date: str) -> str:
+        """Existing rows merged with one row per added mark, sorted by key."""
+        from .keys import MarkIndex
+
+        by_key = MarkIndex(self.entries).working_copy()
+        for key, entry in MarkIndex(added).working_copy().items():
+            by_key[key] = ReasonEntry(entry.path, entry.long_name, entry.crap, reason, date)
+        text = dump_reasons(by_key.values())
+        if _digest(_lf(text).encode("utf-8")) != self.sha256:
+            _refuse_replaced((self,))
+        return text
+
+    def _followed_rows(self, prior_entries: Iterable[RatchetEntry],
+                       written_entries: Iterable[RatchetEntry],
+                       moves=()) -> dict[tuple[str, str], ReasonEntry]:
+        from .keys import MarkIndex
+
+        prior = set(MarkIndex(prior_entries).keys())
+        written = set(MarkIndex(written_entries).keys())
+        return _follow_rows(self.entries, written, _follow_moves(prior, written, moves))
+
+    def follow(self, prior_entries: Iterable[RatchetEntry],
+               written_entries: Iterable[RatchetEntry], moves=()) -> bool:
+        """Keep existing sidecar rows in step after a marks publish; never creates the sidecar."""
+        if self.text is None:
+            return False
+        rows = self._followed_rows(prior_entries, written_entries, moves)
+        return self.publish(dump_reasons(rows.values()))
+
+    def follow_merged(self, prior_entries: Iterable[RatchetEntry],
+                      written_entries: Iterable[RatchetEntry],
+                      added: Iterable[RatchetEntry], reason: str, date: str,
+                      moves=()) -> str:
+        """Followed existing rows merged with one row per added mark, sorted by key."""
+        from .keys import MarkIndex
+
+        by_key = self._followed_rows(prior_entries, written_entries, moves) if self.text is not None else {}
+        for key, entry in MarkIndex(added).working_copy().items():
+            by_key[key] = ReasonEntry(entry.path, entry.long_name, entry.crap, reason, date)
+        text = dump_reasons(by_key.values())
+        if _digest(_lf(text).encode("utf-8")) != self.sha256:
+            _refuse_replaced((self,))
+        return text
+
+    def publish(self, text: str) -> bool:
+        """Replace the sidecar as UTF-8 LF, or refuse a concurrent edit."""
+        lock = self.path.parent / ".crapkit" / (self.path.name + ".lock")
+        try:
+            with exclusive_lock(lock, label="reasons publication"):
+                return self._publish_locked(text)
+        except OSError as exc:
+            raise ToolError(f"cannot publish reasons {self.path.name}: {exc}") from exc
+
+    def _publish_locked(self, text: str) -> bool:
+        if _digest(_read(self.path)) != self.sha256:
+            raise ConfigError(f"reasons {self.path.name} changed during the command; "
+                              "rerun against the current marks; file left unchanged")
+        data = _lf(text).encode("utf-8")
+        if _digest(data) == self.sha256:
+            return False
+        _refuse_replaced((self,))
+        _replace(self.path, data)
         return True

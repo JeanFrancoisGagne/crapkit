@@ -45,13 +45,14 @@ never held marks.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
 from .errors import GitError
-from .gitio import (FileRevision, PatchRows, ancestry, blob_at, commit_renames, file_revisions,
-                    object_blobs, proven_ancestor, shallow_fix)
-from .keys import Key, mark_key, pair_moves, pair_path_moves
+from .gitio import (FileRevision, PatchRows, ancestry, blob_at, blobs_at, commit_renames,
+                    file_revisions, object_blobs, proven_ancestor, shallow_fix)
+from .keys import Key, key_names, key_of, mark_key, pair_moves, pair_path_moves
 from .ratchet import read_ratchet
 from .ratchetfile import RatchetFile
 from .repotext import marks_text, plain_utf8
@@ -119,8 +120,43 @@ def moves(root: Path, rev_range: str | None, ratchet_file: str) -> list[Move]:
     that is not an ancestor of the range's head raises GitError naming both."""
     if rev_range is not None:
         _check_range(root, rev_range)
-    return [move for revision in _revisions(root, ratchet_file, rev_range)
-            for move in revision_moves(revision)]
+    return _moves_of(_revisions(root, ratchet_file, rev_range))
+
+
+def _moves_of(revisions: list[MarksRevision]) -> list[Move]:
+    return [move for revision in revisions for move in revision_moves(revision)]
+
+
+def baseline_history(root: Path, base: str,
+                     ratchet_file: str) -> tuple[dict | None, dict | None, list[Move]]:
+    """(marks at `base`, marks at HEAD, moves in `base..HEAD`) for `ratchet_file`.
+    Follows any rename of the marks file back to its path at `base` in one walk
+    and reads `base`'s marks through `marks_at`. Raises GitError naming the
+    shallow fetch when `base` is missing or not an ancestor of HEAD."""
+    rev_range = f"{base}..HEAD"
+    _check_range(root, rev_range)
+    raw, origin = _walk_origin(root, ratchet_file, rev_range)
+    read = _RevisionReader(root, ratchet_file)
+    revisions = [read.revision(revision) for revision in raw]
+    base_marks = marks_at(root, base, origin)
+    head_marks = revisions[-1].marks if revisions else base_marks
+    return base_marks, head_marks, _moves_of(revisions)
+
+
+def held_functions(root: Path, commit: str, paths: Iterable[str]) -> set[Key]:
+    """The `(path, key name)` keys `commit`'s tree holds across `paths`, fetched
+    in one `git cat-file --batch` via `gitio.blobs_at` and analyzed with the
+    current languages and extensions (twin ordinals from `keys.key_names`)."""
+    from .analyze import _source_records, decode_source
+
+    wanted = sorted(set(paths))
+    if not wanted:
+        return set()
+    blobs = _blobs(root, commit, wanted)
+    rows = [row for path, blob in blobs.items() if blob is not None
+            for row in _source_records(path, decode_source(blob))]
+    names = key_names(rows)
+    return {key_of(names, row) for row in rows}
 
 
 def _check_range(root: Path, rev_range: str) -> None:
@@ -201,17 +237,25 @@ def _walk(root: Path, ratchet_file: str, rev_range: str | None) -> list[FileRevi
     commit. An older name no commit in the range touched opens the range: the
     renaming commit reads against what that name held at the commit before it,
     as the first revision of a range reads against what the base held."""
+    return _walk_origin(root, ratchet_file, rev_range)[0]
+
+
+def _walk_origin(root: Path, ratchet_file: str,
+                 rev_range: str | None) -> tuple[list[FileRevision], str]:
+    """The stitched revisions in `rev_range` and the path the file held at the
+    range's base, following every rename git paired."""
     segments: list[list[FileRevision]] = []
     base = _base_of(rev_range)
-    path, rev = ratchet_file, rev_range
+    path, origin, rev = ratchet_file, ratchet_file, rev_range
     while path is not None:
+        origin = path
         segment = file_revisions(root, path, rev)
         if segments and not segment:
             segments[0][0] = _opened(root, segments[0][0], path, base)
         segments.insert(0, segment)
         path = _renamed_from(root, segment[0].commit, path) if segment else None
         rev = f"{base}{segment[0].commit}^" if path is not None else None
-    return _stitched(segments)
+    return _stitched(segments), origin
 
 
 def _opened(root: Path, renaming: FileRevision, old_path: str, base: str) -> FileRevision:
@@ -468,6 +512,14 @@ def _blob(root: Path, commit: str, rel_path: str) -> bytes | None:
     """gitio.blob_at, and a commit this clone does not hold names the fetch."""
     try:
         return blob_at(root, commit, rel_path)
+    except GitError as exc:
+        raise GitError(f"{exc}{shallow_fix(root)}") from exc
+
+
+def _blobs(root: Path, commit: str, paths: list[str]) -> dict[str, bytes | None]:
+    """gitio.blobs_at, and a commit this clone does not hold names the fetch."""
+    try:
+        return blobs_at(root, commit, paths)
     except GitError as exc:
         raise GitError(f"{exc}{shallow_fix(root)}") from exc
 

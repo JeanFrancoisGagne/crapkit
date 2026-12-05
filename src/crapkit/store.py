@@ -111,7 +111,8 @@ CREATE TABLE IF NOT EXISTS runs (
     kind TEXT NOT NULL DEFAULT 'coverage',
     verdict_ok INTEGER,
     findings INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    dirty INTEGER NOT NULL DEFAULT 0
 );
 {_IDENTITIES_DDL.format(table="identities")};
 {_CODE_DDL.format(table="flags")};
@@ -189,7 +190,7 @@ _CURRENT_OBJECTS = frozenset(("runs", "identities", "flags", "remedies", "functi
                               *_TWIN_TABLES))
 _ADDED_COLUMNS = {"functions": {"cov", "flag", "crap", "remedy", "cognitive", "identity_id", "occurrence",
                                 "inline_body"},
-                  "runs": {"lanes", "kind", "verdict_ok", "findings"},
+                  "runs": {"lanes", "kind", "verdict_ok", "findings", "dirty"},
                   "attempts": {"handle", "key_name", "key_version"}}
 
 _JOINED = "FROM functions f JOIN identities i ON i.id = f.identity_id"
@@ -732,6 +733,7 @@ class SnapshotStore:
         self._add_occurrence_column()
         self._add_inline_body_column()
         self._add_run_provenance_columns()
+        self._add_dirty_column()
         self._add_claim_handle_column()
         self._normalize_identities()
         self._restack()
@@ -786,6 +788,18 @@ class SnapshotStore:
         if "findings" not in run_cols:
             self._conn.execute(
                 "ALTER TABLE runs ADD COLUMN findings INTEGER NOT NULL DEFAULT 0")
+
+    def _add_dirty_column(self) -> None:
+        """Whether a run measured bytes its commit does not hold.
+
+        Every run written before the column read the tree it was given and
+        recorded none of this, so each reads clean: the flag only ever passes a
+        run over, and passing over 0.8.1's runs would leave an upgraded store
+        with no baseline. A crapkit older than the column names its columns on
+        insert, so the runs it writes into this store read clean too.
+        """
+        if "dirty" not in self._existing_columns("runs"):
+            self._conn.execute("ALTER TABLE runs ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0")
 
     def _add_claim_handle_column(self) -> None:
         """The name a claim was taken under, beside the long_name it was taken on.
@@ -907,17 +921,21 @@ class SnapshotStore:
 
     def write_run(self, *, commit: str, tool_versions: dict, rows: list,
                   lanes: dict | None = None, kind: str = "coverage",
-                  sources: dict[str, str] | None = None) -> int:
+                  sources: dict[str, str] | None = None, dirty: bool = False) -> int:
         """One run and its rows in one transaction. `sources` is the run's
         content record, the git blob id of every scored file as the run read
         it; None records none, which `run_sources` answers for every run a
-        crapkit older than 0.8.1 wrote."""
+        crapkit older than 0.8.1 wrote. `dirty` says that record holds a file
+        in other bytes than `commit` does: `commit` stays HEAD's sha, the one
+        git reads, and the flag keeps the run from passing for HEAD's
+        measurement (`pick_baseline`)."""
         flag_names, remedy_names = _verdict_names(rows)
         with self._conn:
             cur = self._conn.execute(
-                "INSERT INTO runs (commit_sha, tool_versions, lanes, kind) VALUES (?, ?, ?, ?)",
+                "INSERT INTO runs (commit_sha, tool_versions, lanes, kind, dirty) "
+                "VALUES (?, ?, ?, ?, ?)",
                 (commit, json.dumps(tool_versions, sort_keys=True),
-                 _deflate(json.dumps(lanes or {}, sort_keys=True)), kind),
+                 _deflate(json.dumps(lanes or {}, sort_keys=True)), kind, int(dirty)),
             )
             run_id = cur.lastrowid
             self._write_sources(run_id, sources)
@@ -1349,13 +1367,13 @@ class SnapshotStore:
     def list_runs(self) -> list[dict]:
         cur = self._conn.execute(
             "SELECT id, commit_sha, tool_versions, lanes, kind, verdict_ok, findings, "
-            "created_at FROM runs ORDER BY id")
+            "created_at, dirty FROM runs ORDER BY id")
         return [
             {"id": rid, "commit": sha, "tool_versions": json.loads(tv),
              "lanes": json.loads(_inflate(lanes)), "kind": kind,
              "verdict_ok": None if ok is None else bool(ok), "findings": findings,
-             "created_at": ts}
-            for rid, sha, tv, lanes, kind, ok, findings, ts in cur.fetchall()
+             "created_at": ts, "dirty": bool(dirty)}
+            for rid, sha, tv, lanes, kind, ok, findings, ts, dirty in cur.fetchall()
         ]
 
     def write_overrides(self, run_id: int, rows: list[tuple[str, str, float, str]]) -> None:
@@ -1774,9 +1792,15 @@ def pick_baseline(runs: list[dict], behind=anywhere) -> BaselinePick:
     and blamed a rebase that never happened. The walk goes newest first and asks
     only until the pick is made, because each answer can cost a git spawn.
     Callers with no git to ask keep the default, which counts every run.
+
+    A dirty run is passed over too (`_taint_order`): its numbers measured
+    uncommitted edits, and verifying against it would judge HEAD's diff from
+    bytes no commit holds. It stays trusted, so a view still reads it, and
+    `--baseline ID` still names it. `passed_dirty` lists the runs this passed
+    over and `dirty_note` is the warning that names them.
     """
     pick = BaselinePick(None, None, None)
-    for run, blocker in reversed(_trusted_states(runs)):
+    for run, blocker in _taint_order(runs, behind):
         if not behind(run):
             continue
         if blocker is None:
@@ -1784,6 +1808,31 @@ def pick_baseline(runs: list[dict], behind=anywhere) -> BaselinePick:
         if pick.skipped is None:
             pick = BaselinePick(None, run, blocker)
     return pick
+
+
+def _taint_order(runs: list[dict], behind):
+    """Each trusted run newest first with the failed verify that still stands
+    in front of it, less the dirty runs nothing taints.
+
+    The taint rule runs before the dirty rule: a dirty run a failure stands in
+    front of is the run the taint warning names, and dropping it first lost
+    that warning, so verify named only the dirt and never the failure. A dirty
+    passing verify behind HEAD still answers the failures before it, as any
+    passing verify does: the flag decides what a run is measured against, not
+    what a verdict said. Only a dirty run that answers one asks git.
+    """
+    cleared = False
+    for run, blocker in reversed(_trusted_states(runs)):
+        blocker = None if cleared else blocker
+        if run.get("dirty") and blocker is None:
+            cleared = cleared or _answers_failures(run, behind)
+            continue
+        yield run, blocker
+
+
+def _answers_failures(run: dict, behind) -> bool:
+    """A trusted verify is a passing one, and it answers every failure before it."""
+    return run["kind"] == "verify" and behind(run)
 
 
 def outstanding_failure(runs: list[dict]) -> dict | None:
@@ -1798,11 +1847,40 @@ def outstanding_failure(runs: list[dict]) -> dict | None:
     return blocker
 
 
+def passed_dirty(runs: list[dict], chosen: dict | None, behind=anywhere) -> list[dict]:
+    """The dirty trusted runs behind HEAD newer than `chosen`, oldest first:
+    the runs a baseline pick passed over because they measured uncommitted
+    edits. Every one of them when the pick chose nothing. `behind` is asked
+    last, since each answer can cost a git spawn."""
+    floor = chosen["id"] if chosen else 0
+    return [r for r in runs if r["id"] > floor and _dirty_trusted(r) and behind(r)]
+
+
+def _dirty_trusted(run: dict) -> bool:
+    return bool(run.get("dirty")) and is_trusted(run)
+
+
+def dirty_note(passed: list[dict], chosen: dict | None) -> str:
+    """The one line verify, seed and prune print for the dirty runs they passed
+    over: which runs, the run read instead, and the two ways to the newer one.
+    A commit is the honest one, since the run it then measures is HEAD's; the
+    named run is the deliberate one, which the run history records."""
+    ids = ", ".join(str(r["id"]) for r in passed)
+    label, pronoun = ("runs", "they are") if len(passed) > 1 else ("run", "it is")
+    newest = passed[-1]["id"]
+    fallback = ("no clean run is left to use" if chosen is None else
+                f"using run {chosen['id']} @ {chosen['commit'][:11]} instead")
+    return (f"{label} {ids} measured uncommitted edits, so {pronoun} not the baseline - "
+            f"{fallback}. Commit and run `{_self()} coverage` for a run of the commit, or pass "
+            f"`--baseline {newest}` to use run {newest} deliberately.")
+
+
 def admit_baseline(runs: list[dict], requested: int, *, none_trusted: str) -> dict:
     """The run `--baseline ID` names, when the trust rule admits it.
 
     Naming a run is the audited way past the taint rule `pick_baseline`
-    applies, and past nothing else. verify, `ratchet seed` and `ratchet prune`
+    applies, and past the dirty rule (a dirty run is trusted, so it is
+    admitted here), and past nothing else. verify, `ratchet seed` and `ratchet prune`
     all admit a named run here, so all three refuse it for the same four
     reasons (a failed verify, a hook run, a partial run, an inventory run) in
     the same words. `none_trusted` is the caller's own line for a store that
@@ -1926,12 +2004,18 @@ def _baseline_keep_ids(runs: list[dict]) -> set[int]:
 
     Failures after the newest coverage matter to the next run too. Retaining
     their records preserves both verify's blocker and ratchet's refusal list.
+    The dirty runs the pick passed over stay too: the warning that names each
+    one says `--baseline ID` reads it, and a prune must not make that a lie.
     """
     pick = pick_baseline(runs)
     selected = {r["id"] for r in filter(None, pick)}
-    cutoff = pick.run["id"] if pick.run else 0
-    return selected | {r["id"] for r in runs if r["id"] > cutoff
-                       and _verify_blocker(r, None) is not None}
+    return selected | _failures_after(runs, pick.run) | {r["id"] for r in passed_dirty(runs, pick.run)}
+
+
+def _failures_after(runs: list[dict], chosen: dict | None) -> set[int]:
+    """Every completed failed verify newer than `chosen`, all of them when it is None."""
+    cutoff = chosen["id"] if chosen else 0
+    return {r["id"] for r in runs if r["id"] > cutoff and _verify_blocker(r, None) is not None}
 
 
 def prune_keep_set(runs: list[dict], override_run_ids, *, keep: int,

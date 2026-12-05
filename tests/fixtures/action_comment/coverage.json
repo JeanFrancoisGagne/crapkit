@@ -1,44 +1,49 @@
 {
  "by_scope": {
   "app": {
-   "crap_load": 149.59,
-   "functions": 4,
+   "crap_load": 119.77,
+   "functions": 5,
    "grade": "F",
-   "over_target": 2
+   "over_target": 4
   }
  },
- "cache_hits": 0,
+ "cache_hits": 3,
  "cc_only": 0,
  "ceilings": {
   "default": 6
  },
- "commit": "cade9528c16de7af511b1883c84877db0c45876e",
- "crap_load": 149.59,
+ "commit": "3a5b8707669e101c283dc165b65f37364f4b74e3",
+ "crap_load": 119.77,
  "db": "/home/runner/work/policy/policy/.crapkit/crap.sqlite",
- "files": 2,
- "functions": 4,
+ "dirty": false,
+ "empty_scopes": {},
+ "excluded": 0,
+ "files": 3,
+ "functions": 5,
  "grade": "F",
  "kind": "coverage",
  "lane_failures": {},
  "lanes": {
   "py": {
-   "artifact_sha256": "ecfc5a996e4be02a0fe55344afc150565c7eb3665d09454d70dbba342d7066a3",
+   "artifact_sha256": "8cb960385a8135f6e9f569740e5ce95ee6616e82c7c3a25f0105bdc16fdd7f3d",
    "exit_code": 0,
    "failures": [],
    "parser": "coveragepy",
+   "results_artifact_sha256": "aba4a34b1e70b50dfe458d28c8c5df8845c71f4c4cc237ea3196f257feb7cd26",
    "scopes": [
     "app"
    ],
    "tests_skipped": 0,
-   "tests_total": 2
+   "tests_total": 3
   }
  },
- "measured": 4,
+ "measured": 5,
  "no_lane": 0,
- "over_target": 2,
- "run_id": 2,
+ "over_target": 4,
+ "run_id": 3,
  "schema": 1,
  "skipped_max_bytes": 0,
  "unmeasured_scopes": [],
+ "unreadable_names": [],
  "untested": 0
 }

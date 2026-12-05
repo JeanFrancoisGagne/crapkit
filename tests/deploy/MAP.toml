@@ -187,6 +187,21 @@ modules = ["tests/deploy/test_mission1_reader_cells.py"]
 [packets.m1-readers-09]
 modules = ["tests/deploy/test_mission1_reader_cells.py"]
 
+[packets.m5-comment-fixture-07]
+modules = ["tests/deploy/test_mission5_gap_cells.py"]
+
+[packets.m5-comment-fixture-03]
+modules = ["tests/deploy/test_peers3_crossing_cells.py"]
+
+[packets.m5-comment-fixture-04]
+modules = ["tests/deploy/test_peers4_changed_functions_cells.py"]
+
+[packets.m5-comment-fixture-05]
+modules = ["tests/deploy/test_fork9_suppression_cells.py"]
+
+[packets.m5-comment-fixture-13]
+modules = ["tests/deploy/test_signal10_comment_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -880,6 +895,286 @@ lin-cc-only-reader-omp = { packet = "m1-readers-04", cadence = "nightly", os = "
 lin-cc-only-reader-opencode = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
 lin-cc-only-reader-vscode-test-electron = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
 "lin-up-0.8.1-cc-only-reader" = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "core" }
+# m5-comment-fixture-07: the mission-5 gap row's dirty-run cells, one per pinned harness, fresh and upgrade
+lin-dirty-run-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-amp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-claude-agent-sdk = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-claude-agent-sdk-py = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-claude-code = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-dirty-run-cline = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-codex = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-dirty-run-continue = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-copilot-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-crush = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-dirty-run-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-amp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-claude-agent-sdk = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-claude-agent-sdk-py = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-claude-code = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-cline = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-codex = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-continue = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-copilot-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-crush = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+# m5-comment-fixture-08: the mission-5 gap row's added-marks listing cells, one per pinned harness, fresh and upgrade
+lin-added-marks-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-amp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-claude-agent-sdk = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-claude-agent-sdk-py = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-claude-code = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-added-marks-cline = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-codex = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-added-marks-continue = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-copilot-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-crush = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-added-marks-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-amp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-claude-agent-sdk = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-claude-agent-sdk-py = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-claude-code = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-added-marks-cline = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-codex = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-added-marks-continue = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-copilot-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-crush = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-added-marks-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+# m5-comment-fixture-09: the mission-5 gap row's seed-reason cells, one per pinned harness, fresh and upgrade
+lin-seed-reason-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-amp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-claude-agent-sdk = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-claude-agent-sdk-py = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-claude-code = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-seed-reason-cline = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-codex = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-seed-reason-continue = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-copilot-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-crush = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-seed-reason-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-amp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-claude-agent-sdk = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-claude-agent-sdk-py = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-claude-code = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-cline = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-codex = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-continue = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-copilot-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-crush = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+# m5-comment-fixture-03: the peers-3 gap row, one probe cell per pinned harness, fresh and upgrade
+lin-crossing-aider = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-amp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-claude-agent-sdk = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-claude-agent-sdk-py = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-claude-code = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-crossing-cline = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-codex = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-crossing-continue = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-copilot-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-crush = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-cursor-agent = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-crossing-gemini-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-goose = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-junie = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-opencode = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-vscode-test-electron = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-aider = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-amp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-claude-agent-sdk = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-claude-agent-sdk-py = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-claude-code = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-up-crossing-cline = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-codex = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-up-crossing-continue = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-copilot-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-crush = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-cursor-agent = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
+lin-up-crossing-gemini-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-goose = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-junie = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-opencode = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-vscode-test-electron = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+# m5-comment-fixture-04: the peers-4 gap row, one probe cell per pinned harness, fresh and upgrade
+lin-changed-aider = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-amp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-claude-agent-sdk = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-claude-agent-sdk-py = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-claude-code = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
+lin-changed-cline = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-codex = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
+lin-changed-continue = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-copilot-cli = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-crush = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-cursor-agent = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
+lin-changed-gemini-cli = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-goose = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-junie = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-omp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-opencode = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-vscode-test-electron = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-aider = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-amp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-claude-agent-sdk = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-claude-agent-sdk-py = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-claude-code = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
+lin-up-changed-cline = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-codex = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
+lin-up-changed-continue = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-copilot-cli = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-crush = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-cursor-agent = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
+lin-up-changed-gemini-cli = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-goose = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-junie = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-omp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-opencode = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-vscode-test-electron = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+# m5-comment-fixture-05: the fork-9 gap row, one probe cell per pinned harness, fresh and upgrade
+lin-suppress-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-amp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-claude-agent-sdk = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-claude-agent-sdk-py = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-claude-code = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-cline = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-codex = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-continue = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-copilot-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-crush = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-amp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-claude-agent-sdk = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-claude-agent-sdk-py = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-claude-code = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-cline = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-codex = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-continue = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-copilot-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-crush = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+# m5-comment-fixture-06: settings case of the fork-9 gap row, fresh and upgrade
+lin-suppress-settings-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-amp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-claude-agent-sdk = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-claude-agent-sdk-py = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-claude-code = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-settings-cline = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-codex = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-settings-continue = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-copilot-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-crush = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-suppress-settings-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-amp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-claude-agent-sdk = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-claude-agent-sdk-py = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-claude-code = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-cline = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-codex = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-continue = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-copilot-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-crush = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+# m5-comment-fixture-13: Action comment cov/crap table cells, one probe cell per pinned harness, fresh and upgrade
+lin-comment-cells-aider = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-amp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-claude-agent-sdk = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-claude-agent-sdk-py = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-claude-code = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
+lin-comment-cells-cline = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-codex = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
+lin-comment-cells-continue = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-copilot-cli = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-crush = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-cursor-agent = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
+lin-comment-cells-gemini-cli = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-goose = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-junie = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-omp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-opencode = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-vscode-test-electron = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-aider = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-amp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-claude-agent-sdk = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-claude-agent-sdk-py = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-claude-code = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-cline = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-codex = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-continue = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-copilot-cli = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-crush = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-cursor-agent = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-gemini-cli = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-goose = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-junie = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-omp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-opencode = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-vscode-test-electron = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a
@@ -1587,6 +1882,11 @@ cells = ["lin-uvtool-ts-quickstart"]
 page = "docs/ratchet.md"
 headings = ["Seeding", "How `verify` uses the ratchet", "Adoption checklist"]
 cells = ["lin-pip-start-py311", "lin-follow-hints"]
+
+[[doc]]
+page = "docs/ratchet.md"
+headings = ["A function that crosses its ceiling untouched"]
+cells = ["lin-crossing-claude-code", "lin-up-crossing-claude-code"]
 
 [[doc]]
 page = "docs/ratchet.md"

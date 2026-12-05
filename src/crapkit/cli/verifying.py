@@ -24,7 +24,7 @@ from ._shared import (_analysis_tools, _command_root, _emit_findings,
                       _ratchet_key_version, _refuse_unwritable_outputs, _repo_out_path,
                       _repo_relative, _say_left_out, _stand, _unreadable_json, _write_tsv,
                       behind_head, no_config, repo_text)
-from .scoring import _scored_run, refusal_head
+from .scoring import _measured_uncommitted, _scored_run, refusal_head
 
 if TYPE_CHECKING:
     from ..ratchet import RatchetDelta, RatchetEntry
@@ -85,8 +85,8 @@ def _named_baseline(store: SnapshotStore, root: Path, requested: int) -> dict:
 
 
 def _verify_baseline(root: Path, store: SnapshotStore, requested: int | None, git) -> dict:
-    """The trusted run this verify measures against: the newest one behind HEAD
-    that the taint rule admits."""
+    """The trusted run this verify measures against: the newest clean one
+    behind HEAD that the taint rule admits."""
     from ..store import pick_baseline
 
     if requested is not None:
@@ -95,20 +95,41 @@ def _verify_baseline(root: Path, store: SnapshotStore, requested: int | None, gi
     pick = pick_baseline(runs, behind_head(git))
     if pick.run is None:
         raise _unpicked(root, runs, pick, git)
+    _warn_dirty_passed(runs, pick.run, behind_head(git))
     if pick.blocker:
         print(f"warning: {_taint_note(pick)}", file=sys.stderr)
     return pick.run
 
 
+def _warn_dirty_passed(runs: list[dict], chosen: dict, behind) -> None:
+    """Name the dirty runs newer than `chosen` the pick passed over, on one line."""
+    from ..store import dirty_note, passed_dirty
+
+    passed = passed_dirty(runs, chosen, behind)
+    if passed:
+        print(f"warning: {dirty_note(passed, chosen)}", file=sys.stderr)
+
+
 def _unpicked(root: Path, runs: list[dict], pick, git) -> CrapkitError:
     """Why no run behind HEAD can serve: a failure stands in front of every one,
-    the store holds no trusted run at all, or every trusted run sits on history
-    HEAD does not contain (exit 4, as the ancestor check always gave)."""
-    from ..errors import GitError
-    from ..store import is_trusted
+    every one measured uncommitted edits, the store holds no trusted run at
+    all, or every trusted run sits on history HEAD does not contain (exit 4,
+    as the ancestor check always gave)."""
+    from ..store import dirty_note, passed_dirty
 
     if pick.blocker:
         return CrapkitError(_taint_note(pick))
+    dirty = passed_dirty(runs, None, behind_head(git))
+    if dirty:
+        return CrapkitError(dirty_note(dirty, None))
+    return _none_trusted_behind(root, runs, git)
+
+
+def _none_trusted_behind(root: Path, runs: list[dict], git) -> CrapkitError:
+    """No trusted run at all, or none at or behind HEAD."""
+    from ..errors import GitError
+    from ..store import is_trusted
+
     trusted = [r for r in runs if is_trusted(r)]
     if not trusted:
         return CrapkitError(_no_baseline(root, runs))
@@ -159,15 +180,31 @@ def _baseline_behind(git, store: SnapshotStore, basis: str) -> dict:
     A run made further up the branch would measure the diff from its own commit,
     and everything committed before it stops being touched — which is exactly the
     shrinking --base exists to stop.
-    """
-    from ..store import trusted_runs
 
-    behind = [r for r in trusted_runs(store) if git.is_ancestor(r["commit"], basis)]
-    if not behind:
-        raise CrapkitError(
-            f"no trusted scored run at or behind {basis[:11]} - run `{_self()} coverage` "
+    A dirty run is passed over as verify's own pick passes it over, and the
+    warning names it: it measured edits the fork point does not hold.
+    """
+    from ..store import passed_dirty, trusted_runs
+
+    def behind(run: dict) -> bool:
+        return git.is_ancestor(run["commit"], basis)
+
+    trusted = trusted_runs(store)
+    picked = next((r for r in reversed(trusted) if not r["dirty"] and behind(r)), None)
+    if picked is None:
+        raise CrapkitError(_none_behind(basis, passed_dirty(trusted, None, behind)))
+    _warn_dirty_passed(trusted, picked, behind)
+    return picked
+
+
+def _none_behind(basis: str, dirty: list[dict]) -> str:
+    """No clean trusted run at or behind the fork point: the dirty ones that are, or none."""
+    from ..store import dirty_note
+
+    if dirty:
+        return dirty_note(dirty, None)
+    return (f"no trusted scored run at or behind {basis[:11]} - run `{_self()} coverage` "
             "on the base commit before verifying against it")
-    return behind[-1]
 
 
 def _tsv_baseline(root: Path, rel: str) -> dict:
@@ -231,7 +268,57 @@ def _verify_basis(root: Path, store: SnapshotStore, args, git) -> tuple[dict, st
     return baseline, basis or baseline["commit"]
 
 
-def _emit_baseline(root: Path, store: SnapshotStore, baseline: dict, rel: str | None) -> None:
+def _baseline_rows(store: SnapshotStore, baseline: dict) -> list:
+    """The baseline's scored rows, read once: the `--baseline-tsv` file's own,
+    or the stored run's. The portable file and the crossing check share them."""
+    rows = baseline.get("rows")
+    return store.read_scored(baseline["id"]) if rows is None else rows
+
+
+def _lane_drops(lanes, baseline: dict, provenance: dict) -> dict[str, tuple[str, int | None]]:
+    """Each scope's (lane, tests dropped): the first lane covering the scope,
+    and the baseline's test count for it minus this run's, None when either
+    run counted none."""
+    drops: dict[str, tuple[str, int | None]] = {}
+    for lane in lanes:
+        then = lane_results.results_of(baseline, lane.name).tests
+        now = lane_results.read_results(provenance.get(lane.name, {})).tests
+        dropped = None if then is None or now is None else then - now
+        for scope in lane.scopes:
+            drops.setdefault(scope, (lane.name, dropped))
+    return drops
+
+
+def _damped(store: SnapshotStore, cfg, verdict, commits: tuple[str, ...]):
+    """The verdict once each crossing an earlier trusted run of the fresh or
+    the baseline's commit measured over its ceiling is damped, each named on
+    stderr. stderr, because `--json` prints one object on stdout."""
+    from ..verify import damp_crossings
+
+    if not verdict.crossings:
+        return verdict
+    verdict, lines = damp_crossings(verdict, _over_before(store, cfg, commits))
+    for line in lines:
+        print(line, file=sys.stderr)
+    return verdict
+
+
+def _over_before(store: SnapshotStore, cfg, commits: tuple[str, ...]) -> dict[tuple[str, str], str]:
+    """Each (path, key name) a trusted run of one of COMMITS measured over its
+    ceiling, mapped to the newest such run."""
+    from ..score import over_ceiling
+    from ..store import trusted_runs
+    from ..verify import keyed_rows
+
+    found: dict[tuple[str, str], str] = {}
+    for run in (r for r in trusted_runs(store) if r["commit"] in commits):
+        found.update((key, f"run {run['id']} @ {run['commit'][:11]}")
+                     for key, row in keyed_rows(store.read_scored(run["id"])).items()
+                     if over_ceiling(row.crap, cfg.ceiling_of(row.scope)))
+    return found
+
+
+def _emit_baseline(root: Path, baseline: dict, rows: list, rel: str | None) -> None:
     """Write the baseline this run used as a portable file, before the verdict:
     a run that ends in a failure still owes the operator its basis. The file
     names the tests that run failed, so a verify against it forgives the same
@@ -243,10 +330,6 @@ def _emit_baseline(root: Path, store: SnapshotStore, baseline: dict, rel: str | 
 
     if not rel:
         return
-
-    rows = baseline.get("rows")
-    if rows is None:
-        rows = store.read_scored(baseline["id"])
     _write_tsv(_repo_out_path(root, rel, "--emit-baseline"),
                baseline_tsv_lines(baseline["commit"], baseline["kind"], rows,
                                   lane_results.portable_results(baseline)))
@@ -537,13 +620,17 @@ def _write_marks_if_changed(saved, prior: list[RatchetEntry], updated: list[Ratc
     SCORED are the rows the tighten read, which name each re-keyed mark's
     carrier for the counts.
     """
+    from ..keys import MarkIndex, carried_keys, rows_by_key
     from ..ratchet import ratchet_delta, running_stamp
+    from ..ratchetfile import ReasonsFile, reasons_path
 
     if saved.blank:
         return None
     text = saved.measured(updated, running_stamp(cfg), marked_scopes(prior, cfg), keys=key_version)
     if not saved.publish(text):
         return None
+    ReasonsFile.read(reasons_path(saved.path)).follow(
+        prior, updated, carried_keys(rows_by_key(scored), MarkIndex(prior).keys()))
     return ratchet_delta(prior, updated, scored)
 
 
@@ -1056,6 +1143,110 @@ def _tool_versions() -> dict:
     return {"crapkit": __version__, "lizard": lizard.version, "analysis_version": str(ANALYSIS_VERSION)}
 
 
+_COV_CONFIG_NAMES = frozenset({"pyproject.toml", ".coveragerc", "setup.cfg", "tox.ini"})
+
+
+def _is_watched_config(path: str, lane_dirs: frozenset[str], match_exclude) -> bool:
+    """True for root crapkit.toml or a coverage config at root, in a lane cwd,
+    or outside `[exclude] globs` (so fixture configs under excluded tests/ stay quiet)."""
+    if path == "crapkit.toml":
+        return True
+    name = path.rsplit("/", 1)[-1]
+    if name not in _COV_CONFIG_NAMES:
+        return False
+    folder = path.rsplit("/", 1)[0] if "/" in path else ""
+    return not folder or folder in lane_dirs or match_exclude(path) is None
+
+
+def _tree_bytes(root: Path, rel: str) -> bytes | None:
+    target = root / rel
+    return target.read_bytes() if target.is_file() else None
+
+
+def _config_sides(root: Path, basis: str, cfg, touched: set[str]
+                  ) -> dict[str, tuple[bytes | None, bytes | None]]:
+    """(basis bytes, tree bytes) for each watched config file in `touched`."""
+    from ..gitio import blob_at
+    from ..universe import exclude_matcher
+
+    lane_dirs = frozenset(lane.cwd.rstrip("/") for lane in cfg.lanes if lane.cwd)
+    match_exclude = exclude_matcher(cfg.exclude_globs)
+    paths = sorted(path for path in touched if _is_watched_config(path, lane_dirs, match_exclude))
+    return {path: (blob_at(root, basis, path), _tree_bytes(root, path)) for path in paths}
+
+
+def _added_suppressions(patch: str, cfg, dirty: set[str],
+                        root: Path | None = None, basis: str | None = None,
+                        changed: tuple[str, ...] = ()) -> tuple:
+    """The coverage-suppression comments and coverage-setting edits the change makes."""
+    from ..diffparse import added_lines
+    from ..universe import claiming_scope
+    from ..verify import added_suppressions
+
+    added = added_lines(patch)
+    claimed = {path for path in added if claiming_scope(path, cfg) is not None}
+    configs = _config_sides(root, basis, cfg, set(changed) | dirty) if root and basis else {}
+    return tuple(added_suppressions(added, claimed, dirty, configs, root=root))
+
+
+def _read_reasons(root: Path, ratchet_file: str, commit: str | None) -> dict[tuple[str, str], str]:
+    """`(path, key_name) -> reason` from `crapkit-reasons.tsv` beside `ratchet_file`,
+    falling back to `commit`'s blob when verifying against a committed stand-in."""
+    from ..errors import GitError
+    from ..gitio import blob_at
+    from ..ratchetfile import REASONS_FILE, ReasonsFile, reasons_path
+
+    path = reasons_path(root / ratchet_file)
+    sidecar = ReasonsFile.read(path)
+    if not sidecar.blank or commit is None:
+        return sidecar.reasons_map()
+    rel = Path(ratchet_file).with_name(REASONS_FILE).as_posix()
+    try:
+        blob = blob_at(root, commit, rel)
+    except GitError:
+        return {}
+    return {} if blob is None else ReasonsFile.committed(path, blob).reasons_map()
+
+
+def _read_added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _JudgedMarks,
+                      judged_dict: dict, dirty: set[str]) -> tuple:
+    """Compute the marks added since `base_commit` against `judged_dict`."""
+    from ..marks_history import MarksRevision, baseline_history, held_functions, revision_moves
+    from ..verify import added_marks
+
+    base_marks, head_marks, moved = baseline_history(root, base_commit, ratchet_file)
+    if judged.commit is None:
+        moved = [*moved, *revision_moves(MarksRevision("", 0, judged_dict, head_marks))]
+    candidates = added_marks(base_marks, judged_dict, moved, ())
+    if not candidates:
+        return ()
+    held = held_functions(root, base_commit, {item.path for item in candidates})
+    reasons = _read_reasons(root, ratchet_file, judged.commit)
+    return tuple(added_marks(base_marks, judged_dict, moved, held, dirty=dirty, reasons=reasons))
+
+
+def _added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _JudgedMarks,
+                 dirty: set[str]) -> tuple:
+    """Marks the branch added since `base_commit`, against `judged.marks` (the
+    committed stand-in included). A failed git read prints one stderr line
+    naming the commit and gitio's shallow fix and lists none (report-only)."""
+    from ..errors import GitError
+    from ..gitio import shallow_fix
+    from ..ratchet_report import crap_by_key
+
+    judged_dict = crap_by_key(judged.marks.entries)
+    if not judged_dict:
+        return ()
+    try:
+        return _read_added_marks(root, base_commit, ratchet_file, judged, judged_dict, dirty)
+    except GitError as exc:
+        fix = shallow_fix(root)
+        tail = "" if fix in str(exc) else fix
+        print(f"warning: cannot read marks added since {base_commit[:11]}: {exc}{tail}",
+              file=sys.stderr)
+        return ()
+
+
 def _refuse_failed_lanes(run) -> None:
     if run.lane_errors:
         raise ToolError(f"verify cannot conclude with failed lanes: {'; '.join(run.lane_errors)}")
@@ -1087,7 +1278,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     baseline, basis = _verify_basis(root, store, args, git)
     judged = _judged_marks(root, saved, baseline, cfg.ratchet_file)
     _guard_ratchet_stamp(judged.marks, cfg, *_seed_hint(store, args, baseline, git))
-    _emit_baseline(root, store, baseline, args.emit_baseline)
+    baseline_rows = _baseline_rows(store, baseline)
+    _emit_baseline(root, baseline, baseline_rows, args.emit_baseline)
     claimed = _claimed_names(root, cfg, dirty, git)
     if claimed:
         return _stopped(args, root, cfg, claimed, _Stop(baseline, git.head_commit(), saved, judged, untracked))
@@ -1100,7 +1292,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     _refuse_failed_lanes(run)
     _refuse_unreadable_junits(cfg.lanes, provenance)
 
-    ranges = worktree_ranges(diff_since(root, basis), root)
+    patch = diff_since(root, basis)
+    ranges = worktree_ranges(patch, root)
     _warn_untracked_in_scope(untracked)
     ratchet = judged.marks.entries
     key_version = _check_ratchet_identity(judged.marks.text or "", root, cfg.ratchet_file,
@@ -1113,7 +1306,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        baseline_failures=set(found.carried), fresh_failures=fresh_failures,
                        target=cfg.target, scope_targets=cfg.scope_targets, dirty_paths=dirty,
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
-                       allow_carry=allow_carry)
+                       allow_carry=allow_carry,
+                       baseline_rows=baseline_rows,
+                       lane_drops=_lane_drops(cfg.lanes, baseline, provenance))
+    verdict = verdict._replace(
+        suppressions=_added_suppressions(
+            patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)),
+        added_marks=_added_marks(root, baseline["commit"], cfg.ratchet_file, judged, dirty))
+    verdict = _damped(store, cfg, verdict, (commit, baseline["commit"]))
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)
     _warn_suite_shrink(baseline, provenance, behind)
@@ -1134,7 +1334,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     check_verdict(verdict, _verify_exit_code(verdict), kept=STORED)
     run_id = store.write_run(commit=commit, tool_versions=tool_versions, rows=scored,
                              lanes=_stored_lanes(provenance, verdict.retried_passes), kind="verify",
-                             sources=run.sources)
+                             sources=run.sources,
+                             dirty=_measured_uncommitted(root, commit, run.sources))
     verdict = _apply_verify_override(store, run_id, root, cfg, verdict, args.override,
                                      key_version=key_version, identity_rows=scored,
                                      ratchet_input=saved)
@@ -1387,7 +1588,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
     from ..gitio import head_commit
     from ..override import record_override
     from ..ratchet import running_stamp
-    from ..ratchetfile import RatchetFile
+    from ..ratchetfile import RatchetFile, ReasonsFile, reasons_path
     from ..verify import GateViolation
     from ._shared import _check_ratchet_identity
 
@@ -1400,6 +1601,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
             db_path.parent.mkdir(parents=True, exist_ok=True)
         store = SnapshotStore(db_path)
         saved = RatchetFile.read(root / cfg.ratchet_file)
+        sidecar = ReasonsFile.read(reasons_path(saved.path))
         key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, records, store)
         run_id = store.write_run(commit=head_commit(root), tool_versions={}, rows=[],
                                  lanes={"_hook_override": {"staged": True}}, kind="hook")
@@ -1421,6 +1623,7 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
         raise ToolError(_STORE_FAULT.format(store=db_path.relative_to(root).as_posix(), cause=exc,
                                             state=fault[0], fix=fault[1])) from exc
     _stage_if_written(root, cfg.ratchet_file, saved)
+    _stage_if_written(root, reasons_path(Path(cfg.ratchet_file)).as_posix(), sidecar)
     print(f"crapkit: override granted with full audit ({reason}).")
     _print_kept_marks(saved, gate)
     _print_clear_the_reason()
@@ -1443,9 +1646,8 @@ def _stage_if_written(root: Path, rel: str, saved) -> None:
     grant that only kept marks leaves the file's bytes alone, and staging it
     then would carry any unstaged edit of the marks into the commit."""
     from ..gitio import stage_path
-    from ..ratchetfile import RatchetFile
 
-    if RatchetFile.read(root / rel).sha256 != saved.sha256:
+    if type(saved).read(root / rel).sha256 != saved.sha256:
         stage_path(root, rel)
 
 

@@ -897,6 +897,36 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
       "remedy": "decompose",
       "rule": "complexity gate",
       "start": 21
+    },
+    {
+      "baseline_crap": null,
+      "dirty": true,
+      "exit_code": null,
+      "fails": false,
+      "fresh_crap": 72.0,
+      "key_name": "knotty ( n )",
+      "kind": "changed_function",
+      "long_name": "knotty ( n )",
+      "overridable": false,
+      "path": "src/app.ts",
+      "rule": "changed functions",
+      "start": 21,
+      "status": "new"
+    },
+    {
+      "baseline_crap": 6.0,
+      "dirty": true,
+      "exit_code": null,
+      "fails": false,
+      "fresh_crap": 6.0,
+      "key_name": "plain ( x )",
+      "kind": "changed_function",
+      "long_name": "plain ( x )",
+      "overridable": false,
+      "path": "src/app.ts",
+      "rule": "changed functions",
+      "start": 13,
+      "status": "same"
     }
   ],
   "forgiven_failures": [],
@@ -940,10 +970,10 @@ maps each one to its place in `findings` or `counts`.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `kind` | string | `unreadable_name`, `gate_violation`, `unread_file`, `ratchet_regression`, `new_failure`, `diff_uncovered`, `overridden` or `carried`. |
-| `fails` | bool | `true` when the item fails the verdict: its kind fires an exit code and the verdict holds it. A `diff_uncovered` item fails only past `diff_uncovered_max`, and an `overridden` or `carried` one never does. |
+| `kind` | string | `unreadable_name`, `gate_violation`, `unread_file`, `ratchet_regression`, `crossing`, `new_failure`, `diff_uncovered`, `overridden`, `carried`, `suppression`, `added_mark` or `changed_function`. |
+| `fails` | bool | `true` when the item fails the verdict: its kind fires an exit code and the verdict holds it. A `diff_uncovered` item fails only past `diff_uncovered_max`, and an `overridden`, `carried`, `suppression`, `added_mark` or `changed_function` one never does. |
 | `exit_code` | int or null | The exit code the item fires when it fails; `null` when `fails` is `false`. The first item whose `fails` is `true` names verify's exit, and no item fails at exit 0. |
-| `overridable` | bool | `true` for a `gate_violation`, the one kind an `--override` can grant. An override still grants nothing while an item of a kind that refuses one is present (`unreadable_name`, `unread_file`, `ratchet_regression`, `new_failure`), and stderr says why. |
+| `overridable` | bool | `true` for a `gate_violation` and a `crossing`, the kinds an `--override` can grant. An override still grants nothing while an item of a kind that refuses one is present (`unreadable_name`, `unread_file`, `ratchet_regression`, `new_failure`), and stderr says why. |
 | `dirty` | bool | `true` when the item's file has uncommitted edits or git does not track it; for a `new_failure`, when its test id names such a file. |
 | `rule` | string | The label of the item's rule, the words the pull-request comment prints for it. |
 
@@ -953,10 +983,39 @@ maps each one to its place in `findings` or `counts`.
 | `gate_violation` | `path`, `long_name`, `start`, `ccn`, `cov`, `crap`, `remedy`, `key_name`, `mark_ambiguity` | 6 | `complexity gate` |
 | `unread_file` | `path`, `reason`: the reader's refusal, naming the line and what to change | 6 | `complexity gate` |
 | `ratchet_regression` | `path`, `long_name` (the ratchet key), `recorded`, `fresh_crap`, `carried_from` (the key the mark was recorded under when a signature edit carried it to this function, null for a mark under its own key) | 7 | `ratchet regressions` |
+| `crossing` | `path`, `long_name`, `key_name` (the function's ratchet key, a twin's ordinal included), `start`, `baseline_crap` (its CRAP in the baseline run, at or under its ceiling), `crap` (this run's, over it), `ccn`, `cov`, `tests_dropped` (the baseline's test count for the function's lane minus this run's; null when either run counted none) | 7 | `ceiling crossings` |
 | `new_failure` | `test`: the `classname::name` test id | 8 | `new test failures` |
 | `diff_uncovered` | `path`, `line`: a changed line no test ran | 9, only past `diff_uncovered_max` | `diff-coverage ceiling` |
-| `overridden` | the `gate_violation` fields | none: `fails` is `false` and `exit_code` is `null` | `override` |
+| `overridden` | the fields of the item the override granted: the `gate_violation` fields, or the `crossing` fields | none: `fails` is `false` and `exit_code` is `null` | `override` |
 | `carried` | `path`, `long_name`, `key_name` (the function's key now), `carried_from` (the key the mark was recorded under), `mark` | none: `fails` is `false` and `exit_code` is `null` | `carried mark` |
+| `suppression` | `path`, `line` (the added line; null for a setting edit), `marker` (the comment as matched, or added, changed, removed or unreadable for a setting edit), `text` (the whole added line, or the setting's new value or read error), `setting` (the changed coverage setting or config file that could not be read; null for a comment) | none: `fails` is `false` and `exit_code` is `null` | `coverage suppressions` |
+| `added_mark` | `path`, `long_name`, `key_name`, `mark`, `held_at_baseline` (true when the baseline commit's tree already held the function under the current languages and extensions), `reason` (the sentence from crapkit-reasons.tsv, or null when none was recorded) | none: `fails` is `false` and `exit_code` is `null` | `marks added on this branch` |
+| `changed_function` | `path`, `long_name`, `key_name`, `start`, `baseline_crap` (its CRAP in the baseline run; null for a new function), `fresh_crap` (this run's), `status` (new, improved, worse or same) | none: `fails` is `false` and `exit_code` is `null` | `changed functions` |
+
+A `suppression` item is either a coverage-suppression comment the change adds in a file a
+scope claims, or a coverage-setting edit the change makes. For a comment, `line` is the
+added line number, `setting` is `null`, and `marker` holds what matched: coverage.py's
+default pragma, `# pragma: no cover` or `# pragma: no branch` in any spacing or case its
+regex takes (`#pragma:no cover` is one), or an istanbul ignore (`next`, `if`, `else`,
+`file`), c8 ignore or v8 ignore (`next`, `next N`, `start`, `stop`) after `/*` or `//`,
+with the closing `*/` when the line holds it. The match reads the line as text, as
+coverage.py does, so a marker inside a string literal is listed too. A byte in `text` that
+is not UTF-8 reads U+FFFD. For a setting edit, `line` is `null`, `setting` names the file
+and option (for example `pyproject.toml [tool.coverage.report] exclude_lines`,
+`.coveragerc [run] omit`, `setup.cfg [coverage:report] exclude_lines`, `tox.ini
+[coverage:run] omit`, `crapkit.toml [exclude] globs`, `crapkit.toml scope NAME paths` or
+`crapkit.toml lane NAME --cov`), `marker` is `added`, `changed` or `removed`, and `text` is
+the new value (empty when removed). A config file that fails to decode or parse on either
+side yields one item with `line` `null`, `setting` set to the file path, `marker`
+`unreadable` and `text` saying which side could not be read.
+
+An `added_mark` item (since 0.9.0) is a ratchet mark the branch added since the baseline
+commit, after pairing re-keys and file moves across revisions so a carried or moved mark is
+not listed. `held_at_baseline` is `true` when the baseline commit's tree already held the
+function under the current languages and extensions, and `false` for a function added since;
+`reason` is the sentence recorded in `crapkit-reasons.tsv` (or `null` when none was recorded,
+such as for a held function). The item never fails, never moves `ok`, and is listed as
+`MARKED ON THIS BRANCH` in text (quoting `reason`) and under `marks added on this branch`.
 
 Items come in this table's order, which is the exit order, and inside a kind in the order
 the verdict holds them ([below](#other-verdict-keys)). `diff_uncovered` items appear
@@ -1003,6 +1062,16 @@ nothing and says why on stderr. The fix is `git mv` to a UTF-8 name.
 | `lanes_without_results` | array of lane names that declare no `results_artifact`, so they recorded no test results this run and nothing checked their tests for new failures. A lane that declares one and whose junit `--reuse-artifacts` cannot read is not listed: verify exits 5 naming the lane and the junit, and stores no run | none; stderr names a lane with no `results_artifact` whose command exited nonzero (`warning: lane 'x' exited 1 and declares no results_artifact ...`) |
 | `lanes_without_baseline_results` | array of lane names holding a new failure that no trusted run at or behind the baseline recorded a failure list for, so the failure may predate the change | none itself; those failures are `new_failure` items and still fire exit 8, and stderr names each lane |
 | `unmarked_over_target` | int: functions over their ceiling that carry no ratchet mark, the standing debt neither the gate (touched functions only) nor the ratchet check (marks only) guards | none; the text form prints one `warning: N function(s) over the ceiling carry no ratchet mark ...` line on stderr when it is not zero, naming the first three as path and function and `ratchet seed` as the fix |
+
+A `changed_function` item (since 0.9.0) is a function a diff span touched, on a passing
+verdict and a failing one: one per function, worst `fresh_crap` first. `baseline_crap` is the
+baseline run's score for the function under its ratchet key, or under the key a signature
+edit carried it from, so a renamed parameter list is one item with both values. `status`
+compares the two at the 4 decimal places a mark holds: `new` when no baseline row pairs with
+the function, `improved` when `fresh_crap` is lower, `worse` when it is higher, and `same`
+when they are equal at 4 places. The item never fails, and `committed_findings` and
+`dirty_findings` do not count it. The text form prints one `CHANGED` line per function on
+stdout, the first 20, then `and N more; --json lists them all`; `findings` lists every one.
 
 A `carried` item (since 0.9.0) is a function over its ceiling that a mark recorded under
 another key of its file pardons: its signature changed, its old key `carried_from` left the
@@ -1108,6 +1177,7 @@ $ crapkit coverage --json
   "commit": "9a1d11895c5ff5b791b497a13294494fdab949ce",
   "crap_load": 124.07,
   "db": "/repo/.crapkit/crap.sqlite",
+  "dirty": false,
   "empty_scopes": {},
   "excluded": 0,
   "files": 2,
@@ -1138,6 +1208,7 @@ $ crapkit coverage --json
 | Key | Meaning |
 |---|---|
 | `run_id`, `commit`, `db` | The run written, its commit, and the absolute store path. |
+| `dirty` | `true` when a file the run scored held other bytes than HEAD: an uncommitted edit, or a new file staged but not committed. `commit` is still HEAD's sha, the one git reads. Blob ids decide it, so a touched file or a CRLF checkout under `core.autocrlf` reads `false`, and a file git does not track is not scored at all. `verify`, `ratchet seed` and `ratchet prune` pass a dirty run over with one warning that names it, unless `--baseline ID` names it ([docs/ratchet.md](ratchet.md#seed-and-prune-pick-the-run-verify-picks)). |
 | `files`, `functions` | Corpus size. |
 | `cache_hits` | Files served from the content-hash analysis cache. |
 | `skipped_max_bytes` | Files dropped by `[exclude] max_file_bytes`. |
@@ -1177,7 +1248,8 @@ run 2 @ 9a1d11895c5: 3 functions scored: 2 measured / 1 untested, 2 over ceiling
 ```
 
 With a scope at its own ceiling the label reads `over their ceilings (6; reports 12)`. A
-partial run opens with `partial run (lane py; web unmeasured; not a baseline)`, a failed
+dirty run says so after its commit, as in
+`run 2 @ 9a1d11895c5 (dirty: measured uncommitted edits): 3 functions scored: ...`. A partial run opens with `partial run (lane py; web unmeasured; not a baseline)`, a failed
 lane named in it as `lane ui failed` and listed after the line as `  lane 'ui' FAILED: ...`,
 counts `over` and the grade over the measured scopes only, and ends with `-> rerun changed
 lanes: crapkit coverage --reuse-unchanged`. With uncommitted changes in the tree that line
@@ -1539,7 +1611,7 @@ name, so `anchor_ts`, every age and every repayment count across the rename, and
 
 | Command | Shape |
 |---|---|
-| `runs --json` | `{"runs": [{id, kind, verdict_ok, findings, baseline, commit, lanes[], created_at}]}`. `kind` is `inventory`, `coverage`, `partial`, `verify`, `hook` or `legacy`. Only `coverage`, `legacy` and passing `verify` runs are baseline candidates. `verdict_ok` is `null` on a run that renders no verdict, which is every kind but `verify`. `findings` is how many a verify recorded. `baseline` is true on the one run `verify` compares against today, which is not always the newest candidate: see [the trusted baseline](../README.md#the-trusted-baseline). |
+| `runs --json` | `{"runs": [{id, kind, verdict_ok, findings, baseline, commit, lanes[], created_at, dirty}]}`. `kind` is `inventory`, `coverage`, `partial`, `verify`, `hook` or `legacy`. Only `coverage`, `legacy` and passing `verify` runs are baseline candidates. `verdict_ok` is `null` on a run that renders no verdict, which is every kind but `verify`. `findings` is how many a verify recorded. `baseline` is true on the one run `verify` compares against today, which is not always the newest candidate: see [the trusted baseline](../README.md#the-trusted-baseline). `dirty` is `true` on a run that measured uncommitted edits to the files it scored, as `coverage --json` says it; such a run is never `baseline`, and runs a crapkit older than 0.9.0 wrote read `false`. The text form ends a dirty run's line with `dirty`. |
 | `runs prune --json` | `{"pruned_runs": 6, "kept_runs": 4, "freed_bytes": 0}`. |
 | `trend --json` | `{"runs": [{run_id, commit, created_at, functions, over_target, crap_load, avg, by_scope}], "target": 6}`, trusted runs only. Reads and fills the `run_rollup` cache; see below. |
 | `overrides --json` | `{"overrides": [{run_id, commit, created_at, path, function, crap, reason}]}`. |
@@ -1657,9 +1729,25 @@ names the first file and counts the rest; `unread_files` lists every one:
 {"error": {"exit": 3, "kind": "config", "message": "src/caf\\xe9.py (and 1 more) is in scope 'src', but git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; a file a scope takes is refused, not left out, so no gate passes it unread: rename it (git mv) to a UTF-8 name", "unread_files": [{"dirty": false, "path": "src/caf\\xe9.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}, {"dirty": true, "path": "src/o\\x92brien.py", "reason": "its name is not UTF-8, and crapkit reads every path as UTF-8: rename it (git mv) to a UTF-8 name"}]}, "schema": 1}
 ```
 
-Verdict exits are not errors: `verify`'s 6 to 9 and `rescore --gate`'s 6
+Verdict exits are not errors: `verify`'s 3 and 6 to 9 and `rescore --gate`'s 3 and 6
 print their own payloads, with the verdict inside. Without `--json`, stdout stays empty
 on an error.
+
+To tell a failure from a verdict, hand the argv, stdout and exit code to
+`crapkit.payload.read_outcome` ([public API](public-api.md#crapkitpayloadread_outcome)).
+It answers an `Outcome` whose `failed` is the answer the MCP server gives too: true for
+an error object, and for a nonzero exit that is not one of the command's verdict exits
+carrying its payload. The argv is the words after `crapkit`:
+
+| argv | stdout | exit | Outcome |
+|---|---|---|---|
+| `rescore --gate --json -- src/a.py` | `{"gate": {"ok": false, ...}, "schema": 1}` | 6 | `kind="payload"`, `failed=False` |
+| `brief --json -- src/a.py f` | `{"error": {"exit": 1, "kind": "state", ...}, "schema": 1}` | 1 | `kind="error"`, `failed=True` |
+| `runs list` | `run   1 @ 2ffd9efede7 ... inventory ...` | 0 | `kind="prose"`, `failed=False` |
+| `worklist` | empty, the refusal on stderr | 1 | `kind="nothing"`, `failed=True` |
+
+`doctor --json` with `problems` exits 1 with `kind="payload"` and `failed=True`: a
+`FAIL` finding stays a failure, as the `check_config` tool reports it.
 
 Text copied out of git's history is never an error. `explain --history --json` and the
 `get_function_history` tool list each commit that touched the function as `commits[]`,
@@ -1702,7 +1790,7 @@ Captured from a real run, on a file whose `route` reached ccn 7 under a ceiling 
 ```
 crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)
   ccn 7  app/m.py:1  route( a , b , c , d )
-the commit gate enforces this; decompose there or mark the debt
+the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer
 ```
 
 A marked function speaks in a block of its own, with its own closing line. Since 0.9.0 the
@@ -1766,7 +1854,7 @@ The JSON carries the advisory under both keys those three read, top-level `addit
 for Copilot CLI and Cursor, and the nested one for VS Code:
 
 ```json
-{"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)\n  ccn 7  app/m.py:1  route( a , b , c , d )\nthe commit gate enforces this; decompose there or mark the debt", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
+{"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)\n  ccn 7  app/m.py:1  route( a , b , c , d )\nthe commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
 ```
 
 VS Code runs a plugin's hooks on every tool call and ignores the `Edit|Write` matcher, so the

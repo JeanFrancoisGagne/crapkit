@@ -6,7 +6,9 @@ every passing verify, every run an override names (docs/ratchet.md:813) and
 the newest non-hook run are kept too. model_verdict.keep_set adds the runs the
 taint rule names (the baseline, the newest trusted run it passed over and the
 failed verifies after the baseline), which README.md:802 does not list:
-ruling V1.
+ruling V1. It adds the dirty runs verify passed over too, each with the clean
+run it picked behind them (docs/ratchet.md, Seed and prune pick the run verify
+picks): `runs list --json` carries each run's `dirty`.
 
 Each hand row builds the shortest history in which one rule alone keeps a
 run, and checks the store after `runs prune --keep 1` holds exactly the
@@ -234,7 +236,7 @@ def _listed(sc) -> list[dict]:
 
 def _runs(listed: list[dict]) -> list[model.Run]:
     return [model.Run(run["id"], KINDS[run["kind"]], run["commit"],
-                      None if run["verdict_ok"] is None else bool(run["verdict_ok"]))
+                      None if run["verdict_ok"] is None else bool(run["verdict_ok"]), dirty=run["dirty"])
             for run in listed]
 
 
@@ -283,13 +285,16 @@ def _history(make_repo, steps) -> vw.Scenario:
 
 
 # One row per keep rule: a history, and the set `runs prune --keep 1` must leave, worked
-# by hand from README.md:802. In each, the rule named is what keeps its oldest kept run.
+# by hand from README.md:802. In each, the rule named is what keeps its oldest kept run,
+# but for the hook override: hook_grant stages its edit and commits nothing, so runs 3
+# and 4 are dirty, and the prune keeps run 1, the clean run verify picks behind them.
+# The override is still the one rule that keeps hook run 2.
 HAND = {
     "newest trusted": (("coverage", "coverage", "coverage"), {2, 3}),
     "digest pair": (("coverage", "coverage", "one_lane", "one_lane"), {1, 2, 4}),
     "passing verify": (("coverage", "verify_pass", "coverage", "coverage"), {2, 3, 4}),
     "newest non-hook": (("coverage", "coverage", "coverage", "inventory"), {2, 3, 4}),
-    "hook override": (("coverage", "hook_grant", "coverage", "coverage"), {2, 3, 4}),
+    "hook override": (("coverage", "hook_grant", "coverage", "coverage"), {1, 2, 3, 4}),
 }
 
 

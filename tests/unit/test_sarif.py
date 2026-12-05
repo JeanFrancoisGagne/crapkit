@@ -13,7 +13,8 @@ import pytest
 from crapkit.sarif import github_annotation, over_target_results, sarif_document
 from crapkit.score import ScoredRow
 from crapkit.gate import Unread, UnreadableName
-from crapkit.verify import GateViolation, Verdict, sarif_results
+from crapkit.verify import (FINDING_KINDS, Crossing, GateViolation, RatchetRegression, Verdict,
+                            sarif_results)
 
 
 def holding(**fields) -> Verdict:
@@ -122,6 +123,23 @@ def test_verify_writes_no_diff_uncovered_finding_when_the_diff_is_covered(tmp_pa
     assert _verify_sarif(tmp_path, []) == []
 
 
+def test_every_result_s_rule_id_has_a_descriptor_in_the_document():
+    """Code scanning names an alert by the rule its ruleId points at in
+    tool.driver.rules; a result whose rule is not declared shows with no name."""
+    verdict = holding(
+        claimed_names=(UnreadableName("src/caf\udce9.py", "src"),),
+        gate_violations=[GateViolation("src/a.ts", "f( )", 3, 9, 0.0, 81.0, "decompose")],
+        unread_files=(Unread("src/b.ts", "src/b.ts:12: arrow refused"),),
+        ratchet_regressions=[RatchetRegression("lib/m.py", "g( y )", 4.0, 9.0)],
+        crossings=[Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4, 1 / 6, 3, "py")])
+    results = sarif_results(verdict, [("src/a.py", 12)]) + over_target_results([scored()], {}, 6)
+    declared = [rule["id"] for rule in sarif_document(results)["runs"][0]["tool"]["driver"]["rules"]]
+    used = {result["ruleId"] for result in results}
+
+    assert used == {"crapkit/over-target"} | {row.sarif.rule for row in FINDING_KINDS if row.sarif}
+    assert sorted(used - set(declared)) == []
+
+
 # --- a path in every shape a consumer has to read back -------------------------
 #
 # Code scanning percent-decodes the SARIF uri, and the Actions runner unescapes
@@ -145,32 +163,26 @@ def test_a_finding_s_path_reads_back_as_the_file_from_the_uri_and_the_annotation
 
 # --- a file a scope takes whose name is not UTF-8 ----------------------------------
 
-RULES_081 = [
-    {"id": "crapkit/over-target", "shortDescription": {"text": "CRAP score above the scope ceiling"}},
-    {"id": "crapkit/gate", "shortDescription": {"text": "touched function over the complexity gate"}},
-    {"id": "crapkit/ratchet-regression", "shortDescription": {"text": "a recorded CRAP mark got worse"}},
-    {"id": "crapkit/diff-uncovered", "shortDescription": {"text": "a changed line no lane ever ran"}},
-    {"id": "crapkit/unread",
-     "shortDescription": {"text": "a changed file no reader could read, so the gate judged none of it"}},
-]
+def _rule(rule_id: str, text: str) -> dict:
+    return {"id": rule_id, "shortDescription": {"text": text}}
 
 
-def test_a_document_with_no_claimed_name_is_0_8_1_s_but_for_one_rule_object():
-    """The rule is listed last, so every byte 0.8.1 wrote before it stays put."""
+def test_the_rules_are_over_target_then_each_finding_kind_s_rule_in_exit_order():
+    """over-target is the rule coverage writes; each finding kind's rule follows
+    in exit order. The five rules 0.8.1 had keep their short descriptions."""
     v = GateViolation("src/a.ts", "f( )", 3, 9, 0.0, 81.0, "decompose")
     doc = sarif_document(sarif_results(holding(gate_violations=[v])))
-    rules = doc["runs"][0]["tool"]["driver"]["rules"]
 
-    assert rules[:-1] == RULES_081
-    assert rules[-1]["id"] == "crapkit/unreadable-name"
-    old = json.loads(json.dumps(doc))
-    old["runs"][0]["tool"]["driver"]["rules"] = RULES_081
-    assert json.dumps(doc, indent=2).replace(",\n" + _indented(rules[-1]), "") == json.dumps(old, indent=2)
-
-
-def _indented(rule: dict) -> str:
-    """The rule object as an indent-2 dump writes it inside driver.rules."""
-    return "\n".join(" " * 12 + line for line in json.dumps(rule, indent=2).splitlines())
+    assert doc["runs"][0]["tool"]["driver"]["rules"] == [
+        _rule("crapkit/over-target", "CRAP score above the scope ceiling"),
+        _rule("crapkit/unreadable-name",
+              "a file a scope takes whose name is not UTF-8, so no gate can judge it"),
+        _rule("crapkit/gate", "touched function over the complexity gate"),
+        _rule("crapkit/unread", "a changed file no reader could read, so the gate judged none of it"),
+        _rule("crapkit/ratchet-regression", "a recorded CRAP mark got worse"),
+        _rule("crapkit/crossing", "an untouched function's CRAP rose over its ceiling since the baseline"),
+        _rule("crapkit/diff-uncovered", "a changed line no lane ever ran"),
+    ]
 
 
 @pytest.mark.parametrize("path, uri, shown", [

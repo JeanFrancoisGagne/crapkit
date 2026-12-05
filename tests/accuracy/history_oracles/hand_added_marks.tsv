@@ -1,0 +1,12 @@
+case	baseline	current	moves	expected	source
+no_baseline	-	calc/new.py::fresh( a , b )=72.0	-	calc/new.py::fresh( a , b )	docs/ratchet.md#seeding: a baseline with no marks lists every current mark
+unchanged	calc/a.py::alpha( x )=30.0	calc/a.py::alpha( x )=30.0	-	-	docs/ratchet.md#seeding: a mark already at the baseline is not added
+tightened	calc/a.py::alpha( x )=30.0	calc/a.py::alpha( x )=20.0	-	-	docs/ratchet.md#seeding: a tightened baseline mark is not added
+new_beside_legacy	calc/a.py::alpha( x )=30.0	calc/a.py::alpha( x )=30.0;calc/new.py::fresh( a , b )=72.0	-	calc/new.py::fresh( a , b )	docs/agent-json.md#the-findings-list: only the mark absent from the baseline is listed
+signature_rekey	calc/a.py::alpha( x )=30.0	calc/a.py::alpha( x , y )=30.0	calc/a.py::alpha( x )->calc/a.py::alpha( x , y )	-	docs/ratchet.md#a-signature-change-keeps-its-mark: a carried re-key is not added
+path_move	calc/a.py::alpha( x )=30.0	calc/b.py::alpha( x )=30.0	calc/a.py::alpha( x )->calc/b.py::alpha( x )	-	docs/ratchet.md#moving-a-file: a path move is not added
+chained_move	calc/a.py::alpha( x )=30.0	calc/b.py::alpha( x , y )=30.0	calc/a.py::alpha( x )->calc/a.py::alpha( x , y );calc/a.py::alpha( x , y )->calc/b.py::alpha( x , y )	-	docs/agent-json.md#the-findings-list: chained moves preserve baseline lineage
+reuse_freed_key	calc/a.py::alpha( x )=30.0	calc/a.py::alpha( x )=15.0;calc/a.py::alpha( x , y )=30.0	calc/a.py::alpha( x )->calc/a.py::alpha( x , y )	calc/a.py::alpha( x )	docs/agent-json.md#the-findings-list: a brand-new mark reusing a key that moved away is added
+move_branch_mark	-	calc/x.py::temp( n , m )=20.0	calc/x.py::temp( n )->calc/x.py::temp( n , m )	calc/x.py::temp( n , m )	docs/agent-json.md#the-findings-list: moving a mark added on this branch keeps it listed
+twin_added	calc/t.py::dup( x )=12.0	calc/t.py::dup( x )=12.0;calc/t.py::dup( x )#2=18.0	-	calc/t.py::dup( x )#2	docs/ratchet.md#twins-one-name-several-functions: a newly added twin ordinal is listed
+all_repaid	calc/a.py::alpha( x )=30.0	-	-	-	docs/ratchet.md#seeding: repaid marks leave nothing listed

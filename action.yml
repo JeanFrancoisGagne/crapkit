@@ -218,6 +218,8 @@ runs:
         fi
         echo "$code" > "$CRAPKIT_STATE/crapkit-verify.exit"
 
+    # The exit code goes to the comment beside the payload: a worklist that
+    # failed after printing a ranking reads there as a failure, not a table.
     - name: the ranked worklist
       shell: bash
       working-directory: ${{ inputs.working-directory }}
@@ -226,6 +228,7 @@ runs:
       run: |
         code=0
         crapkit worklist --json > "$CRAPKIT_STATE/crapkit-worklist.json" || code=$?
+        echo "$code" > "$CRAPKIT_STATE/crapkit-worklist.exit"
         echo "crapkit worklist exited $code"
 
     # The rows a reviewer can act on are the ones in the diff in front of them.
@@ -283,6 +286,7 @@ runs:
           --base-sha "$CRAPKIT_STATE/crapkit-base.sha" \
           --base-reason "$CRAPKIT_STATE/crapkit-base.reason" \
           --worklist "$CRAPKIT_STATE/crapkit-worklist.json" \
+          --worklist-exit "$(cat "$CRAPKIT_STATE/crapkit-worklist.exit")" \
           --changed-z "$CRAPKIT_STATE/crapkit-changed.txt" \
           --changed-error "$CRAPKIT_STATE/crapkit-changed.error" \
           --top "$TOP" \

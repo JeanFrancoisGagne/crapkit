@@ -5,7 +5,13 @@ question: *has this function got worse than the day we agreed to live with it?*
 
 **A mark only ever falls.** An improvement lowers it or drops it. A regression never raises
 it; it fails the build instead. New debt enters only through `ratchet seed` or an audited
-override, both of which are visible in a diff.
+override, both of which are visible in a diff. `verify` also lists every mark the branch
+added since its baseline commit (`MARKED ON THIS BRANCH`, an `added_mark` item in `--json`,
+and `(marked on this branch)` in the pull-request comment), saying whether the baseline
+commit's tree already held the function under the current languages and extensions
+(`(held at the baseline commit)`) or the branch added it (`(new function)`). A mark that
+only moved across a signature edit or rename is not listed, and the listing never changes
+`verify`'s exit.
 
 The pre-commit gate refuses a marked function once its ccn alone passes the mark;
 `crapkit verify` fails any mark that rises. See [the commit-gate rule](#the-commit-gate-skips-marked-functions).
@@ -159,11 +165,15 @@ $ crapkit verify
 crapkit gate: calc/grade.py classify( a , b , c = None ) carries the mark 7.0000 recorded for classify( a , b ); a passing verify re-keys it, or run crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )"
 verify OK @ 627b1606b2b vs baseline b3f1678eeff (2 changed files) ratchet: 0 dropped, 0 tightened, 1 re-keyed -> git add crapkit-ratchet.tsv
   changed files: calc/grade.py, crapkit-ratchet.tsv
+  MARKED ON THIS BRANCH  calc/grade.py  classify( a , b ) 7.0 (held at the baseline commit)  [dirty]
+  CHANGED  same     crap 7.0 -> 7.0  calc/grade.py:1  classify( a , b , c = None )  [dirty]
 ```
 
 The line goes to stderr, once per carried function, and `check_gate`, `rescore --gate
 --json` and `verify --json` list the function as a `carried` item
-([agent JSON](agent-json.md#the-findings-list)). A second edit to ccn 8 passes the mark,
+([agent JSON](agent-json.md#the-findings-list)). verify's `CHANGED` line pairs the edited
+function with its baseline score under the old key, so the edit reads as one function at
+7.0 before and after, not as one gone and one new. A second edit to ccn 8 passes the mark,
 and every gate refuses it with no carried line.
 
 **Twins never carry a mark, and neither does a name that several marks left or several
@@ -373,7 +383,11 @@ crapkit-ratchet.tsv: added 2, tightened 0 - 2 mark(s) vs run 1 (549e0ccdcdf)
 `seed` marks every function over its scope ceiling from the latest full run, at its current
 score. It is idempotent, and it can only lower: rerunning after an improvement reports
 `tightened`, never `added`. Its last line names the next two steps: commit the marks file,
-then run `crapkit verify`, whose pass is the repo's first passing verdict. A seed from a run
+then run `crapkit verify`, whose pass is the repo's first passing verdict. Because that
+baseline commit predates the marks file, the first `verify` after a seed lists each seeded
+mark as added with `(held at the baseline commit)`, meaning the baseline commit's tree
+already held the function under the current languages and extensions (for example legacy
+debt seeded at adoption or exposed by a new scope extension). A seed from a run
 another crapkit version measured prints no such line, because verify refuses the stamp it
 signed; its own line names the run that restamps the marks
 ([the metric stamp](#the-metric-stamp)).
@@ -393,6 +407,26 @@ crapkit-ratchet.tsv: added 0, tightened 1, re-keyed 1 - 1 mark(s) vs run 2 (e342
 A function whose carry keys refused gets no mark, outside a coverage flip: a new one at today's
 CRAP would let seed and prune swap signed debt for a mark that rose. seed prints the kept-marks
 line [prune prints](#pruning-and-renames); `ratchet move --function`, then seed, ends it.
+
+**New functions require `--reason TEXT`.** Once a marks file has been committed, `ratchet
+seed` checks every mark it would add against the **reference commit**: the marks file's
+newest commit. With no committed marks file (the first seed at adoption) every function
+counts as held, so the 60-second start and quickstarts still run `crapkit ratchet seed` with
+no flag. Functions the reference commit already held under the current languages and
+extensions (legacy debt exposed by a new scope or extension), and functions `keys` carries
+across a signature edit, also count as held and need no reason. For any added mark on a
+function the reference commit did not hold, `ratchet seed` never prompts and refuses with
+exit 3, listing one `path key_name mark` line per function and the `--reason TEXT` flag,
+leaving both files unchanged. `--reason` is accepted by `seed` only (other ratchet actions
+exit 3 naming `seed`); a blank reason or one containing a tab or newline exits 3 before any
+write. Passing `crapkit ratchet seed --reason TEXT` writes the marks and appends one row per
+new-function mark (never for held functions) to `crapkit-reasons.tsv` beside the marks file:
+tab-separated with header `path`, `long_name`, `crap`, `reason`, `date` (UTC `YYYY-MM-DD`),
+UTF-8 with LF line endings, sorted by `(path, long_name)`. Existing rows stay, rewriting
+with no change leaves the file byte-identical, and a sidecar saved with CRLF or a UTF-16 BOM
+reads and is rewritten as UTF-8 with LF on the next write. `verify`'s `MARKED ON THIS
+BRANCH` line, `verify --json`'s `added_mark.reason` field and the pull-request comment then
+quote that reason.
 
 **Seed once, early.** Skipping it means a legacy repo's existing debt carries no marks, so
 the ratchet check has nothing to compare and coverage rot on untouched code goes unnoticed.
@@ -466,7 +500,7 @@ EXIT=3
 ### Seed and prune pick the run verify picks
 
 Since 0.4.5 both actions run `verify`'s own baseline rule, not a weaker one that agrees with
-it most of the time. Two clauses, in order.
+it most of the time. Two clauses, in order, and since 0.9.0 a third about dirty runs.
 
 **Trusted** means what it means for `verify`: a `coverage` run, or a `verify` run whose
 verdict passed. A failed verify can carry the scores of a red tree, and a `partial` run
@@ -516,6 +550,33 @@ same rule. Fix the findings, or accept a newer run by name with `crapkit verify 
 ID` and let that verify pass. A store whose only run is the failed verify, such as a fresh
 clone whose first `verify --baseline-tsv` failed, gets the same line before any `coverage`
 has run, since that run would stand behind the same failure.
+
+**A run that measured uncommitted edits is passed over too.** A `coverage` or `verify` run
+records `dirty` when a file it scored held other bytes than HEAD: an uncommitted edit, or a
+new file staged but not committed. Its commit is HEAD's sha, so without the flag its numbers
+read as HEAD's, and seed would sign marks for bytes no commit holds. verify, seed and prune
+pass a dirty run over, read the newest clean one, and print one warning that names it. Here
+run 1 measured HEAD and run 2 measured an uncommitted edit on top of it:
+
+```
+$ crapkit ratchet seed
+warning: run 2 measured uncommitted edits, so it is not the baseline - using run 1 @ 549e0ccdcdf instead. Commit and run `crapkit coverage` for a run of the commit, or pass `--baseline 2` to use run 2 deliberately.
+crapkit-ratchet.tsv: added 2, tightened 0 - 2 mark(s) vs run 1 (549e0ccdcdf)
+-> next: commit crapkit-ratchet.tsv, then run `crapkit verify`
+```
+
+To use the dirty run on purpose, name it: `crapkit ratchet seed --baseline 2`, `crapkit ratchet
+prune --baseline 2` or `crapkit verify --baseline 2` read it with no warning
+([naming the run](#naming-the-run-to-seed-from)). When every trusted run behind HEAD is dirty,
+all three refuse with the same line, which ends `no clean run is left to use` and names the
+same two ways out. The flag compares git blob ids, so a touched file and a CRLF checkout
+under `core.autocrlf` hold HEAD's blob and leave a run clean, and so do uncommitted files no
+scope scores, such as the crapkit.toml and .gitignore that `init` writes. A file git does not
+track is not scored, so it leaves a run clean too.
+
+The taint rule comes first: a dirty run behind a failed verify gets both warnings, this one
+and the one above that names the failure. A dirty `verify` that passed still answers the
+failures before it, as any passing verify does.
 
 ### Naming the run to seed from
 
@@ -795,6 +856,12 @@ edit that git no longer calls a rename leaves the mark at its old path, and prun
 A marks file with no `# crapkit-keys=1` line proves no carry, so prune follows and keeps only
 the marks whose own key a function holds, as 0.8.1 did.
 
+When `crapkit-reasons.tsv` sits beside the marks file, `prune` keeps it in step: dropping a
+mark drops its reason row, and following a file rename re-paths the row to the new path. A
+passing `verify` tighten updates `crapkit-reasons.tsv` the same way, re-keying a carried
+mark's row and dropping the row of a repaid mark. Neither creates `crapkit-reasons.tsv` when
+it is absent.
+
 ### When the first run's commit is gone
 
 The rename diff starts at the store's first run, so git has to hold that commit. A clone
@@ -912,6 +979,10 @@ crapkit: ratchet move --function: no mark named classify( z ) in calc/grade.py; 
 EXIT=3
 ```
 
+When `crapkit-reasons.tsv` is present, `ratchet move OLD NEW` re-paths each moved mark's
+reason row and `ratchet move --function` re-keys its reason row, preserving the original
+reason and date. Neither form creates `crapkit-reasons.tsv` when it is absent.
+
 ---
 
 ## The git merge driver
@@ -927,6 +998,11 @@ Install the driver. Two steps, both required.
 ```
 crapkit-ratchet.tsv merge=crapkit-ratchet
 ```
+
+`crapkit init` also adds `crapkit-reasons.tsv merge=union` to `.gitattributes` (a repo
+adopted before 0.9.0 gets the line by running `crapkit init` again). That line merges the
+seed-reason sidecar line by line when two branches both seed with `--reason`, without a
+custom merge driver, and the next marks write sorts it.
 
 **2. `git config`, run once per clone** (git will not take a driver command from a committed
 file, by design, so this cannot be automated away):
@@ -1083,6 +1159,12 @@ different key-format versions; stamps that merge are not enough.
 `ratchet merge` runs with no `crapkit.toml` in sight, because git invokes it from a temp
 directory. It is the one ratchet subcommand that needs no config.
 
+`crapkit-reasons.tsv` does not use the marks merge driver. `crapkit init` adds
+`crapkit-reasons.tsv merge=union` to `.gitattributes` (and running `crapkit init` again
+adds only that missing line to a repo adopted before 0.9.0) so git keeps reason rows added
+on both branches, and the next marks write (`prune`, `move`, tighten or override) sorts
+the sidecar and keeps its rows in step with `crapkit-ratchet.tsv`.
+
 ### A signature change on one branch, a tighten on the other
 
 On main, a verify tightened `classify( a , b )` in `calc/grade.py` from 7.0000 to 6.0000. On
@@ -1222,6 +1304,13 @@ distinguishes the three states honestly:
 | `["..."]` | Violations, and the exit code is 1. |
 
 Do not read `[]` off a call without `--enforce`. There is none to read.
+
+A suppression is not repayment. `# pragma: no cover` on a function's untested branches
+takes those lines out of coverage's count, so its coverage rises, its CRAP falls and the
+mark can drop, while the branches still run under no test. The risk the mark recorded is
+still in the code. That is why `verify` lists every suppression comment a change adds as a
+`SUPPRESSION` line: the drop shows beside its cause, and the reviewer decides whether the
+lines are unreachable or untested. A listing fails nothing, since some are legitimate.
 
 In a shallow clone, `--enforce` with a debt key set exits 4 before it judges anything:
 
@@ -1391,6 +1480,48 @@ The comparison is per ratchet key, so a file's second
 `__post_init__` is compared against `__post_init__#2`'s earlier score and not against its
 twin's ([Twins: one name, several functions](#twins-one-name-several-functions)).
 
+### A function that crosses its ceiling untouched
+
+A ratchet regression needs a mark, and the gate needs a touched line. A commit that only
+deletes tests reaches neither: the function it uncovers holds no mark and no diff span
+touches it. `verify` closes that gap with one more check over the baseline run's rows. A
+function that sat at or under its ceiling in the baseline, is over it now, carries no mark
+and has no changed line is a **crossing**, and verify fails it at exit 7, after any
+ratchet regression:
+
+```
+$ crapkit verify
+verify FAILED @ 3a45b8a9b6c vs baseline 8c780bb18da (1 changed files)
+  changed files: tests/test_core.py
+  CROSSED crap 4.0 -> 13.3 ccn 4 cov 17% pkg/core.py:3 band( x ) (untouched; lane 'py' runs 3 fewer tests)
+  findings: 1 committed / 0 dirty (uncommitted edits and untracked files)
+EXIT=7
+```
+
+The baseline row pairs with the function by its ratchet key, a twin's ordinal included, or
+by the key a signature edit carried it to, so a renamed parameter never reads as a function
+that left. The test clause names the lane covering the function's scope and how many fewer
+tests it ran than the baseline; it is left out when either run counted none. A function
+already over its ceiling at the baseline is standing debt: it gets the
+`warning: N function(s) over the ceiling carry no ratchet mark` line and no crossing.
+
+Restore the deleted tests first. When the drop is on purpose, `verify --override REASON`
+grants the crossing like a gate violation and marks the function at its fresh CRAP, and
+`ratchet seed` on a passing run signs the same debt. A ratchet regression beside the
+crossing refuses the override, as it always does.
+
+A score that bounces is not a crossing. When any earlier **trusted** run of the fresh commit
+or of the baseline's commit measured the function over its ceiling, the would-be crossing
+becomes one stderr line and fails nothing, by the rule
+[NO TIGHTEN](#damping-a-measurement-that-bounces) applies to marks:
+
+```
+  NO CROSSING  pkg/core.py  band( x ): crap 5.9 -> 6.1, but run 4 @ 8c780bb18da measured it over its ceiling; a score that bounces is not a crossing
+```
+
+A function that measured 5.9 on the baseline's commit and 6.1 on the next, with no earlier
+run of either over 6, still fails: two commits are two measurements of different code.
+
 ---
 
 ## Overrides and the audit trail
@@ -1559,6 +1690,13 @@ has no reader proof, and every later reader would refuse the file (see
 [same-line function identity](#same-line-function-identity)). So the hook refuses that grant
 and writes no alert line, no store row and no mark. The grant is refused until
 `crapkit coverage` and `crapkit ratchet seed` restamp the file.
+
+An override that adds marks (`verify --override REASON` or the hook's
+`CRAPKIT_OVERRIDE_REASON`) writes one row per added mark with the override's reason to
+`crapkit-reasons.tsv`, creating the sidecar when it is absent, and keeps existing rows in
+step with the marks file. The hook's grant stages `crapkit-reasons.tsv` beside
+`crapkit-ratchet.tsv`. A marked refusal's grant adds no mark, so it writes no reason row and
+leaves both files untouched and unstaged.
 
 An empty or blank reason is refused with exit 3 before any lane runs, so it records no run.
 Runs an override names are pinned in the store: `runs prune`

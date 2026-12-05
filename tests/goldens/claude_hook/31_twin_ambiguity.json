@@ -26,7 +26,7 @@
       "    calc/grade.py: no mark carries to \"classify( a , b , c = None )\", \"classify( a , b , c = None )#2\" under the name classify: twins never carry a mark; the marks that left the file are \"classify( a , b )\"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )\" or crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )#2\"",
       "  ccn 7  calc/grade.py:17  classify( a , b , c = None )",
       "    calc/grade.py: no mark carries to \"classify( a , b , c = None )\", \"classify( a , b , c = None )#2\" under the name classify: twins never carry a mark; the marks that left the file are \"classify( a , b )\"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )\" or crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )#2\"",
-      "the commit gate enforces this; decompose there or mark the debt"
+      "the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer"
     ]
   }
 }
