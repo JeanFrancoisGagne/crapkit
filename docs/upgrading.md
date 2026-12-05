@@ -364,6 +364,11 @@ no tab or newline), which writes one row per new-function mark to `crapkit-reaso
 beside the marks file for `verify` and the pull-request comment to quote. A first seed with
 no committed marks file and reseeds of functions the reference commit already held still run
 with no `--reason` ([docs/ratchet.md](ratchet.md#seeding)).
+
+To merge `crapkit-reasons.tsv` line by line without text conflicts in a repo adopted before
+0.9.0, run `crapkit init` again: it leaves `crapkit.toml` and `.gitignore` untouched and adds
+only the missing `crapkit-reasons.tsv merge=union` line to `.gitattributes`
+([docs/ratchet.md](ratchet.md#the-git-merge-driver)).
 <!-- /0.9.0:m5-comment-fixture -->
 
 <!-- 0.9.0:mission-9 -->

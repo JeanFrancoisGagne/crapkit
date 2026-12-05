@@ -193,7 +193,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (m5-comment-fixture-09) added 23, for 4,350.
 # Keeping crapkit-reasons.tsv in step across marks writers and overrides
 # (m5-comment-fixture-10) added 8, for 4,358.
-SRC_DEFS = 4358
+# Adding crapkit-reasons.tsv merge=union to .gitattributes
+# (m5-comment-fixture-11) added 10, for 4,368.
+SRC_DEFS = 4368
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

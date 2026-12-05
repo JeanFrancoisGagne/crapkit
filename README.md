@@ -68,7 +68,7 @@ crapkit doctor      # check scopes, test commands and coverage dependencies
 crapkit coverage    # runs the lane, joins coverage, stores a scored run
 crapkit worklist    # the ranked risk map
 crapkit ratchet seed
-git add crapkit.toml crapkit-ratchet.tsv .gitignore
+git add crapkit.toml crapkit-ratchet.tsv .gitignore .gitattributes
 git commit -m "adopt crapkit"
 crapkit verify      # the first passing verdict
 ```
@@ -1554,6 +1554,7 @@ $ crapkit init
 wrote crapkit.toml with 1 scope(s): calc
 detected 1 lane(s) from this repo's own files: py - next: run `crapkit coverage`
 added to .gitignore: .crapkit/, .coverage, __pycache__/
+added to .gitattributes: crapkit-reasons.tsv merge=union
 ```
 
 `init` sniffs tracked source into one scope per top-level source directory, and detects a
@@ -1728,7 +1729,7 @@ $ crapkit ratchet seed
 crapkit-ratchet.tsv: added 1, tightened 0 - 1 mark(s) vs run 1 (fae4db93108)
 -> next: commit crapkit-ratchet.tsv, then run `crapkit verify`
 
-$ git add crapkit.toml crapkit-ratchet.tsv .gitignore && git commit -m "adopt crapkit"
+$ git add crapkit.toml crapkit-ratchet.tsv .gitignore .gitattributes && git commit -m "adopt crapkit"
 ```
 
 Seed reads run 1 although crapkit.toml and .gitignore are not committed yet: no scope scores
@@ -1790,6 +1791,7 @@ $ crapkit init
 wrote crapkit.toml with 1 scope(s): src
 detected 1 lane(s) from this repo's own files: js - next: run `crapkit coverage`
 added to .gitignore: .crapkit/
+added to .gitattributes: crapkit-reasons.tsv merge=union
 ```
 
 The lane `init` wrote is
@@ -1886,7 +1888,7 @@ $ crapkit ratchet seed
 crapkit-ratchet.tsv: added 1, tightened 0 - 1 mark(s) vs run 1 (8bfbe613fcd)
 -> next: commit crapkit-ratchet.tsv, then run `crapkit verify`
 
-$ git add crapkit.toml crapkit-ratchet.tsv .gitignore && git commit -m "adopt crapkit"
+$ git add crapkit.toml crapkit-ratchet.tsv .gitignore .gitattributes && git commit -m "adopt crapkit"
 ```
 
 ### 5. Fix it
