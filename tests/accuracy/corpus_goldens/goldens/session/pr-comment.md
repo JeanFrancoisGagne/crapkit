@@ -37,6 +37,6 @@ Run 4 against baseline 3, 3 changed files (`crapkit.toml`, `src/py/fresh.py`, `s
 
 ### Worklist: 2 changed files
 
-| File | Function | ccn | risk | remedy |
-|---|---|---:|---:|---|
-| `src/py/grades.py:18` | `curve( scores , mode , floor , ceiling , skip_none )` | 8 | 8.0 | decompose (marked on this branch) |
+| File | Function | ccn | cov | crap | risk | remedy |
+|---|---|---:|---:|---:|---:|---|
+| `src/py/grades.py:18` | `curve( scores , mode , floor , ceiling , skip_none )` | 8 | 67% | 10.4 | 8.0 | decompose (marked on this branch) |

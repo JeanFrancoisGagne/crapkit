@@ -5,9 +5,9 @@ sha256, so a docs edit that moves or rewrites one fails the kit contract until
 this model is read against the new text again. No crapkit import: the tests
 compare what crapkit prints with what these functions say it should print.
 
-doc: README.md:1401-1496 sha256=ff4244c9396ed6248d171119eb377bb7f63168b707756a3cd72f2b187d0b21a8
-doc: README.md:1498-1525 sha256=5862df02c2d89cede84cbd4ec8bb019c37ff1cc9b15086770fac5253819b3297
-doc: README.md:1307-1307 sha256=b468eff446265c0eeee5557ec042e40db30799e459c6011f389a9ce89ac9e1fc
+doc: README.md:1408-1503 sha256=ff4244c9396ed6248d171119eb377bb7f63168b707756a3cd72f2b187d0b21a8
+doc: README.md:1505-1532 sha256=5862df02c2d89cede84cbd4ec8bb019c37ff1cc9b15086770fac5253819b3297
+doc: README.md:1314-1314 sha256=b468eff446265c0eeee5557ec042e40db30799e459c6011f389a9ce89ac9e1fc
 doc: CONTEXT.md:34-41 sha256=f7baa578e3f82045a5588991a9c2a408ee7995faa7f12e682342b60295ef2987
 doc: CONTEXT.md:95-185 sha256=25c22d078966e1f8deafaee761cf4021a933a347c6afebf5aea4aac8b1cd21d3
 doc: docs/ratchet.md:26-114 sha256=b50337b753f366cc9e423944f1f96f687ee1c235d4f63f6753844adf78a820b4
@@ -32,7 +32,7 @@ doc: docs/agent-json.md:595-615 sha256=64d6cb9b71322533826e0516f0eb3a3646b001c96
 doc: docs/lanes.md:1308-1465 sha256=7d28889683d759dc2dc72783fd1428ceb32951db241a9b8735352e65a8fa1c9e
 doc: docs/lanes.md:1467-1528 sha256=9562d770e19872b412caf2ed5a4dbf8760c219d517f71ae90efa2d54b7f5c8a0
 doc: docs/lanes.md:2069-2170 sha256=20c35db0609fa11816fa82592124a32dcf49fba96fba341af034768f3d8e467a
-doc: README.md:1343-1350 sha256=393f9980d5d30fba8ab60f9a2945e02babf0c495c8cd2f474a0c3a20c0eab943
+doc: README.md:1350-1357 sha256=393f9980d5d30fba8ab60f9a2945e02babf0c495c8cd2f474a0c3a20c0eab943
 doc: docs/portable-records.md:9-24 sha256=e4e06a93b5a1fd4569a93b1673493be0fcdd6e7eb3b04c0d0bc507b5dd3867c9
 """
 from __future__ import annotations

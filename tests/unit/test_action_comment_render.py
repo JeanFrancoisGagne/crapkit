@@ -114,12 +114,12 @@ def test_the_comment_keeps_the_changed_files_rows_capped_at_top():
     assert text.splitlines()[6:] == [
         "**verify passed.** Run 2 against baseline 1, 0 changed files.", "",
         "### Worklist: 2 changed files", "",
-        "| File | Function | ccn | risk | remedy |", "|---|---|---:|---:|---|",
-        "| `b.py:5` | `g( )` | 7 | 2.0 | add-tests |"]
+        "| File | Function | ccn | cov | crap | risk | remedy |", "|---|---|---:|---:|---:|---:|---|",
+        "| `b.py:5` | `g( )` | 7 | - | - | 2.0 | add-tests |"]
 
 
 def test_a_row_with_no_remedy_reads_a_dash():
-    assert builder().table(WORKLIST["active"][:1]).splitlines()[-1] == "| `a.py:1` | `f( )` | 9 | 3.0 | - |"
+    assert builder().table(WORKLIST["active"][:1]).splitlines()[-1] == "| `a.py:1` | `f( )` | 9 | - | - | 3.0 | - |"
 
 
 def test_no_ranked_row_says_so():
