@@ -605,7 +605,7 @@ them; everything else scores on complexity alone.
 | Rust | `.rs` | lcov, once a lane is declared; cc-only until then |
 | shell | `.sh` `.bash` | none: cc-only |
 | PowerShell | `.ps1` `.psm1` | none: cc-only |
-| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` | lcov or Cobertura, once a lane is declared; cc-only until then |
+| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` `.hh` `.hxx` `.ipp` | lcov or Cobertura, once a lane is declared; cc-only until then |
 | Objective-C | `.m` `.mm` | lcov, once a lane is declared; cc-only until then |
 | Java | `.java` | jacoco, once a lane is declared; cc-only until then |
 | Zig | `.zig` | none: cc-only |

@@ -1,5 +1,5 @@
 {
- "baseline_commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "baseline_commit": "d09309d38fd2306b2d4681be80ca7032a0bb1b71",
  "baseline_run": 3,
  "changed_files": 3,
  "changed_paths": [
@@ -7,7 +7,7 @@
   "src/py/fresh.py",
   "src/py/grades.py"
  ],
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "commit": "d09309d38fd2306b2d4681be80ca7032a0bb1b71",
  "committed_findings": 0,
  "counts": {
   "diff_uncovered_count": 13,

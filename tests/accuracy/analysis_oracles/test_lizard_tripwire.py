@@ -46,7 +46,7 @@ pytestmark = pytest.mark.process
 
 ORACLE = Path(__file__).parent / "oracles" / "lizard_tripwire.py"
 COLUMNS = ("start", "end", "nloc", "params", "ccn_std", "ccn_mod", "nesting")
-C_FAMILY = (".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".m", ".mm")
+C_FAMILY = (".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".ipp", ".m", ".mm")
 JS_FAMILY = (".js", ".cjs", ".mjs", ".jsx", ".ts", ".tsx", ".vue")
 
 # A construct lizard reads as C where Rust means something else: `?`, an operator
@@ -305,7 +305,12 @@ def test_a_row_only_crapkit_lists_reads_the_stock_span_that_holds_it():
 @pytest.fixture(scope="module")
 def probe_differences(oracle, probe_inventory):
     oracle("lizard")
-    return compare(grammar_probes.admitted(analysis_tables.probe_files()), probe_inventory)
+    all_probes = analysis_tables.probe_files()
+    files = dict(grammar_probes.admitted(all_probes))
+    for row in probe_inventory.rows:
+        if row["path"] in all_probes:
+            files[row["path"]] = all_probes[row["path"]]
+    return compare(files, probe_inventory)
 
 
 def test_every_probe_difference_is_excused(probe_differences):

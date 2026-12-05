@@ -242,6 +242,24 @@ def test_both_arms_of_the_fork_land_with_their_own_key(family_repo: Path):
     assert sorted(key_names(fork).values()) == [PLAT_OPEN, f"{PLAT_OPEN}#2"]
 
 
+# Nine-path header function (base 1 + eight ifs = ccn 9, over target = 6).
+BRANCHY_HH = """#pragma once
+
+inline int branchy(int n) {
+    if (n == 1) return 1;
+    if (n == 2) return 2;
+    if (n == 3) return 3;
+    if (n == 4) return 4;
+    if (n == 5) return 5;
+    if (n == 6) return 6;
+    if (n == 7) return 7;
+    if (n == 8) return 8;
+    return 0;
+}
+"""
+BRANCHY_KEY = "branchy( int n)"
+
+
 def test_doctor_passes_on_a_cc_only_polyglot_repo(family_repo: Path):
     """None of the five has a coverage parser here, so every scope declares
     `coverage_optional`; without it a lane-less scope is a doctor FAIL."""
@@ -250,3 +268,48 @@ def test_doctor_passes_on_a_cc_only_polyglot_repo(family_repo: Path):
     res = run_cli(family_repo, "doctor", "--json")
 
     assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_upgrade_exposes_baseline_hh_function_and_seeds_without_reason(tmp_path: Path):
+    """A repo whose baseline commit already holds a ccn-9 function in src/x.hh:
+    coverage scores it, verify warns that it is unmarked over the ceiling,
+    ratchet seed signs it without --reason, and verify lists the added mark as
+    held at the baseline commit."""
+    repo = tmp_path / "hh_upgrade"
+    toml = ('[crapkit]\ntarget = 6\n\n'
+            '[[scope]]\nname = "cc"\npaths = ["src"]\nlanguages = ["cpp"]\n'
+            'coverage_optional = true\n')
+    write(repo / "crapkit.toml", toml)
+    write(repo / "src" / "main.cpp", "int ok() { return 1; }\n")
+    write(repo / "src" / "x.hh", BRANCHY_HH)
+    git_init_repo(repo)
+    git_commit_all(repo, "baseline with hh header")
+
+    doc = run_cli(repo, "doctor")
+    assert doc.returncode == 0, doc.stdout + doc.stderr
+
+    cov = run_cli(repo, "coverage", "--json")
+    assert cov.returncode == 0, cov.stdout + cov.stderr
+    run_id = json.loads(cov.stdout)["run_id"]
+    rows = store_rows(repo, run_id)
+    assert ("src/x.hh", BRANCHY_KEY) in rows
+    assert rows[("src/x.hh", BRANCHY_KEY)].ccn == 9
+
+    warn = run_cli(repo, "verify", "--baseline", str(run_id), "--no-tighten")
+    assert warn.returncode == 0, warn.stdout + warn.stderr
+    assert "over the ceiling carry no ratchet mark" in warn.stderr
+    assert "src/x.hh" in warn.stderr and BRANCHY_KEY in warn.stderr
+
+    seed = run_cli(repo, "ratchet", "seed")
+    assert seed.returncode == 0, seed.stdout + seed.stderr
+    git_commit_all(repo, "seed baseline hh header")
+
+    after_text = run_cli(repo, "verify", "--baseline", str(run_id), "--no-tighten")
+    after_json = run_cli(repo, "verify", "--baseline", str(run_id), "--no-tighten", "--json")
+    assert after_text.returncode == 0, after_text.stdout + after_text.stderr
+    assert after_json.returncode == 0, after_json.stdout + after_json.stderr
+    assert (f"  MARKED ON THIS BRANCH  src/x.hh  {BRANCHY_KEY} 9.0 "
+            "(held at the baseline commit)") in after_text.stdout
+    added = [f for f in json.loads(after_json.stdout)["findings"] if f["kind"] == "added_mark"]
+    assert [(a["path"], a["key_name"], a["held_at_baseline"], a["reason"]) for a in added] == [
+        ("src/x.hh", BRANCHY_KEY, True, None)]
