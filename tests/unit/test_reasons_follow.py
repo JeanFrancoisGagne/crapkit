@@ -3,9 +3,10 @@
 Covers:
 - Hand table over `ReasonsFile.follow(prior_entries, written_entries, moves)`.
 - Every marks writer at its command: prune (drop and `git mv` rename),
-  `ratchet move OLD NEW`, `ratchet move --function`, `verify` tighten
-  (carried re-key and repaid drop), `verify --override`, and `hook-precommit`
-  with `CRAPKIT_OVERRIDE_REASON` (new breach vs marked refusal).
+  `ratchet move OLD NEW`, `ratchet move --function`, `ratchet seed` (carried
+  re-key and refused drop on coverage flip, with and without `--reason`),
+  `verify` tighten (carried re-key and repaid drop), `verify --override`, and
+  `hook-precommit` with `CRAPKIT_OVERRIDE_REASON` (new breach vs marked refusal).
 - Absent sidecar rule: `follow` never creates `crapkit-reasons.tsv`.
 - Two-branch `merge=union` followed by a write keeping both rows, sorted.
 - Randomized writer-sequence property: sidecar keys stay a subset of marks keys.
@@ -260,8 +261,9 @@ def _record_run(repo: Path, commit: str, rows: list[ScoredRow]) -> int:
         store._conn.close()
 
 
-def _row(path: str, name: str, crap: float, ccn: int = 8) -> ScoredRow:
-    return ScoredRow("calc", path, name, 1, 10, ccn, ccn, ccn, 10, 1, 1, 0.0,
+def _row(path: str, name: str, crap: float, ccn: int = 8,
+         *, start: int = 1, end: int = 10) -> ScoredRow:
+    return ScoredRow("calc", path, name, start, end, ccn, ccn, ccn, 10, 1, 1, 0.0,
                      "measured", crap, "decompose", 0, 0)
 
 
@@ -458,6 +460,166 @@ def test_hook_override_writes_and_stages_sidecar_while_marked_refusal_leaves_bot
     assert REASONS_FILE not in staged_after
     assert (repo / MARKS).read_bytes() == marks_before
     assert (repo / REASONS_FILE).read_bytes() == reasons_before
+
+
+# --- writer 7: ratchet seed (re-key carried mark & drop refused mark) ---------
+
+def _make_measured_repo(tmp_path: Path, files: dict[str, str]) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\n\n'
+        '[[scope]]\nname = "calc"\npaths = ["calc"]\nlanguages = ["python"]\n\n'
+        '[[lane]]\nname = "py"\ncommand = "python -c pass"\n'
+        'artifact = "coverage/py.json"\nparser = "coveragepy"\nscopes = ["calc"]\n',
+        encoding="utf-8", newline="\n",
+    )
+    (repo / ".gitignore").write_text(".crapkit/\n", encoding="utf-8", newline="\n")
+    for rel, src in files.items():
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(src, encoding="utf-8", newline="\n")
+    _commit_all(repo, "init")
+    return repo
+
+
+def _write_cc_only_marks(repo: Path, entries: list[RatchetEntry]) -> None:
+    cfg = load_config_text((repo / "crapkit.toml").read_text(encoding="utf-8"))
+    stamp = running_stamp(cfg)
+    cc_only = ScopeStamps(
+        stamp.lizard,
+        {"calc": stamp.scopes["calc"]._replace(coverage="cc-only")},
+    )
+    (repo / MARKS).write_text(
+        dump_ratchet(entries, stamp=cc_only, key_version=1, file_name=MARKS),
+        encoding="utf-8", newline="\n",
+    )
+
+
+def test_ratchet_seed_rekeys_carried_reason_and_skips_absent_sidecar(tmp_path, capsys):
+    repo = _make_cc_repo(tmp_path, {"calc/a.py": _knotty("carry_me", "x", branches=8)})
+    _write_marks(repo, [_m("calc/a.py", "carry_me( x )", 9.0)])
+    _write_reasons(repo, [_r("calc/a.py", "carry_me( x )", "carried seed debt", 9.0)])
+    _commit_all(repo, "marks and reasons")
+
+    # Signature change + lower CRAP causes ratchet seed to tighten and re-key the carried mark.
+    (repo / "calc/a.py").write_text(_knotty("carry_me", "x, flag=False", branches=7),
+                                    encoding="utf-8", newline="\n")
+    sha = _commit_all(repo, "rename signature and lower ccn")
+    _record_run(repo, sha, [_row("calc/a.py", "carry_me( x , flag = False )", 8.0, ccn=8)])
+
+    assert _run_cli(repo, "ratchet", "seed") == 0
+    out = capsys.readouterr().out
+    assert f"commit {MARKS} and {REASONS_FILE}" in out
+
+    marks = load_ratchet((repo / MARKS).read_text(encoding="utf-8"))
+    assert marks == [_m("calc/a.py", "carry_me( x , flag = False )", 8.0)]
+    reasons = ReasonsFile.read(repo / REASONS_FILE).entries
+    assert reasons == [_r("calc/a.py", "carry_me( x , flag = False )", "carried seed debt", 9.0)]
+    assert {(r.path, r.long_name) for r in reasons} <= {(m.path, m.long_name) for m in marks}
+
+    # Without a sidecar, ratchet seed re-keying leaves crapkit-reasons.tsv absent.
+    (repo / REASONS_FILE).unlink()
+    (repo / "calc/a.py").write_text(_knotty("carry_me", "x, flag=False, mode=1", branches=6),
+                                    encoding="utf-8", newline="\n")
+    sha2 = _commit_all(repo, "second signature edit")
+    _record_run(repo, sha2, [_row("calc/a.py", "carry_me( x , flag = False , mode = 1 )", 7.0, ccn=7)])
+    assert _run_cli(repo, "ratchet", "seed") == 0
+    assert not (repo / REASONS_FILE).exists()
+
+
+def test_ratchet_seed_coverage_flip_drops_refused_reason_with_no_new_marks(tmp_path):
+    repo = _make_measured_repo(tmp_path, {
+        "calc/ambig.py": _knotty("ambig", "x"),
+        "calc/keep.py": _knotty("keep", "x"),
+    })
+    _write_cc_only_marks(repo, [
+        _m("calc/ambig.py", "ambig( x )", 8.0),
+        _m("calc/keep.py", "keep( x )", 8.0),
+    ])
+    _write_reasons(repo, [
+        _r("calc/ambig.py", "ambig( x )", "refused debt", 8.0),
+        _r("calc/keep.py", "keep( x )", "kept debt", 8.0),
+    ])
+    _commit_all(repo, "cc-only marks and reasons")
+
+    # Coverage flip: ambig splits into two under-ceiling twins (refused -> dropped),
+    # while keep rises under measured coverage; no new marks require --reason.
+    (repo / "calc/ambig.py").write_text(
+        _simple("ambig", "x, y=1") + "\n" + _simple("ambig", "x, y=1"),
+        encoding="utf-8", newline="\n",
+    )
+    sha = _commit_all(repo, "twins under ceiling")
+    _record_run(repo, sha, [
+        _row("calc/ambig.py", "ambig( x , y = 1 )", 2.0, ccn=1, start=1, end=3),
+        _row("calc/ambig.py", "ambig( x , y = 1 )", 2.0, ccn=1, start=4, end=6),
+        _row("calc/keep.py", "keep( x )", 12.0, ccn=8, start=1, end=10),
+    ])
+
+    assert _run_cli(repo, "ratchet", "seed") == 0
+    marks = load_ratchet((repo / MARKS).read_text(encoding="utf-8"))
+    assert marks == [_m("calc/keep.py", "keep( x )", 12.0)]
+    reasons = ReasonsFile.read(repo / REASONS_FILE).entries
+    assert reasons == [_r("calc/keep.py", "keep( x )", "kept debt", 8.0)]
+    assert {(r.path, r.long_name) for r in reasons} <= {(m.path, m.long_name) for m in marks}
+
+
+def test_ratchet_seed_with_reason_follows_rekeyed_and_dropped_marks_together(tmp_path):
+    repo = _make_measured_repo(tmp_path, {
+        "calc/carry.py": _knotty("carry_fn", "x"),
+        "calc/refused.py": _knotty("ambig", "x"),
+    })
+    _write_cc_only_marks(repo, [
+        _m("calc/carry.py", "carry_fn( x )", 8.0),
+        _m("calc/refused.py", "ambig( x )", 8.0),
+    ])
+    _write_reasons(repo, [
+        _r("calc/carry.py", "carry_fn( x )", "original carried reason", 8.0),
+        _r("calc/refused.py", "ambig( x )", "original refused reason", 8.0),
+    ])
+    _commit_all(repo, "cc-only marks and reasons")
+
+    # Coverage flip with:
+    # 1. carry_fn re-keyed via signature change + rise,
+    # 2. ambig refused and dropped (replaced by two over-ceiling twins),
+    # 3. brand_new added in a new file -> requires --reason and exercises follow_merged.
+    (repo / "calc/carry.py").write_text(_knotty("carry_fn", "x, y=1"), encoding="utf-8", newline="\n")
+    (repo / "calc/refused.py").write_text(
+        _knotty("ambig", "x, y=1") + "\n" + _knotty("ambig", "x, y=1"),
+        encoding="utf-8", newline="\n",
+    )
+    (repo / "calc/fresh.py").write_text(_knotty("brand_new", "x"), encoding="utf-8", newline="\n")
+    sha = _commit_all(repo, "flip plus carry, twins, and brand_new")
+    _record_run(repo, sha, [
+        _row("calc/carry.py", "carry_fn( x , y = 1 )", 16.0, ccn=8, start=1, end=10),
+        _row("calc/refused.py", "ambig( x , y = 1 )", 20.0, ccn=8, start=1, end=10),
+        _row("calc/refused.py", "ambig( x , y = 1 )", 20.0, ccn=8, start=12, end=22),
+        _row("calc/fresh.py", "brand_new( x )", 30.0, ccn=8, start=1, end=10),
+    ])
+
+    assert _run_cli(repo, "ratchet", "seed", "--reason", "flip and new debt") == 0
+    marks = load_ratchet((repo / MARKS).read_text(encoding="utf-8"))
+    mark_keys = {(m.path, m.long_name) for m in marks}
+    assert mark_keys == {
+        ("calc/carry.py", "carry_fn( x , y = 1 )"),
+        ("calc/fresh.py", "brand_new( x )"),
+        ("calc/refused.py", "ambig( x , y = 1 )"),
+        ("calc/refused.py", "ambig( x , y = 1 )#2"),
+    }
+
+    reasons = ReasonsFile.read(repo / REASONS_FILE).entries
+    reason_keys = {(r.path, r.long_name) for r in reasons}
+    assert reason_keys <= mark_keys
+    assert ("calc/carry.py", "carry_fn( x )") not in reason_keys
+    assert ("calc/refused.py", "ambig( x )") not in reason_keys
+    assert [(r.path, r.long_name, r.crap, r.reason) for r in reasons] == [
+        ("calc/carry.py", "carry_fn( x , y = 1 )", 8.0, "original carried reason"),
+        ("calc/fresh.py", "brand_new( x )", 30.0, "flip and new debt"),
+        ("calc/refused.py", "ambig( x , y = 1 )", 20.0, "flip and new debt"),
+        ("calc/refused.py", "ambig( x , y = 1 )#2", 20.0, "flip and new debt"),
+    ]
+    assert reasons[0].date == DATE
 
 
 # --- merge=union + next write sorts both rows ---------------------------------
