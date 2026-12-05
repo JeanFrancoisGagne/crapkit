@@ -46,8 +46,9 @@ def test_the_inventory_row_is_the_scored_rows_prefix():
     inventory = InventoryRow._fields
     tail = ("cognitive", "occurrence", "inline_body")
     assert ScoredRow._fields[:len(inventory) - 3] == inventory[:-3]
-    assert ScoredRow._fields[-3:] == inventory[-3:] == tail
-    assert ScoredRow._fields[len(inventory) - 3:-3] == ("cov", "flag", "crap", "remedy")
+    assert ScoredRow._fields[-5:-2] == inventory[-3:] == tail
+    assert ScoredRow._fields[len(inventory) - 3:-5] == ("cov", "flag", "crap", "remedy")
+    assert ScoredRow._fields[-2:] == ("cov_reason", "cov_floor")
 
 
 def test_every_inventory_field_lands_in_its_own_scored_slot():
@@ -82,6 +83,9 @@ def test_a_coverage_optional_scope_still_scores_as_its_own_complexity():
 
 # --- the join picks the same candidate an unindexed scan picked ------------
 
+_SCAN_RANK = {"branch": 2, "statement": 1, "invoked": 0}
+
+
 def _scan_best_match(row, candidates):
     """score._best_match as it stood before the start index, kept as the oracle."""
     def overlap(a_start, a_end, b_start, b_end):
@@ -92,7 +96,8 @@ def _scan_best_match(row, candidates):
         o = overlap(row.start, row.end, fn.start, fn.end)
         if o <= 0:
             continue
-        key = (fn.start == row.start, o, -(fn.end - fn.start), fn.coverage)
+        cov, crit = fn.measure()
+        key = (fn.start == row.start, o, -(fn.end - fn.start), cov, _SCAN_RANK[crit])
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
@@ -100,9 +105,12 @@ def _scan_best_match(row, candidates):
 
 def _scan_join(row, coverage_by_path):
     if row.path not in coverage_by_path:
-        return 0.0, "untested"
+        return 0.0, "untested", "silent-file", None
     match = _scan_best_match(row, coverage_by_path[row.path])
-    return (match.coverage, "measured") if match is not None else (0.0, "untested")
+    if match is None:
+        return 0.0, "untested", "no-evidence", None
+    cov, crit = match.measure()
+    return cov, "measured", crit, None
 
 
 def test_an_exact_start_beats_a_wider_enclosing_span():
@@ -114,7 +122,8 @@ def test_an_exact_start_beats_a_wider_enclosing_span():
     (out,) = score_rows([row], {"src/a.ts": candidates}, lane_scopes=LANE)
 
     assert (out.cov, out.flag) == (0.0, "measured")
-    assert (out.cov, out.flag) == _scan_join(row, {"src/a.ts": candidates})
+    assert (out.cov, out.flag, out.cov_reason, out.cov_floor) == _scan_join(
+        row, {"src/a.ts": candidates})
 
 
 def test_identical_span_twins_keep_the_better_measurement():
@@ -135,7 +144,8 @@ def test_the_tightest_span_wins_when_the_overlap_ties():
     (out,) = score_rows([row], {"src/a.ts": candidates}, lane_scopes=LANE)
 
     assert out.cov == 0.0, "same overlap, so the tighter span owns the row"
-    assert (out.cov, out.flag) == _scan_join(row, {"src/a.ts": candidates})
+    assert (out.cov, out.flag, out.cov_reason, out.cov_floor) == _scan_join(
+        row, {"src/a.ts": candidates})
 
 
 def test_a_dead_even_tie_keeps_the_first_candidate():
@@ -155,7 +165,8 @@ def test_a_candidate_declaring_the_rows_start_but_ending_before_it_is_no_match()
 
     (out,) = score_rows([row], {"src/a.ts": candidates}, lane_scopes=LANE)
 
-    assert (out.cov, out.flag) == _scan_join(row, {"src/a.ts": candidates})
+    assert (out.cov, out.flag, out.cov_reason, out.cov_floor) == _scan_join(
+        row, {"src/a.ts": candidates})
     assert out.cov == 0.0
 
 
@@ -168,14 +179,22 @@ def test_a_row_no_candidate_overlaps_reads_as_untested():
 
 # --- and the same thing at corpus scale ------------------------------------
 
+def _varied_fn(i: int, start: int, end: int) -> FnCoverage:
+    kind = i % 3
+    if kind == 0:
+        return FnCoverage(f"c{i}", start, end, True, 4, i % 5)
+    if kind == 1:
+        return FnCoverage(f"c{i}", start, end, True, 0, 0, 4, i % 5)
+    return FnCoverage(f"c{i}", start, end, bool(i % 2), 0, 0)
+
+
 def _corpus(seed=20260823, n_paths=40, per_path=25, rows_per_path=25):
     rnd = random.Random(seed)
     coverage, rows = {}, []
     for p in range(n_paths):
         path = f"src/m{p}.ts"
         spans = [(rnd.randint(1, 200), rnd.choice([0, 1, 5, 5, 40, 200])) for _ in range(per_path)]
-        coverage[path] = [_fn(f"c{i}", s, s + length, covered=i % 5, total=4)
-                          for i, (s, length) in enumerate(spans)]
+        coverage[path] = [_varied_fn(i, s, s + length) for i, (s, length) in enumerate(spans)]
         for i in range(rows_per_path):
             # half the rows land on a candidate's exact start, half do not
             start = spans[i % len(spans)][0] if i % 2 else rnd.randint(1, 260)
@@ -188,7 +207,7 @@ def test_the_indexed_join_agrees_with_the_scan_on_every_row():
     scored = score_rows(rows, coverage, lane_scopes=LANE)
     expected = [_scan_join(r, coverage) for r in rows]
     disagreed = [(r.path, r.start) for r, s, e in zip(rows, scored, expected)
-                 if (s.cov, s.flag) != e]
+                 if (s.cov, s.flag, s.cov_reason, s.cov_floor) != e]
     assert disagreed == [], f"{len(disagreed)} rows joined differently, first {disagreed[:5]}"
 
 
@@ -196,7 +215,8 @@ def test_the_indexed_join_agrees_with_the_scan_on_every_row():
 def test_the_indexed_join_agrees_with_the_scan_on_other_corpora(seed):
     coverage, rows = _corpus(seed=seed)
     scored = score_rows(rows, coverage, lane_scopes=LANE)
-    assert [(s.cov, s.flag) for s in scored] == [_scan_join(r, coverage) for r in rows]
+    assert [(s.cov, s.flag, s.cov_reason, s.cov_floor) for s in scored] == [
+        _scan_join(r, coverage) for r in rows]
 
 
 @pytest.mark.parametrize("seed", [1, 2])

@@ -21,7 +21,7 @@ def test_score_and_portable_baseline_keep_occurrence():
     assert [r.occurrence for r in rows] == [1, 2]
     text = "".join(baseline_tsv_lines("abc", "coverage", rows))
     parsed = parse_baseline_tsv(text)
-    assert parsed.rows == rows
+    assert parsed.rows == [r._replace(cov_reason=None, cov_floor=None) for r in rows]
     assert "".join(baseline_tsv_lines(parsed.commit, parsed.kind, parsed.rows)) == text
     assert text.splitlines()[1] == OLD_HEADER + "\toccurrence"
 

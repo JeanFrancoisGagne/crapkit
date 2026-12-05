@@ -129,11 +129,11 @@ def _awkward_rows():
 
 
 def test_the_scored_export_emits_one_column_per_field():
-    """Every field through occurrence; inline_body stays in the store."""
+    """Every field through occurrence; inline_body, cov_reason and cov_floor stay in the store."""
     from crapkit.score import scored_tsv_lines
 
     lines = list(scored_tsv_lines(_awkward_rows()))
-    assert lines[0].rstrip("\n").split("\t") == list(ScoredRow._fields[:-1]) == list(SCORED_COLUMNS)
+    assert lines[0].rstrip("\n").split("\t") == list(ScoredRow._fields[:-3]) == list(SCORED_COLUMNS)
     for line in lines[1:]:
         assert len(line.rstrip("\n").split("\t")) == len(SCORED_COLUMNS)
 

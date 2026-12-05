@@ -13,3 +13,4 @@ K11	2026-11-03	none					the SARIF rules list crapkit/over-target, then one rule 
 K12	2026-11-03	none					coverage --json gives each lane fresh, changed, git_error and state, the line verdict the stderr reuse warning reads; the seed's py and ts lane objects gain the four keys and no seed score moved
 K13	2026-11-03	none					worklist --json and next-item carry a top-level lanes map, each visible lane's line verdict; the seed's py and ts lanes read fresh and no seed score moved
 K14	2026-11-03	none					doctor --json names analysis version 14, the raise the Python reader's PEP 701 f-string fix makes; no seed function or score moved		
+K15	2026-12-05	none					doctor --json reports 118784 store bytes after functions gains cov_reason and cov_floor with the cov_reasons and cov_floors code tables; no seed function or score moved		

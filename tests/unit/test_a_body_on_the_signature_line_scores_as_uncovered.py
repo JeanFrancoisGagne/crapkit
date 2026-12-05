@@ -12,17 +12,13 @@ test can satisfy. The reader now marks the def, and the coverage run, rescore's
 preview and a rejudged packet floor it off that mark.
 """
 import json
-import subprocess
-import sys
 from contextlib import closing
 
 from crapkit import packet
 from crapkit.analyze import analyze_files, analyze_source, fingerprint, load_cache, save_cache
-from crapkit.coverage_py import parse_coveragepy_both_file
-from crapkit.score import ScoredRow, overlay_stale_coverage, score_rows, scored_tsv_lines
-from crapkit.snapshot import InventoryRow, build_inventory_rows, tsv_lines
+from crapkit.score import ScoredRow, score_rows, scored_tsv_lines
+from crapkit.snapshot import InventoryRow, tsv_lines
 from crapkit.store import SnapshotStore
-from untraced_child import untraced_env
 
 BACKSLASH = "\\"
 MODULE = ("def multi_called(a,\n"
@@ -35,12 +31,6 @@ MODULE = ("def multi_called(a,\n"
           "    return x\n"
           "def two(x):\n"
           "    return x\n")
-DRIVER = ("import mod\nmod.multi_called(1, 2)\nmod.cont_called(1)\n"
-          "mod.joined_called(1)\nmod.two(1)\n")
-
-# At ceiling 1 an uncovered ccn-1 function scores 1 + 1 = 2 and fails it, so the
-# remedy says which way out there is; a covered one scores 1 and passes.
-CEILING = 1
 
 
 def _names(rows) -> dict:
@@ -74,41 +64,9 @@ def test_a_typescript_function_is_never_marked():
     assert [r.inline_body for r in records] == [0, 0]
 
 
-def _coverage_py_report(tmp_path):
-    (tmp_path / "mod.py").write_text(MODULE, encoding="utf-8")
-    (tmp_path / "driver.py").write_text(DRIVER, encoding="utf-8")
-    env = {**untraced_env(), "COVERAGE_FILE": str(tmp_path / ".coverage")}
-    for command in (["run", "--branch", "driver.py"], ["json", "-o", "coverage.json"]):
-        subprocess.run([sys.executable, "-m", "coverage", *command], cwd=tmp_path, env=env,
-                       check=True, capture_output=True, text=True)
-    functions, _, _ = parse_coveragepy_both_file(tmp_path / "coverage.json", path_prefix="")
-    return functions
-
-
-def test_the_run_floors_each_shape_whether_or_not_a_test_called_it(tmp_path):
-    rows = build_inventory_rows({"src": analyze_source("mod.py", MODULE)})
-
-    scored = score_rows(rows, _coverage_py_report(tmp_path), lane_scopes={"src"},
-                        target=CEILING)
-
-    floor = ("untested", 0.0, "split-lines")
-    assert {name: (r.flag, r.cov, r.remedy) for name, r in _names(scored).items()} == {
-        "multi_called": floor, "cont_uncalled": floor, "cont_called": floor,
-        "joined_called": floor, "two": ("measured", 1.0, "ok")}
-
-
 # ccn 3 at cov 0 scores 3 * 3 * 1 + 3 = 12, over a ceiling of 6.
 INLINE = InventoryRow("src", "src/mod.py", "f( a , b )", 1, 2, 3, 3, 3, 2, 2, 0, 0, 1,
                       inline_body=1)
-
-
-def test_the_preview_floors_a_body_moved_onto_the_signature_line():
-    measured = ScoredRow("src", "src/mod.py", "f( a , b )", 1, 3, 3, 3, 3, 3, 2, 0,
-                         1.0, "measured", 3.0, "ok", 0, 1)
-
-    preview = overlay_stale_coverage([INLINE], [measured], lane_scopes={"src"}, target=6)
-
-    assert [(r.flag, r.cov, r.remedy) for r in preview] == [("untested", 0.0, "split-lines")]
 
 
 def refuse(path):

@@ -26,6 +26,25 @@ from .records import decode_record, encode_record, record_lines
 from .snapshot import InventoryRow
 
 
+# Coverage verdict vocabulary. CRITERIA is the measured subset in precedence
+# order (branch > statement > invoked); REASONS adds the three unmeasured
+# reasons. Fixed order matters: store.py seeds its code tables from these.
+CRITERIA = ("branch", "statement", "invoked")
+REASONS = (*CRITERIA, "silent-file", "no-evidence", "excluded")
+COV_FLOORS = ("shared-span", "def-line")
+_CRITERION_RANK = {name: rank for rank, name in enumerate(reversed(CRITERIA))}
+
+
+def criterion_of(reason: str | None) -> str | None:
+    """The criterion a coverage reason names, or None when no counter scored the row."""
+    return reason if reason in CRITERIA else None
+
+
+def criterion(row) -> str | None:
+    """Which counter scored this row: branch, statement, invoked, or None."""
+    return criterion_of(row.cov_reason)
+
+
 class FnCoverage(NamedTuple):
     """One function's coverage as a producer measured it, the record every
     coverage reader hands the join."""
@@ -43,13 +62,17 @@ class FnCoverage(NamedTuple):
     # function missing from the list was left out on purpose.
     full_listing: bool = False
 
+    def measure(self) -> tuple[float, str]:
+        """(coverage, criterion) in branch, then statement, then invoked order."""
+        if self.branches_total > 0:
+            return self.branches_covered / self.branches_total, "branch"
+        if self.statements_total > 0:
+            return self.statements_covered / self.statements_total, "statement"
+        return (1.0 if self.invoked else 0.0), "invoked"
+
     @property
     def coverage(self) -> float:
-        if self.branches_total > 0:
-            return self.branches_covered / self.branches_total
-        if self.statements_total > 0:
-            return self.statements_covered / self.statements_total
-        return 1.0 if self.invoked else 0.0
+        return self.measure()[0]
 
 
 def coverage_count(value: object, field: str) -> int:
@@ -282,6 +305,8 @@ class ScoredRow(NamedTuple):
     cognitive: int = 0  # Sonar-spec cognitive complexity; reporting only, never gated
     occurrence: int = 0  # Positive source order on one start line; 0 is legacy
     inline_body: int = 0  # FunctionRecord.inline_body: stored, never exported
+    cov_reason: str | None = None
+    cov_floor: str | None = None
 
 
 _FIELD_TYPES = (str, str, str, int, int, int, int, int, int, int, int,
@@ -353,7 +378,8 @@ def _best_match(row: InventoryRow, candidates: list[FnCoverage]) -> FnCoverage |
         o = _overlap(row.start, row.end, fn.start, fn.end)
         if o <= 0 or not _speaks_for(row, fn):
             continue
-        key = (fn.start == row.start, o, -(fn.end - fn.start), fn.coverage)
+        cov, crit = fn.measure()
+        key = (fn.start == row.start, o, -(fn.end - fn.start), cov, _CRITERION_RANK[crit])
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
@@ -377,7 +403,7 @@ _SCORED_ON_CCN = ("cc-only", "excluded")
 
 
 def _finish(row, cov: float, flag: str, *, target: int, scope_targets,
-            shared_span: bool = False) -> ScoredRow:
+            cov_reason: str | None, cov_floor: str | None) -> ScoredRow:
     # cc-only and excluded score crap = ccn, so remedy can only answer ok or
     # decompose. Feeding cov=0 through the formula would say add-tests about
     # code no test can reach.
@@ -389,8 +415,8 @@ def _finish(row, cov: float, flag: str, *, target: int, scope_targets,
     # built a throwaway dict per row and looked every field up by name.
     return ScoredRow(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7],
                      row[8], row[9], row[10],
-                     cov, flag, score, remedy(row[7], score, ceiling, shared_span), row[11], row[12],
-                     row[13])
+                     cov, flag, score, remedy(row[7], score, ceiling, cov_floor is not None),
+                     row[11], row[12], row[13], cov_reason, cov_floor)
 
 
 def _nearest_overlay(row, candidates) -> list:
@@ -415,8 +441,8 @@ def _overlay_match(row, candidates, unique: bool):
     return None
 
 
-def _named_overlay_cov(row, by_key: dict, positions: dict) -> tuple[float, str] | None:
-    """The cov and flag of the baseline row this function joins by name, or None.
+def _named_overlay_cov(row, by_key: dict, positions: dict) -> tuple[float, str, str | None] | None:
+    """The cov, flag and cov_reason of the baseline row this function joins by name, or None.
 
     Search only this signature's candidates, keeping the baseline order for
     equal-distance starts. Occurrence separates siblings at that start.
@@ -424,7 +450,7 @@ def _named_overlay_cov(row, by_key: dict, positions: dict) -> tuple[float, str] 
     named = _nearest_overlay(row, by_key.get((row.path, row.long_name)))
     unique = len(positions[(row.path, row.long_name, row.start)]) == 1
     match = _overlay_match(row, named, unique)
-    return None if match is None else (match.cov, match.flag)
+    return None if match is None else (match.cov, match.flag, match.cov_reason)
 
 
 class _OverlayIndex(NamedTuple):
@@ -445,7 +471,7 @@ def _overlay_index(rows, baseline_scored) -> _OverlayIndex:
     return _OverlayIndex(by_flag["measured"], by_flag["untested"], _overlay_positions(rows))
 
 
-def _joined_overlay_cov(row, index: _OverlayIndex) -> tuple[float, str] | None:
+def _joined_overlay_cov(row, index: _OverlayIndex) -> tuple[float, str, str | None] | None:
     """The baseline's number for this function, else the untested verdict the
     baseline gave it, else None: the baseline holds no row this function joins,
     so nothing measured it (a function added or renamed since that run)."""
@@ -470,7 +496,7 @@ def unjoined(flag: str) -> bool:
     return flag in UNJOINED
 
 
-def _cov_without_join(row, lane_scopes: set, cc_only_scopes) -> tuple[float, str] | None:
+def _cov_without_join(row, lane_scopes: set, cc_only_scopes) -> tuple[float, str, str] | None:
     """The verdict for a row no coverage artifact can speak about, else None.
 
     coverage_optional is checked FIRST: such a scope needs no lane, so the
@@ -478,9 +504,9 @@ def _cov_without_join(row, lane_scopes: set, cc_only_scopes) -> tuple[float, str
     not have.
     """
     if row.scope in cc_only_scopes:
-        return 0.0, "cc-only"
+        return 0.0, "cc-only", "no-evidence"
     if row.scope not in lane_scopes:
-        return 0.0, "no-lane"
+        return 0.0, "no-lane", "no-evidence"
     return None
 
 
@@ -515,16 +541,17 @@ def _best_exact(row, bucket) -> FnCoverage | None:
         o = min(row.end, fn.end) - row.start + 1
         if o <= 0 or not _speaks_for(row, fn):
             continue
-        key = (o, -(fn.end - fn.start), fn.coverage)
+        cov, crit = fn.measure()
+        key = (o, -(fn.end - fn.start), cov, _CRITERION_RANK[crit])
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
 
 
-def _span_join_cov(row, coverage_by_path: dict, start_index: dict) -> tuple[float, str]:
+def _span_join_cov(row, coverage_by_path: dict, start_index: dict) -> tuple[float, str, str]:
     candidates = coverage_by_path.get(row.path)
     if candidates is None:
-        return 0.0, "untested"
+        return 0.0, "untested", "silent-file"
     # The bucket answers for most rows; the scan is the fallback for a row that
     # starts where no candidate does, or whose bucket overlaps it nowhere.
     match = _best_exact(row, start_index[row.path].get(row.start, ()))
@@ -532,10 +559,13 @@ def _span_join_cov(row, coverage_by_path: dict, start_index: dict) -> tuple[floa
         match = _best_match(row, candidates)
     if match is None:
         return _unlisted(candidates)
-    return (0.0, "excluded") if match.excluded else (match.coverage, "measured")
+    if match.excluded:
+        return 0.0, "excluded", "excluded"
+    cov, crit = match.measure()
+    return cov, "measured", crit
 
 
-def _unlisted(candidates: list) -> tuple[float, str]:
+def _unlisted(candidates: list) -> tuple[float, str, str]:
     """A function the artifact does not list in a file it measured.
 
     istanbul lists every function it instruments, and an `istanbul ignore
@@ -546,8 +576,8 @@ def _unlisted(candidates: list) -> tuple[float, str]:
     one name into one region: their gaps stay untested.
     """
     if any(fn.full_listing for fn in candidates):
-        return 0.0, "excluded"
-    return 0.0, "untested"
+        return 0.0, "excluded", "excluded"
+    return 0.0, "untested", "no-evidence"
 
 
 def overlay_stale_coverage(
@@ -586,11 +616,11 @@ def overlay_stale_coverage(
     scored = []
     for row in rows:
         verdict = _cov_without_join(row, lane_scopes, cc_only_scopes)
-        on_shared = _on_shared_span(row, verdict, shared)
+        floor = _cov_floor(row, verdict, shared)
         joined = verdict or _floored_overlay_cov(row, shared, index)
-        cov, flag = joined or (0.0, "untested")
+        cov, flag, reason = joined or (0.0, "untested", "no-evidence")
         scored.append(_finish(row, cov, flag, target=target, scope_targets=scope_targets,
-                              shared_span=on_shared))
+                              cov_reason=reason, cov_floor=floor))
         _collect_unjoined(unjoined, scored[-1], verdict is not None or joined is None)
     return scored
 
@@ -604,7 +634,7 @@ def _collect_unjoined(found: set | None, row: ScoredRow, stand_in: bool) -> None
 _JOINED_FLAGS = ("measured", "excluded")
 
 
-def _floored_overlay_cov(row, shared: dict, index: _OverlayIndex) -> tuple[float, str] | None:
+def _floored_overlay_cov(row, shared: dict, index: _OverlayIndex) -> tuple[float, str, str | None] | None:
     """Uncovered on a shared span, the floor score_rows gives a measured one.
 
     Joining by name there handed two functions edited onto one line their old
@@ -614,7 +644,7 @@ def _floored_overlay_cov(row, shared: dict, index: _OverlayIndex) -> tuple[float
     scores it.
     """
     if (row.path, row.start, row.end) in shared:
-        return 0.0, "untested"
+        return 0.0, "untested", "no-evidence"
     return _def_line_floor(row, _joined_overlay_cov(row, index))
 
 
@@ -701,30 +731,36 @@ def shares_its_def_line(row) -> bool:
 
 
 def _joined_cov(row, ambiguous: dict, coverage_by_path: dict,
-                start_index: dict) -> tuple[float, str]:
+                start_index: dict) -> tuple[float, str, str]:
     """Uncovered on an ambiguous span or a def line, never the neighbour's
     number: the honest floor for a function whose measurement cannot be told
     from another's."""
     if (row.path, row.start, row.end) in ambiguous:
-        return 0.0, "untested"
+        return 0.0, "untested", "no-evidence"
     return _def_line_floor(row, _span_join_cov(row, coverage_by_path, start_index))
 
 
-def _def_line_floor(row, joined: tuple[float, str] | None) -> tuple[float, str] | None:
+def _def_line_floor(row, joined: tuple[float, str, str | None] | None) -> tuple[float, str, str | None] | None:
     """Uncovered on a def line, where coverage.py cannot show a call. An
-    excluded def was never measured at all, so it keeps its flag. None, no
-    baseline row to join, floors the same way on a def line."""
-    if (joined is None or joined[1] != "excluded") and shares_its_def_line(row):
-        return 0.0, "untested"
-    return joined
+    excluded def or a silent-file row keeps its verdict; any other row (measured,
+    unmatched, or no baseline row) floors with no-evidence."""
+    if not shares_its_def_line(row):
+        return joined
+    if joined is not None and (joined[1] == "excluded" or joined[2] == "silent-file"):
+        return joined
+    return 0.0, "untested", "no-evidence"
 
 
-def _on_shared_span(row, verdict, shared: dict) -> bool:
-    """A row some lane measures, on a span it shares with another function or
-    with its own def statement. Measured yet or not: tests would only make the
-    span measured, and then it scores as uncovered."""
-    return verdict is None and (shares_its_def_line(row)
-                                or (row.path, row.start, row.end) in shared)
+def _cov_floor(row, verdict, shared: dict) -> str | None:
+    """Which floor applies to a joinable row: shared-span when another function
+    declares its span, def-line when a Python body starts on its def line, else
+    None. Measured yet or not: tests would only make the span measured, and then
+    it scores as uncovered."""
+    if verdict is not None:
+        return None
+    if (row.path, row.start, row.end) in shared:
+        return "shared-span"
+    return "def-line" if shares_its_def_line(row) else None
 
 
 def _rows_by_path(rows, paths) -> dict[str, list[InventoryRow]]:
@@ -747,6 +783,8 @@ def _with_evidence(rows, coverage_by_path: dict, evidence_by_path: Mapping | Non
         joined = _joined_records(by_path.get(path, ()), lanes)
         if joined:
             merged[path] = [*merged.get(path, ()), *joined]
+        elif lanes:
+            merged.setdefault(path, [])
     return merged
 
 
@@ -778,7 +816,7 @@ def score_rows(
     scored = []
     for r in rows:
         verdict = _cov_without_join(r, lane_scopes, cc_only_scopes)
-        cov, flag = verdict or _joined_cov(r, ambiguous, coverage_by_path, start_index)
+        cov, flag, reason = verdict or _joined_cov(r, ambiguous, coverage_by_path, start_index)
         scored.append(_finish(r, cov, flag, target=target, scope_targets=scope_targets,
-                              shared_span=_on_shared_span(r, verdict, shared)))
+                              cov_reason=reason, cov_floor=_cov_floor(r, verdict, shared)))
     return scored

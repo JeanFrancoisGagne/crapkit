@@ -457,6 +457,7 @@ is refused where 0.8.x let it run.
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
+crapkit 0.8.x still opens a snapshot store 0.9.0 upgraded without migrating it. Any run 0.8.x writes into that store records no coverage criterion or floor, and 0.9.0 reads those runs as not recorded.
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->

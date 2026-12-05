@@ -479,8 +479,8 @@ def test_nonfinite_crap_stops(repo: Path, monkeypatch):
     from crapkit import score
 
     before = runs(repo), marks(repo)
-    monkeypatch.setattr(score.FnCoverage, "coverage",
-                        property(lambda fn: float("nan")))
+    monkeypatch.setattr(score.FnCoverage, "measure",
+                        lambda fn: (float("nan"), "statement"))
     done = run_cli(repo, "coverage", "--json")
     stopped(done, "coverage must be a number from 0 to 1")
     error_object(done)
