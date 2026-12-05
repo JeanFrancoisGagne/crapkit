@@ -2221,7 +2221,7 @@ def test_a_probe_s_venv_takes_the_packages_and_install_its_header_names(tmp_path
     built = []
     monkeypatch.setattr(retro, "build_venv", lambda tree, python, site, extra=(): built.append(
         (tree, python, site, extra)) or Path("venv-python"))
-    monkeypatch.setattr(retro, "replay_probe", lambda probe, interpreter, tree: [(probe, interpreter, tree)])
+    monkeypatch.setattr(retro, "replay_probe", lambda probe, interpreter, tree, env: [(probe, interpreter, tree)])
     site = retro.Site(repo=tmp_path, work=tmp_path, install="link")
 
     records = retro._probe_records(probe, tmp_path / "tree", "3.12", site)
@@ -2232,7 +2232,7 @@ def test_a_probe_s_venv_takes_the_packages_and_install_its_header_names(tmp_path
 
 def test_a_probe_bug_replays_its_probe_file_in_the_commit_s_tree(tmp_path, monkeypatch):
     monkeypatch.setattr(retro, "worktree", lambda sha, site: tmp_path / sha)
-    monkeypatch.setattr(retro, "_probe_records", lambda probe, tree, python, site: [
+    monkeypatch.setattr(retro, "_probe_records", lambda probe, tree, python, site, env: [
         (probe, tree, python, site)])
     site = retro.Site(work=tmp_path)
 
@@ -2559,7 +2559,7 @@ def test_an_env_word_outside_the_switches_is_refused_with_every_switch_named():
 
     assert str(refused.value) == (
         "a bugs.tsv env names PATH; it may set only CRAPKIT_ACCURACY_LANGUAGES, "
-        "CRAPKIT_ACCURACY_ROOT_PATHS, each as NAME=value")
+        "CRAPKIT_ACCURACY_ROOT_PATHS, PYTHONUTF8, PYTHONIOENCODING, each as NAME=value")
 
 
 def test_nightly_s_platform_only_flag_says_which_rows_it_replays(capsys):

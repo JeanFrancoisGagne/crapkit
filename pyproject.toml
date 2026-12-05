@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "crapkit"
 version = "0.8.1"
-description = "Scores every function on complexity times uncovered risk, ranks the worst, and blocks commits that add more."
+description = "Scores every function with CRAP, complexity times uncovered risk, and gates the commits and pull requests that push a function over its ceiling."
 readme = { file = "README.md", content-type = "text/markdown" }
 license = { text = "MIT" }
 authors = [{ name = "Jean-Francois Gagne" }]

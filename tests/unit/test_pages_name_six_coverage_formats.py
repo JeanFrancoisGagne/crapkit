@@ -123,7 +123,7 @@ def test_the_count_lines_name_the_registry_count(rel, start):
 
 
 def test_the_readme_intro_names_each_format_the_registry_reads():
-    intro = _paragraph(_read("README.md"), "crapkit scores every function")
+    intro = _paragraph(_read("README.md"), "Coverage comes from")
     assert set(DISPLAY) == set(coverage_format._FORMATS), "DISPLAY names each _FORMATS key"
     assert [key for key, words in DISPLAY.items() if words not in intro] == []
 

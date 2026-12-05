@@ -1,27 +1,28 @@
-"""The dev extra is the entire install contract for CI.
+"""The hashed lock is CI's whole install contract.
 
-`.github/workflows/ci.yml` installs with `pip install -e ".[dev]"` and nothing
-else, so a pytest plugin the committed fixture lanes need has to be declared
-there or every test job dies before it reaches an assertion. That is exactly
-what happened on run 33225190806: `tests/fixtures/mini_repo` declared a lane
-that shelled out to `pytest pylib -n 2 ...` (mini_repo now passes `-n 0`, and
-`tests/fixtures/mini_repo_xdist` keeps `-n 2`; both still need xdist),
-pytest-xdist was a manual side install the docs asked for and CI never did, and
-all six test jobs (three Python versions on ubuntu-latest and windows-latest
-alike) failed with `unrecognized arguments: -n`.
-
-A fixture lane resolves `python` from PATH rather than from `sys.executable`. A
-developer whose PATH python carried xdist once saw the suite pass from a venv
-that lacked it, while CI, with no second interpreter, broke first. The e2e child
-environment now puts the suite's own interpreter first on PATH, so a fixture
-lane runs the interpreter whose install this contract checks.
+Each test leg in `.github/workflows/ci.yml` (`test`, `plugin`, `dogfood`)
+installs tools/accuracy/requirements-push.txt with its hashes checked, then
+crapkit with no dependencies of its own. So the lock pins every package crapkit
+and its dev extra name, and the dev extra ships every pytest plugin a committed
+fixture lane spells a flag of.
 """
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 CI = ROOT / ".github" / "workflows" / "ci.yml"
+PYPROJECT = ROOT / "pyproject.toml"
+LOCK = "tools/accuracy/requirements-push.txt"
+# The pair the accuracy-push job runs: the lock, then crapkit with no deps.
+LOCKED_INSTALL = [f"python -m pip install --require-hashes --no-deps -r {LOCK}",
+                  "python -m pip install --no-deps -e ."]
+TEST_LEGS = ("test", "plugin", "dogfood")
 
 # The pytest flags each plugin owns. A fixture lane that spells one of these
 # needs that package present, or pytest rejects the argument and the lane
@@ -30,7 +31,7 @@ PLUGIN_FLAGS = {"pytest-xdist": ("-n",), "pytest-cov": ("--cov",)}
 
 
 def _dev_extra() -> list[str]:
-    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
     return data["project"]["optional-dependencies"]["dev"]
 
 
@@ -63,22 +64,65 @@ def test_dev_extra_ships_every_pytest_plugin_the_fixture_lanes_need():
 
     assert needed, "no committed fixture lane runs pytest; this contract lost its subject"
     assert needed <= declared, (
-        f"fixture lanes need {sorted(needed - declared)} and CI installs only "
-        f'`pip install -e ".[dev]"`, so the lane dies on an unrecognized flag')
+        f"fixture lanes need {sorted(needed - declared)} and CI installs the lock compiled "
+        f"from the dev extra, so the lane dies on an unrecognized flag")
 
 
 def _ci_lines() -> list[str]:
     return CI.read_text(encoding="utf-8").splitlines()
 
 
-def test_ci_installs_the_dev_extra_and_quotes_it():
-    installs = [line for line in _ci_lines() if "pip install -e" in line]
+def _jobs() -> dict:
+    return yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]
 
-    assert installs, "ci.yml stopped installing crapkit"
-    for line in installs:
-        assert '".[dev]"' in line, (
-            f"{line.strip()!r} must install the dev extra, quoted: zsh globs the "
-            f"bare form and pip never sees the extra")
+
+def _installs(job: dict) -> list[str]:
+    return [step["run"] for step in job["steps"] if "pip install" in str(step.get("run", ""))]
+
+
+def test_each_test_leg_installs_the_hashed_lock_then_crapkit_alone():
+    jobs = _jobs()
+
+    assert {name: _installs(jobs[name]) for name in TEST_LEGS} == dict.fromkeys(TEST_LEGS, LOCKED_INSTALL)
+
+
+def _lock_the_test_legs_install() -> Path:
+    jobs = _jobs()
+    locks = {shlex.split(line)[-1] for name in TEST_LEGS for line in _installs(jobs[name]) if " -r " in line}
+
+    assert len(locks) == 1, f"the test legs install {sorted(locks)}, not one lock"
+    return ROOT / locks.pop()
+
+
+def _pins(lock: Path) -> dict[str, str]:
+    """Each package the lock pins, by its normalized name, with its version."""
+    found = re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)", lock.read_text(encoding="utf-8"), re.M)
+    return {canonicalize_name(name): version for name, version in found}
+
+
+def _unlocked(pyproject: Path, lock: Path) -> list[str]:
+    """Each requirement of crapkit or its dev extra that the lock pins no
+    version of, or pins a version the requirement refuses."""
+    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+    pins = _pins(lock)
+    wanted = [Requirement(text) for text in project["dependencies"] + project["optional-dependencies"]["dev"]]
+    return [str(req) for req in wanted if (version := pins.get(canonicalize_name(req.name))) is None
+            or not req.specifier.contains(version, prereleases=True)]
+
+
+def test_the_lock_the_test_legs_install_pins_every_dev_dependency():
+    assert _unlocked(PYPROJECT, _lock_the_test_legs_install()) == [], (
+        "the test legs install crapkit with --no-deps, so a package the lock lacks never "
+        "arrives: recompile the lock with the command its header names")
+
+
+def test_a_dev_dependency_the_lock_lacks_fails_here_before_ci(tmp_path):
+    text = PYPROJECT.read_text(encoding="utf-8")
+    planted = tmp_path / "pyproject.toml"
+    planted.write_text(text.replace('\ndev = [', '\ndev = ["planted-plugin>=1", ', 1), encoding="utf-8")
+
+    assert '\ndev = [' in text
+    assert _unlocked(planted, ROOT / LOCK) == ["planted-plugin>=1"]
 
 
 def test_ci_does_not_swallow_the_crapkit_gate_exit_code():

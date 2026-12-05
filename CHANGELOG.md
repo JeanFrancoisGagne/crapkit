@@ -120,6 +120,15 @@
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
+- Releases build the wheel and sdist once, before the release gates, and publish those same files to PyPI and the GitHub release.
+- A release publishes only after the deploy suite passes on the exact wheel and sdist PyPI receives.
+- An npm package, `crapkit`, runs the same PyPI release through uv: `npx crapkit@0.9.0 coverage`.
+- The README and PyPI summary open with the CRAP formula and three equal ways to start: report only, a fixed limit of 30, or the ratchet.
+- The sdist on PyPI holds no setup.py, so installing it runs no build script; a wheel built from it still names the release commit.
+- For contributors: CI's test legs install `tools/accuracy/requirements-push.txt` with its hashes checked, and CONTRIBUTING.md gives the same install, so a new release of a dev dependency changes no test run until the lock is recompiled.
+- docs/comparison.md covers fallow, pytest-crap, riskratchet, the CRAP tools for TypeScript, Java, Go, .NET and C#, crapper, claude-crap, cargo-crap, diff-cover, Codecov, CodeScene, qlty and the mutation tools.
+- The npm package is published from a GitHub Actions job through npm trusted publishing and carries a provenance statement; no publish token is stored anywhere.
+- For contributors: a nightly canary installs the newest releases of the dev dependencies, runs the unit and e2e suites, and reports what moved without failing the run; a weekly job proposes the lock refresh as a pull request.
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->

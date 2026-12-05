@@ -32,6 +32,8 @@ the user touches. The kit owns everything a cell must not re-invent:
   writers       crapkit's server written into a harness's own config file,
                 read back the way that harness reads it
   hooks_rules   what a harness does with the plugin's hooks/hooks.json
+  hosts         Claude Code, Codex, the Cursor agent or oh-my-pi made ready in
+                one call for an adapter cell, fresh or upgraded from N-1
   vscode_probe_ext/
                 a test-only VS Code extension that starts the MCP servers and
                 reports the tools VS Code then offers its chat

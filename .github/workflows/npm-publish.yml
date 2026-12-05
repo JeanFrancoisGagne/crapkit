@@ -1,0 +1,78 @@
+# Publishes the npm package through npm trusted publishing. release.py's stage
+# 2b dispatches this workflow at the release tag with the version, the tarball
+# the candidate stage packed (base64: npm/ packs to under 6 KB, and a dispatch
+# payload holds 65,535 characters) and that tarball's sha256 from the release
+# receipt, then waits for the run and reads the registry's dist.integrity back.
+#
+# npm trusts this job's GitHub OIDC token for the trusted-publisher entry that
+# names this repository, this file and environment npm, so no step reads a
+# secret and no publish token exists anywhere. npm attaches a provenance
+# statement on its own for a public repository and package. Trusted publishing
+# runs from GitHub-hosted runners only, with npm 11.5.1 or newer and Node
+# 22.14.0 or newer.
+#
+# workflow_dispatch runs a workflow only once its file is on the default
+# branch; stage 2b pushes main and the tag before it dispatches.
+name: npm-publish
+# The title GitHub lists for each run: "npm publish VERSION SHA256". release.py
+# finds the run at the tag commit by it.
+run-name: npm publish ${{ inputs.version }} ${{ inputs.sha256 }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: the version to publish; the tarball's package.json must name crapkit at it
+        type: string
+        required: true
+      sha256:
+        description: the tarball's sha256, as the release receipt records it under npm_artifact
+        type: string
+        required: true
+      tarball:
+        description: the tarball the candidate stage's npm pack wrote, base64
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: npm
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # The npm that ships with Node 24 can predate 11.5.1, the first that publishes through OIDC.
+      - name: npm 11.5.1 or newer
+        run: npm install --global npm@11.21.1
+      # The inputs reach the script through env, never spliced into it, so
+      # they stay data. Each check fails the step, and the publish never runs.
+      - name: decode the tarball and check its sha256, name and version
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA256: ${{ inputs.sha256 }}
+          TARBALL: ${{ inputs.tarball }}
+        run: |
+          printf '%s' "$TARBALL" | base64 --decode > crapkit.tgz
+          echo "$SHA256  crapkit.tgz" | sha256sum --check --strict
+          mkdir checked
+          tar --extract --gzip --file crapkit.tgz --directory checked package/package.json
+          node --eval '
+            const pkg = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            if (pkg.name !== "crapkit" || pkg.version !== process.env.VERSION) {
+              console.error(`the tarball holds ${pkg.name}@${pkg.version}, not crapkit@${process.env.VERSION}`);
+              process.exit(1);
+            }
+            console.log(`the tarball holds crapkit@${pkg.version}`);
+          ' checked/package/package.json
+      - name: publish
+        run: npm publish ./crapkit.tgz --access public

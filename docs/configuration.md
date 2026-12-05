@@ -1,9 +1,9 @@
 # crapkit.toml
 
-`crapkit.toml` defines the project root, scopes and measurement commands. That root
-can sit below the Git repository's top directory. `crapkit init` writes a starter;
-this page lists every key. Use [Adoption](adoption.md) to choose the initial scope
-and test layout, and [Coverage lanes](lanes.md) for runner recipes.
+`crapkit.toml` defines the project root, scopes and measurement commands. First time here?
+Read [First run](first-run.md) first: three complete configs to start from. The root can sit
+below the Git repository's top directory. `crapkit init` writes a starter; this page lists
+every key. Use [Adoption](adoption.md) for scopes and test layout, [Coverage lanes](lanes.md) for runners.
 
 Five dials carry almost every decision you will make. Everything else has a default you can
 leave alone:

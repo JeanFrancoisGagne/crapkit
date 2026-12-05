@@ -12,13 +12,13 @@ The floor: every top-level `cmd_*` function in src/crapkit/cli/ has at least one
 executed body line in the lane's coverage.py JSON report. The report is read
 with json.load and the functions with ast: no crapkit code decides what counts.
 
-- test_cli_entry_points_measured reads the lane's own report
-  (CRAPKIT_SELF_MEASURE, default .crapkit/cov/py.json). It is a release-tier
-  test, and CI's verdict job runs it by node id after the measured join.
-- The two recorded reports under recorded/ are coverage.py JSON from
-  tests/e2e/test_init_doctor_e2e.py at 8ec9449's parent and at 8ec9449, run
-  under pytest-cov 7.1.0 (retro/probes/R97.py wrote both): the rule must pass
-  the fix's report and name cmd_init and cmd_doctor in the parent's.
+test_cli_entry_points_measured reads the lane's own report (CRAPKIT_SELF_MEASURE,
+default .crapkit/cov/py.json), so it runs only where a measured report exists:
+ci.yml's verdict job runs it by node id over the candidate's measured report,
+and the release tier's local row ("self-measurement floor on the release lane")
+runs it on the releasing machine after the verify stage writes the report. No
+accuracy.yml cell runs it. test_self_measure_recorded.py holds the rule's tests
+on the two recorded reports under recorded/.
 """
 from __future__ import annotations
 
@@ -82,21 +82,3 @@ def test_cli_entry_points_measured():
     entries = entry_points(REPO / "src" / "crapkit" / "cli")
 
     assert unmeasured(load(path), entries) == []
-
-
-def _init_doctor(entries: dict) -> dict:
-    return {name: entries[name] for name in INIT_DOCTOR}
-
-
-def test_the_fix_s_report_measures_init_and_doctor():
-    """R97, at 8ec9449: the patch key makes coverage follow the CLI children."""
-    entries = _init_doctor(entry_points(RECORDED / "r97-cli-8ec9449"))
-
-    assert unmeasured(load(RECORDED / "r97-fix-py.json"), entries) == []
-
-
-def test_the_parent_s_report_reads_init_and_doctor_unmeasured():
-    """R97, at 8ec9449's parent: pytest-cov 7.1.0 measured no child at all."""
-    entries = _init_doctor(entry_points(RECORDED / "r97-cli-8ec9449"))
-
-    assert unmeasured(load(RECORDED / "r97-before-py.json"), entries) == list(INIT_DOCTOR)

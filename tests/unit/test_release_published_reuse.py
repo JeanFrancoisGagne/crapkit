@@ -216,8 +216,8 @@ def test_the_run_is_named_for_the_version_and_the_files_digest():
 
     assert render(title, "workflow_dispatch", {"cadence": "published", "ref": f"v{VERSION}", "files": DIGEST}) \
         == TITLE == release.published_title(VERSION, DIGEST)
-    assert render(title, "workflow_dispatch", {"cadence": "release", "tree": "3f" * 20}) \
-        == release.deploy_title("3f" * 20)
+    assert render(title, "workflow_dispatch", {"cadence": "release", "tree": "3f" * 20, "files": DIGEST}) \
+        == release.deploy_title("3f" * 20, DIGEST)
 
 
 def test_the_workflow_takes_the_files_digest_and_no_tag_push():

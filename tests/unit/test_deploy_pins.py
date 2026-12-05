@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -164,7 +165,7 @@ def test_toolchain_installs_every_pin_for_its_os_and_no_other(monkeypatch, tmp_p
     assert installed == pinned
 
 
-@pytest.mark.parametrize("level, harness", [("none", set()), ("core", {"cursor-agent-linux-x64"})])
+@pytest.mark.parametrize("level, harness", [("none", set()), ("core", {"cursor-agent-linux-x64", "bun-linux-x64"})])
 def test_a_native_linux_run_installs_its_base_pins_and_its_levels_harness_binaries(monkeypatch, tmp_path, level,
                                                                                     harness):
     """lin-native-start runs on the bare ubuntu runner: toolchain.py had no Linux
@@ -207,9 +208,9 @@ def test_the_described_system_python_is_the_oss_own_else_the_pinned_one(tmp_path
 
 @pytest.mark.parametrize("os_name, level, keys", [
     ("windows", "none", set()),
-    ("windows", "core", {"cursor-agent-windows-x64"}),
+    ("windows", "core", {"cursor-agent-windows-x64", "bun-windows-x64"}),
     ("windows", "full", {"cursor-agent-windows-x64", "goose-windows-x64", "bun-windows-x64"}),
-    ("macos", "core", {"cursor-agent-macos-arm64"}),
+    ("macos", "core", {"cursor-agent-macos-arm64", "bun-macos-arm64"}),
     ("linux", "none", set()),
 ])
 def test_a_harness_level_installs_the_binaries_its_images_hold(os_name, level, keys):
@@ -264,8 +265,61 @@ def test_deploy_jobs_pin_actions_by_sha_and_runners_by_label():
     assert loose == []
 
 
+def test_the_fetch_job_and_every_artifact_download_are_pinned():
+    """deploy.yml's fetch job hands the draft's files to the cell jobs, which
+    download them with the pinned download-artifact; both fall under the rule above."""
+    jobs = {name: job for workflow, name, job in _deploy_jobs() if workflow == "deploy.yml"}
+    downloads = [use for job in jobs.values() for use in _uses(job) if use.startswith("actions/download-artifact@")]
+
+    assert jobs["fetch"]["runs-on"] == PINS["runners"]["linux"] and _unpinned(jobs["fetch"]) == []
+    assert PINS["actions"]["download_artifact"].startswith("actions/download-artifact@")
+    assert len(PINS["actions"]["download_artifact"].split("@")[1]) == 40
+    assert downloads == [PINS["actions"]["download_artifact"]] * 6  # the five run.py jobs and the tool job
+
+
 def test_the_wheelhouse_lock_covers_every_pinned_release_on_every_row():
     assert lock.coverage_problems(PINS, lock.read()) == []
+
+
+def _readme_extras(text):
+    """Each extra a `pip install` line names for crapkit, as `crapkit[...]` or a clone's `.[...]`."""
+    groups = [group for line in text.splitlines() if "pip install" in line
+              for group in re.findall(r"(?:crapkit|\.)\[([\w,-]+)\]", line)]
+    return sorted({extra for group in groups for extra in group.split(",")})
+
+
+EXTRAS = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+README_EXTRAS = _readme_extras((ROOT / "README.md").read_text(encoding="utf-8"))
+
+
+def test_the_readme_extras_are_read_from_its_install_lines():
+    text = 'pip install "crapkit[py]"\n```\npip install -e ".[dev,accuracy-push]"\n```\nnot `crapkit[x]` here'
+
+    assert _readme_extras(text) == ["accuracy-push", "dev", "py"]
+    assert {"accuracy-push", "dev"} <= set(README_EXTRAS) <= set(EXTRAS)
+
+
+def test_every_extra_a_readme_install_line_names_has_its_own_wheelhouse_set():
+    """The Development line installs `.[dev,accuracy-push]` offline in the deploy
+    images. With no set for accuracy-push, pip there found no hypothesis==6.168.1
+    and lin-local-checkout and lin-up-local failed in every Linux nightly job."""
+    assert [extra for extra in README_EXTRAS if EXTRAS[extra] not in PINS["wheelhouse"]["sets"]] == []
+
+
+def _unmet(requirement, held):
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+    wanted = Requirement(requirement)
+    return not any(name == canonicalize_name(wanted.name) and wanted.specifier.contains(version, prereleases=True)
+                   for name, version in held)
+
+
+def test_the_wheelhouse_lock_holds_each_readme_extras_requirements_on_every_row():
+    wheelhouse = lock.read()
+    held = {row["name"]: lock._row_projects(wheelhouse, row["name"]) for row in PINS["wheelhouse"]["row"]}
+
+    assert sorted((row, requirement) for row, projects in held.items() for extra in README_EXTRAS
+                  for requirement in EXTRAS[extra] if _unmet(requirement, projects)) == []
 
 
 def _image_arches():
@@ -419,6 +473,7 @@ def test_each_image_expects_the_tools_of_the_images_under_it():
     core, full = pinsfile.expected_versions(PINS, "core"), pinsfile.expected_versions(PINS, "full")
 
     assert core["claude"] == PINS["harness"]["claude-code"]["version"]
+    assert core["omp"] == full["omp"] == PINS["harness"]["omp"]["version"]
     assert "gemini" not in core and full["gemini"] == PINS["harness"]["gemini-cli"]["version"]
     assert full["python3.14"] == "3.14.7"
 
@@ -562,6 +617,7 @@ def _fresh_build(monkeypatch, tmp_path, image):
     monkeypatch.setattr(run, "choose_builder", lambda *a: "builder")
     monkeypatch.setattr(run, "disk_usage", lambda: "df")
     monkeypatch.setattr(run, "image_size", lambda tag: before_size.extend(calls) or 1)
+    monkeypatch.setattr(run.lock, "fetch", lambda *a, **k: [])
     run.build(PINS, image, "local", False, tmp_path)
     return before_size
 
@@ -598,6 +654,30 @@ def test_the_cursor_agent_answers_to_the_name_cursors_docs_use():
 
     assert core["agent"] == core["cursor-agent"] == PINS["harness"]["cursor-agent"]["version"]
     assert "/opt/harness-core/bin/agent" in DOCKERFILE
+
+
+def _stage(text, name):
+    """The joined instructions of one Dockerfile stage."""
+    stages = "".join("\n" + line for line in _instructions(text)).split("\nFROM ")[1:]
+    return next(stage for stage in stages if stage.splitlines()[0].rsplit(" AS ", 1)[-1] == name)
+
+
+def test_the_four_adapter_hosts_share_the_core_image():
+    """kit/hosts.py prepares Claude Code, Codex, the Cursor agent and oh-my-pi
+    in one image, so push runs of their adapter cells never build full."""
+    hosts = {key: spec["image"] for key, spec in PINS["harness"].items()
+             if key in ("claude-code", "codex", "cursor-agent", "omp")}
+
+    assert hosts == dict.fromkeys(("claude-code", "codex", "cursor-agent", "omp"), "core")
+    assert {spec["image"] for key, spec in PINS["binary"].items() if key.startswith("bun-")} == {"core"}
+
+
+def test_omp_and_the_bun_its_launcher_runs_are_linked_in_the_core_stage_only():
+    core, full = _stage(DOCKERFILE, "harness-core"), _stage(DOCKERFILE, "harness-full")
+
+    assert "../node_modules/.bin/omp" in core and "ln -s /opt/bun/bin/bun bin/bun" in core
+    assert "omp" not in full and "bun" not in full.replace("rm -rf .bun", "")
+    assert "COPY --from=harness-core /opt/bun /opt/bun" in _stage(DOCKERFILE, "core-pre")
 
 
 def test_a_native_install_copies_each_launcher_under_the_alias(tmp_path):
@@ -910,12 +990,12 @@ def test_the_vitest_setup_install_skips_peer_resolution_on_both_paths():
 
 # --- native harness launchers ---------------------------------------------------------------
 
-def test_each_os_that_installs_the_full_npm_set_gets_bun_for_omp():
+def test_each_os_that_installs_the_core_npm_set_gets_bun_for_omp():
     """omp's npm launcher runs `bun`; on a native Windows toolchain it found none
-    and `omp --version` failed."""
+    and `omp --version` failed. omp is in the core set, so Bun comes with it."""
     for os_name in ("windows", "macos"):
-        full = toolchain.harness_downloads(PINS, os_name, toolchain.HARNESS_LEVELS["full"])
-        assert [key for key in full if key.startswith("bun-")], os_name
+        core = toolchain.harness_downloads(PINS, os_name, toolchain.HARNESS_LEVELS["core"])
+        assert [key for key in core if key.startswith("bun-")], os_name
     assert toolchain.harness_spec(PINS, "bun-windows-x64") == {}
     assert toolchain.harness_spec(PINS, "goose-windows-x64")["command"] == "goose"
 
@@ -1165,6 +1245,7 @@ def _failing_build(monkeypatch, tmp_path, printed):
     monkeypatch.setattr(run, "unchanged", lambda *a: False)
     monkeypatch.setattr(run, "choose_builder", lambda *a: "b")
     monkeypatch.setattr(run, "disk_usage", lambda: "")
+    monkeypatch.setattr(run.lock, "fetch", lambda *a, **k: [])
 
     def build(argv, stdout=None, **kwargs):
         stdout.write(printed)

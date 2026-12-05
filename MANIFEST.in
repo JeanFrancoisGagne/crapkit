@@ -1,0 +1,6 @@
+# The sdist ships no setup.py, so installing it runs no build script. A wheel
+# built from the sdist is plain setuptools reading the sdist's own file list.
+# setup.py writes the build stamp into the release tree after that list is cut,
+# so the include line is what carries the stamp into that wheel as package data.
+include src/crapkit/_build.json
+exclude setup.py

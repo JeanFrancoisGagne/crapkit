@@ -548,7 +548,7 @@ def test_a_nightly_collection_keeps_only_the_rows_core_image_items_and_a_release
 
     assert len(release) == 2 * len(harnesses)
     assert nightly == {test for test in release if test.split("[")[1].rstrip("]") in core}
-    assert len(nightly) == 2 * len(core) == 6
+    assert len(nightly) == 2 * len(core) == 8
 
 
 # --- --help ------------------------------------------------------------------------

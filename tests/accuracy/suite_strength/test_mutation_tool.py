@@ -145,15 +145,15 @@ def _alive(results):
 
 
 def _in_run(rows, mutated):
-    return {row for row in rows if row[0] in mutated}
+    return {row for row in rows if row[:2] in mutated}
 
 
 def _model(results, survivors, equivalents):
     """The rule, from the plan: a survivor on neither list is new and fails; a
-    listed survivor of a mutated module that did not survive is gone; an
-    equivalent of a mutated module that no mutant matches is an orphan."""
+    listed survivor of a mutated function that did not survive is gone; an
+    equivalent of a mutated function that no mutant matches is an orphan."""
     alive, every = _alive(results), {(r.module, r.function, r.key) for r in results}
-    mutated = {r.module for r in results}
+    mutated = {(r.module, r.function) for r in results}
     mine = _in_run(equivalents, mutated)
     return (sorted(alive - set(survivors) - set(equivalents)),
             sorted(_in_run(survivors, mutated) - alive),
@@ -255,6 +255,22 @@ def test_a_mutant_no_test_reaches_is_a_survivor():
     verdict = mutation.gate([_crap(KEYS[0], "no tests")], [], [], canary=False)
 
     assert verdict.new == (("src/crapkit/score.py", "crap", KEYS[0]),)
+
+
+def test_a_shard_s_canary_leaves_the_rows_of_score_s_other_functions():
+    """Every weekly shard mutates score.crap, so score.py sits in every shard's
+    results; a listed survivor of another score.py function stays until the
+    shard that judges that function finds its mutant dead."""
+    grade = _row("src/crapkit/score.py", "grade", KEYS[1])
+    canary_only = [_crap(KEYS[0], "killed")]
+    judged = canary_only + [_result("src/crapkit/score.py", "grade", KEYS[1], "killed")]
+
+    assert mutation.gate(canary_only, [grade], []).gone == ()
+    assert mutation.gate(judged, [grade], []).gone == (_ident(grade),)
+
+
+def _ident(row):
+    return row["module"], row["function"], row["diff_sha256"]
 
 
 def test_update_removes_gone_survivors_and_killed_equivalents():
@@ -367,17 +383,77 @@ def test_a_changed_line_names_its_function_or_method():
 MODULE_NAMES = [f"src/m{n}.py" for n in range(30)]
 
 
-@given(st.lists(st.sampled_from(MODULE_NAMES), unique=True, max_size=20), st.integers(1, 8))
+@given(st.lists(st.sampled_from(MODULE_NAMES), unique=True, max_size=20), st.integers(1, 12),
+       st.dictionaries(st.sampled_from(MODULE_NAMES), st.floats(0, 1e6), max_size=10))
 @pure
-def test_shards_partition_the_modules(modules, of):
-    parts = [mutation.shard(modules, number, of) for number in range(1, of + 1)]
+def test_shards_partition_the_functions(modules, of, measured):
+    functions = [(module, "f") for module in modules]
+    costs = {f"{module}:f": cost for module, cost in measured.items()}
+    parts = [mutation.shard(functions, costs, number, of) for number in range(1, of + 1)]
 
-    assert sorted(item for part in parts for item in part) == sorted(modules)
+    assert sorted(item for part, _ in parts for item in part) == sorted(functions)
 
 
 def test_a_shard_outside_the_range_is_refused():
     with pytest.raises(mutation.MutationError):
-        mutation.shard(["a"], 0, 8)
+        mutation.shard([("a", "f")], {}, 0, 8)
+
+
+def test_the_split_balances_the_shards_by_measured_cost():
+    """One slow module's functions spread over every shard, and the cheap ones
+    fill in around them: 9 and 5 + 4 make two shards of 9, not 13 and 5."""
+    functions = [("src/slow.py", "a"), ("src/slow.py", "b"), ("src/fast.py", "c")]
+    costs = {"src/slow.py:a": 9.0, "src/slow.py:b": 5.0, "src/fast.py:c": 4.0}
+
+    assert mutation.split(functions, costs, 2) == [
+        ([("src/slow.py", "a")], 9.0), ([("src/fast.py", "c"), ("src/slow.py", "b")], 9.0)]
+
+
+def test_a_function_no_receipt_measured_weighs_the_median_cost():
+    functions = [("m.py", "a"), ("m.py", "b"), ("m.py", "c"), ("m.py", "new")]
+    costs = {"m.py:a": 1.0, "m.py:b": 6.0, "m.py:c": 8.0}
+
+    assert mutation.split(functions, costs, 2) == [
+        ([("m.py", "a"), ("m.py", "c")], 9.0), ([("m.py", "b"), ("m.py", "new")], 12.0)]
+
+
+def test_with_no_measured_cost_the_split_deals_the_sorted_functions_round_robin():
+    functions = [("m.py", name) for name in "edcba"]
+
+    assert [part for part, _ in mutation.split(functions, {}, 2)] == [
+        [("m.py", "a"), ("m.py", "c"), ("m.py", "e")], [("m.py", "b"), ("m.py", "d")]]
+
+
+def test_the_costs_come_from_the_newest_receipt_that_measured_them():
+    receipts = [{"created": "2026-10-31T06:00:00Z", "costs": {"m.py:a": [3, 2.0]}},
+                {"created": "2026-11-01T06:00:00Z", "costs": {"m.py:a": [4, 2.5]}},
+                {"created": "2026-11-02T06:00:00Z", "costs": {}}, {"created": "2026-11-03T06:00:00Z"}]
+
+    assert mutation.stored_costs(receipts) == {"m.py:a": 10.0}
+    assert mutation.stored_costs(receipts[2:]) == {}
+
+
+def test_a_stage_s_costs_are_its_mutants_times_the_seconds_of_their_tests(tmp_path):
+    """mutmut times each test in its stats pass and maps each function to the
+    tests that reach it; judging one mutant runs those tests once."""
+    (tmp_path / "mutants" / "src").mkdir(parents=True)
+    (tmp_path / "mutants" / "src" / "m.py.meta").write_text(json.dumps({"exit_code_by_key": {
+        "crapkit.m.x_a__mutmut_1": 1, "crapkit.m.x_a__mutmut_2": None,
+        "crapkit.m.x_b__mutmut_1": 0, "crapkit.other.x_c__mutmut_1": 1}}), encoding="utf-8")
+    names = {"crapkit.m.x_a": "src/crapkit/m.py:a", "crapkit.m.x_b": "src/crapkit/m.py:b"}
+
+    assert mutation.measured_costs(tmp_path, names) == {}
+    (tmp_path / mutation.STATS_MAP).write_text(json.dumps({
+        "duration_by_test": {}, "tests_by_mangled_function_name": {"crapkit.m.x_a": ["t::one"]}}),
+        encoding="utf-8")
+    assert mutation.measured_costs(tmp_path, names) == {}  # no pass timed a test
+    (tmp_path / mutation.STATS_MAP).write_text(json.dumps({
+        "duration_by_test": {"t::one": 1.25, "t::two": 2.0},
+        "tests_by_mangled_function_name": {"crapkit.m.x_a": ["t::one", "t::two"],
+                                           "crapkit.m.x_b": ["t::gone"]}}), encoding="utf-8")
+
+    assert mutation.measured_costs(tmp_path, names) == {
+        "src/crapkit/m.py:a": [2, 3.2], "src/crapkit/m.py:b": [1, 0.0]}
 
 
 def test_release_coverage_names_changed_functions_no_complete_diff_mutated():
@@ -1115,6 +1191,42 @@ def test_the_floors_command_fails_a_group_below_its_floor(tmp_path, monkeypatch,
     assert "floor core: 100.0% (1/1), floor 95.0% ok" in capsys.readouterr().out
 
 
+def _reader(function, key, status):
+    return _result("src/crapkit/lizardjava.py", function, key, status)
+
+
+def test_the_floors_command_judges_a_group_over_every_shard_s_receipt(tmp_path, monkeypatch,
+                                                                      capsys):
+    """The weekly splits a module's functions across shards, so each shard holds
+    part of a group: 1 of 2 and 2 of 2 merge to 3 of 4, 75 percent. Every shard
+    mutates the canary, and the merged run counts each canary mutant once."""
+    _tables(tmp_path, floors=[{**GROUPS[1], "floor": "75"}, {**GROUPS[0], "paths": CANARY_PATH}])
+    monkeypatch.setattr(mutation, "TABLES", tmp_path)
+    canary = _crap(KEYS[0], "killed").__dict__
+    shards = [[_reader("a", KEYS[0], "killed"), _reader("a", KEYS[1], "survived")],
+              [_reader("b", KEYS[2], "killed"), _reader("b", KEYS[3], "killed")]]
+    paths = []
+    for number, rows in enumerate(shards, 1):
+        paths.append(tmp_path / f"weekly-{number}.json")
+        paths[-1].write_text(json.dumps({"results": [canary] + [row.__dict__ for row in rows]}),
+                             encoding="utf-8")
+
+    assert mutation.main(["floors", *map(str, paths)]) == 0
+    out = capsys.readouterr().out
+    assert "floor readers: 75.0% (3/4), floor 75.0% ok" in out
+    assert "floor core: 100.0% (1/1), floor 95.0% ok" in out
+    assert mutation.main(["floors", str(paths[0])]) == 1
+
+
+def test_a_mutant_two_receipts_judge_apart_counts_as_alive():
+    lived, died = _crap(KEYS[0], "survived"), _crap(KEYS[0], "killed")
+
+    (core, _) = mutation.floors([died, lived], [], GROUPS)
+
+    assert (core.killed, core.counted) == (0, 1)
+
+
+CANARY_PATH = "src/crapkit/score.py"
 CRAP = ("src/crapkit/score.py", "crap")
 KILLED_CRAP = mutation.Result("crapkit.score.x_crap__mutmut_1", *CRAP, "killed").__dict__
 SAME_CRAP = {(HEAD_B, *CRAP): "def crap(): ...\n", ("HEAD", *CRAP): "def crap(): ...\n"}
@@ -1279,7 +1391,7 @@ def test_a_floor_rate_is_rounded_to_two_places():
      "'crapkit.store.xǁA__mutmut_1' names no function mutmut mangles"),
     (lambda: mutation.module_path("crapkit.nope", REPO),
      f"no file for module crapkit.nope under {REPO}"),
-    (lambda: mutation.shard(["a.py"], 3, 2), "shard 3 of 2 does not exist"),
+    (lambda: mutation.shard([("a.py", "f")], {}, 3, 2), "shard 3 of 2 does not exist"),
 ])
 def test_each_refusal_says_what_it_refused(call, says):
     with pytest.raises(mutation.MutationError) as refused:
@@ -1552,6 +1664,82 @@ def test_a_run_whose_kit_logged_a_stuck_call_keeps_no_verdict_though_mutmut_ende
     assert "keeps no verdict and writes no receipt" in said
 
 
+# mutmut 3.8.0 runs its stats, clean and forced-fail tests in its own process and
+# each mutant in a forked child, where it sets MUTANT_UNDER_TEST to the mutant's
+# name (workers/isolation.py, ForkRunner.submit). The nightly's and the weekly's
+# stuck `crapkit coverage` call came from a mutant's child, and voided the run.
+
+def _kit_line(tmp_path: Path, monkeypatch, mutant: str | None) -> str:
+    """The line the test kit writes for an in-process call stuck past its bound, in
+    a process whose MUTANT_UNDER_TEST is `mutant` (None: unset). The call runs
+    under the environment a Driver copies from that process. The variable is put
+    back before the test calls mutation.py, whose trampolines read it under mutmut."""
+    from accuracy.kit import drive
+    kit, log = drive._in_process_runner(), io.StringIO()
+    with monkeypatch.context() as patch:
+        if mutant is None:
+            patch.delenv("MUTANT_UNDER_TEST", raising=False)
+        else:
+            patch.setenv("MUTANT_UNDER_TEST", mutant)
+        patch.setattr(kit, "_hang_log", lambda: log)
+        patch.setattr(kit, "_set_async", lambda thread, error: None)
+        patch.setattr(kit, "_watched", lambda argv, timeout: kit._Watch(argv, timeout)._fire() or 0)
+        env = drive.child_env({"PYTEST_CURRENT_TEST": "tests/t.py::test_slow (setup)"})
+        kit.run(tmp_path, ["coverage"], env=env, timeout=120)
+    return log.getvalue()
+
+
+def _logging_run(monkeypatch, line: str) -> list:
+    """Stand in for mutmut: each run writes `line` to the stage's hang file and ends with 0."""
+    runs = []
+
+    def run(repo, args, budget, mutmut=(), env=None):
+        runs.append(args)
+        (repo / mutation.HANGS_FILE).write_text(line, encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(mutation, "_run_mutmut", run)
+    return runs
+
+
+def test_a_call_stuck_in_a_mutant_s_child_is_that_mutant_s_kill_and_the_run_keeps_its_verdict(
+        tmp_path, monkeypatch):
+    """The call failed its test under that mutant alone, so it counts killed, as
+    mutmut's score counts a child it timed out; every other mutant keeps mutmut's
+    status, and the serial rerun asks for nothing."""
+    _fake_stage(tmp_path, monkeypatch)
+    hung = "crapkit.score.x_crap__mutmut_4"
+    line = _kit_line(tmp_path, monkeypatch, hung)
+    runs = _logging_run(monkeypatch, line)
+
+    rows, complete = mutation.staged_run(Path("w"), {}, ["crapkit.score.*"], {}, 2)
+
+    statuses = {row.name: row.status for row in rows}
+    assert line.startswith(f"mutant {hung}: tests/t.py::test_slow (setup): ")
+    assert complete and runs == [["run", "--max-children", "2", "crapkit.score.*"]]
+    assert statuses[hung] == "killed"
+    assert statuses["crapkit.score.x_crap__mutmut_2"] == "survived"
+    assert statuses["crapkit.score.x_crap__mutmut_3"] == "no tests"
+
+
+@pytest.mark.parametrize("mutant", [None, "", "fail", "crapkit.score.x_crap__mutmut_9"],
+                         ids=["stats", "clean tests", "forced fail", "no mutant of the run"])
+def test_a_call_stuck_outside_every_mutant_s_child_voids_the_run(tmp_path, monkeypatch, mutant):
+    """The stats, clean and forced-fail tests run with no mutant active, so a stuck
+    call there fails its test whatever the mutant; a line naming a mutant the run
+    never judged voids it too."""
+    _fake_stage(tmp_path, monkeypatch)
+    line = _kit_line(tmp_path, monkeypatch, mutant)
+    _logging_run(monkeypatch, line)
+
+    with pytest.raises(mutation.RunDied) as died:
+        mutation.staged_run(Path("w"), {}, ["crapkit.score.*"], {}, 2)
+
+    said = str(died.value)
+    assert "logged an in-process call stuck past its bound" in said
+    assert f"stuck: {line.strip()}" in said and "tests/t.py::test_slow (setup)" in said
+
+
 def test_a_mutant_a_signal_ended_is_never_carried():
     """Its verdict is the one serial rerun's, or unfinished; a run judges it again."""
     rows = [mutation.Result(f"m.x_f__mutmut_{n}", "m.py", "f", mutation.STATUS_BY_EXIT[code])
@@ -1749,11 +1937,11 @@ def test_weekly_judges_its_shard_and_the_canary_in_a_stage_that_maps_every_calc_
     ((targets, where, _),) = recorder.prepared
     assert (where, targets) == (mutation.CALC_STAGE, mutation.calc_targets(sorted(SHARD_SOURCES)))
     (call,) = recorder.calls
-    assert call["globs"] == ["crapkit.score.x_crap__mutmut_*"]
+    assert call["globs"] == ["crapkit.score.x_crap__mutmut_*", "crapkit.worklist.x_rank__mutmut_*"]
     assert (call["env"]["CRAPKIT_ACCURACY_TIER"], call["children"], call["budget"]) == ("push", 3, None)
     saved = _saved("weekly-2.json")
     assert (saved["kind"], saved["shard"], saved["of"], saved["modules"]) == (
-        "weekly", 2, 2, ["src/crapkit/score.py"])
+        "weekly", 2, 2, ["src/crapkit/worklist.py"])
     assert saved["results"] == [canary.__dict__]
 
 
@@ -1762,7 +1950,92 @@ def test_another_weekly_shard_judges_its_own_functions_with_the_canary(tmp_path,
 
     mutation.main(["weekly", "--shard", "1", "--of", "2"])
 
-    assert recorder.calls[0]["globs"] == EVERY_GLOB
+    assert recorder.calls[0]["globs"] == ["crapkit.digest.x_totals__mutmut_*",
+                                          "crapkit.score.x_crap__mutmut_*"]
+
+
+JAVA_SOURCES = {"src/crapkit/lizardjava.py": "def a():\n    return 1\n\n\ndef b():\n    return 2\n\n\n"
+                                             "def c():\n    return 3\n",
+                "src/crapkit/score.py": "def crap():\n    return 1\n"}
+
+
+@pytest.mark.parametrize("number, functions", [(1, ["a", "c"]), (2, ["b"])])
+def test_the_weekly_splits_one_module_s_functions_across_its_shards(tmp_path, monkeypatch, number,
+                                                                    functions):
+    """lizardcognitive.py alone needs more than one shard's 300 minutes cold, so
+    the shards split the functions, not the modules."""
+    recorder = _calc_on(tmp_path, monkeypatch, [], sources=JAVA_SOURCES)
+
+    mutation.main(["weekly", "--shard", str(number), "--of", "2"])
+
+    mine = [f"crapkit.lizardjava.x_{name}__mutmut_*" for name in functions]
+    assert recorder.calls[0]["globs"] == sorted(mine + ["crapkit.score.x_crap__mutmut_*"])
+    assert _saved(f"weekly-{number}.json")["modules"] == ["src/crapkit/lizardjava.py"]
+
+
+@pytest.mark.parametrize("number, functions, minutes", [(1, ["a"], 6), (2, ["b", "c"], 4)])
+def test_the_weekly_splits_by_the_costs_the_newest_receipt_measured(tmp_path, monkeypatch, capsys,
+                                                                   number, functions, minutes):
+    """a costs 20 mutants of 60 test seconds, b 10 and c 5. The canary's 120
+    seconds weigh on every shard: at 4 children shard 1 holds 1,320 seconds, 5.5
+    minutes, and shard 2 1,020."""
+    recorder = _calc_on(tmp_path, monkeypatch, [], sources=JAVA_SOURCES)
+    costs = {"src/crapkit/lizardjava.py:a": [20, 60.0], "src/crapkit/lizardjava.py:b": [10, 60.0],
+             "src/crapkit/lizardjava.py:c": [5, 60.0], "src/crapkit/score.py:crap": [2, 60.0]}
+    mutation._write_receipt({"kind": "diff", "created": "2026-11-01T03:17:00Z", "costs": costs},
+                            "diff.json")
+
+    mutation.main(["weekly", "--shard", str(number), "--of", "2", "--max-children", "4"])
+
+    mine = [f"crapkit.lizardjava.x_{name}__mutmut_*" for name in functions]
+    assert recorder.calls[0]["globs"] == sorted(mine + ["crapkit.score.x_crap__mutmut_*"])
+    assert (f"mutation: shard {number} of 2 holds about {minutes} minutes of tests cold at 4 "
+            "children, the canary included") in capsys.readouterr().out
+
+
+def test_a_weekly_with_no_measured_cost_says_it_deals_round_robin(tmp_path, monkeypatch, capsys):
+    _calc_on(tmp_path, monkeypatch, [], sources=JAVA_SOURCES)
+
+    mutation.main(["weekly", "--shard", "1", "--of", "2"])
+
+    assert ("mutation: no receipt holds measured costs, so the shards deal the functions "
+            "round-robin") in capsys.readouterr().out
+
+
+def test_a_calc_run_s_receipt_keeps_the_costs_its_stats_pass_measured(tmp_path, monkeypatch):
+    """The next weekly splits by them."""
+    recorder = _calc_on(tmp_path, monkeypatch, [], sources=JAVA_SOURCES)
+
+    def stats_pass(stage, globs, env, children, budget=None):
+        (stage / "mutants").mkdir()
+        (stage / "mutants" / "m.meta").write_text(json.dumps({"exit_code_by_key": {
+            "crapkit.lizardjava.x_a__mutmut_1": 1, "crapkit.score.x_crap__mutmut_1": 1}}),
+            encoding="utf-8")
+        (stage / mutation.STATS_MAP).write_text(json.dumps({
+            "duration_by_test": {"t::a": 0.5}, "tests_by_mangled_function_name": {
+                "crapkit.lizardjava.x_a": ["t::a"], "crapkit.score.x_crap": ["t::a"]}}),
+            encoding="utf-8")
+        return recorder(stage, globs, env, children, budget)
+
+    monkeypatch.setattr(mutation, "mutmut_in", stats_pass)
+
+    mutation.main(["weekly", "--shard", "1", "--of", "1"])
+
+    assert _saved("weekly-1.json")["costs"] == {
+        "src/crapkit/lizardjava.py:a": [1, 0.5], "src/crapkit/lizardjava.py:b": [0, 0.0],
+        "src/crapkit/lizardjava.py:c": [0, 0.0], "src/crapkit/score.py:crap": [1, 0.5]}
+
+
+def test_a_weekly_shard_leaves_the_floors_to_the_merged_receipts(tmp_path, monkeypatch, capsys):
+    """A shard holds part of each group, so its own rate says nothing: score.grade's
+    listed survivor puts this shard's core rows at 50 percent, and the shard passes."""
+    listed = {**_row("src/crapkit/score.py", "grade", KEYS[1]), "reason": "why", "added": "d"}
+    rows = [_crap(KEYS[0], "killed"), _result("src/crapkit/score.py", "grade", KEYS[1], "survived")]
+    _calc_on(tmp_path, monkeypatch, rows)
+    _tables(tmp_path, [listed], [{**GROUPS[0], "paths": "src/crapkit/score.py"}])
+
+    assert mutation.main(["weekly", "--shard", "2", "--of", "2"]) == 0
+    assert "floor" not in capsys.readouterr().out
 
 
 def test_tools_mutates_every_target_here_and_writes_its_receipt(tmp_path, monkeypatch):
@@ -1782,6 +2055,15 @@ def test_tools_mutates_every_target_here_and_writes_its_receipt(tmp_path, monkey
     assert (saved["kind"], saved["modules"], saved["results"]) == (
         "tools", sorted(targets), [survivor.__dict__])
     assert asked == [mutation.TOOL_TARGETS]
+
+
+def test_the_tools_config_runs_the_wheelhouse_cache_tests_on_wheel_diff():
+    """Only tests/unit/test_accuracy_wheel_cache.py tests wheel_diff's prune and fetch
+    tally, and a tools run judges a mutant by the tests TOOL_TARGETS lists, so without
+    that file every prune and tally mutant reads as a survivor."""
+    keys = mutation._stage_keys(mutation.present(mutation.TOOL_TARGETS), [])
+
+    assert "tests/unit/test_accuracy_wheel_cache.py" in keys["pytest_add_cli_args_test_selection"]
 
 
 @pytest.mark.parametrize("complete, code", [(True, 0), (False, 1)])
@@ -2299,20 +2581,23 @@ def test_receipts_go_under_the_repo_s_receipt_folder_one_after_another(tmp_path,
 
 def _judged(monkeypatch) -> list:
     seen = []
-    monkeypatch.setattr(mutation, "_judge", lambda rows, update, canary=True: seen.append(
-        (rows, update, canary)) or 0)
+    monkeypatch.setattr(mutation, "_judge", lambda rows, update, canary=True: (
+        seen.append((rows, update, canary, True)) or 0))
+    monkeypatch.setattr(mutation, "_shard_judge", lambda rows: seen.append((rows, False, True, False)) or 0)
     return seen
 
 
-@pytest.mark.parametrize("argv, canary", [
-    (["tools"], False), (["weekly", "--shard", "1", "--of", "1"], True), (["diff"], False)])
-def test_each_run_judges_its_rows_without_rewriting_the_tables(tmp_path, monkeypatch, argv, canary):
+@pytest.mark.parametrize("argv, canary, floored", [
+    (["tools"], False, True), (["weekly", "--shard", "1", "--of", "1"], True, False),
+    (["diff"], False, True)])
+def test_each_run_judges_its_rows_without_rewriting_the_tables(tmp_path, monkeypatch, argv, canary,
+                                                               floored):
     _calc_on(tmp_path, monkeypatch, [], sources={})
     monkeypatch.setattr(mutation, "present", lambda wanted: {})
     judged = _judged(monkeypatch)
 
     assert mutation.main(argv) == 0
-    assert judged == [([], False, canary)]
+    assert judged == [([], False, canary, floored)]
 
 
 def test_a_weekly_run_that_did_not_mutate_the_canary_is_void(tmp_path, monkeypatch, capsys):

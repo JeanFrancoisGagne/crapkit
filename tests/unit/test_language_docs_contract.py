@@ -118,7 +118,7 @@ def _readme_rows(section: str) -> dict[str, list[str]]:
 
 def readme_problems(text: str) -> list[str]:
     section = _between(text, "\n## Languages\n", "\n## ")
-    intro = re.search(r"It reads\s+(.*?)\s+through \[lizard\]", text, re.S)[1]
+    intro = re.search(r"It reads\s+(.*?)\.\s+The score:", text, re.S)[1]
     return (_extension_problems("README.md Languages table", _readme_rows(section))
             + _count_problems("README.md Languages section", section)
             + _name_problems("README.md intro", intro))

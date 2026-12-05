@@ -220,6 +220,12 @@ modules = ["tests/deploy/test_held_out_lane_cells.py"]
 [packets.lanes-visible-10]
 modules = ["tests/deploy/test_lane_lint_cells.py"]
 
+[packets.release-bytes-09]
+modules = ["tests/deploy/test_npm_shim_cells.py"]
+
+[packets.release-bytes-07]
+modules = ["tests/deploy/test_host_images.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -502,9 +508,11 @@ lin-cc-only-to-measured = { packet = "metric-stamp-07", cadence = "nightly", os 
 lin-flip-route-claude-code = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 lin-flip-route-codex = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 lin-flip-route-cursor-agent = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
+lin-flip-route-omp = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 lin-up-flip-route-claude-code = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 lin-up-flip-route-codex = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 lin-up-flip-route-cursor-agent = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
+lin-up-flip-route-omp = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 # criterion-13
 lin-criterion-fresh = { packet = "criterion-13", cadence = "push", os = "linux", image = "core" }
 lin-criterion-upgrade = { packet = "criterion-13", cadence = "push", os = "linux", image = "core" }
@@ -543,7 +551,7 @@ lin-m4-carry-cursor-agent = { packet = "mission-4-09", cadence = "nightly", os =
 lin-m4-carry-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-m4-carry-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-m4-carry-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
-lin-m4-carry-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-m4-carry-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
 lin-m4-carry-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-m4-carry-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-up-m4-carry-aider = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
@@ -560,7 +568,7 @@ lin-up-m4-carry-cursor-agent = { packet = "mission-4-09", cadence = "nightly", o
 lin-up-m4-carry-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-up-m4-carry-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-up-m4-carry-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
-lin-up-m4-carry-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
+lin-up-m4-carry-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/harness" }
 lin-up-m4-carry-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-up-m4-carry-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/harness" }
 lin-m4-carry-cli-aider = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
@@ -577,7 +585,7 @@ lin-m4-carry-cli-cursor-agent = { packet = "mission-4-09", cadence = "nightly", 
 lin-m4-carry-cli-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 lin-m4-carry-cli-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 lin-m4-carry-cli-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
-lin-m4-carry-cli-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-m4-carry-cli-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
 lin-m4-carry-cli-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 lin-m4-carry-cli-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 lin-up-m4-carry-cli-aider = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
@@ -594,7 +602,7 @@ lin-up-m4-carry-cli-cursor-agent = { packet = "mission-4-09", cadence = "nightly
 lin-up-m4-carry-cli-gemini-cli = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 lin-up-m4-carry-cli-goose = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 lin-up-m4-carry-cli-junie = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
-lin-up-m4-carry-cli-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
+lin-up-m4-carry-cli-omp = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "core", row = "mission-4-09/cli" }
 lin-up-m4-carry-cli-opencode = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 lin-up-m4-carry-cli-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 # mission-9-04
@@ -616,6 +624,27 @@ win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os =
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+# release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
+lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
+win-npx-start = { packet = "release-bytes-09", cadence = "push", os = "windows" }
+# release-bytes-07: the four hosts an adapter cell drives (kit/hosts.py), fresh and upgrade, Linux push in
+# core and Windows nightly
+lin-host-claude-code-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-claude-code-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-codex-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-codex-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-cursor-agent-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-cursor-agent-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-omp-fresh = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+lin-host-omp-upgrade = { packet = "release-bytes-07", cadence = "push", os = "linux", image = "core" }
+win-host-claude-code-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-claude-code-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-codex-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-codex-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-cursor-agent-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-cursor-agent-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-omp-fresh = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
+win-host-omp-upgrade = { packet = "release-bytes-07", cadence = "nightly", os = "windows" }
 # gate-group-06: the class U claimed-name cells, one per pinned harness, fresh and upgrade
 lin-claimed-name-aider = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-amp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
@@ -631,7 +660,7 @@ lin-claimed-name-cursor-agent = { packet = "gate-group-06", cadence = "nightly",
 lin-claimed-name-gemini-cli = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-goose = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-junie = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
-lin-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
+lin-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "core", row = "gate-group-06" }
 lin-claimed-name-opencode = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-claimed-name-vscode-test-electron = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-aider = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
@@ -648,7 +677,7 @@ lin-up-claimed-name-cursor-agent = { packet = "gate-group-06", cadence = "nightl
 lin-up-claimed-name-gemini-cli = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-goose = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-junie = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
-lin-up-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
+lin-up-claimed-name-omp = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "core", row = "gate-group-06" }
 lin-up-claimed-name-opencode = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 lin-up-claimed-name-vscode-test-electron = { packet = "gate-group-06", cadence = "nightly", os = "linux", image = "full", row = "gate-group-06" }
 # gate-group-10: the class U claimed-name cells running verify --json, one per pinned harness, fresh and upgrade
@@ -666,7 +695,7 @@ lin-claimed-name-json-cursor-agent = { packet = "gate-group-10", cadence = "nigh
 lin-claimed-name-json-gemini-cli = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 lin-claimed-name-json-goose = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 lin-claimed-name-json-junie = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
-lin-claimed-name-json-omp = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
+lin-claimed-name-json-omp = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "core", row = "gate-group-10" }
 lin-claimed-name-json-opencode = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 lin-claimed-name-json-vscode-test-electron = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 lin-up-claimed-name-json-aider = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
@@ -683,7 +712,7 @@ lin-up-claimed-name-json-cursor-agent = { packet = "gate-group-10", cadence = "n
 lin-up-claimed-name-json-gemini-cli = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 lin-up-claimed-name-json-goose = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 lin-up-claimed-name-json-junie = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
-lin-up-claimed-name-json-omp = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
+lin-up-claimed-name-json-omp = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "core", row = "gate-group-10" }
 lin-up-claimed-name-json-opencode = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 lin-up-claimed-name-json-vscode-test-electron = { packet = "gate-group-10", cadence = "nightly", os = "linux", image = "full", row = "gate-group-10" }
 # gate-group-07: the class U claimed-name cells running rescore --gate --json and check_gate, one per pinned harness, fresh and upgrade
@@ -701,7 +730,7 @@ lin-claimed-name-gate-cursor-agent = { packet = "gate-group-07", cadence = "nigh
 lin-claimed-name-gate-gemini-cli = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 lin-claimed-name-gate-goose = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 lin-claimed-name-gate-junie = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
-lin-claimed-name-gate-omp = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
+lin-claimed-name-gate-omp = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "core", row = "gate-group-07" }
 lin-claimed-name-gate-opencode = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 lin-claimed-name-gate-vscode-test-electron = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 lin-up-claimed-name-gate-aider = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
@@ -718,7 +747,7 @@ lin-up-claimed-name-gate-cursor-agent = { packet = "gate-group-07", cadence = "n
 lin-up-claimed-name-gate-gemini-cli = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 lin-up-claimed-name-gate-goose = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 lin-up-claimed-name-gate-junie = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
-lin-up-claimed-name-gate-omp = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
+lin-up-claimed-name-gate-omp = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "core", row = "gate-group-07" }
 lin-up-claimed-name-gate-opencode = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 lin-up-claimed-name-gate-vscode-test-electron = { packet = "gate-group-07", cadence = "nightly", os = "linux", image = "full", row = "gate-group-07" }
 # gate-group-08: the class U claimed-name cells committing through the hook, fresh and upgrade
@@ -744,7 +773,7 @@ lin-lcov-cursor-agent = { packet = "m1-readers-03", cadence = "nightly", os = "l
 lin-lcov-gemini-cli = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 lin-lcov-goose = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 lin-lcov-junie = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
-lin-lcov-omp = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
+lin-lcov-omp = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-03" }
 lin-lcov-opencode = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 lin-lcov-vscode-test-electron = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 lin-up-lcov-aider = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
@@ -761,7 +790,7 @@ lin-up-lcov-cursor-agent = { packet = "m1-readers-03", cadence = "nightly", os =
 lin-up-lcov-gemini-cli = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 lin-up-lcov-goose = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 lin-up-lcov-junie = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
-lin-up-lcov-omp = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
+lin-up-lcov-omp = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-03" }
 lin-up-lcov-opencode = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 lin-up-lcov-vscode-test-electron = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-03" }
 "lin-up-0.8.1-cc-only-rust" = { packet = "m1-readers-03", cadence = "nightly", os = "linux", image = "core" }
@@ -783,7 +812,7 @@ lin-cobertura-cursor-agent = { packet = "m1-readers-05", cadence = "nightly", os
 lin-cobertura-gemini-cli = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-cobertura-goose = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-cobertura-junie = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
-lin-cobertura-omp = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
+lin-cobertura-omp = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-05" }
 lin-cobertura-opencode = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-cobertura-vscode-test-electron = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-up-cobertura-aider = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
@@ -800,7 +829,7 @@ lin-up-cobertura-cursor-agent = { packet = "m1-readers-05", cadence = "nightly",
 lin-up-cobertura-gemini-cli = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-up-cobertura-goose = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-up-cobertura-junie = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
-lin-up-cobertura-omp = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
+lin-up-cobertura-omp = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-05" }
 lin-up-cobertura-opencode = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 lin-up-cobertura-vscode-test-electron = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-05" }
 "lin-up-0.8.1-cc-only-cpp" = { packet = "m1-readers-05", cadence = "nightly", os = "linux", image = "core" }
@@ -820,7 +849,7 @@ lin-jacoco-cursor-agent = { packet = "m1-readers-06", cadence = "nightly", os = 
 lin-jacoco-gemini-cli = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-jacoco-goose = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-jacoco-junie = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
-lin-jacoco-omp = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
+lin-jacoco-omp = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-06" }
 lin-jacoco-opencode = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-jacoco-vscode-test-electron = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-up-jacoco-aider = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
@@ -837,7 +866,7 @@ lin-up-jacoco-cursor-agent = { packet = "m1-readers-06", cadence = "nightly", os
 lin-up-jacoco-gemini-cli = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-up-jacoco-goose = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-up-jacoco-junie = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
-lin-up-jacoco-omp = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
+lin-up-jacoco-omp = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-06" }
 lin-up-jacoco-opencode = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 lin-up-jacoco-vscode-test-electron = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-06" }
 "lin-up-0.8.1-cc-only-java" = { packet = "m1-readers-06", cadence = "nightly", os = "linux", image = "core" }
@@ -856,7 +885,7 @@ lin-coverprofile-cursor-agent = { packet = "m1-readers-07", cadence = "nightly",
 lin-coverprofile-gemini-cli = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 lin-coverprofile-goose = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 lin-coverprofile-junie = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
-lin-coverprofile-omp = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
+lin-coverprofile-omp = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-07" }
 lin-coverprofile-opencode = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 lin-coverprofile-vscode-test-electron = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 lin-up-coverprofile-aider = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
@@ -873,7 +902,7 @@ lin-up-coverprofile-cursor-agent = { packet = "m1-readers-07", cadence = "nightl
 lin-up-coverprofile-gemini-cli = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 lin-up-coverprofile-goose = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 lin-up-coverprofile-junie = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
-lin-up-coverprofile-omp = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
+lin-up-coverprofile-omp = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-07" }
 lin-up-coverprofile-opencode = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 lin-up-coverprofile-vscode-test-electron = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-07" }
 "lin-up-0.8.1-cc-only-go" = { packet = "m1-readers-07", cadence = "nightly", os = "linux", image = "core" }
@@ -892,7 +921,7 @@ lin-polyglot-cursor-agent = { packet = "m1-readers-09", cadence = "nightly", os 
 lin-polyglot-gemini-cli = { packet = "m1-readers-09", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-09" }
 lin-polyglot-goose = { packet = "m1-readers-09", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-09" }
 lin-polyglot-junie = { packet = "m1-readers-09", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-09" }
-lin-polyglot-omp = { packet = "m1-readers-09", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-09" }
+lin-polyglot-omp = { packet = "m1-readers-09", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-09" }
 lin-polyglot-opencode = { packet = "m1-readers-09", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-09" }
 lin-polyglot-vscode-test-electron = { packet = "m1-readers-09", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-09" }
 # m1-readers-04: init writes a Rust repo's lane commented and doctor notes the lcov reader, every harness fresh; the 0.8.1 upgrade keeps crapkit.toml
@@ -910,7 +939,7 @@ lin-cc-only-reader-cursor-agent = { packet = "m1-readers-04", cadence = "nightly
 lin-cc-only-reader-gemini-cli = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
 lin-cc-only-reader-goose = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
 lin-cc-only-reader-junie = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
-lin-cc-only-reader-omp = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
+lin-cc-only-reader-omp = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "core", row = "m1-readers-04" }
 lin-cc-only-reader-opencode = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
 lin-cc-only-reader-vscode-test-electron = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "full", row = "m1-readers-04" }
 "lin-up-0.8.1-cc-only-reader" = { packet = "m1-readers-04", cadence = "nightly", os = "linux", image = "core" }
@@ -929,7 +958,7 @@ lin-dirty-run-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "nigh
 lin-dirty-run-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-dirty-run-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-dirty-run-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
-lin-dirty-run-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-dirty-run-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
 lin-dirty-run-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-dirty-run-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-dirty-run-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
@@ -946,7 +975,7 @@ lin-up-dirty-run-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "n
 lin-up-dirty-run-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-dirty-run-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-dirty-run-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
-lin-up-dirty-run-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-dirty-run-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
 lin-up-dirty-run-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-dirty-run-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 # m5-comment-fixture-08: the mission-5 gap row's added-marks listing cells, one per pinned harness, fresh and upgrade
@@ -964,7 +993,7 @@ lin-added-marks-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "ni
 lin-added-marks-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-added-marks-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-added-marks-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
-lin-added-marks-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-added-marks-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
 lin-added-marks-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-added-marks-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-added-marks-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
@@ -981,7 +1010,7 @@ lin-up-added-marks-cursor-agent = { packet = "m5-comment-fixture-07", cadence = 
 lin-up-added-marks-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-added-marks-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-added-marks-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
-lin-up-added-marks-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-added-marks-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
 lin-up-added-marks-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-added-marks-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 # m5-comment-fixture-09: the mission-5 gap row's seed-reason cells, one per pinned harness, fresh and upgrade
@@ -999,7 +1028,7 @@ lin-seed-reason-cursor-agent = { packet = "m5-comment-fixture-07", cadence = "ni
 lin-seed-reason-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-seed-reason-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-seed-reason-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
-lin-seed-reason-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-seed-reason-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
 lin-seed-reason-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-seed-reason-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-seed-reason-aider = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
@@ -1016,7 +1045,7 @@ lin-up-seed-reason-cursor-agent = { packet = "m5-comment-fixture-07", cadence = 
 lin-up-seed-reason-gemini-cli = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-seed-reason-goose = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-seed-reason-junie = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
-lin-up-seed-reason-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
+lin-up-seed-reason-omp = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-07" }
 lin-up-seed-reason-opencode = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 lin-up-seed-reason-vscode-test-electron = { packet = "m5-comment-fixture-07", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-07" }
 # m5-comment-fixture-03: the peers-3 gap row, one probe cell per pinned harness, fresh and upgrade
@@ -1034,7 +1063,7 @@ lin-crossing-cursor-agent = { packet = "m5-comment-fixture-03", cadence = "night
 lin-crossing-gemini-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 lin-crossing-goose = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 lin-crossing-junie = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
-lin-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
 lin-crossing-opencode = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 lin-crossing-vscode-test-electron = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 lin-up-crossing-aider = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
@@ -1051,7 +1080,7 @@ lin-up-crossing-cursor-agent = { packet = "m5-comment-fixture-03", cadence = "ni
 lin-up-crossing-gemini-cli = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 lin-up-crossing-goose = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 lin-up-crossing-junie = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
-lin-up-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
+lin-up-crossing-omp = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-03" }
 lin-up-crossing-opencode = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 lin-up-crossing-vscode-test-electron = { packet = "m5-comment-fixture-03", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-03" }
 # m5-comment-fixture-04: the peers-4 gap row, one probe cell per pinned harness, fresh and upgrade
@@ -1069,7 +1098,7 @@ lin-changed-cursor-agent = { packet = "m5-comment-fixture-04", cadence = "nightl
 lin-changed-gemini-cli = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-changed-goose = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-changed-junie = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
-lin-changed-omp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-changed-omp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
 lin-changed-opencode = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-changed-vscode-test-electron = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-up-changed-aider = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
@@ -1086,7 +1115,7 @@ lin-up-changed-cursor-agent = { packet = "m5-comment-fixture-04", cadence = "nig
 lin-up-changed-gemini-cli = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-up-changed-goose = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-up-changed-junie = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
-lin-up-changed-omp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
+lin-up-changed-omp = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-04" }
 lin-up-changed-opencode = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 lin-up-changed-vscode-test-electron = { packet = "m5-comment-fixture-04", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-04" }
 # m5-comment-fixture-05: the fork-9 gap row, one probe cell per pinned harness, fresh and upgrade
@@ -1104,7 +1133,7 @@ lin-suppress-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "night
 lin-suppress-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-suppress-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-suppress-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
-lin-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
 lin-suppress-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-suppress-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
@@ -1121,7 +1150,7 @@ lin-up-suppress-cursor-agent = { packet = "m5-comment-fixture-05", cadence = "ni
 lin-up-suppress-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
-lin-up-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
 lin-up-suppress-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 # m5-comment-fixture-06: settings case of the fork-9 gap row, fresh and upgrade
@@ -1139,7 +1168,7 @@ lin-suppress-settings-cursor-agent = { packet = "m5-comment-fixture-05", cadence
 lin-suppress-settings-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-suppress-settings-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-suppress-settings-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
-lin-suppress-settings-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-suppress-settings-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
 lin-suppress-settings-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-suppress-settings-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-settings-aider = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
@@ -1156,7 +1185,7 @@ lin-up-suppress-settings-cursor-agent = { packet = "m5-comment-fixture-05", cade
 lin-up-suppress-settings-gemini-cli = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-settings-goose = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-settings-junie = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
-lin-up-suppress-settings-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
+lin-up-suppress-settings-omp = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-05" }
 lin-up-suppress-settings-opencode = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 lin-up-suppress-settings-vscode-test-electron = { packet = "m5-comment-fixture-05", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-05" }
 # m5-comment-fixture-13: Action comment cov/crap table cells, one probe cell per pinned harness, fresh and upgrade
@@ -1174,7 +1203,7 @@ lin-comment-cells-cursor-agent = { packet = "m5-comment-fixture-13", cadence = "
 lin-comment-cells-gemini-cli = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 lin-comment-cells-goose = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 lin-comment-cells-junie = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
-lin-comment-cells-omp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-comment-cells-omp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
 lin-comment-cells-opencode = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 lin-comment-cells-vscode-test-electron = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 lin-up-comment-cells-aider = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
@@ -1191,7 +1220,7 @@ lin-up-comment-cells-cursor-agent = { packet = "m5-comment-fixture-13", cadence 
 lin-up-comment-cells-gemini-cli = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 lin-up-comment-cells-goose = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 lin-up-comment-cells-junie = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
-lin-up-comment-cells-omp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
+lin-up-comment-cells-omp = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "core", row = "m5-comment-fixture-13" }
 lin-up-comment-cells-opencode = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 lin-up-comment-cells-vscode-test-electron = { packet = "m5-comment-fixture-13", cadence = "nightly", os = "linux", image = "full", row = "m5-comment-fixture-13" }
 # lanes-visible-04: a held-out lane stays out of a bare coverage and runs by name, one per pinned harness, fresh and upgrade
@@ -1209,7 +1238,7 @@ lin-held-out-cursor-agent = { packet = "lanes-visible-04", cadence = "nightly", 
 lin-held-out-gemini-cli = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-held-out-goose = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-held-out-junie = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
-lin-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
 lin-held-out-opencode = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-held-out-vscode-test-electron = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-aider = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
@@ -1226,7 +1255,7 @@ lin-up-held-out-cursor-agent = { packet = "lanes-visible-04", cadence = "nightly
 lin-up-held-out-gemini-cli = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-goose = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-junie = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
-lin-up-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
+lin-up-held-out-omp = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-04" }
 lin-up-held-out-opencode = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 lin-up-held-out-vscode-test-electron = { packet = "lanes-visible-04", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-04" }
 # lanes-visible-08: after an edit, coverage --reuse-artifacts --json names the edited file under the lane, one per pinned harness, fresh and upgrade
@@ -1244,7 +1273,7 @@ lin-lane-fresh-cursor-agent = { packet = "lanes-visible-08", cadence = "nightly"
 lin-lane-fresh-gemini-cli = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-lane-fresh-goose = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-lane-fresh-junie = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
-lin-lane-fresh-omp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-lane-fresh-omp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
 lin-lane-fresh-opencode = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-lane-fresh-vscode-test-electron = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-up-lane-fresh-aider = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
@@ -1261,7 +1290,7 @@ lin-up-lane-fresh-cursor-agent = { packet = "lanes-visible-08", cadence = "night
 lin-up-lane-fresh-gemini-cli = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-up-lane-fresh-goose = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-up-lane-fresh-junie = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
-lin-up-lane-fresh-omp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
+lin-up-lane-fresh-omp = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-08" }
 lin-up-lane-fresh-opencode = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 lin-up-lane-fresh-vscode-test-electron = { packet = "lanes-visible-08", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-08" }
 # lanes-visible-09: after an edit, list_worklist and get_next_item over MCP report the lane fresh false with the edited path, one per pinned harness, fresh and upgrade
@@ -1279,7 +1308,7 @@ lin-lane-fresh-mcp-cursor-agent = { packet = "lanes-visible-09", cadence = "nigh
 lin-lane-fresh-mcp-gemini-cli = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 lin-lane-fresh-mcp-goose = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 lin-lane-fresh-mcp-junie = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
-lin-lane-fresh-mcp-omp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-lane-fresh-mcp-omp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
 lin-lane-fresh-mcp-opencode = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 lin-lane-fresh-mcp-vscode-test-electron = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 lin-up-lane-fresh-mcp-aider = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
@@ -1296,7 +1325,7 @@ lin-up-lane-fresh-mcp-cursor-agent = { packet = "lanes-visible-09", cadence = "n
 lin-up-lane-fresh-mcp-gemini-cli = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 lin-up-lane-fresh-mcp-goose = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 lin-up-lane-fresh-mcp-junie = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
-lin-up-lane-fresh-mcp-omp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
+lin-up-lane-fresh-mcp-omp = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-09" }
 lin-up-lane-fresh-mcp-opencode = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 lin-up-lane-fresh-mcp-vscode-test-electron = { packet = "lanes-visible-09", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-09" }
 # lanes-visible-05: brief and history name nothing of a held-out lane, check_config and list_runs answer as without it, one per pinned harness, fresh and upgrade
@@ -1314,7 +1343,7 @@ lin-held-out-readers-cursor-agent = { packet = "lanes-visible-05", cadence = "ni
 lin-held-out-readers-gemini-cli = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-held-out-readers-goose = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-held-out-readers-junie = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
-lin-held-out-readers-omp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-held-out-readers-omp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
 lin-held-out-readers-opencode = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-held-out-readers-vscode-test-electron = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-up-held-out-readers-aider = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
@@ -1331,7 +1360,7 @@ lin-up-held-out-readers-cursor-agent = { packet = "lanes-visible-05", cadence = 
 lin-up-held-out-readers-gemini-cli = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-up-held-out-readers-goose = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-up-held-out-readers-junie = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
-lin-up-held-out-readers-omp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
+lin-up-held-out-readers-omp = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-05" }
 lin-up-held-out-readers-opencode = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 lin-up-held-out-readers-vscode-test-electron = { packet = "lanes-visible-05", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-05" }
 # lanes-visible-06: every MCP tool and the claude-hook advisory answer the same with or without a held-out lane, one per pinned harness, fresh and upgrade
@@ -1349,7 +1378,7 @@ lin-held-out-property-cursor-agent = { packet = "lanes-visible-06", cadence = "n
 lin-held-out-property-gemini-cli = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 lin-held-out-property-goose = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 lin-held-out-property-junie = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
-lin-held-out-property-omp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-held-out-property-omp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
 lin-held-out-property-opencode = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 lin-held-out-property-vscode-test-electron = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 lin-up-held-out-property-aider = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
@@ -1366,7 +1395,7 @@ lin-up-held-out-property-cursor-agent = { packet = "lanes-visible-06", cadence =
 lin-up-held-out-property-gemini-cli = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 lin-up-held-out-property-goose = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 lin-up-held-out-property-junie = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
-lin-up-held-out-property-omp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
+lin-up-held-out-property-omp = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-06" }
 lin-up-held-out-property-opencode = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 lin-up-held-out-property-vscode-test-electron = { packet = "lanes-visible-06", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-06" }
 # lanes-visible-10: with a lane that narrows its run the MCP reads answer, check_config FAILs it and coverage exits 3, one per pinned harness, fresh and upgrade
@@ -1384,7 +1413,7 @@ lin-lane-lint-cursor-agent = { packet = "lanes-visible-10", cadence = "nightly",
 lin-lane-lint-gemini-cli = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-lane-lint-goose = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-lane-lint-junie = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
-lin-lane-lint-omp = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
+lin-lane-lint-omp = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-10" }
 lin-lane-lint-opencode = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-lane-lint-vscode-test-electron = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-up-lane-lint-aider = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
@@ -1401,7 +1430,7 @@ lin-up-lane-lint-cursor-agent = { packet = "lanes-visible-10", cadence = "nightl
 lin-up-lane-lint-gemini-cli = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-up-lane-lint-goose = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-up-lane-lint-junie = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
-lin-up-lane-lint-omp = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
+lin-up-lane-lint-omp = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-10" }
 lin-up-lane-lint-opencode = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-up-lane-lint-vscode-test-electron = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 
@@ -1421,8 +1450,13 @@ windows-linux-containers = "the windows-2025 runner's Docker runs Windows contai
 # that runs the entry: linux (containers), arm (containers on the arm64
 # runner), windows, macos and host (native runs), tool (one command) or action
 # (a job of the entry's own name). `runs` are run.py argument strings, one
-# invocation each, {cadence} filled in; one that names cells or a packet must
-# select a cell the tree holds, or pytest collects nothing and exits 5.
+# invocation each, {cadence} filled in, and {prebuilt} with run.py's
+# `--prebuilt .crapkit/release-files` on a release dispatch that names the
+# candidate's draft, else with nothing (tools/deploy/README.md, "Release
+# runs"); every release entry's run carries it, and so does a tool entry's
+# `command` that runs a cell (calibrate.py takes the same flag). One that names cells or a
+# packet must select a cell the tree holds, or pytest collects nothing and
+# exits 5.
 # `free_disk` deletes the runner's preinstalled SDKs first: an entry that
 # builds full or an image on it needs it, since full takes 13.62 GB of the
 # runner's disk. `timeout` is in minutes. No deploy.yml run has been measured
@@ -1435,7 +1469,7 @@ windows-linux-containers = "the windows-2025 runner's Docker runs Windows contai
 [jobs.nightly-linux-core]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image core --cache gha -n 4"]
+runs = ["--cadence {cadence} --os linux --image core --cache gha -n 4 {prebuilt}"]
 timeout = 45
 measured = 0
 
@@ -1448,7 +1482,7 @@ measured = 0
 [jobs.nightly-linux-full]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image full --cache local -n 4"]
+runs = ["--cadence {cadence} --os linux --image full --cache local -n 4 {prebuilt}"]
 free_disk = true
 timeout = 90
 measured = 0
@@ -1456,14 +1490,14 @@ measured = 0
 [jobs.nightly-act]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image ci --cache gha -n 4"]
+runs = ["--cadence {cadence} --os linux --image ci --cache gha -n 4 {prebuilt}"]
 timeout = 40
 measured = 0
 
 [jobs.nightly-gui]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence {cadence} --os linux --image gui --cache local -n 2"]
+runs = ["--cadence {cadence} --os linux --image gui --cache local -n 2 {prebuilt}"]
 free_disk = true
 nonblocking = true
 timeout = 100
@@ -1474,7 +1508,7 @@ measured = 0
 [jobs.lin-repeat]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence push --os linux --image core --no-cache --cache local --repeat 2 -n 4"]
+runs = ["--cadence push --os linux --image core --no-cache --cache local --repeat 2 -n 4 {prebuilt}"]
 then = "python tools/deploy/lock.py manifest --check --image crapkit-deploy:core"
 timeout = 60
 measured = 0
@@ -1501,7 +1535,7 @@ measured = 0
 [jobs.lin-clock]
 runner = "linux"
 when = ["nightly", "release"]
-runs = ["--cadence push --os linux --image core --cache gha --faketime +400d -n 4"]
+runs = ["--cadence push --os linux --image core --cache gha --faketime +400d -n 4 {prebuilt}"]
 timeout = 30
 measured = 0
 
@@ -1515,7 +1549,7 @@ measured = 0
 [jobs.latest-harnesses]
 runner = "linux"
 when = ["weekly", "release"]
-runs = ["--online --cadence {cadence} --os linux --image full-latest --packet deploy-harnesses -n 4"]
+runs = ["--online --cadence {cadence} --os linux --image full-latest --packet deploy-harnesses -n 4 {prebuilt}"]
 free_disk = true
 timeout = 60
 measured = 0
@@ -1523,7 +1557,7 @@ measured = 0
 [jobs.weekly-py315]
 runner = "linux"
 when = ["weekly", "release"]
-runs = ["--cadence {cadence} --os linux --image core --cache gha --cell lin-py315-start"]
+runs = ["--cadence {cadence} --os linux --image core --cache gha --cell lin-py315-start {prebuilt}"]
 nonblocking = true
 timeout = 20
 measured = 0
@@ -1533,7 +1567,7 @@ measured = 0
 [jobs.weekly-arm64]
 runner = "arm"
 when = ["weekly", "release"]
-runs = ["--cadence {cadence} --os linux --image cells-arm64 --cell lin-arm64"]
+runs = ["--cadence {cadence} --os linux --image cells-arm64 --cell lin-arm64 {prebuilt}"]
 nonblocking = true
 timeout = 40
 measured = 0
@@ -1545,12 +1579,13 @@ measured = 0
 runner = "windows"
 when = ["nightly", "release"]
 harness = "core"
-runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-git -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-upgrade -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4",
-        "--native --os windows --cadence {cadence} --packet mission-3 -n 4",
-        "--native --os windows --cadence {cadence} --packet m1-readers-05 -n 4"]
+runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-git -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-upgrade -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet mission-3 -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet m1-readers-05 -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet release-bytes-07 -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
@@ -1558,9 +1593,9 @@ measured = 0
 runner = "windows"
 when = ["nightly", "release"]
 harness = "full"
-runs = ["--native --os windows --cadence {cadence} --packet deploy-plugins -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-harnesses -n 4",
-        "--native --os windows --cadence {cadence} --packet deploy-kit -n 4"]
+runs = ["--native --os windows --cadence {cadence} --packet deploy-plugins -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-harnesses -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet deploy-kit -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
@@ -1568,7 +1603,7 @@ measured = 0
 runner = "windows"
 when = ["nightly", "release"]
 harness = "core"
-runs = ["--native --os windows --cadence push --repeat 2 -n 4"]
+runs = ["--native --os windows --cadence push --repeat 2 -n 4 {prebuilt}"]
 timeout = 45
 measured = 0
 
@@ -1576,7 +1611,7 @@ measured = 0
 runner = "macos"
 when = ["weekly", "release"]
 harness = "core"
-runs = ["--native --os macos --cadence {cadence} -n 3"]
+runs = ["--native --os macos --cadence {cadence} -n 3 {prebuilt}"]
 timeout = 45
 measured = 0
 
@@ -1585,14 +1620,14 @@ measured = 0
 [jobs.nightly-host]
 runner = "host"
 when = ["nightly", "release"]
-runs = ["--native --os linux --online --cadence {cadence} --cell lin-host-docker-product --cell docs-docker-user"]
+runs = ["--native --os linux --online --cadence {cadence} --cell lin-host-docker-product --cell docs-docker-user {prebuilt}"]
 timeout = 30
 measured = 0
 
 [jobs.weekly-host]
 runner = "host"
 when = ["weekly", "release"]
-runs = ["--native --os linux --cadence {cadence} --cell lin-codex-cloud-sim --cell lin-podman"]
+runs = ["--native --os linux --cadence {cadence} --cell lin-codex-cloud-sim --cell lin-podman {prebuilt}"]
 blocked = "host-cells-unwritten"
 timeout = 30
 measured = 0
@@ -1604,11 +1639,12 @@ command = "python tools/deploy/lock.py --check"
 timeout = 10
 measured = 0
 
-# calibrate.py builds crapkit-deploy:full and runs the calibrate-all cell in it.
+# calibrate.py builds crapkit-deploy:full and runs the calibrate-all cell in it,
+# on the draft's files on a release run.
 [jobs.calibrate-all]
 runner = "tool"
 when = ["weekly", "release"]
-command = "python tools/deploy/calibrate.py --all"
+command = "python tools/deploy/calibrate.py --all {prebuilt}"
 free_disk = true
 timeout = 30
 measured = 0
@@ -2066,6 +2102,11 @@ exclude = "reference: doctor's WARN for a tracked name that holds \\; tests/unit
 page = "docs/configuration.md"
 headings = ["crapkit.toml", "Scope matching", "`coverage_optional = true`", "`[exclude]`"]
 exclude = "reference: doctor and rescore reading a config shape no cell's template holds"
+
+[[doc]]
+page = "docs/first-run.md"
+headings = ["Report only", "A fixed limit: `target = 30`", "The ratchet"]
+exclude = "reference: the three starts; lin-pip-start-py311 runs coverage, worklist, ratchet seed and verify from README's 60-second start, and tests/unit/test_first_screen.py loads each config"
 
 [[doc]]
 page = "docs/lanes.md"

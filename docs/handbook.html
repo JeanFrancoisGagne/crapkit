@@ -194,8 +194,13 @@
 <main id="content" tabindex="-1">
 <!-- ============================ 01 INTRO ============================ -->
 <h2 id="intro"><span class="sn">01</span>Why crapkit exists</h2>
-<p class="lede">You need to know which function will bite you next. One number answers that.</p>
-<p>Complex functions break more. Untested functions break silently. CRAP multiplies the two: cyclomatic complexity squared, times the <em>cube</em> of what your tests never touch. A simple covered function scores near its complexity. A complex uncovered one explodes. The worst crapkit has scored in the field was an anonymous handler at ccn 220 with no tests, CRAP 48,620.</p>
+<p class="lede">crapkit scores every function with CRAP and gates the changes that push one over its ceiling. Start one of three ways; <a href="https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/first-run.md">First run</a> gives each as a complete <code>crapkit.toml</code> and the commands that run it.</p>
+<ul>
+  <li><strong>Report only.</strong> Findings go in the pull request comment and CI stays green: <a href="https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#the-github-action">the GitHub Action</a> with its default <code>gate: "false"</code>.</li>
+  <li><strong>A fixed limit.</strong> Set <code>target = 30</code>, the crap4j number, and CI fails any function a change touches whose CRAP passes 30.</li>
+  <li><strong>The ratchet.</strong> <code>crapkit ratchet seed</code> marks today's debt at today's score, and CI judges only the functions a change touches.</li>
+</ul>
+<p>You need to know which function will bite you next. One number answers that. Complex functions break more. Untested functions break silently. CRAP multiplies the two: cyclomatic complexity squared, times the <em>cube</em> of what your tests never touch. A simple covered function scores near its complexity. A complex uncovered one explodes. The worst crapkit has scored in the field was an anonymous handler at ccn 220 with no tests, CRAP 48,620.</p>
 <p>Plenty of tools report complexity. Plenty report coverage. crapkit earns its place with what happens <em>after</em> the arithmetic.</p>
 <ul>
   <li><strong>It ranks by consequence.</strong> Debt in a file that changes weekly outranks identical debt in a file nobody has touched in a year. The risk map orders by <code>ccn × churn weight</code>, not by score alone.</li>

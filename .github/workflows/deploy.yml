@@ -8,7 +8,9 @@
 #              release, harness calibration
 #   release    push, nightly and weekly together, on the tag commit:
 #              `release.py run deploy` dispatches it on a scratch branch with
-#              that commit's git tree id, and stage 2b wants this run green
+#              that commit's git tree id, the candidate's draft release
+#              (release_id) and the digest of its two files (files); every
+#              cell installs those files, and stage 2b wants this run green
 #   published  after a version is on PyPI: the real surfaces at that version.
 #              The surfaces stage dispatches it on the tag once every surface
 #              reads back, at most once per release key (version, PyPI files,
@@ -24,10 +26,10 @@
 # tests/deploy/MAP.toml [jobs] whose `when` holds it. Every other job reads the
 # scope job's output.
 name: deploy
-# The title GitHub lists for each run: "deploy release <tree id>" for the
-# release cadence `release.py run deploy` dispatches, "deploy published
-# vVERSION <files digest>" for the published one. release.py finds each run at
-# its commit by that name.
+# The title GitHub lists for each run: "deploy release <tree id> <files
+# digest>" for the release cadence `release.py run deploy` dispatches, "deploy
+# published vVERSION <files digest>" for the published one. release.py finds
+# each run at its commit by that name.
 run-name: deploy ${{ inputs.cadence || github.event_name }} ${{ inputs.tree || inputs.ref }}${{ inputs.files && ' ' || '' }}${{ inputs.files }}
 on:
   schedule:
@@ -49,7 +51,11 @@ on:
         type: string
         default: ""
       files:
-        description: the published cadence's key, sha256 over the PyPI files of the version under test; it only names the run
+        description: sha256 over the sorted "<file name> <sha256>" lines of the files under test, the release draft's or PyPI's; the fetch job fails when the draft's files hash to another digest
+        type: string
+        default: ""
+      release_id:
+        description: the GitHub release id of the candidate's draft; with cadence release every cell installs its wheel and sdist (run.py --prebuilt) instead of building the tree
         type: string
         default: ""
 
@@ -68,6 +74,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       cadence: ${{ steps.plan.outputs.cadence }}
+      prebuilt: ${{ steps.plan.outputs.prebuilt }}
       jobs: ${{ steps.plan.outputs.jobs }}
       linux: ${{ steps.plan.outputs.linux }}
       windows: ${{ steps.plan.outputs.windows }}
@@ -103,15 +110,19 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           SCHEDULE: ${{ github.event.schedule }}
           CADENCE_INPUT: ${{ inputs.cadence }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          FILES: ${{ inputs.files }}
         run: |
           import json
           import os
+          import sys
           import tomllib
           from pathlib import Path
 
           MAP = tomllib.loads(Path("tests/deploy/MAP.toml").read_text(encoding="utf-8"))
           SCOPE, JOBS = MAP["scope"], MAP["jobs"]
           RUNNERS = ("linux", "arm", "windows", "macos", "host", "tool", "action")
+          RELEASE_FILES = ".crapkit/release-files"
 
 
           def cadence():
@@ -120,11 +131,28 @@ jobs:
               return os.environ["CADENCE_INPUT"], "dispatched"
 
 
+          def prebuilt(chosen):
+              """Where the fetch job puts the draft's files: a release dispatch that names a draft, else nowhere."""
+              return RELEASE_FILES if chosen == "release" and os.environ.get("RELEASE_ID") else ""
+
+
+          def half_named(chosen):
+              """A release run is named for its files: a release dispatch sends files and
+              release_id together, or neither, so a run named for files installed them."""
+              return chosen == "release" and bool(os.environ.get("FILES")) != bool(os.environ.get("RELEASE_ID"))
+
+
+          def filled(args, chosen):
+              """A runs line or command with {cadence} and {prebuilt} (--prebuilt, or nothing) filled in."""
+              flag = "--prebuilt " + prebuilt(chosen) if prebuilt(chosen) else ""
+              return args.replace("{cadence}", chosen).replace("{prebuilt}", flag).strip()
+
+
           def entry(name, job, chosen):
               return {"name": name, "timeout": job["timeout"], "nonblocking": job.get("nonblocking", False),
                       "free_disk": job.get("free_disk", False), "harness": job.get("harness", "none"),
-                      "then": job.get("then", ""), "command": job.get("command", ""),
-                      "runs": [args.replace("{cadence}", chosen) for args in job.get("runs", [])]}
+                      "then": job.get("then", ""), "command": filled(job.get("command", ""), chosen),
+                      "runs": [filled(args, chosen) for args in job.get("runs", [])]}
 
 
           def plan(chosen):
@@ -136,19 +164,99 @@ jobs:
 
 
           chosen, why = cadence()
+          if half_named(chosen):
+              sys.exit(f"deploy scope: a release dispatch sends files and release_id together; this one sent "
+                       f"files={os.environ.get('FILES', '')!r} and release_id={os.environ.get('RELEASE_ID', '')!r}")
           matrices = plan(chosen)
           names = [item["name"] for items in matrices.values() for item in items]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"cadence={chosen}\njobs={json.dumps(names)}\n")
+              out.write(f"cadence={chosen}\nprebuilt={prebuilt(chosen)}\njobs={json.dumps(names)}\n")
               out.writelines(f"{runner}={json.dumps(items)}\n" for runner, items in matrices.items())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write(f"deploy scope: {chosen} ({why}); jobs: {', '.join(names) or 'none'}\n")
 
+  # A release dispatch that names the candidate's draft runs every cell on the
+  # draft's own wheel and sdist. This job downloads them by the release id,
+  # fails unless they hash to the digest the run is named for, and hands them to
+  # the cell jobs as the release-files artifact. It is the one job whose token
+  # can read a draft release, and it checks out nothing. Every job after it
+  # needs it, so a red fetch runs no cell.
+  fetch:
+    needs: scope
+    if: needs.scope.outputs.prebuilt != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: download the draft's files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          mkdir -p "$RELEASE_FILES"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name)"' > "$RUNNER_TEMP/assets.txt"
+          while read -r id name; do
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$RELEASE_FILES/$name"
+          done < "$RUNNER_TEMP/assets.txt"
+          ls -l "$RELEASE_FILES"
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: check the release files
+        shell: python
+        env:
+          FILES: ${{ inputs.files }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          FOLDER = Path(os.environ["RELEASE_FILES"])
+          SUMS = "SHA256SUMS"
+
+
+          def sums():
+              """Each release file's sha256 by file name; SHA256SUMS is not one of them."""
+              return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(FOLDER.glob("*")) if path.name != SUMS}
+
+
+          def digest(files):
+              """release.py's files_digest: sha256 over the sorted `<file name> <sha256>` lines."""
+              lines = "\n".join(f"{name} {sha}" for name, sha in sorted(files.items()))
+              return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+          files = sums()
+          found, wanted = digest(files), os.environ["FILES"]
+          if found != wanted:
+              sys.exit(f"deploy files: {', '.join(files) or 'no file'} in {FOLDER} hash to {found}, "
+                       f"and the release dispatched this run for {wanted}")
+          (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
+          print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: release-files
+          path: ${{ needs.scope.outputs.prebuilt }}
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Every job below needs fetch as well as scope, the action and tool jobs
+  # too: a release dispatch schedules them, and they run cells. On any other
+  # run fetch is skipped, and a job whose need was skipped runs only when its
+  # `if` names a status function, so each says !failure() && !cancelled(): it
+  # runs after a skipped fetch and never after a red scope or fetch.
   # Container cells: each entry builds or reuses its image and runs run.py.
   linux:
     name: ${{ matrix.name }}
-    needs: scope
-    if: needs.scope.outputs.linux != '[]'
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.linux != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: ${{ matrix.nonblocking }}
@@ -185,6 +293,55 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.12"
+      # The wheel cache lock.py fetch reads through, one per OS and architecture
+      # (the linux and arm jobs share runner.os), keyed on wheelhouse.lock. A changed lock
+      # restores the newest older entry and downloads only the files it lacks;
+      # GitHub evicts an entry no job read for 7 days.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        if: needs.scope.outputs.prebuilt != ''
+        with:
+          name: release-files
+          path: ${{ needs.scope.outputs.prebuilt }}
+      - name: check the release files
+        if: needs.scope.outputs.prebuilt != ''
+        shell: python
+        env:
+          FILES: ${{ inputs.files }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          FOLDER = Path(os.environ["RELEASE_FILES"])
+          SUMS = "SHA256SUMS"
+
+
+          def sums():
+              """Each release file's sha256 by file name; SHA256SUMS is not one of them."""
+              return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(FOLDER.glob("*")) if path.name != SUMS}
+
+
+          def digest(files):
+              """release.py's files_digest: sha256 over the sorted `<file name> <sha256>` lines."""
+              lines = "\n".join(f"{name} {sha}" for name, sha in sorted(files.items()))
+              return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+          files = sums()
+          found, wanted = digest(files), os.environ["FILES"]
+          if found != wanted:
+              sys.exit(f"deploy files: {', '.join(files) or 'no file'} in {FOLDER} hash to {found}, "
+                       f"and the release dispatched this run for {wanted}")
+          (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
+          print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
       - name: run the cells
         shell: python
         env:
@@ -246,8 +403,8 @@ jobs:
   # built for linux/arm64 natively instead of under emulation.
   arm:
     name: ${{ matrix.name }}
-    needs: scope
-    if: needs.scope.outputs.arm != '[]'
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.arm != '[]' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: ${{ matrix.nonblocking }}
@@ -284,6 +441,55 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.12"
+      # The wheel cache lock.py fetch reads through, one per OS and architecture
+      # (the linux and arm jobs share runner.os), keyed on wheelhouse.lock. A changed lock
+      # restores the newest older entry and downloads only the files it lacks;
+      # GitHub evicts an entry no job read for 7 days.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        if: needs.scope.outputs.prebuilt != ''
+        with:
+          name: release-files
+          path: ${{ needs.scope.outputs.prebuilt }}
+      - name: check the release files
+        if: needs.scope.outputs.prebuilt != ''
+        shell: python
+        env:
+          FILES: ${{ inputs.files }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          FOLDER = Path(os.environ["RELEASE_FILES"])
+          SUMS = "SHA256SUMS"
+
+
+          def sums():
+              """Each release file's sha256 by file name; SHA256SUMS is not one of them."""
+              return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(FOLDER.glob("*")) if path.name != SUMS}
+
+
+          def digest(files):
+              """release.py's files_digest: sha256 over the sorted `<file name> <sha256>` lines."""
+              lines = "\n".join(f"{name} {sha}" for name, sha in sorted(files.items()))
+              return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+          files = sums()
+          found, wanted = digest(files), os.environ["FILES"]
+          if found != wanted:
+              sys.exit(f"deploy files: {', '.join(files) or 'no file'} in {FOLDER} hash to {found}, "
+                       f"and the release dispatched this run for {wanted}")
+          (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
+          print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
       - name: run the cells
         shell: python
         env:
@@ -344,8 +550,8 @@ jobs:
   # Native cells on Windows, after tools/deploy/toolchain.py installs the pins.
   windows:
     name: ${{ matrix.name }}
-    needs: scope
-    if: needs.scope.outputs.windows != '[]'
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.windows != '[]' }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: ${{ matrix.nonblocking }}
@@ -365,8 +571,55 @@ jobs:
         with:
           path: ~/AppData/Local/crapkit-deploy
           key: deploy-toolchain-${{ runner.os }}-${{ matrix.harness }}-${{ hashFiles('tools/deploy/pins.toml', 'tools/deploy/wheelhouse.lock', 'tools/deploy/toolchain.py', 'tests/deploy/docker/*/package-lock.json', 'tests/deploy/docker/runner-requirements.txt') }}
+      # The wheel cache toolchain.py's fetch reads through when the toolchain
+      # cache above misses (the linux job says how it is keyed).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/AppData/Local/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: install the pinned toolchain
         run: python tools/deploy/toolchain.py --harness ${{ matrix.harness }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        if: needs.scope.outputs.prebuilt != ''
+        with:
+          name: release-files
+          path: ${{ needs.scope.outputs.prebuilt }}
+      - name: check the release files
+        if: needs.scope.outputs.prebuilt != ''
+        shell: python
+        env:
+          FILES: ${{ inputs.files }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          FOLDER = Path(os.environ["RELEASE_FILES"])
+          SUMS = "SHA256SUMS"
+
+
+          def sums():
+              """Each release file's sha256 by file name; SHA256SUMS is not one of them."""
+              return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(FOLDER.glob("*")) if path.name != SUMS}
+
+
+          def digest(files):
+              """release.py's files_digest: sha256 over the sorted `<file name> <sha256>` lines."""
+              lines = "\n".join(f"{name} {sha}" for name, sha in sorted(files.items()))
+              return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+          files = sums()
+          found, wanted = digest(files), os.environ["FILES"]
+          if found != wanted:
+              sys.exit(f"deploy files: {', '.join(files) or 'no file'} in {FOLDER} hash to {found}, "
+                       f"and the release dispatched this run for {wanted}")
+          (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
+          print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
       - name: run the cells
         shell: python
         env:
@@ -422,8 +675,8 @@ jobs:
   # Native cells on macOS.
   macos:
     name: ${{ matrix.name }}
-    needs: scope
-    if: needs.scope.outputs.macos != '[]'
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.macos != '[]' }}
     runs-on: macos-15
     timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: ${{ matrix.nonblocking }}
@@ -443,8 +696,53 @@ jobs:
         with:
           path: ~/Library/Caches/crapkit-deploy
           key: deploy-toolchain-${{ runner.os }}-${{ matrix.harness }}-${{ hashFiles('tools/deploy/pins.toml', 'tools/deploy/wheelhouse.lock', 'tools/deploy/toolchain.py', 'tests/deploy/docker/*/package-lock.json', 'tests/deploy/docker/runner-requirements.txt') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/Library/Caches/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: install the pinned toolchain
         run: python tools/deploy/toolchain.py --harness ${{ matrix.harness }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        if: needs.scope.outputs.prebuilt != ''
+        with:
+          name: release-files
+          path: ${{ needs.scope.outputs.prebuilt }}
+      - name: check the release files
+        if: needs.scope.outputs.prebuilt != ''
+        shell: python
+        env:
+          FILES: ${{ inputs.files }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          FOLDER = Path(os.environ["RELEASE_FILES"])
+          SUMS = "SHA256SUMS"
+
+
+          def sums():
+              """Each release file's sha256 by file name; SHA256SUMS is not one of them."""
+              return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(FOLDER.glob("*")) if path.name != SUMS}
+
+
+          def digest(files):
+              """release.py's files_digest: sha256 over the sorted `<file name> <sha256>` lines."""
+              lines = "\n".join(f"{name} {sha}" for name, sha in sorted(files.items()))
+              return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+          files = sums()
+          found, wanted = digest(files), os.environ["FILES"]
+          if found != wanted:
+              sys.exit(f"deploy files: {', '.join(files) or 'no file'} in {FOLDER} hash to {found}, "
+                       f"and the release dispatched this run for {wanted}")
+          (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
+          print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
       - name: run the cells
         shell: python
         env:
@@ -502,8 +800,8 @@ jobs:
   # does for ci.yml's deploy-linux-native.
   host:
     name: ${{ matrix.name }}
-    needs: scope
-    if: needs.scope.outputs.host != '[]'
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.host != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: ${{ matrix.nonblocking }}
@@ -523,8 +821,53 @@ jobs:
         with:
           path: ~/.cache/crapkit-deploy
           key: deploy-toolchain-${{ runner.os }}-${{ matrix.harness }}-${{ hashFiles('tools/deploy/pins.toml', 'tools/deploy/wheelhouse.lock', 'tools/deploy/toolchain.py', 'tests/deploy/docker/*/package-lock.json', 'tests/deploy/docker/runner-requirements.txt') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: install the pinned toolchain
         run: python tools/deploy/toolchain.py --harness ${{ matrix.harness }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        if: needs.scope.outputs.prebuilt != ''
+        with:
+          name: release-files
+          path: ${{ needs.scope.outputs.prebuilt }}
+      - name: check the release files
+        if: needs.scope.outputs.prebuilt != ''
+        shell: python
+        env:
+          FILES: ${{ inputs.files }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          FOLDER = Path(os.environ["RELEASE_FILES"])
+          SUMS = "SHA256SUMS"
+
+
+          def sums():
+              """Each release file's sha256 by file name; SHA256SUMS is not one of them."""
+              return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(FOLDER.glob("*")) if path.name != SUMS}
+
+
+          def digest(files):
+              """release.py's files_digest: sha256 over the sorted `<file name> <sha256>` lines."""
+              lines = "\n".join(f"{name} {sha}" for name, sha in sorted(files.items()))
+              return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+          files = sums()
+          found, wanted = digest(files), os.environ["FILES"]
+          if found != wanted:
+              sys.exit(f"deploy files: {', '.join(files) or 'no file'} in {FOLDER} hash to {found}, "
+                       f"and the release dispatched this run for {wanted}")
+          (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
+          print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
       - name: run the cells
         shell: python
         env:
@@ -579,11 +922,12 @@ jobs:
 
   # One command each: lock drift (a newer crapkit or lizard on PyPI than
   # wheelhouse.lock names fails; a newer harness is reported) and calibration,
-  # which builds the full image.
+  # which builds the full image. On a draft's run calibrate.py runs the
+  # calibrate-all cell on the draft's files, checked here as the cell jobs do.
   tool:
     name: ${{ matrix.name }}
-    needs: scope
-    if: needs.scope.outputs.tool != '[]'
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && needs.scope.outputs.tool != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     continue-on-error: ${{ matrix.nonblocking }}
@@ -604,6 +948,53 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        if: needs.scope.outputs.prebuilt != ''
+        with:
+          name: release-files
+          path: ${{ needs.scope.outputs.prebuilt }}
+      - name: check the release files
+        if: needs.scope.outputs.prebuilt != ''
+        shell: python
+        env:
+          FILES: ${{ inputs.files }}
+          RELEASE_FILES: ${{ needs.scope.outputs.prebuilt }}
+        run: |
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          FOLDER = Path(os.environ["RELEASE_FILES"])
+          SUMS = "SHA256SUMS"
+
+
+          def sums():
+              """Each release file's sha256 by file name; SHA256SUMS is not one of them."""
+              return {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in sorted(FOLDER.glob("*")) if path.name != SUMS}
+
+
+          def digest(files):
+              """release.py's files_digest: sha256 over the sorted `<file name> <sha256>` lines."""
+              lines = "\n".join(f"{name} {sha}" for name, sha in sorted(files.items()))
+              return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+          files = sums()
+          found, wanted = digest(files), os.environ["FILES"]
+          if found != wanted:
+              sys.exit(f"deploy files: {', '.join(files) or 'no file'} in {FOLDER} hash to {found}, "
+                       f"and the release dispatched this run for {wanted}")
+          (FOLDER / SUMS).write_bytes("".join(f"{sha}  {name}\n" for name, sha in files.items()).encode("utf-8"))
+          print(f"deploy files: {', '.join(files)} hash to {found}, the digest this run is named for")
+      # calibrate.py builds the full image, whose wheelhouse comes through the
+      # wheel cache (the linux job says how it is keyed).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/crapkit-deploy-wheels
+          key: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/deploy/wheelhouse.lock') }}
+          restore-keys: deploy-wheels-${{ runner.os }}-${{ runner.arch }}-
       - name: run the command
         env:
           COMMAND: ${{ matrix.command }}
@@ -612,8 +1003,8 @@ jobs:
   # The README's CI job in a `container: python:3.12`, where crapkit's container
   # guard refuses the coverage lane until the documented key is set.
   gha-action-container-job:
-    needs: scope
-    if: contains(fromJSON(needs.scope.outputs.jobs), 'gha-action-container-job')
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && contains(fromJSON(needs.scope.outputs.jobs), 'gha-action-container-job') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container: python:3.12
@@ -647,8 +1038,8 @@ jobs:
   # A consumer pinned to the action at v0.7.6 moves its pin to the candidate;
   # the .crapkit the old action wrote stays in the workspace between the two.
   gha-action-tag-upgrade:
-    needs: scope
-    if: contains(fromJSON(needs.scope.outputs.jobs), 'gha-action-tag-upgrade')
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && contains(fromJSON(needs.scope.outputs.jobs), 'gha-action-tag-upgrade') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -692,8 +1083,8 @@ jobs:
         run: python crapkit/tools/deploy/assert_action.py --cell gha-action-tag-upgrade --outcome "${{ steps.action.outcome }}"
 
   gha-action-windows:
-    needs: scope
-    if: contains(fromJSON(needs.scope.outputs.jobs), 'gha-action-windows')
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && contains(fromJSON(needs.scope.outputs.jobs), 'gha-action-windows') }}
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
@@ -726,8 +1117,8 @@ jobs:
   # The action as GitHub serves the tag just published. `uses:` takes no
   # expression, so the job checks the tag out and runs that tree.
   published-action-tag:
-    needs: scope
-    if: contains(fromJSON(needs.scope.outputs.jobs), 'published-action-tag')
+    needs: [scope, fetch]
+    if: ${{ !failure() && !cancelled() && contains(fromJSON(needs.scope.outputs.jobs), 'published-action-tag') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
