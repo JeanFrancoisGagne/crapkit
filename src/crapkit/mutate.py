@@ -135,6 +135,8 @@ UNMUTABLE = {
     "lua": "Lua spells not-equal '~=', so the operator table's '!=' mutant is a syntax "
            "error the runner would score as a kill, and no accuracy check covers a Lua "
            "mutant",
+    "scala": "crapkit's operator table has no checked rows for Scala's '<-', '=>' or "
+             "symbolic method names, and no accuracy packet covers a Scala mutant",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

@@ -225,6 +225,10 @@ NESTED_IF4 = {
         "  if a then\n    if b then\n      if c then\n        if d then\n"
         "          return\n"
         "        end\n      end\n    end\n  end\nend\n"),
+    "a.scala": ("object K {\n"
+                + (_BRACED_IF4 % ("def", "a: Boolean, b: Boolean, c: Boolean, d: Boolean"))
+                .replace(") {\n  if (a)", "): Unit = {\n  if (a)", 1)
+                + "}\n"),
 }
 
 

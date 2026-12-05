@@ -31,4 +31,5 @@ LANGUAGE_EXTENSIONS = {
     "kotlin": (".kt", ".kts"),
     "ruby": (".rb",),
     "lua": (".lua",),
+    "scala": (".scala",),
 }

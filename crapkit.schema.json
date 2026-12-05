@@ -155,7 +155,8 @@
                 "php",
                 "kotlin",
                 "ruby",
-                "lua"
+                "lua",
+                "scala"
               ]
             },
             "minItems": 1

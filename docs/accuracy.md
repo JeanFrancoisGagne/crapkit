@@ -72,15 +72,15 @@ or no longer (fixed). `python tools/docs/generate.py` writes this table, the
 |---|---|---|---:|---:|---:|
 | File universe and scope ownership | `analysis_oracles` | `test_universe_layouts.py::test_crapkit_assigns_the_hand_owners` | 0 | 1 | 0 |
 | Source decoding and line normalization | `analysis_oracles` | `test_decode_matrix.py::test_every_variant_reads_the_hand_rows` | 0 | 0 | 3 |
-| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 6 | 34 | 37 |
+| Function discovery and spans | `analysis_oracles` | `test_complexity_oracles.py::test_spans_match_the_treesitter_counters_on_the_probes` | 9 | 35 | 37 |
 | Python reader: spans, names, inline_body, unread-def net | `analysis_oracles` | `test_python_ast.py::test_spans_match_ast` | 2 | 0 | 0 |
 | JS/TS expression arrows and template literals | `analysis_oracles` | `test_ts_compiler.py::test_sibling_arrows_are_separate_functions` | 0 | 1 | 0 |
 | Rust reader (match arms) | `analysis_oracles` | `test_equivalence.py::test_match_equals_if_chain` | 2 | 0 | 0 |
 | Shell reader | `analysis_oracles` | `test_hand_probes.py::test_crapkit_matches_the_hand_value` | 2 | 0 | 1 |
 | PowerShell reader | `analysis_oracles` | `test_powershell_oracles.py::test_powershell_matches_parser_ast` | 5 | 0 | 3 |
-| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 47 | 17 | 27 |
-| Cognitive complexity | `analysis_oracles` | `test_cognitive_oracles.py::test_python_cognitive_matches_the_sonar_counter` | 59 | 2 | 51 |
-| Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 26 | 2 | 51 |
+| ccn_std, ccn_mod and gated ccn | `analysis_oracles` | `test_complexity_oracles.py::test_python_ccn_matches_radon_and_mccabe` | 52 | 17 | 27 |
+| Cognitive complexity | `analysis_oracles` | `test_cognitive_oracles.py::test_python_cognitive_matches_the_sonar_counter` | 64 | 2 | 51 |
+| Nesting depth | `analysis_oracles` | `test_nesting_oracles.py::test_python_depth_matches_model` | 27 | 2 | 51 |
 | nloc | `analysis_oracles` | `test_nloc_params.py::test_python_nloc_matches_tokenize` | 7 | 5 | 1 |
 | Parameter list (params, packet.params) | `analysis_oracles` | `test_nloc_params.py::test_python_params_match_ast` | 5 | 13 | 10 |
 | Unanalyzable files and twin-name notes | `analysis_oracles` | `test_notes.py::test_a_truncated_signature_refuses_its_file_and_nothing_else` | 0 | 0 | 1 |
@@ -691,7 +691,7 @@ what either side says fails, whichever side moved.
 <!-- generated:rulings -->
 | Packet | Definitions | Open defects | Fixed |
 |---|---:|---:|---:|
-| `analysis_oracles` | 171 | 71 | 186 |
+| `analysis_oracles` | 185 | 72 | 186 |
 | `corpus_goldens` | 0 | 1 | 4 |
 | `coverage_oracles` | 13 | 2 | 3 |
 | `definitions` | 0 | 1 | 1 |
@@ -701,7 +701,7 @@ what either side says fails, whichever side moved.
 | `suite_strength` | 0 | 13 | 10 |
 | `verdict_model` | 7 | 0 | 14 |
 
-<details><summary><code>analysis_oracles</code>: 428 rows</summary>
+<details><summary><code>analysis_oracles</code>: 443 rows</summary>
 
 | Row | Calculation | Construct | crapkit | Oracle | Oracle's value | Ruling | Support |
 |---|---|---|---|---|---|---|---|
@@ -1133,6 +1133,21 @@ what either side says fails, whichever side moved.
 | AO-LUA-COLON-NAME | Function discovery and spans | two colon methods, `function T:foo()` and `function T:bar()`: both read `T`, so crapkit keys them `T` and `T#2` in file order and prints its twin note (probe lua gap_method_names.lua T, rows; pinned in tests/unit/test_lua_admission.py) | 2 | hand: Lua 5.4 reference manual sec. 3.4.11 | 0 | defect | https://www.lua.org/manual/5.4/manual.html#3.4.11 |
 | AO-LUA-DO-BLOCK | Cognitive complexity | an if inside a standalone Lua `do ... end` block: crapkit raises the nesting level one level, as it does inside a Ruby `do ... end` block (AO-RB-DO-BLOCK), where the Sonar paper raises none for a plain block (pinned in tests/unit/test_lua_admission.py, do-block) | 2 | hand: Sonar paper | 1 | definition | src/crapkit/lizardcognitive.py#L10 |
 | AO-LUA-END-LINES | NLOC | the equivalence shape four_deep: Lua writes an `end` line per block and one for the function, code lines Python does not write, so nloc and the span's end differ while ccn_std, ccn_mod, params, cognitive and nesting agree | 12 | crapkit's reading of the same shape in py/equivalence.py | 7 | definition | https://www.lua.org/manual/5.4/manual.html#3.3.4 |
+| AO-SCALA-STD-WILDCARD | ccn_std, ccn_mod and gated ccn | a Scala match's `case _` arm in ccn_std (probe scala GapCases-matched) | 4 | hand: NIST SP 500-235 sec. 4.1 | 3 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-STD-CATCH | ccn_std, ccn_mod and gated ccn | a try with three catch cases in ccn_std (probe scala GapCases-caught) | 5 | hand: NIST SP 500-235 sec. 4.1 | 4 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-CATCH-COG | Cognitive complexity | a Scala catch block with three cases (probe scala GapCases-caught) | 1 | hand: Sonar paper | 3 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-CATCH-COG-MATCHED | Cognitive complexity | a Scala catch block of two cases, the first holding a match (probe scala Braceless-caughtThenMatched) | 3 | hand: Sonar paper | 4 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-CATCH-COG-NESTED | Cognitive complexity | a Scala catch block of two cases inside a match arm (probe scala Braceless-matchedThenCaught) | 3 | hand: Sonar paper | 5 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-DO-WHILE | ccn_std, ccn_mod and gated ccn | a Scala 2 do-while loop in ccn_std (probe scala GapCases-looped) | 3 | hand: NIST SP 500-235 sec. 4.1 | 2 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-FUNCTION-VALUE | Function discovery and spans | a function value `val sign = (x: Int) =&gt; ...` (probe scala GapFunctionValue-sign) | 0 | hand: Scala 3 reference, Definitions | 1 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-OPENING-LINE | Function discovery and spans | a def written on its object's opening line (probe scala GapOpeningLine-first) | 4 | hand: Scala 3 reference, Definitions | 3 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-SPAN-END | Function discovery and spans | a def's last line (probe scala Kinds-ifOnly) | 11 | hand: Scala 3 reference, Definitions | 9 | defect | paper: Scala 3 reference, Definitions |
+| AO-SCALA-END-MARKER | ccn_std, ccn_mod and gated ccn | a Scala 3 `end if` marker in ccn_std (probe scala GapLayout-endedIf) | 3 | hand: NIST SP 500-235 sec. 4.1 | 2 | definition | https://github.com/terryyin/lizard/blob/1.24.0/lizard_languages/scala.py |
+| AO-SCALA-PARAMETERLESS | Function discovery and spans | a def with no parameter list, `def size: Int = ...` (probe scala GapLayout-size) | 0 | hand: Scala 3 reference, Definitions | 1 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-DO-WHILE-COG | Cognitive complexity | an if in the body of a Scala 2 do-while loop (probe scala GapLayout-loopedIf) | 2 | hand: Sonar paper | 3 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-DO-WHILE-NEST | Nesting depth | an if in the body of a Scala 2 do-while loop (probe scala GapLayout-loopedIf) | 1 | hand: Sonar paper | 2 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-BRACELESS-BODY | ccn_std, ccn_mod and gated ccn | a def whose body has no braces and starts on the line after its `=` (probe scala GapBracelessBody-bracelessBody) | 1 | hand: NIST SP 500-235 sec. 4.1 | 2 | definition | docs/configuration.md#per-language-gotchas |
+| AO-SCALA-BRACELESS-BODY-COG | Cognitive complexity | a def whose body has no braces and starts on the line after its `=` (probe scala GapBracelessBody-bracelessBody) | 0 | hand: Sonar paper | 1 | definition | docs/configuration.md#per-language-gotchas |
 
 </details>
 

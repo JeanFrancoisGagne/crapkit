@@ -18,6 +18,9 @@ native	src/native/Parser.swift	longWords _ words : [ String ] , min : Int	23	25	
 native	src/native/Pricing.cs	Shop.Billing::Pricing::Discount( decimal total , bool member , int coupons)	9	20	5	5	5	12	3	1	0.0	cc-only	5.0	ok	4	1
 native	src/native/Pricing.cs	Shop.Billing::Pricing::Tier( int points)	22	33	3	2	2	12	1	1	0.0	cc-only	2.0	ok	1	1
 native	src/native/Pricing.cs	Shop.Billing::Pricing::Count( List<int> items)	35	48	3	3	3	13	1	1	0.0	cc-only	3.0	ok	2	1
+native	src/native/Router.scala	route path : String	4	12	4	2	2	8	1	1	0.0	cc-only	2.0	ok	1	1
+native	src/native/Router.scala	codes xs : List [ Int ]	12	19	3	2	2	7	1	1	0.0	cc-only	2.0	ok	1	1
+native	src/native/Router.scala	load name : String	19	27	4	3	3	9	1	1	0.0	cc-only	3.0	ok	1	1
 native	src/native/engine.cpp	Engine::load( std :: string && name , bool warm)	7	14	4	4	4	8	2	1	0.0	cc-only	4.0	ok	3	1
 native	src/native/engine.cpp	Engine::clampTo( T value , T low , T high) const	17	23	3	3	3	7	3	1	0.0	cc-only	3.0	ok	2	1
 native	src/native/ifdef.c	open_log( const char * path , int append)	6	15	3	3	3	10	2	1	0.0	cc-only	3.0	ok	2	1

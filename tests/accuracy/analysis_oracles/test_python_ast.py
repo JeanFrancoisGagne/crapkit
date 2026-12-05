@@ -176,7 +176,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # sync met at 4,271. Ruby's end-closed block rule (mission-2-09) added 12,
 # and the landing met at 4,283. Lua's end-closed block rule (mission-2-10)
 # added 7. The Ruby reader correction, lizardruby (mission-2-15), added 30.
-SRC_DEFS = 4321
+# Scala's case blocks and end markers in the modified and cognitive counts
+# (mission-2-11) added 49.
+SRC_DEFS = 4370
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

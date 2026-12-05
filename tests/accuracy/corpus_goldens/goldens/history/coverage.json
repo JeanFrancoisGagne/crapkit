@@ -7,8 +7,8 @@
    "over_target": 1
   },
   "native": {
-   "crap_load": 108.0,
-   "functions": 34,
+   "crap_load": 115.0,
+   "functions": 37,
    "grade": "B",
    "over_target": 1
   },
@@ -37,20 +37,20 @@
    "over_target": 7
   }
  },
- "cache_hits": 71,
- "cc_only": 352,
+ "cache_hits": 72,
+ "cc_only": 355,
  "ceilings": {
   "default": 6,
   "scripts": 8,
   "vendor": 15
  },
- "commit": "bcea075f2f7786bfe01e2704e6a52145047e651a",
- "crap_load": 1761.21,
+ "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+ "crap_load": 1768.21,
  "db": "<root>/repo/.crapkit/crap.sqlite",
  "empty_scopes": {},
  "excluded": 1,
- "files": 71,
- "functions": 432,
+ "files": 72,
+ "functions": 435,
  "grade": "C",
  "kind": "coverage",
  "lane_failures": {},
