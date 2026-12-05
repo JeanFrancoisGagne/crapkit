@@ -474,3 +474,46 @@ def test_read_reasons_falls_back_to_committed_blob_and_ignores_git_error(tmp_pat
     # When blob_at raises GitError, _read_reasons returns an empty map instead of failing verify.
     monkeypatch.setattr(gitio, "blob_at", lambda *_a, **_kw: (_ for _ in ()).throw(GitError("missing")))
     assert _read_reasons(repo, MARKS, committed_sha) == {}
+
+
+def test_stamp_conflict_scopes_returns_running_scopes_for_whole_file_refusal():
+    running = ScopeStamps(
+        "1.24.0",
+        {
+            "api": ratchet.ScopeStamp({"python": 13}, {"coveragepy": 1}),
+            "web": ratchet.ScopeStamp({"typescript": 13}, {"istanbul": 1}),
+        },
+    )
+
+    # Whole-file refusal against a per-scope running stamp restamps every running scope.
+    unreadable = ratchet.MetricStamp.parse("crapkit-analysis=unknown")
+    whole = ratchet.stamp_conflict(unreadable, running, frozenset({"api"}))
+    assert whole is not None
+    assert whole.whole is True
+    assert whole.refuses is True
+    assert whole.moved == ()
+    assert whole.scopes == frozenset({"api", "web"})
+
+    # Whole-file refusal with a non-per-scope running stamp has no scope names.
+    old_single = ratchet.MetricStamp.parse("crapkit-analysis=12 lizard=1.24.0")
+    new_single = ratchet.MetricStamp.parse("crapkit-analysis=13 lizard=1.24.0")
+    single = ratchet.stamp_conflict(old_single, new_single)
+    assert single is not None
+    assert single.whole is True
+    assert single.refuses is True
+    assert single.moved == ()
+    assert single.scopes == frozenset()
+
+    # Per-scope conflict restamps only the moved scopes.
+    older_web = ScopeStamps(
+        "1.24.0",
+        {
+            "api": running.scopes["api"],
+            "web": ratchet.ScopeStamp({"typescript": 12}, {"istanbul": 1}),
+        },
+    )
+    scoped = ratchet.stamp_conflict(older_web, running, frozenset({"api", "web"}))
+    assert scoped is not None
+    assert scoped.whole is False
+    assert scoped.refuses is True
+    assert scoped.scopes == frozenset({"web"})
