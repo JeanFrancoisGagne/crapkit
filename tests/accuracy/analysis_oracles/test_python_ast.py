@@ -242,7 +242,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the landing into 090/integration met at 4,714.
 # Recording and reading stored coverage floor and reason (criterion-02, -03)
 # added 5 on 090/criterion, and the sync met at 4,719.
-SRC_DEFS = 4719
+# Accepting 18-column criterion and named extension columns in score's export
+# reader (criterion-04) added 10 in score.py.
+SRC_DEFS = 4729
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
