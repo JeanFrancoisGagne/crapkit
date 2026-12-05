@@ -241,6 +241,33 @@ def test_raised_marks_reads_a_re_keyed_mark_against_the_mark_it_carried():
     assert raised_marks([mark(OLD, 7.0)], entries, fresh) == [(mark(NEW, 9.0), 7.0)]
 
 
+def test_raised_marks_skips_carried_pairs_when_carry_is_false():
+    """Unproved key identity (carry=False) reads each mark under its own key
+    only: a newly added higher mark beside an old key is no rise, while an
+    exact-key rise still counts."""
+    prior = [mark(OLD, 7.0)]
+    fresh = [row(NEW, 9.0)]
+    entries, added, tightened = seed_ratchet(prior, fresh, target=6, carry=False)
+
+    assert (entries, added, tightened) == ([mark(OLD, 7.0), mark(NEW, 9.0)], 1, 0)
+    assert raised_marks(prior, entries, fresh, carry=False) == []
+    assert raised_marks(prior, [mark(OLD, 9.0)], [row(OLD, 9.0)], carry=False) == [(mark(OLD, 9.0), 7.0)]
+
+
+def test_seeded_omits_raised_note_for_unproved_marks_with_higher_new_key():
+    """`_seeded` passes `carry` to `raised_marks`, so an unproved marks file
+    prints `added 1, tightened 0` instead of a carried `raised 1` note."""
+    from types import SimpleNamespace
+
+    from crapkit.cli import ratchet_cmds
+
+    cfg = SimpleNamespace(target=6, scope_targets={}, scopes=())
+    entries, note = ratchet_cmds._seeded([mark(OLD, 7.0)], [row(NEW, 9.0)], cfg, None, frozenset(), False)
+
+    assert entries == [mark(OLD, 7.0), mark(NEW, 9.0)]
+    assert note == "added 1, tightened 0"
+
+
 def test_an_unproved_marks_file_seeds_and_prunes_by_the_exact_key():
     """Key version 0: no row proves which function a mark's key named, so seed
     adds the new key beside the old one and prune drops the old one."""
