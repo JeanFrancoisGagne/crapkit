@@ -77,6 +77,10 @@ _EXPRESSION_LANGUAGE = {suffix[1:]: language for language in EXPRESSION_LANGUAGE
                         for suffix in LANGUAGE_EXTENSIONS[language]}
 _EXPRESSION_SUFFIXES = frozenset(_EXPRESSION_LANGUAGE)
 
+# The five coverage flags in display order: payloads, summaries and docs read
+# this order; score re-exports it and store maps each name to its fixed code.
+FLAGS = ("measured", "untested", "excluded", "no-lane", "cc-only")
+
 
 def expression_group(path: str, name: str) -> bool:
     """The anonymous groups whose membership changed with expression reader 10."""
