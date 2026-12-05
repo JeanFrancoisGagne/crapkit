@@ -39,7 +39,7 @@
  "store": {
   "path": ".crapkit/crap.sqlite",
   "present": true,
-  "size_bytes": 102400
+  "size_bytes": 118784
  },
  "versions": {
   "crapkit": "<crapkit>",

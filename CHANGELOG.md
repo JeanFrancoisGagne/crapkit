@@ -115,6 +115,7 @@
 
 <!-- 0.9.0:criterion -->
 - docs/lanes.md shows how to combine two coverage.py runs into one artifact when several lanes measure one file.
+- The snapshot store records which coverage scored each function (`cov_reason` and `cov_floor`); runs stored before 0.9.0 report it as not recorded. (accuracy change C201)
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->
