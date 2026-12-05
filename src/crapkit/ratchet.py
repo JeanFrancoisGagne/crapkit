@@ -1323,12 +1323,15 @@ def seed_ratchet(prior: list[RatchetEntry], fresh: list[ScoredRow], *, target: i
 
     The mark `keys.carriers` carries to a function judges it as its own would,
     and moves to its key through `rekey_marks` when it falls or rises. A refused
-    carry marks no function outside `raises`. `carry` False, for a marks file
-    whose key identity is unproved, reads each mark under its own key only."""
+    carry marks no function outside `raises`; inside `scope` and `raises` the
+    refused old mark leaves so each function takes the run's value. `carry`
+    False, for a marks file whose key identity is unproved, reads each mark
+    under its own key only."""
+    admits = scope or _every_path
     rises = raises or _no_path
     marks = MarkIndex(prior).working_copy()
-    judges = _judges(marks, fresh, rises) if carry else {}
-    rows = _over_ceiling(fresh, target, scope_targets or {}, scope)
+    judges = _judges(marks, fresh, admits, rises) if carry else {}
+    rows = _over_ceiling(fresh, target, scope_targets or {}, admits)
     seeded, added, tightened = _settled(marks, [_place_mark(marks, judges.get(key, key), key, row, rises)
                                                 for key, row in rows])
     check_marks_kept(_held(prior, rises), _held(seeded, rises), adds=True)
@@ -1343,32 +1346,44 @@ def _settled(marks: dict, placed: list) -> tuple[list[RatchetEntry], int, int]:
 
 
 def _over_ceiling(fresh: list[ScoredRow], target: int, ceilings: dict, admits) -> list[tuple]:
-    """(key, row) for each row whose path `admits` takes (None takes every
-    path) and whose CRAP is over its scope's ceiling."""
-    admits = admits or _every_path
+    """(key, row) for each row whose path `admits` takes and whose CRAP is over
+    its scope's ceiling."""
     return [(key, row) for key, row in rows_by_key(fresh).items()
             if admits(row.path) and over_ceiling(row.crap, ceilings.get(row.scope, target))]
 
 
-def _judges(marks: dict, fresh: list[ScoredRow], rises) -> dict:
+def _judges(marks: dict, fresh: list[ScoredRow], admits, rises) -> dict:
     """{function key: the key of the mark that judges it} for each function
     `keys.carriers` answers for: its carried mark's key, or None when the
-    carry was refused, since no single mark judges it. Where `rises` admits
-    the path, a refused function's own key judges it: the flip replaces the
-    scope's marks with the run's values."""
+    carry was refused, since no single mark judges it. Where `admits` and
+    `rises` both admit the path, the flip replaces the scope's marks with the
+    run's values: each refused mark leaves and each function's own key judges it."""
     functions = set(rows_by_key(fresh))
     answers = carriers(functions, marks)
+    refused = _drop_rising_refused(marks, answers, admits, rises)
     judges: dict = {answer.new_key: old for old, answer in answers.items() if isinstance(answer, Carry)}
-    refused = {old[0] for old, answer in answers.items() if isinstance(answer, Refused)}
-    judges.update((key, None) for key in _refused_functions(functions, marks, refused, rises))
+    judges.update((key, None) for key in _refused_functions(functions, marks, refused))
     return judges
 
 
-def _refused_functions(functions: set, marks: dict, paths: set, rises) -> list:
-    """The unmarked functions in PATHS, outside those `rises` admits, that
-    `keys.resolve` refuses a mark."""
+def _drop_rising_refused(marks: dict, answers: dict, admits, rises) -> set[str]:
+    """Drop refused marks in paths a flip seed replaces; return the paths of
+    the refused marks that stay."""
+    kept: set[str] = set()
+    for old, answer in answers.items():
+        if not isinstance(answer, Refused):
+            continue
+        if admits(old[0]) and rises(old[0]):
+            del marks[old]
+        else:
+            kept.add(old[0])
+    return kept
+
+
+def _refused_functions(functions: set, marks: dict, paths: set) -> list:
+    """The unmarked functions in PATHS that `keys.resolve` refuses a mark."""
     return [key for key in functions - set(marks)
-            if key[0] in paths and not rises(key[0]) and isinstance(resolve(key, functions, marks), Refused)]
+            if key[0] in paths and isinstance(resolve(key, functions, marks), Refused)]
 
 
 class _Placed(NamedTuple):

@@ -27,7 +27,7 @@ from ..universe import assign_files
 from ..uncovered import DeadLineFold
 from ._shared import (_analysis_tools, _command_root, _emit_findings, _file_sizer, _gate_line,
                       _latest_scored, _load_repo_config, _load_sources, _print_json,
-                      _print_unread, _ratchet_entries, _refuse_unwritable_outputs,
+                      _print_unread, _ratchet_entries, _ratchet_key_version, _refuse_unwritable_outputs,
                       _repo_out_path, _say_left_out, _scan, _scored_arguments, _stand,
                       _unreadable_json, _write_tsv)
 
@@ -1053,12 +1053,21 @@ def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
     return _RescoreGate(result, breaches, ceilings, sorted(untracked), unmeasured), view
 
 
+def _rescore_marks(root: Path, cfg, overlay: list) -> tuple[MarkIndex, bool]:
+    """The committed marks and whether their key identity is proved: an unproved
+    file (key version 0) pardons only under a function's own key, never by carry."""
+    entries = _ratchet_entries(root, cfg)
+    proved = entries is not None and _ratchet_key_version(root, cfg, overlay, entries=entries) != 0
+    return MarkIndex(entries or ()), proved
+
+
 def _judging(root: Path, cfg, overlay: list, untracked: set[str], unread: dict[str, str]):
     """The gate module's judgement of rescored rows against the change since
     HEAD, the marks read at most once however often it judges."""
     ranges = _changed_since_head(root)
-    marks = cache(lambda: MarkIndex(_ratchet_entries(root, cfg, overlay) or []))
-    return lambda rows: judge(_gate_changes(rows, ranges, untracked, unread), cfg.ceiling_of, marks)
+    loaded = cache(lambda: _rescore_marks(root, cfg, overlay))
+    return lambda rows: judge(_gate_changes(rows, ranges, untracked, unread), cfg.ceiling_of,
+                              lambda: loaded()[0], allow_carry=lambda: loaded()[1])
 
 
 def _carried_judgement(judged, view: _Overlay, overlay_of) -> tuple[GateResult, _Overlay]:

@@ -171,10 +171,13 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # ended (_note_ends, its wrapper and _never_ended), synced from main, added
 # 3, and the sync met at 4,243. score reading a report under the directory
 # that holds its keys (m1-readers-11: _placed, _prefixes) added 2. The
-# unproved-key guard's Marks index (mission-4-03b repair) added 1. `_out_target`
-# checking non-directory ancestors, Windows folder writability, and read-only
-# targets (m1-readers-12 repair) added 4.
-SRC_DEFS = 4250
+# unproved-key guard's Marks index (mission-4-03b repair) added 1, and
+# _rescore_marks (mission-4-03a repair) added 1. Excluding rising scopes
+# from seed's refused marks and kept-marks line (mission-4-07 repair:
+# _drop_rising_refused, _in_scopes) added 2. `_out_target` checking
+# non-directory ancestors, Windows folder writability, and read-only
+# targets (m1-readers-12 repair) added 4, and the sync met at 4,253.
+SRC_DEFS = 4253
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

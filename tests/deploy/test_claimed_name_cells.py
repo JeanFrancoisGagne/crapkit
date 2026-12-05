@@ -266,7 +266,7 @@ def assert_the_gates_answer_as_081(box, repo: Path) -> None:
         "unread_files": [{"path": SHOWN, "reason": UNREAD_NAME_REASON, "dirty": False}]}, "schema": 1}
     assert answer["isError"] is False, answer
     assert answer["structuredContent"]["gate"] == {
-        "ok": False, "judged": 0, "ceilings": {}, "breaches": [], "untracked": [],
+        "ok": False, "judged": 0, "ceilings": {}, "breaches": [], "carried": [], "untracked": [],
         "unread_files": [{"path": SHOWN, "reason": UNREAD_NAME_REASON, "dirty": True}]}, answer
     assert (_lane_runs(repo), _stored_runs(repo)) == (runs, stored), box.transcript.text()
 
