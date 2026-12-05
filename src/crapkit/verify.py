@@ -157,7 +157,7 @@ def carried_of(breach, dirty: bool) -> Carried:
                    breach.mark, dirty)
 
 
-def carried_line(c: Carried, dirty: bool = False) -> str:
+def carried_line(c: Carried) -> str:
     """The one line every gate prints for a carried mark, naming the explicit
     move that makes the carry a mark of the function's own. A pardon fails
     nothing, so the line carries no dirty tag."""
@@ -544,8 +544,8 @@ FINDING_KINDS: tuple[FindingKind, ...] = (
     # A pardon by a mark that left under the function's old key: reported, so the
     # reader learns which mark judged it, and never failed on.
     FindingKind(kind="carried", field="carried", exit=None, granted=False, refusal=None,
-                dirty=_own_flags, text=each(carried_line), stream="stderr", sarif=None,
-                rule="carried mark", item=_own_fields),
+                dirty=_own_flags, text=lambda entries, _flags: [carried_line(c) for c in entries],
+                stream="stderr", sarif=None, rule="carried mark", item=_own_fields),
 )
 
 
@@ -698,12 +698,14 @@ def _unread_files(unread: Mapping[str, str], changed_ranges: dict[str, list[tupl
                         Unread(path, why, path in dirty)) for path, why in sorted(unread.items())]
 
 
-def _judged(fresh, changed_ranges, unread, dirty, ratchet, target, scope_targets) -> GateResult:
+def _judged(fresh, changed_ranges, unread, dirty, ratchet, target, scope_targets,
+            allow_carry: bool) -> GateResult:
     """The gate module's findings on the change: the marks are read only when a
     touched function is over its ceiling."""
     targets = scope_targets or {}
     return judge(_changed_functions(fresh, changed_ranges) + _unread_files(unread, changed_ranges, dirty),
-                 lambda scope: targets.get(scope, target), lambda: MarkIndex(ratchet))
+                 lambda scope: targets.get(scope, target), lambda: MarkIndex(ratchet),
+                 allow_carry=allow_carry)
 
 
 def _gate_violations(judged: GateResult, fresh: list[ScoredRow], dirty: set[str]) -> list[GateViolation]:
@@ -737,12 +739,12 @@ def _worst_first(row: ScoredRow | GateViolation) -> tuple:
     return -round(row.crap, CRAP_PLACES), row.path, row.start
 
 
-def _ratchet_regressions(fresh, ratchet, dirty) -> list[RatchetRegression]:
+def _ratchet_regressions(fresh, ratchet, dirty, allow_carry: bool = True) -> list[RatchetRegression]:
     """Each mark the function it judges rose past: the function under the
     mark's own key, or the one `keys.carriers` says carries it."""
     worst_by_key = rows_by_key(fresh)
     marks = MarkIndex(ratchet)
-    carried = carried_keys(worst_by_key, marks.keys())
+    carried = carried_keys(worst_by_key, marks.keys()) if allow_carry else {}
     regressions = []
     for entry in marks.entries():
         key = carried.get(mark_key(entry), mark_key(entry))
@@ -771,7 +773,8 @@ def _largest_rise_first(r: RatchetRegression) -> tuple:
 
 
 def unmarked_over_ceiling(fresh: list[ScoredRow], ratchet: list[RatchetEntry], target: int,
-                          scope_targets: dict[str, int] | None = None) -> list[ScoredRow]:
+                          scope_targets: dict[str, int] | None = None,
+                          *, allow_carry: bool = True) -> list[ScoredRow]:
     """Standing debt nothing guards: the worst row per ratchet key that sits over
     its ceiling with no mark under that key and none `keys.carriers` carries to
     it, worst first.
@@ -783,7 +786,7 @@ def unmarked_over_ceiling(fresh: list[ScoredRow], ratchet: list[RatchetEntry], t
     """
     worst = rows_by_key(fresh)
     marks = MarkIndex(ratchet).keys()
-    guarded = {*marks, *carried_keys(worst, marks).values()}
+    guarded = {*marks, *(carried_keys(worst, marks).values() if allow_carry else ())}
     rows = [row for key, row in worst.items()
             if over_ceiling(row.crap, _ceiling(row, target, scope_targets)) and key not in guarded]
     rows.sort(key=_worst_first)
@@ -802,12 +805,14 @@ def evaluate(
     dirty_paths: set[str] | None = None,
     test_files: Mapping[str, str] | None = None,
     unread: Mapping[str, str] | None = None,
+    allow_carry: bool = True,
 ) -> Verdict:
     """`unread` is {path: why} for each file no reader could read; the gate
     refuses the ones the change or an uncommitted edit touched."""
     dirty = dirty_paths or set()
-    judged = _judged(fresh, changed_ranges, unread or {}, dirty, ratchet, target, scope_targets)
-    regressions = _ratchet_regressions(fresh, ratchet, dirty)
+    judged = _judged(fresh, changed_ranges, unread or {}, dirty, ratchet, target, scope_targets,
+                     allow_carry)
+    regressions = _ratchet_regressions(fresh, ratchet, dirty, allow_carry)
     new_failures = sorted(fresh_failures - baseline_failures)
 
     return settle_verdict(Verdict(
