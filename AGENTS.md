@@ -340,7 +340,7 @@ arrive as added context instead, and the hook exits 0:
 
     crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py (the edit landed; nothing was blocked)
       ccn 9  calc/grade.py:67  curve( scores , mode , floor , ceiling , skip_none )
-    the commit gate enforces this; decompose there or mark the debt
+    the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer
 
 Nothing was blocked and nothing in your tree was written. Read it as the earliest warning
 that step 3 will fail, not as a rejected edit. A repo with no `crapkit.toml` never hears

@@ -935,7 +935,7 @@ crapkit report              # renders .crapkit/report.html for people who will n
 
 crapkit advisory: 1 function(s) over ceiling 6 in auth/session.ts (the edit landed; nothing was blocked)
   ccn 9  auth/session.ts:41  refreshToken ( req , store )
-the commit gate enforces this; decompose there or mark the debt
+the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer
 
 $ crapkit rescore auth/session.ts --gate      # the gate's rule, stricter on marks, on demand
 $ crapkit brief auth/session.ts refreshToken  # the packet, if you want the seams handed to you

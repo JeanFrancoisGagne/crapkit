@@ -1786,7 +1786,7 @@ Captured from a real run, on a file whose `route` reached ccn 7 under a ceiling 
 ```
 crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)
   ccn 7  app/m.py:1  route( a , b , c , d )
-the commit gate enforces this; decompose there or mark the debt
+the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer
 ```
 
 A marked function speaks in a block of its own, with its own closing line. Since 0.9.0 the
@@ -1850,7 +1850,7 @@ The JSON carries the advisory under both keys those three read, top-level `addit
 for Copilot CLI and Cursor, and the nested one for VS Code:
 
 ```json
-{"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)\n  ccn 7  app/m.py:1  route( a , b , c , d )\nthe commit gate enforces this; decompose there or mark the debt", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
+{"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)\n  ccn 7  app/m.py:1  route( a , b , c , d )\nthe commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
 ```
 
 VS Code runs a plugin's hooks on every tool call and ignores the `Edit|Write` matcher, so the
