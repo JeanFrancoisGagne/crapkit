@@ -3,6 +3,7 @@
  "structuredContent": null,
  "text": {
   "analysis_version": 14,
+  "exit": 1,
   "lanes": [
    {
     "artifact": ".crapkit/cov/py.json",
@@ -38,7 +39,8 @@
    "scope 'legacy' is in no lane's scopes list - its functions can only score no-lane (declare a lane, or coverage_optional = true)"
   ],
   "resources": "<resources>",
-  "schema": 1,
+  "schema": 2,
+  "status": "error",
   "store": {
    "path": ".crapkit/crap.sqlite",
    "present": true,

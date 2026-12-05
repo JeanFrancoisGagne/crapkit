@@ -1059,6 +1059,7 @@
  "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
  "dormant_count": 0,
  "dormant_top": [],
+ "exit": 0,
  "floor": 5,
  "lanes": {
   "js": {
@@ -1075,8 +1076,9 @@
   }
  },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

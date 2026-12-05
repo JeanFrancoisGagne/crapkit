@@ -1,6 +1,7 @@
 {
  "isError": false,
  "structuredContent": {
+  "exit": 0,
   "pairs": [
    {
     "contained": false,
@@ -44,9 +45,11 @@
    }
   ],
   "run_id": 2,
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  },
  "text": {
+  "exit": 0,
   "pairs": [
    {
     "contained": false,
@@ -90,6 +93,7 @@
    }
   ],
   "run_id": 2,
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  }
 }

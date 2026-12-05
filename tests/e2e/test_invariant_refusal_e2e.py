@@ -155,7 +155,9 @@ def stopped(done, check: str) -> None:
 def error_object(done) -> dict:
     """The --json promise: one error object on stdout and nothing else."""
     payload = json.loads(done.stdout)
-    assert payload["error"]["exit"] == 5 and payload["error"]["kind"] == "internal", payload
+    assert (payload["schema"], payload["status"], payload["exit"], payload["error"]["kind"]) == (
+        2, "error", 5, "internal"), payload
+    assert "exit" not in payload["error"]
     assert payload["error"]["message"].startswith("stopped: an internal check failed.")
     return payload
 
@@ -463,8 +465,10 @@ def test_mcp_answers_the_stop_as_a_tool_error_of_kind_internal(repo: Path, tmp_p
     replies = {m["id"]: m["result"] for m in map(json.loads, served.stdout.strip().splitlines())}
     trend = replies[2]
     assert trend["isError"] is True and "structuredContent" not in trend, trend
-    error = json.loads(trend["content"][0]["text"])["error"]
-    assert (error["exit"], error["kind"]) == (5, "internal"), error
+    doc = json.loads(trend["content"][0]["text"])
+    error = doc["error"]
+    assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (2, "error", 5, "internal"), doc
+    assert "exit" not in error
     assert error["message"].startswith("stopped: an internal check failed.")
     assert replies[3]["isError"] is False, "the server keeps answering, and a clean tool answers"
 

@@ -9,12 +9,11 @@ tool and the command it runs describe a field one way. FIELDS lists the same
 declarations one row per field: dots into objects, `[]` into the items of an
 array, `*` for any key of a map.
 
-JSON schema 1 keeps every existing field's meaning, and a release may add
-fields. ADDED names each field a release added since 0.8.0, and a payload takes
-such a field's entry from there (schema_of). tests/unit/test_agent_fields.py prints every
-payload over a real repo and fails on a key no declaration names, on a value
-whose type its declaration does not allow, a null included, and on an added
-field docs/agent-json.md does not name.
+JSON schema 2 stamps every payload with `schema` (2), `status` (`ok`, `fail` or
+`error`) and `exit` (the process exit code), and puts error details under
+`error` (`kind`, `message`, optional `unread_files`) when a command raises.
+ADDED names each field added since 0.8.0; CHANGED_IN_2 registers each change of
+meaning in schema 2 with its docs/upgrading.md explanation.
 """
 from __future__ import annotations
 
@@ -518,10 +517,21 @@ _WORKLIST_ITEM = {'type': 'object',
                                           'pass it to get_function_brief as name'}}}
 
 
-_NEXT_ITEM = {
+_ENVELOPE = {
     "schema": {
         "type": "integer",
-        "description": "payload schema version, 1"},
+        "description": "payload schema version, 2"},
+    "status": {
+        "type": "string",
+        "enum": ("ok", "fail", "error"),
+        "description": ("outcome of the command: ok (exit 0), fail (nonzero verdict exit "
+                        "carrying its payload), or error (the command raised or returned an "
+                        "error exit)")},
+    "exit": {
+        "type": "integer",
+        "description": "process exit code of the command"}}
+
+_NEXT_ITEM = {
     "run_id": {
         "type": "integer",
         "description": ("id of the run these numbers come from: the newest trusted run (a "
@@ -590,9 +600,6 @@ _NEXT_ITEM = {
 
 
 _WORKLIST = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "run_id": {
         "type": "integer",
         "description": ("id of the run these numbers come from: the newest trusted run (a "
@@ -632,9 +639,6 @@ _WORKLIST = {
 
 
 _RUNS = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "runs": {
         "type": "array",
         "description": ("the runs, oldest first: the plain command lists every run in the "
@@ -679,9 +683,6 @@ _RUNS = {
 
 
 _TREND = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "target": {
         "type": "integer",
         "description": ("the [crapkit] target: the default ceiling, "
@@ -739,9 +740,6 @@ _TREND = {
 
 
 _BRIEF = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "run_id": {
         "type": "integer",
         "description": ("id of the run these numbers come from: the newest trusted run (a "
@@ -1116,9 +1114,6 @@ _BRIEF = {
 
 
 _EXPLAIN = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "path": {
         "type": "string",
         "description": "the file asked about"},
@@ -1233,9 +1228,6 @@ _EXPLAIN = {
 
 
 _DOCTOR = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "problems": {
         "type": "array",
         "description": ("FAIL findings as sentences naming the fix, among them a vitest lane "
@@ -1349,9 +1341,6 @@ _DOCTOR = {
 
 
 _COUPLING = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "window_months": {
         "type": "integer",
         "description": ("months of git history the pairs were counted over, back from "
@@ -1381,9 +1370,6 @@ _COUPLING = {
 
 
 _DUPLICATION = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "run_id": {
         "type": "integer",
         "description": "the newest run whose rows were compared"},
@@ -1428,9 +1414,6 @@ _DUPLICATION = {
 
 
 _RATCHET_REPORT = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "open": {
         "type": "integer",
         "description": "marks open on disk, working tree included: an uncommitted seed counts"},
@@ -1478,9 +1461,6 @@ _RATCHET_REPORT = {
 
 
 _RESCORE_GATE = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "baseline_run": {
         "type": "integer",
         "description": "id of the run whose coverage was reused"},
@@ -1605,9 +1585,6 @@ _RESCORE_GATE = {
 
 
 _CLAIMS = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "open": {
         "type": "integer",
         "description": "number of open claims"},
@@ -1641,7 +1618,6 @@ _CLAIMS = {
 
 
 # The payloads only the CLI prints, and the CLI variants of the ones above.
-_SCHEMA = {"type": "integer", "description": "payload schema version, 1"}
 
 
 def _strings(description: str) -> dict:
@@ -1656,7 +1632,6 @@ def _added_strings(payload: str, key: str) -> dict:
 def _run_summary(payload: str) -> dict:
     """What inventory --json prints, and coverage --json prints under the same keys."""
     return {
-        "schema": _SCHEMA,
         "run_id": {"type": "integer", "description": "the run this command wrote"},
         "commit": {"type": "string", "description": "the commit the run measured, full sha"},
         "db": {"type": "string", "description": "absolute path of the snapshot store"},
@@ -1831,7 +1806,6 @@ _FINDING = {
         **_FINDING_FIELDS}}
 
 _VERIFY = {
-    "schema": _SCHEMA,
     "ok": {"type": "boolean",
            "description": ("the verdict after allowed overrides and flake retests; it agrees "
                            "with the stored run and the exit code")},
@@ -1882,7 +1856,6 @@ _VERIFY = {
     "untracked_in_scope": _added_strings("verify --json", "untracked_in_scope")}
 
 _MUTATE = {
-    "schema": _SCHEMA,
     "mutants": _count("mutants run, after --max-mutants"),
     "killed": _count("mutants the suite failed on, timed_out and no_verdict included"),
     "survived": _count("mutants the suite passed on; killed + survived is mutants"),
@@ -1901,18 +1874,15 @@ _MUTATE = {
                                "sorted; they grew no mutants")}
 
 _VERSION = {
-    "schema": _SCHEMA,
     **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty",
                                                 "analysis_version")}}
 
 _ERROR = {
-    "schema": _SCHEMA,
     "error": {
-        "type": "object", "description": "why the command died",
+        "type": "object", "description": "why the command died; present only when the command raised",
         "properties": {
-            "exit": {"type": "integer", "description": "the exit code, 1, 3, 4 or 5"},
-            "kind": {"type": "string", "enum": ("state", "config", "git", "tool"),
-                     "description": "state (1), config (3), git (4) or tool (5)"},
+            "kind": {"type": "string", "enum": ("state", "config", "git", "tool", "internal"),
+                     "description": "state (1), config (3), git (4), tool (5) or internal (5)"},
             "message": {"type": "string",
                         "description": "the stderr line without its `crapkit: ` prefix"},
             "unread_files": {
@@ -1923,7 +1893,6 @@ _ERROR = {
                                          for name in ("path", "reason", "dirty")}}}}}}
 
 _OVERRIDES = {
-    "schema": _SCHEMA,
     "overrides": {
         "type": "array", "description": "every override the store holds, oldest first",
         "items": {"type": "object", "description": "one exempted gate violation",
@@ -1938,15 +1907,13 @@ _OVERRIDES = {
                                  "description": "the --override reason"}}}}}
 
 _RUNS_PRUNE = {
-    "schema": _SCHEMA,
     "pruned_runs": _count("runs deleted"),
     "kept_runs": _count("runs kept"),
     "freed_bytes": _count("bytes the VACUUM gave back")}
 
-_CLAIMS_RELEASE = {"schema": _SCHEMA, "released": _count("claims this call closed")}
+_CLAIMS_RELEASE = {"released": _count("claims this call closed")}
 
 _CLEAN = {
-    "schema": _SCHEMA,
     "dry_run": {"type": "boolean", "description": "true under --dry-run: nothing was removed"},
     "test_runs": {
         "type": "object",
@@ -1988,7 +1955,6 @@ _WORKLIST_BATCHES = {
                       "files": _strings("the files those functions sit in")}}}}
 
 _BRIEF_BATCH = {
-    "schema": _SCHEMA,
     "run_id": _BRIEF["run_id"],
     "commit": _BRIEF["commit"],
     "stale": _STALE,
@@ -2001,14 +1967,15 @@ _BRIEF_BATCH = {
         "description": "one brief per queue item, in queue order",
         "items": {"type": "object", "description": "one function's brief, as brief --json has it",
                   "properties": {
-                      **{key: value for key, value in _BRIEF.items() if key != "schema"},
+                      **_BRIEF,
                       **{key: schema_of("brief --batch", f"packets[].{key}")
                          for key in ("shallow", "scored_changes", "unmeasured")}}}}}
 
 
-# Every agent JSON payload by the command that prints it. The MCP tools serve
-# the ones MCP_TOOLS names as their outputSchema properties.
-PAYLOADS: dict[str, dict] = {
+# Every agent JSON payload by the command that prints it. Each inherits the
+# schema 2 envelope (schema, status, exit) here, so a payload declared later
+# carries those rows with no edit.
+_RAW_PAYLOADS: dict[str, dict] = {
     "next-item": _NEXT_ITEM,
     "worklist --json": _WORKLIST,
     "worklist --batches --json": _WORKLIST_BATCHES,
@@ -2035,6 +2002,29 @@ PAYLOADS: dict[str, dict] = {
     VERSION: _VERSION,
     ERROR_OBJECT: _ERROR,
 }
+
+PAYLOADS: dict[str, dict] = {name: {**_ENVELOPE, **props} for name, props in _RAW_PAYLOADS.items()}
+
+
+def output_schema(payload: str) -> dict:
+    """Output schema properties for an MCP tool: its payload plus the error envelope key."""
+    return {**PAYLOADS[payload], "error": _ERROR["error"]}
+
+
+class SchemaChange(NamedTuple):
+    payload: str
+    key: str
+    summary: str
+
+
+# Register of schema 2's breaking changes of meaning, one entry per (payload, key)
+# with the docs/upgrading.md row that explains it. "*" names every declared payload.
+CHANGED_IN_2: tuple[SchemaChange, ...] = (
+    SchemaChange("*", "schema", "bumped from 1 to 2 on every JSON payload"),
+    SchemaChange("*", "status", "added on every JSON payload: ok, fail or error"),
+    SchemaChange("*", "exit", "added on every JSON payload: process exit code"),
+    SchemaChange(ERROR_OBJECT, "error.exit", "moved from inside error to top-level exit"),
+)
 
 
 def _types(schema: dict) -> tuple[str, ...]:

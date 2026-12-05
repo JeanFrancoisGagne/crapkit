@@ -116,6 +116,7 @@
   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
   "dormant_count": 0,
   "dormant_top": [],
+  "exit": 0,
   "floor": 5,
   "lanes": {
    "js": {
@@ -132,10 +133,11 @@
    }
   },
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
   "scored_changes": 0,
   "shallow": false,
-  "stale": false
+  "stale": false,
+  "status": "ok"
  },
  "text": {
   "active": [
@@ -253,6 +255,7 @@
   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
   "dormant_count": 0,
   "dormant_top": [],
+  "exit": 0,
   "floor": 5,
   "lanes": {
    "js": {
@@ -269,9 +272,10 @@
    }
   },
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
   "scored_changes": 0,
   "shallow": false,
-  "stale": false
+  "stale": false,
+  "status": "ok"
  }
 }

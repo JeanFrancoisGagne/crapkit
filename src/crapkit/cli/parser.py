@@ -367,7 +367,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="print the program name and its version; on a terminal, a crapkit "
                              "built from a git checkout, other than a release, adds that commit "
                              "and whether the checkout was dirty. --version --json prints one "
-                             "object: version, commit, dirty, analysis_version and schema")
+                             "object: version, commit, dirty, analysis_version, schema, status "
+                             "and exit")
     sub = parser.add_subparsers(dest="command", required=True)
 
     inv = sub.add_parser("inventory", help="build the per-function complexity inventory snapshot")
@@ -920,10 +921,11 @@ def main(argv: list[str] | None = None) -> int:
     command killed any other way prints none. The holder empties on every way
     out, so a second call in one process starts empty."""
     _reconfigure_streams()
+    words = sys.argv[1:] if argv is None else argv
     try:
         exit_code, raised = _dispatch(argv)
         if _PRINTER in sys.modules:
-            sys.modules[_PRINTER].flush_json(exit_code, raised)
+            sys.modules[_PRINTER].flush_json(exit_code, raised, words)
         return exit_code
     finally:
         if _PRINTER in sys.modules:
@@ -954,5 +956,5 @@ def _print_error_object(exc: CrapkitError) -> None:
     from . import _shared
 
     _shared._queued.clear()
-    _shared._print_json({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
+    _shared._print_json({"error": {"kind": exc.kind, "message": str(exc),
                                    **exc.json_fields()}})

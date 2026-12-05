@@ -355,7 +355,7 @@ def test_a_batch_emits_one_packet_per_queue_item(repo: Path):
 
     assert res.returncode == 0, res.stdout + res.stderr
     out = json.loads(res.stdout)
-    assert out["schema"] == 1 and out["stale"] is False
+    assert (out["schema"], out["status"], out["exit"]) == (2, "ok", 0) and out["stale"] is False
     assert out["run_id"] == 1 and len(out["commit"]) == 40
     assert [p["function"] for p in out["packets"]] == ["alpha( a , b )", "gamma( a , b )"]
 
@@ -365,7 +365,7 @@ def test_a_batch_packet_is_what_a_single_brief_prints(repo: Path):
 
     single = brief(repo, "core/alpha.py", "alpha")
 
-    assert batched["packets"][0] == {k: v for k, v in single.items() if k != "schema"}
+    assert batched["packets"][0] == {k: v for k, v in single.items() if k not in {"schema", "status", "exit"}}
 
 
 def test_a_batch_packet_reports_the_twins_its_own_single_brief_reports(repo: Path):

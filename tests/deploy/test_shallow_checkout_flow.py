@@ -184,8 +184,10 @@ def test_a_depth_one_clone_reads_one_commit_of_the_marks_history_and_says_so(box
     refused = with_policy(box, clone, expect=4)
     assert (refused.stdout, refused.stderr.strip()) == ("", refusal_line())
     assert refusal_line().endswith(f"; {lines['FETCH']}")
-    error = json.loads(with_policy(box, clone, "--json", expect=4).stdout)["error"]
-    assert (error["exit"], error["kind"]) == (4, "git") and error["message"].endswith(lines["FETCH"])
+    doc = json.loads(with_policy(box, clone, "--json", expect=4).stdout)
+    error = doc["error"]
+    assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (2, "error", 4, "git")
+    assert "exit" not in error and error["message"].endswith(lines["FETCH"])
 
 
 @cell("lin-depth1-checkout", channel="pip venv", harness="git 2.47",

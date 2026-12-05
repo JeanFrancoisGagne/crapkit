@@ -4,6 +4,7 @@
  },
  "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
  "empty": false,
+ "exit": 0,
  "item": {
   "authors": 1,
   "ccn": 38,
@@ -45,9 +46,10 @@
   }
  },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
  "skipped_no_lane": 1,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

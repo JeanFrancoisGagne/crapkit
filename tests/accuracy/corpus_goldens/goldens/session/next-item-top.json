@@ -4,6 +4,7 @@
  },
  "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
  "empty": false,
+ "exit": 0,
  "items": [
   {
    "authors": 1,
@@ -156,9 +157,10 @@
   }
  },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
  "skipped_no_lane": 1,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

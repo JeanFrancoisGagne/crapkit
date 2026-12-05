@@ -17,6 +17,7 @@
  },
  "dirty_failures": [],
  "dirty_findings": 0,
+ "exit": 6,
  "findings": [
   {
    "ccn": 8,
@@ -337,7 +338,8 @@
  "ratchet_source_sha256": "716878211bc367291b88985b3366f9f97022210e741f2242ceaf60a58c987bc7",
  "retried_passes": [],
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
+ "status": "fail",
  "tool_versions": {
   "analysis_version": "13",
   "crapkit": "0.8.1",

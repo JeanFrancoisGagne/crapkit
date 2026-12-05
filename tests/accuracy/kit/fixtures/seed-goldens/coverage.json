@@ -24,6 +24,7 @@
  "dirty": false,
  "empty_scopes": {},
  "excluded": 0,
+ "exit": 0,
  "files": 3,
  "functions": 9,
  "grade": "A+",
@@ -63,8 +64,9 @@
  "no_lane": 0,
  "over_target": 0,
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "skipped_max_bytes": 0,
+ "status": "ok",
  "unmeasured_scopes": [],
  "unreadable_names": [],
  "untested": 1

@@ -1,5 +1,7 @@
 {
  "claims": [],
+ "exit": 0,
  "open": 0,
- "schema": 1
+ "schema": 2,
+ "status": "ok"
 }

@@ -69,7 +69,7 @@ def test_initialize_list_and_call(repo: Path):
     report = json.loads(call["content"][0]["text"])
     assert report["problems"] == [], \
         "doctor answers the JSON report: a passing doctor is an empty problems list"
-    assert report["schema"] == 1
+    assert (report["schema"], report["status"], report["exit"]) == (2, "ok", 0)
 
 
 def test_check_config_returns_the_unlisted_language_warning(repo: Path):
@@ -217,8 +217,10 @@ def test_gate_without_a_scored_run_is_still_a_tool_error(inventoried_repo: Path)
     reply = _serve(inventoried_repo, [_call(1, "check_gate", {"path": "pylib/mod.py"})])[1]["result"]
 
     assert reply["isError"] is True and "structuredContent" not in reply, reply
-    error = json.loads(reply["content"][0]["text"])["error"]
-    assert (error["exit"], error["kind"]) == (1, "state")
+    doc = json.loads(reply["content"][0]["text"])
+    error = doc["error"]
+    assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (2, "error", 1, "state")
+    assert "exit" not in error
     assert error["message"].startswith("no scored run"),         "the CLI's --json error object is the text: exit 1 is a refusal, not a verdict"
 
 
@@ -228,7 +230,9 @@ def test_gate_on_a_missing_file_is_still_a_tool_error(scored_repo: Path):
     reply = _serve(scored_repo, [_call(1, "check_gate", {"path": "pylib/gone.py"})])[1]["result"]
 
     assert reply["isError"] is True and "structuredContent" not in reply, reply
-    assert json.loads(reply["content"][0]["text"])["error"]["exit"] == 3
+    doc = json.loads(reply["content"][0]["text"])
+    assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 3)
+    assert "exit" not in doc["error"]
 
 
 POSIX_NAME = pytest.mark.skipif(
@@ -248,7 +252,7 @@ def test_gate_on_a_scoped_name_that_is_not_utf8_answers_the_081_verdict(scored_r
     content = reply["structuredContent"]
     assert json.loads(reply["content"][0]["text"]) == content
     assert {key: value for key, value in content.items() if not key.startswith("baseline_")} == {
-        "functions": [], "schema": 1,
+        "exit": 3, "functions": [], "schema": 2, "status": "fail",
         "note": ("coverage is the baseline run's; complexity is the working tree's. "
                  "Run verify for the real verdict."),
         "gate": {"ok": False, "judged": 0, "ceilings": {}, "breaches": [], "carried": [],

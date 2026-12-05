@@ -262,8 +262,9 @@ def assert_the_gates_answer_as_081(box, repo: Path) -> None:
 
     assert gate.stderr == f"crapkit: {ARGUMENT_REFUSAL}\n", box.transcript.text()
     assert json.loads(gate.stdout) == {"error": {
-        "exit": 3, "kind": "config", "message": ARGUMENT_REFUSAL,
-        "unread_files": [{"path": SHOWN, "reason": UNREAD_NAME_REASON, "dirty": False}]}, "schema": 1}
+        "kind": "config", "message": ARGUMENT_REFUSAL,
+        "unread_files": [{"path": SHOWN, "reason": UNREAD_NAME_REASON, "dirty": False}]},
+        "exit": 3, "schema": 2, "status": "error"}
     assert answer["isError"] is False, answer
     assert answer["structuredContent"]["gate"] == {
         "ok": False, "judged": 0, "ceilings": {}, "breaches": [], "carried": [], "untracked": [],

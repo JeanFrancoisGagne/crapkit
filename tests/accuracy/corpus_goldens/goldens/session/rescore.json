@@ -1,6 +1,7 @@
 {
  "baseline_commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
  "baseline_run": 2,
+ "exit": 0,
  "functions": [
   {
    "ccn": 4,
@@ -154,5 +155,6 @@
   }
  ],
  "note": "coverage is the baseline run's; complexity is the working tree's. Run verify for the real verdict.",
- "schema": 1
+ "schema": 2,
+ "status": "ok"
 }
