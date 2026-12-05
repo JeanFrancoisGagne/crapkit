@@ -24,7 +24,7 @@ from .invariants import check_budget, check_rejudged
 from .invocation import console_script
 from .ratchet_report import DAY, mark_age_days
 from .keys import position
-from .score import crap_load, over_ceiling, remedy, shares_its_def_line, unjoined
+from .score import cov_floor_for, crap_load, over_ceiling, remedy, unjoined
 from .sourcelines import source_lines
 
 # What the gate actually enforces, said once. A session that reads a ceiling of
@@ -283,46 +283,18 @@ def measurement(row) -> dict:
 
 def rejudged(row, ceiling: int, rows_of):
     """The row with the remedy it earns against `ceiling`, today's ceiling for
-    its scope: the scoring rule on its ccn and CRAP, and split-lines where
-    another function shares its span.
+    its scope: the scoring rule on its ccn and CRAP, and split-lines when
+    `score.cov_floor_for` answers a coverage floor.
 
-    A run stores the remedy its own ceiling produced, and the packet prints
-    `target` and the budget from the ceiling crapkit.toml holds now. After an
-    uncommitted edit from 6 to 4, a ccn-5 function read `remedy: ok` beside
-    `est_splits: 2`. `rows_of(path)` returns the file's scored rows and is
-    called only for a row whose stored verdict cannot say whether another
-    function declares its lines. The row it returns is checked against the
-    README's remedy table at `ceiling` (`invariants.check_rejudged`).
+    `rows_of(path)` returns the file's stored rows and is called only for a
+    pre-0.9.0 row whose verdict cannot say whether its span is shared.
     """
     verdict = remedy(row.ccn, row.crap, ceiling)
-    if verdict == "add-tests" and _shares_span(row, rows_of):
+    if verdict == "add-tests" and cov_floor_for(row, rows_of) is not None:
         verdict = "split-lines"
     judged = row if verdict == row.remedy else row._replace(remedy=verdict)
     check_rejudged(judged, ceiling)
     return judged
-
-
-def _shares_span(row, rows_of) -> bool:
-    """Whether another function declares this row's source lines, or a one-line
-    Python def shares its line with its own `def` statement.
-
-    The run answered it for every row it judged between its ccn and its CRAP:
-    split-lines is yes, add-tests is no. Only a row it judged ok or decompose
-    costs a read of the file's rows, and a one-line def answers without one.
-    """
-    if row.remedy in ("add-tests", "split-lines"):
-        return row.remedy == "split-lines"
-    if unjoined(row.flag):  # scoring leaves these out of the span check too
-        return False
-    return shares_its_def_line(row) or any(_same_span(row, other)
-                                           for other in rows_of(row.path))
-
-
-def _same_span(row, other) -> bool:
-    """Another function on the same lines. The same function scored under a
-    second scope carries the same name and occurrence, so it is not one."""
-    return (not unjoined(other.flag) and (other.start, other.end) == (row.start, row.end)
-            and (other.long_name, other.occurrence) != (row.long_name, row.occurrence))
 
 
 def regrowth(history: list[dict]) -> dict:

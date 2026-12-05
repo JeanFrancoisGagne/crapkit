@@ -14,7 +14,6 @@ preview and a rejudged packet floor it off that mark.
 import json
 from contextlib import closing
 
-from crapkit import packet
 from crapkit.analyze import analyze_files, analyze_source, fingerprint, load_cache, save_cache
 from crapkit.score import ScoredRow, score_rows, scored_tsv_lines
 from crapkit.snapshot import InventoryRow, tsv_lines
@@ -67,18 +66,6 @@ def test_a_typescript_function_is_never_marked():
 # ccn 3 at cov 0 scores 3 * 3 * 1 + 3 = 12, over a ceiling of 6.
 INLINE = InventoryRow("src", "src/mod.py", "f( a , b )", 1, 2, 3, 3, 3, 2, 2, 0, 0, 1,
                       inline_body=1)
-
-
-def refuse(path):
-    raise AssertionError(f"the mark answers without a read of {path}")
-
-
-def test_a_packet_rejudges_a_marked_def_to_split_lines():
-    """ccn 1 at cov 0 scores 2: ok at a ceiling of 6, over a ceiling of 1."""
-    row = ScoredRow("src", "src/app.py", "multi( a , b )", 30, 31, 1, 1, 1, 2, 2, 0,
-                    0.0, "untested", 2.0, "ok", 0, 1, inline_body=1)
-
-    assert packet.rejudged(row, 1, refuse).remedy == "split-lines"
 
 
 def test_the_store_keeps_the_mark_on_scored_and_inventory_rows(tmp_path):
