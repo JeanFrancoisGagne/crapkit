@@ -378,7 +378,8 @@ def from_html(text: str, roster: Roster) -> Surface:
 
 
 _PR_ROW = re.compile(r"^\| `(?P<path>.+):(?P<start>\d+)` \| `(?P<long_name>.+)` \| "
-                     r"(?P<ccn>\d+) \| (?P<risk>[\d.]+) \| (?P<remedy>.+) \|$")
+                     r"(?P<ccn>\d+) \| (?P<cov>\d+%|-) \| (?P<crap>[\d.]+|-) \| "
+                     r"(?P<risk>[\d.]+) \| (?P<remedy>.+) \|$")
 _PR_GATE = re.compile(r"^- gate: `(?P<path>.+):(?P<start>\d+)` `(?P<long_name>.+)` ccn "
                       r"(?P<ccn>\d+), cov (?P<cov>\d+)%, crap (?P<crap>[\d.]+) -> (?P<remedy>\S+)$")
 

@@ -38,7 +38,7 @@ from crapkit.repotext import lenient, plain_utf8, utf8_head
 # pins this string against the one action.yml searches for.
 MARKER = "<!-- crapkit-action -->"
 
-_HEADER = "| File | Function | ccn | risk | remedy |\n|---|---|---:|---:|---|"
+_HEADER = "| File | Function | ccn | cov | crap | risk | remedy |\n|---|---|---:|---:|---:|---:|---|"
 
 # The line `crapkit worklist` prints on stderr when the checkout is a shallow
 # clone, repeated above the table because `risk` is ranked on the churn it
@@ -644,7 +644,8 @@ def _cell_text(value) -> str:
 
 def _cell(row: dict, added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
     return (f"| `{_cell_text(row.get('path'))}:{row.get('start')}` | `{_cell_text(row.get('function'))}` "
-            f"| {row.get('ccn')} | {row.get('risk')} | {_remedy(row, added)} |")
+            f"| {row.get('ccn')} | {_percent(row.get('cov'))} | {_crap(row.get('crap'))} "
+            f"| {row.get('risk')} | {_remedy(row, added)} |")
 
 
 def table(entries: list[dict],

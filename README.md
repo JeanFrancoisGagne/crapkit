@@ -1050,8 +1050,10 @@ request still gets this push's verdict, and the job log says the listing failed 
 On a `push` event there is no pull request to carry it, and the same text goes to the job
 log instead.
 
-Rendered from three saved payloads: a pull request that adds an untested `route()` (ccn 8)
-beside a ratchet-marked `legacy_router()`, in a repository whose `diff_uncovered_max` is 3.
+Rendered from three saved payloads recorded on a policy repository (`diff_uncovered_max` 3):
+a pull request that adds untested `route()` (ccn 8) and branch-marked `parse_rule()` (seeded
+with a reason) beside legacy-marked `legacy_router()`, drops tests for untouched `score_tier()`,
+adds a `# pragma: no cover` comment, and adds a coverage `omit` entry in `pyproject.toml`.
 The payloads are under `tests/fixtures/action_comment/`, and the unit suite pins this block to
 their render, which needs crapkit installed and each file's exit code (`--worklist-exit` defaults to 0):
 
@@ -1060,21 +1062,29 @@ their render, which needs crapkit installed and each file's exit code (`--workli
 
 ## crapkit
 
-4 functions in 2 files, 2 over ceiling 6, CRAP load 149.59, grade F.
+5 functions in 3 files, 4 over ceiling 6, CRAP load 119.77, grade F.
 
 **verify failed, exit 6: complexity gate.**
 
-- gate: `app/calc.py:34` `route( a , b , c , d )` ccn 8, cov 0%, crap 72.0 -> decompose
-- uncovered lines in `app/calc.py`: 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45
+- gate: `app/calc.py:44` `route( a , b , c , d )` ccn 8, cov 0%, crap 72.0 -> decompose
+- ceiling crossings: `app/tiers.py` `score_tier( a , b , c , d )`: baseline_crap 5.0, ccn 5, cov 0.0, crap 30.0, key_name `score_tier( a , b , c , d )`, start 4, tests_dropped 1
+- uncovered lines in `app/calc.py`: 36, 38, 40, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59
+- coverage suppressions: `app/calc.py:5`: marker `# pragma: no cover`, setting null, text `    if not tag:  # pragma: no cover`
+- coverage suppressions: `pyproject.toml:None`: marker `added`, setting `pyproject.toml [tool.coverage.run] omit`, text `app/generated.py`
+- marks added on this branch: `app/calc.py` `parse_rule( a , b , c , d , e )`: held_at_baseline false, key_name `parse_rule( a , b , c , d , e )`, mark 7.7656, reason `split rule parser in #42`
+- changed functions: `app/calc.py` `route( a , b , c , d )`: baseline_crap null, fresh_crap 72.0, key_name `route( a , b , c , d )`, start 44, status `new`
+- changed functions: `app/calc.py` `parse_rule( a , b , c , d , e )`: baseline_crap null, fresh_crap 7.7656, key_name `parse_rule( a , b , c , d , e )`, start 28, status `new`
+- changed functions: `app/calc.py` `normalize_tag( tag )`: baseline_crap 2.0, fresh_crap 2.0, key_name `normalize_tag( tag )`, start 4, status `same`
 
-Run 3 against baseline 1, 1 changed file (`app/calc.py`): 1 gate violation, 0 ratchet regressions, 0 new test failures, 11 uncovered changed lines.
+Run 2 against baseline 1, 5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`, `crapkit-reasons.tsv` and 2 more): 1 gate violation, 0 ratchet regressions, 0 new test failures, 18 uncovered changed lines.
 
-### Worklist: 1 changed file
+### Worklist: 5 changed files
 
-| File | Function | ccn | risk | remedy |
-|---|---|---:|---:|---|
-| `app/calc.py:34` | `route( a , b , c , d )` | 8 | 4.0 | decompose |
-| `app/calc.py:19` | `legacy_router( a , b , c , d , e )` | 8 | 4.0 | decompose (accepted debt) |
+| File | Function | ccn | cov | crap | risk | remedy |
+|---|---|---:|---:|---:|---:|---|
+| `app/calc.py:44` | `route( a , b , c , d )` | 8 | 0% | 72.0 | 7.02 | decompose |
+| `app/calc.py:28` | `parse_rule( a , b , c , d , e )` | 7 | 75% | 7.8 | 6.1425 | decompose (marked on this branch) |
+| `app/calc.py:10` | `legacy_router( a , b , c , d , e )` | 8 | 100% | 8.0 | 7.02 | decompose (accepted debt) |
 ```
 
 The first line is the run `crapkit coverage` wrote: functions and files, how many sit over
@@ -1086,24 +1096,19 @@ error object it printed instead: `` `crapkit coverage` exited 5: lane 'py' canno
 pytest-cov; pip install pytest-cov. ``
 
 The verdict opens with the exit code and the rule it stands for (`unreadable name`, `complexity gate`,
-`ratchet regressions`, `new test failures`, `diff-coverage ceiling N`), then one bullet per
+`ratchet regressions`, `ceiling crossings`, `new test failures`, `diff-coverage ceiling N`), then one bullet per
 finding: each file a scope takes whose name is not UTF-8, as `` - unreadable name: `src/caf\xe9.py`: `` and the sentence naming its scope and the `git mv` rename to a UTF-8 name (verify stops on it before any lane runs, so the counts line opens `Nothing was measured against baseline 1` and counts `1 unreadable name`); each gate violation with its function, ccn, coverage, CRAP and remedy; each
 changed file no reader could read, as `` - unread: `src/a.ts`, so the gate judged none of
 its functions: `` and the reader's reason; each ratchet regression as recorded -> fresh;
+each ceiling crossing (`- ceiling crossings:`) naming an untouched, unmarked function whose CRAP crossed its ceiling since the baseline, with its baseline and fresh CRAP, ccn, coverage and any test drop;
 each new test failure by id; the first twenty uncovered changed lines, one bullet per
-file, with a count of the rest; and each function an `--override` passed, as `- overridden:` with the fields of a gate bullet (a crossing has no remedy), under a failing verdict or after the pass line. Each kind prints fifty bullets at most, then `- and 1450
-more new test failures; `crapkit verify` lists them all`. The counts line closes it,
+file, with a count of the rest; each function an `--override` passed, as `- overridden:` with the fields of a gate bullet (a crossing has no remedy), under a failing verdict or after the pass line; each carried mark as `- carried:`; and the report-only kinds rendered on both passing and failing verdicts: each added coverage-suppression comment or coverage omit/exclude settings edit as `- coverage suppressions:` (with its `marker`, `setting` and `text`), each ratchet mark added on the branch as `- marks added on this branch:` (with `held_at_baseline`, `mark` and any `reason` from `crapkit-reasons.tsv`), and each function the diff touched as `- changed functions:` (highest `fresh_crap` first, with `baseline_crap`, `fresh_crap` and `status`, showing `baseline_crap null` and `new` for functions the baseline never scored). Each kind with its own builder prints fifty bullets at most, then ``- and 1450 more new test failures; `crapkit verify` lists them all``, and each generic kind prints twenty bullets then `- and N more <rule>` (for example `- and N more changed functions`). The counts line closes it,
 naming up to three of the files verify judged and counting the rest:
-``1 changed file (`app/calc.py`)``. An unread file fails the gate as a function over the ceiling does, so the counts line counts
+``1 changed file (`app/calc.py`)`` or ``5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`, `crapkit-reasons.tsv` and 2 more)``. An unread file fails the gate as a function over the ceiling does, so the counts line counts
 it among the gate violations and says how many were files:
 `1 gate violation (1 unread file)`. A verify that passed opens with one line: `**verify passed.**
 Run 2 against baseline 1, 7 changed files (`a.py`, `b.py`, `c.py` and 4 more).` A verify
-older than 0.8.1 lists no `changed_paths`, and its line gives the count alone. A passing
-verify and a failing one then list each function the diff touched as one `changed functions`
-bullet, highest `fresh_crap` first:
-``- changed functions: `app/calc.py` `route( a , b )`: baseline_crap 3.0, fresh_crap 5.8, key_name `route( a , b )`, start 40, status `worse` ``.
-A function the baseline never scored shows `baseline_crap null` and status `new`. The first
-20 get a bullet and `- and N more changed functions` counts the rest. A lane that recorded no test results (it declares no `results_artifact`)
+older than 0.8.1 lists no `changed_paths`, and its line gives the count alone. A lane that recorded no test results (it declares no `results_artifact`)
 adds ``New test failures went unchecked in lane `py`: it recorded no test results.`` to
 that line, and a new failure in a lane whose baseline recorded no failure list gets a
 bullet of its own, ``- lane `py`: the baseline recorded no failure list, so its new failures
@@ -1117,9 +1122,11 @@ GitHub's 65,536-character limit; the job log above holds the whole text.` The st
 the whole comment to the job log before it posts.
 
 The rows are the ranked worklist for the files the pull request changed, worst first,
-`top` of them, with the rows a finding names listed first. `risk` is ccn times churn
-weight, the number `crapkit worklist` ranks on, and `remedy` is the run's own verdict for
-that function: `decompose`, `split-lines`, `add-tests` or `ok`. `(accepted debt)` marks a function the
+`top` of them, with the rows a finding names listed first. Each row shows `ccn`, `cov` (the
+row's coverage as a whole percentage, or `-` when null, matching `crapkit worklist`), `crap`
+(rounded to one decimal place, or `-` when null, matching `crapkit worklist`), `risk` (ccn
+times churn weight, the number `crapkit worklist` ranks on), and `remedy` (the run's own
+verdict for that function: `decompose`, `split-lines`, `add-tests` or `ok`). `(accepted debt)` marks a function the
 committed ratchet carried before this branch, so an untouched `legacy_router` does not read
 like the pull request's own new function; `(marked on this branch)` marks a row that an
 `added_mark` finding names, beside one `marks added on this branch` bullet per added mark. A pull request that touches no ranked function gets

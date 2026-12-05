@@ -1521,8 +1521,8 @@ def test_a_marked_row_is_labelled_accepted_debt():
 
     text = _builder().table([marked, fresh])
 
-    assert "| `legacy_router( a , b , c , d , e )` | 8 | 4.0 | decompose (accepted debt) |" in text
-    assert "| `route( a , b , c , d )` | 8 | 4.0 | decompose |" in text
+    assert "| `legacy_router( a , b , c , d , e )` | 8 | - | - | 4.0 | decompose (accepted debt) |" in text
+    assert "| `route( a , b , c , d )` | 8 | - | - | 4.0 | decompose |" in text
 
 
 def test_a_row_without_the_mark_field_renders_as_before():
@@ -1622,9 +1622,14 @@ def _recorded_verify() -> dict:
 
 
 def test_the_recorded_findings_name_the_function_the_old_lists_named():
-    """0.8.1's gate_violations, ratchet_regressions and overridden lists named
-    route() alone in this payload; the findings name the same pair."""
-    assert _builder().named_by_findings(_recorded_verify()) == {("app/calc.py", "route( a , b , c , d )")}
+    """The recorded findings carry route (gate violation & changed), score_tier
+    (crossing), parse_rule (added mark & changed) and normalize_tag (changed)."""
+    assert _builder().named_by_findings(_recorded_verify()) == {
+        ("app/calc.py", "route( a , b , c , d )"),
+        ("app/calc.py", "parse_rule( a , b , c , d , e )"),
+        ("app/calc.py", "normalize_tag( tag )"),
+        ("app/tiers.py", "score_tier( a , b , c , d )"),
+    }
 
 
 # --- the counts line, checked three ways ----------------------------------------------
@@ -1683,14 +1688,27 @@ def test_the_recorded_counts_are_the_lengths_of_its_findings_per_kind():
                           _counted(verify["counts"]["diff_uncovered_count"], "uncovered changed line")])
     fence = _readme_section().split("```markdown\n", 1)[1].split("```", 1)[0]
 
-    assert per_kind == {"gate_violation": 1, "diff_uncovered": 11}
-    assert f"Run 3 against baseline 1, 1 changed file (`app/calc.py`): {expected}.\n" in fence
+    assert per_kind == {
+        "gate_violation": 1,
+        "crossing": 1,
+        "diff_uncovered": 18,
+        "suppression": 2,
+        "added_mark": 1,
+        "changed_function": 3,
+    }
+    assert (
+        "Run 2 against baseline 1, 5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`, "
+        f"`crapkit-reasons.tsv` and 2 more): {expected}.\n"
+    ) in fence
 
 
 def test_the_readme_fence_names_the_file_behind_verify_s_count():
     fence = _readme_section().split("```markdown\n", 1)[1].split("```", 1)[0]
 
-    assert "Run 3 against baseline 1, 1 changed file (`app/calc.py`): 1 gate violation" in fence
+    assert (
+        "Run 2 against baseline 1, 5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`, "
+        "`crapkit-reasons.tsv` and 2 more): 1 gate violation"
+    ) in fence
 
 
 # --- the scored line quotes the ceilings and a lane failure (spec item 11) -----
@@ -1876,7 +1894,7 @@ _SUMMARY = json.dumps({"functions": 1, "files": 1, "over_target": 0, "crap_load"
 _PASSED = json.dumps({"ok": True, "run_id": 2, "baseline_run": 1, "changed_files": 0})
 _RANKED = json.dumps({"active": [{"path": "a.py", "start": 1, "function": "f( )", "ccn": 9, "risk": 3.0,
                                   "remedy": "decompose"}]})
-_ROW = "| `a.py:1` | `f( )` | 9 | 3.0 | decompose |"
+_ROW = "| `a.py:1` | `f( )` | 9 | - | - | 3.0 | decompose |"
 _NO_RANKING = "`crapkit worklist` printed no ranking; its error is in the job log."
 _NOT_SHOWN = "`crapkit worklist` exited 1, so its ranking is not shown; its error is in the job log."
 
@@ -2687,8 +2705,8 @@ def test_comment_labels_added_mark_row_marked_on_this_branch_and_legacy_accepted
 
     assert ("- marks added on this branch: `calc/new.py` `fresh( a , b )`: "
             "held_at_baseline false, key_name `fresh( a , b )`, mark 72.0, reason null") in rendered
-    assert "| `fresh( a , b )` | 8 | 8.0 | decompose (marked on this branch) |" in rendered
-    assert "| `legacy( x )` | 8 | 8.0 | decompose (accepted debt) |" in rendered
+    assert "| `fresh( a , b )` | 8 | - | - | 8.0 | decompose (marked on this branch) |" in rendered
+    assert "| `legacy( x )` | 8 | - | - | 8.0 | decompose (accepted debt) |" in rendered
 
 
 def test_comment_labels_only_the_added_twin_marked_on_this_branch():
@@ -2710,8 +2728,8 @@ def test_comment_labels_only_the_added_twin_marked_on_this_branch():
 
     rendered = _builder().body(coverage, verify, worklist, ["calc/t.py"], 5)
 
-    assert "| `calc/t.py:1` | `dup( x )` | 8 | 8.0 | decompose (accepted debt) |" in rendered
-    assert "| `calc/t.py:20` | `dup( x )` | 8 | 8.0 | decompose (marked on this branch) |" in rendered
+    assert "| `calc/t.py:1` | `dup( x )` | 8 | - | - | 8.0 | decompose (accepted debt) |" in rendered
+    assert "| `calc/t.py:20` | `dup( x )` | 8 | - | - | 8.0 | decompose (marked on this branch) |" in rendered
 
 
 def test_comment_generic_bullet_quotes_added_mark_reason_through_cell_text():
@@ -2725,4 +2743,149 @@ def test_comment_generic_bullet_quotes_added_mark_reason_through_cell_text():
         "held_at_baseline false, key_name `fresh( a , b )`, mark 72.0, "
         "reason `spike \\| \\u0060hot\\u0060 path, split in #12`"
     ) in lines
+
+
+# --- cov and crap columns in the comment's worklist table -----------------------------
+
+def test_the_worklist_table_shows_cov_and_crap_columns_and_dashes_for_null():
+    """The table carries ccn, cov, crap, risk and remedy, and a row with null
+    or missing cov and crap renders `-` in both cells."""
+    rows = [
+        {"path": "a.py", "start": 1, "function": "zero( x )", "ccn": 8, "cov": 0.0, "crap": 72.0,
+         "risk": 4.0, "remedy": "decompose"},
+        {"path": "a.py", "start": 20, "function": "full( x )", "ccn": 1, "cov": 1.0, "crap": 1.0,
+         "risk": 0.5, "remedy": "ok"},
+        {"path": "a.py", "start": 30, "function": "part( x )", "ccn": 8, "cov": 2 / 3, "crap": 10.3704,
+         "risk": 4.0, "remedy": "decompose"},
+        {"path": "a.py", "start": 50, "function": "huge( x )", "ccn": 32, "cov": 0.0, "crap": 1056.0,
+         "risk": 16.0, "remedy": "decompose"},
+        {"path": "a.py", "start": 90, "function": "unscored( x )", "ccn": 7, "cov": None, "crap": None,
+         "risk": 3.5, "remedy": None},
+    ]
+
+    lines = _builder().table(rows).splitlines()
+
+    assert lines == [
+        "| File | Function | ccn | cov | crap | risk | remedy |",
+        "|---|---|---:|---:|---:|---:|---|",
+        "| `a.py:1` | `zero( x )` | 8 | 0% | 72.0 | 4.0 | decompose |",
+        "| `a.py:20` | `full( x )` | 1 | 100% | 1.0 | 0.5 | ok |",
+        "| `a.py:30` | `part( x )` | 8 | 67% | 10.4 | 4.0 | decompose |",
+        "| `a.py:50` | `huge( x )` | 32 | 0% | 1056.0 | 16.0 | decompose |",
+        "| `a.py:90` | `unscored( x )` | 7 | - | - | 3.5 | - |",
+    ]
+
+
+def test_displayed_cov_and_crap_match_worklist_json_and_worklist_text_and_null_dash(tmp_path):
+    """Accuracy checks: displayed cov and crap match (1) worklist JSON rounded
+    by _percent/_crap, (2) `crapkit worklist` plain text for the same rows at
+    0%, 100%, a fraction, 1.0 and >1000, and (3) `-` for null on an inventory run."""
+    repo = tmp_path / "repo"
+    (repo / "app").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    branches_32 = "".join(f"    if x == {i}:\n        return {i}\n" for i in range(1, 32))
+    (repo / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "app" / "calc.py").write_text(
+        "def leaf(x):\n"
+        "    return x + 1\n\n"
+        "def half(a, b, c):\n"
+        "    if a:\n"
+        "        return 1\n"
+        "    if b:\n"
+        "        return 2\n"
+        "    if c:\n"
+        "        return 3\n"
+        "    return 0\n\n"
+        f"def giant(x):\n{branches_32}    return 0\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (repo / "tests" / "test_calc.py").write_text(
+        "from app.calc import half, leaf\n\n"
+        "def test_leaf():\n    assert leaf(1) == 2\n\n"
+        "def test_half():\n    assert half(True, False, False) == 1\n"
+        "    assert half(False, False, False) == 0\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (repo / "crapkit.toml").write_text(
+        "[crapkit]\ntarget = 6\nworklist_floor = 1\n\n"
+        "[[scope]]\nname = \"app\"\npaths = [\"app\"]\nlanguages = [\"python\"]\n\n"
+        "[[lane]]\nname = \"py\"\n"
+        f"command = \"{sys.executable.replace(chr(92), '/')} -m pytest -q --cov=app --cov-branch --cov-report=json:cov.json\"\n"
+        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-qm", "init")):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", *args],
+                       cwd=repo, check=True, capture_output=True, text=True)
+
+    def run_cli(*args):
+        return subprocess.run([sys.executable, "-m", "crapkit", *args],
+                              cwd=repo, check=True, capture_output=True, text=True).stdout
+
+    run_cli("coverage")
+    wl_json = json.loads(run_cli("worklist", "--json"))
+    wl_text = run_cli("worklist")
+    wl_file = tmp_path / "worklist.json"
+    wl_file.write_text(json.dumps(wl_json), encoding="utf-8")
+    out = tmp_path / "comment.md"
+    assert _builder().main(["--worklist", str(wl_file), "--worklist-exit", "0", "--top", "10",
+                            "--out", str(out)]) == 0
+    comment_lines = out.read_text(encoding="utf-8").splitlines()
+    table_rows = {}
+    for line in comment_lines:
+        if line.startswith("| `app/calc.py:"):
+            parts = [cell.strip() for cell in line.strip("|").split("|")]
+            table_rows[parts[1].strip("`")] = {"cov": parts[3], "crap": parts[4]}
+    text_rows = {}
+    row_re = re.compile(r"crap\s+(\S+)\s+cov\s+(\S+)\s+\d+c/\d+a\s+app/calc\.py:\d+\s+(.+?)(?:\s{2}(?:ok|no-lane))?$")
+    for line in wl_text.splitlines():
+        m = row_re.search(line)
+        if m:
+            text_rows[m.group(3).strip()] = {"crap": m.group(1), "cov": m.group(2)}
+
+    assert set(table_rows) == {"leaf( x )", "half( a , b , c )", "giant( x )"}
+    for entry in wl_json["active"]:
+        fn = entry["function"]
+        assert table_rows[fn]["cov"] == _builder()._percent(entry["cov"])
+        assert table_rows[fn]["crap"] == _builder()._crap(entry["crap"])
+        assert table_rows[fn] == text_rows[fn]
+    assert table_rows["leaf( x )"] == {"cov": "100%", "crap": "1.0"}
+    assert table_rows["giant( x )"]["cov"] == "0%" and float(table_rows["giant( x )"]["crap"]) > 1000
+    assert table_rows["half( a , b , c )"]["cov"] not in {"0%", "100%", "-"}
+
+    # Inventory-only run: cov and crap are null in JSON and `-` in both worklist text and comment.
+    shutil.rmtree(repo / ".crapkit")
+    run_cli("inventory")
+    inv_json = json.loads(run_cli("worklist", "--json"))
+    inv_text = run_cli("worklist")
+    inv_file = tmp_path / "inv_worklist.json"
+    inv_file.write_text(json.dumps(inv_json), encoding="utf-8")
+    inv_out = tmp_path / "inv_comment.md"
+    assert _builder().main(["--worklist", str(inv_file), "--worklist-exit", "0", "--top", "10",
+                            "--out", str(inv_out)]) == 0
+    for line in inv_out.read_text(encoding="utf-8").splitlines():
+        if line.startswith("| `app/calc.py:"):
+            parts = [cell.strip() for cell in line.strip("|").split("|")]
+            assert (parts[3], parts[4]) == ("-", "-")
+    assert "crap       -  cov    -" in inv_text
+
+
+def test_the_readme_fence_shows_every_kind_and_the_new_columns():
+    """The recorded README example carries the 7-column header, a branch-added
+    mark with its reason, a legacy mark, a crossing, changed functions and both
+    suppression kinds (comment marker and settings edit)."""
+    fence = _readme_section().split("```markdown\n", 1)[1].split("```", 1)[0]
+
+    assert "| File | Function | ccn | cov | crap | risk | remedy |" in fence
+    assert "(marked on this branch)" in fence
+    assert "(accepted debt)" in fence
+    assert "- marks added on this branch:" in fence and "reason `" in fence
+    assert "- ceiling crossings:" in fence
+    assert "- changed functions:" in fence
+    assert "- coverage suppressions:" in fence
+    assert "marker `" in fence and "setting `" in fence
+
 
