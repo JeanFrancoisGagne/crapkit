@@ -952,6 +952,11 @@ Install the driver. Two steps, both required.
 crapkit-ratchet.tsv merge=crapkit-ratchet
 ```
 
+`crapkit init` also adds `crapkit-reasons.tsv merge=union` to `.gitattributes` (a repo
+adopted before 0.9.0 gets the line by running `crapkit init` again). That line merges the
+seed-reason sidecar line by line when two branches both seed with `--reason`, without a
+custom merge driver, and the next marks write sorts it.
+
 **2. `git config`, run once per clone** (git will not take a driver command from a committed
 file, by design, so this cannot be automated away):
 
@@ -1107,10 +1112,11 @@ different key-format versions; stamps that merge are not enough.
 `ratchet merge` runs with no `crapkit.toml` in sight, because git invokes it from a temp
 directory. It is the one ratchet subcommand that needs no config.
 
-`crapkit-reasons.tsv` does not use the marks merge driver. Add `crapkit-reasons.tsv
-merge=union` to `.gitattributes` so git keeps reason rows added on both branches, and the
-next marks write (`prune`, `move`, tighten or override) sorts the sidecar and keeps its rows
-in step with `crapkit-ratchet.tsv`.
+`crapkit-reasons.tsv` does not use the marks merge driver. `crapkit init` adds
+`crapkit-reasons.tsv merge=union` to `.gitattributes` (and running `crapkit init` again
+adds only that missing line to a repo adopted before 0.9.0) so git keeps reason rows added
+on both branches, and the next marks write (`prune`, `move`, tighten or override) sorts
+the sidecar and keeps its rows in step with `crapkit-ratchet.tsv`.
 
 ### A signature change on one branch, a tighten on the other
 

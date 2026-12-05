@@ -575,98 +575,119 @@ def _warn_missing_pytest_cov(root: Path, lanes: tuple, packages: PackageMap = NO
             print(note, file=sys.stderr)
 
 
-def _store_ignored_above(root: Path) -> bool:
-    """Whether a .gitignore above the root already ignores the state directory.
+def _file_carries(path: Path, check) -> bool:
+    """Whether `path` exists and its git-decoded text satisfies `check`."""
+    from ..repotext import lenient
 
-    git applies an unanchored pattern at every depth, so a root `.crapkit/`
-    line ignores web/.crapkit/ too and a nested init has nothing to add. git
-    consults nothing above a repository's own top, so a root that is one (a
-    nested repository, a linked worktree, a checkout under an ignoring
-    directory) reads no ancestor at all, and a deeper root stops reading at
-    the first top it finds."""
+    return path.is_file() and check(lenient(path.read_bytes()))
+
+
+def _ancestor_carries(root: Path, filename: str, check) -> bool:
+    """Whether `filename` in an ancestor inside this repository already satisfies
+    `check(text)`.
+
+    git applies unanchored patterns in `.gitignore` and `.gitattributes` at every
+    depth, and consults nothing above a repository's own `.git` entry.
+    """
     if (root / ".git").exists():
         return False
     for directory in root.parents[:MAX_LEVELS]:
-        if _ignores_store(directory / ".gitignore"):
+        if _file_carries(directory / filename, check):
             return True
         if (directory / ".git").exists():
             return False
     return False
 
 
-def _ignores_store(gitignore: Path) -> bool:
-    """Whether this .gitignore holds the store's line, read as git reads it:
-    past a UTF-8 BOM, which git skips."""
-    from ..repotext import lenient
-
-    if not gitignore.is_file():
-        return False
-    lines = {line.strip() for line in lenient(gitignore.read_bytes()).splitlines()}
-    return bool(lines & {".crapkit/", ".crapkit"})
+def _has_store_ignore(text: str) -> bool:
+    return bool({line.strip() for line in text.splitlines()} & {".crapkit/", ".crapkit"})
 
 
-class _GitignoreStep(NamedTuple):
-    """What init's .gitignore step did: the entries it appended, or, for a
-    UTF-16 file git cannot read, the sentence saying init left it as it was
-    and which entries to add. Each caller decides what that sentence is: a
-    first init prints it and still writes crapkit.toml, and a second init
-    refuses with it, since the .gitignore is the one step left to finish."""
+def _store_ignored_above(root: Path) -> bool:
+    """Whether a .gitignore above the root already ignores the state directory."""
+    return _ancestor_carries(root, ".gitignore", _has_store_ignore)
+
+
+class _RepoFileStep(NamedTuple):
+    """What init's append to a git-read dotfile did: the entries appended, or a
+    UTF-16 notice naming the file and entries for the caller to print or refuse."""
+    filename: str
     added: list[str]
     unreadable: str | None = None
 
 
-def _extend_gitignore(root: Path, lanes: tuple) -> _GitignoreStep:
-    """Ignore what adopting crapkit will write: the store, and each lane's
-    artifact. Without this the consumer's next `git status` is a wall of
-    untracked coverage output nobody asked for. A nested configuration under a
-    root whose .gitignore already ignores the store writes nothing (ADR 0002).
-    What it did comes back as a _GitignoreStep, for the caller to print or to
-    refuse with.
+def _extended_repo_bytes(raw: bytes, update) -> tuple[bytes, list[str]]:
+    """`raw` with `update(current)`'s tail appended in `raw`'s own line ending.
 
-    git reads .gitignore as bytes, and so does this: every byte already there
-    stays, a cp1252 comment included, and the entries take the file's own line
-    ending. A UTF-16 file, which git cannot read, is left as it was and named."""
-    from ..repotext import utf16_marked
-
-    if _store_ignored_above(root):
-        return _GitignoreStep([])
-    path = root / ".gitignore"
-    raw = path.read_bytes() if path.is_file() else b""
-    if utf16_marked(raw):
-        return _GitignoreStep([], _unreadable_gitignore(raw, lanes))
-    extended, added = _extended_gitignore(raw, lanes)
-    if added:
-        path.write_bytes(extended)
-    return _GitignoreStep(added)
-
-
-def _print_gitignore_step(step: _GitignoreStep) -> None:
-    if step.unreadable:
-        print(f"crapkit: {step.unreadable}", file=sys.stderr)
-    if step.added:
-        print(f"added to .gitignore: {', '.join(step.added)}")
-
-
-def _extended_gitignore(raw: bytes, lanes: tuple) -> tuple[bytes, list[str]]:
-    """`raw` with crapkit's entries appended in the line ending it already uses.
-    The lines are compared as git reads them, past a UTF-8 BOM; the file's own
-    bytes are kept, and only the appended tail is new."""
+    Lines are read past a UTF-8 BOM as git reads them; every byte already in
+    `raw` stays untouched, and only the appended tail is newly encoded.
+    """
     from ..repotext import lenient
-    from ..scaffold import gitignore_update
 
     current = lenient(raw)
-    text, added = gitignore_update(current, lanes)
+    text, added = update(current)
     newline = "\r\n" if b"\r\n" in raw else "\n"
     return raw + text[len(current):].replace("\n", newline).encode("utf-8"), added
 
 
-def _unreadable_gitignore(raw: bytes, lanes: tuple) -> str:
+def _unreadable_repo_file(filename: str, raw: bytes, entries: list[str]) -> str:
     from ..repotext import utf16_cause
-    from ..scaffold import gitignore_entries
 
-    return (f"left .gitignore as it was: it is UTF-16 (first bytes {raw[:2].hex(' ')}, "
+    return (f"left {filename} as it was: it is UTF-16 (first bytes {raw[:2].hex(' ')}, "
             f"{utf16_cause(raw)}), which git cannot read; save it as UTF-8 "
-            f"and add {', '.join(gitignore_entries(lanes))}")
+            f"and add {', '.join(entries)}")
+
+
+def _extend_repo_file(root: Path, filename: str, *, ancestor_check, update,
+                      entries: list[str]) -> _RepoFileStep:
+    """Append entries to a git-read dotfile (`filename`) as bytes.
+
+    Writes nothing when an ancestor file already carries the entry, leaves a
+    UTF-16 file untouched and names it, and keeps existing bytes and line endings.
+    """
+    from ..repotext import utf16_marked
+
+    if _ancestor_carries(root, filename, ancestor_check):
+        return _RepoFileStep(filename, [])
+    path = root / filename
+    raw = path.read_bytes() if path.is_file() else b""
+    if utf16_marked(raw):
+        return _RepoFileStep(filename, [], _unreadable_repo_file(filename, raw, entries))
+    extended, added = _extended_repo_bytes(raw, update)
+    if added:
+        path.write_bytes(extended)
+    return _RepoFileStep(filename, added)
+
+
+def _print_repo_file_step(step: _RepoFileStep) -> None:
+    if step.unreadable:
+        print(f"crapkit: {step.unreadable}", file=sys.stderr)
+    if step.added:
+        print(f"added to {step.filename}: {', '.join(step.added)}")
+
+
+def _extend_gitignore(root: Path, lanes: tuple) -> _RepoFileStep:
+    """Ignore crapkit's store and each lane's droppings in `.gitignore`."""
+    from ..scaffold import gitignore_entries, gitignore_update
+
+    return _extend_repo_file(
+        root, ".gitignore",
+        ancestor_check=_has_store_ignore,
+        update=lambda current: gitignore_update(current, lanes),
+        entries=gitignore_entries(lanes),
+    )
+
+
+def _extend_gitattributes(root: Path) -> _RepoFileStep:
+    """Add `crapkit-reasons.tsv merge=union` to `.gitattributes`."""
+    from ..scaffold import GITATTRIBUTES_LINE, gitattributes_update, has_gitattributes_line
+
+    return _extend_repo_file(
+        root, ".gitattributes",
+        ancestor_check=has_gitattributes_line,
+        update=gitattributes_update,
+        entries=[GITATTRIBUTES_LINE],
+    )
 
 
 def _refuse_claimed_by_ancestor(root: Path) -> None:
@@ -687,29 +708,40 @@ def _refuse_claimed_by_ancestor(root: Path) -> None:
                           f"(scope {scope!r}); edit that configuration instead")
 
 
-def _finish_init(root: Path) -> int:
-    """A second init over a crapkit.toml an earlier run wrote. Before 0.8.1 init
-    wrote crapkit.toml first, so a run that died on the .gitignore step left a
-    config the next init refused to touch, and .crapkit/ was never ignored.
-    The missing .gitignore entries come from the lanes crapkit.toml declares
-    now; crapkit.toml itself is left byte for byte. A UTF-16 .gitignore is the
-    step it cannot finish, so the refusal names that file and nothing else.
-    With nothing missing, this is the refusal it always was."""
-    step = _extend_gitignore(root, _load_repo_config(root).lanes)
-    if step.unreadable:
-        raise ConfigError(step.unreadable)
-    if not step.added:
-        raise ConfigError(f"crapkit.toml already exists in {root} - edit it instead")
+def _finished_steps(steps: tuple[_RepoFileStep, ...]) -> list[_RepoFileStep]:
+    return [step for step in steps if step.added]
+
+
+def _unreadable_messages(steps: tuple[_RepoFileStep, ...]) -> list[str]:
+    return [step.unreadable for step in steps if step.unreadable]
+
+
+def _print_finished_steps(steps: list[_RepoFileStep]) -> None:
     print("crapkit.toml was already there and init left it as it was; it finished the step "
           "an earlier run left undone")
-    _print_gitignore_step(step)
+    for step in steps:
+        _print_repo_file_step(step)
+
+
+def _finish_init(root: Path) -> int:
+    """Finish missing `.gitignore` or `.gitattributes` entries beside an existing
+    crapkit.toml, leaving crapkit.toml byte for byte."""
+    steps = (_extend_gitignore(root, _load_repo_config(root).lanes),
+             _extend_gitattributes(root))
+    finished = _finished_steps(steps)
+    if finished:
+        _print_finished_steps(finished)
+    unreadable = _unreadable_messages(steps)
+    if unreadable:
+        raise ConfigError("; ".join(unreadable))
+    if not finished:
+        raise ConfigError(f"crapkit.toml already exists in {root} - edit it instead")
     return 0
 
 
 def cmd_init(args: argparse.Namespace) -> int:
     """Every read comes first, so a file init cannot read stops it before it
-    writes anything. Then .gitignore, then crapkit.toml: a run stopped between
-    the two leaves no config, and the next init starts over."""
+    writes anything. Then `.gitignore` and `.gitattributes`, then crapkit.toml."""
     from ..scaffold import (detect_lanes, live_lanes, pytest_testpaths, sniff_scopes,
                             starter_toml)
 
@@ -738,10 +770,12 @@ def cmd_init(args: argparse.Namespace) -> int:
     # the lanes as they load, with the launcher token read for this OS.
     written = load_config_text(text)
     gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
+    gitattributes = _extend_gitattributes(root)
     toml_path.write_text(text, encoding="utf-8", newline="\n")
     _print_init_summary(scopes, lanes, packages)
     _warn_missing_pytest_cov(root, written.lanes, PackageMap(packages, {}))
-    _print_gitignore_step(gitignore)
+    _print_repo_file_step(gitignore)
+    _print_repo_file_step(gitattributes)
     return 0
 
 

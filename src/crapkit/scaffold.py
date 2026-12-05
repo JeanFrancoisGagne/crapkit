@@ -877,3 +877,27 @@ def gitignore_update(current: str, lanes: tuple[LaneSpec, ...]) -> tuple[str, li
     if not added:
         return current, []
     return _appended(current, added), added
+
+
+GITATTRIBUTES_LINE = "crapkit-reasons.tsv merge=union"
+
+
+def _carries_reasons_union(line: str) -> bool:
+    tokens = line.split()
+    return len(tokens) >= 2 and tokens[0] == "crapkit-reasons.tsv" and "merge=union" in tokens[1:]
+
+
+def has_gitattributes_line(text: str) -> bool:
+    """True when `text` already assigns `merge=union` to `crapkit-reasons.tsv`."""
+    return any(_carries_reasons_union(line) for line in text.splitlines())
+
+
+def gitattributes_update(current: str) -> tuple[str, list[str]]:
+    """The .gitattributes this repo needs, and the lines it gained. Pure.
+
+    Idempotent: when the file already assigns `merge=union` to
+    `crapkit-reasons.tsv`, it is returned unchanged with no added lines.
+    """
+    if has_gitattributes_line(current):
+        return current, []
+    return _appended(current, [GITATTRIBUTES_LINE]), [GITATTRIBUTES_LINE]
