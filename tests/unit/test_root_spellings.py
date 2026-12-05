@@ -186,7 +186,8 @@ def test_an_mcp_call_naming_a_mapped_drive_repo_is_served_on_the_drive(repo,  # 
     opened as a drive letter, and refused it."""
     calls: list = []
     monkeypatch.setattr(mcp_server, "run_owned", lambda argv, **kw: calls.append(argv)
-                        or subprocess.CompletedProcess(argv, 0, '{"schema": 1}', ""))
+                        or subprocess.CompletedProcess(
+                            argv, 0, '{"exit": 0, "schema": 2, "status": "ok"}', ""))
     mapped_drive(monkeypatch, repo)
 
     reply = mcp_server._call_tool(repo, "list_runs", {"repo": str(repo / "src")})

@@ -1808,20 +1808,22 @@ print their own payloads stamped `status: "fail"` and `exit` set to the exit cod
 `--json`, stdout stays empty on an error.
 
 To tell a failure from a verdict, hand the argv, stdout and exit code to
-`crapkit.payload.read_outcome` ([public API](public-api.md#crapkitpayloadread_outcome)).
-It answers an `Outcome` whose `failed` is the answer the MCP server gives too: true for
-an error object, and for a nonzero exit that is not one of the command's verdict exits
-carrying its payload. The argv is the words after `crapkit`:
+`crapkit.payload.read_outcome` ([public API](public-api.md#crapkitpayloadread_outcome)),
+or read `status` (`"ok"`, `"fail"`, `"error"`) and `exit` directly from the schema 2
+payload. `read_outcome` reads that stamp on every JSON object, refuses a schema 1
+payload or an `exit` mismatch as an error, and sets `failed` to true exactly when
+`status` is `"error"`. For prose and blank stdout it falls back to the verdict-exit
+table. The argv is the words after `crapkit`:
 
 | argv | stdout | exit | Outcome |
 |---|---|---|---|
-| `rescore --gate --json -- src/a.py` | `{"exit": 6, "gate": {"ok": false, ...}, "schema": 2, "status": "fail"}` | 6 | `kind="payload"`, `failed=False` |
-| `brief --json -- src/a.py f` | `{"error": {"kind": "state", ...}, "exit": 1, "schema": 2, "status": "error"}` | 1 | `kind="error"`, `failed=True` |
-| `runs list` | `run   1 @ 2ffd9efede7 ... inventory ...` | 0 | `kind="prose"`, `failed=False` |
-| `worklist` | empty, the refusal on stderr | 1 | `kind="nothing"`, `failed=True` |
+| `rescore --gate --json -- src/a.py` | `{"exit": 6, "gate": {"ok": false, ...}, "schema": 2, "status": "fail"}` | 6 | `kind="payload"`, `status="fail"`, `failed=False` |
+| `brief --json -- src/a.py f` | `{"error": {"kind": "state", ...}, "exit": 1, "schema": 2, "status": "error"}` | 1 | `kind="error"`, `status="error"`, `failed=True` |
+| `runs list` | `run   1 @ 2ffd9efede7 ... inventory ...` | 0 | `kind="prose"`, `status=None`, `failed=False` |
+| `worklist` | empty, the refusal on stderr | 1 | `kind="nothing"`, `status=None`, `failed=True` |
 
-`doctor --json` with `problems` exits 1 with `kind="payload"` and `failed=True`: a
-`FAIL` finding stays a failure, as the `check_config` tool reports it.
+`doctor --json` with `problems` exits 1 with `kind="payload"`, `status="error"` and
+`failed=True`: a `FAIL` finding stays a failure, as the `check_config` tool reports it.
 
 Text copied out of git's history is never an error. `explain --history --json` and the
 `get_function_history` tool list each commit that touched the function as `commits[]`,

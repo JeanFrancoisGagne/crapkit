@@ -69,7 +69,7 @@ def test_a_coloured_stderr_reaches_the_model_as_plain_text(stderr, words, monkey
 def test_a_json_answer_on_stdout_is_relayed_as_printed(monkeypatch, tmp_path):
     """Only the stderr relay is filtered: the JSON a command prints on stdout
     already spells a control character as `\\u001b` and passes through as is."""
-    printed = json.dumps({"runs": [], "note": "\x1b[31m", "schema": 1})
+    printed = json.dumps({"exit": 0, "note": "\x1b[31m", "runs": [], "schema": 2, "status": "ok"})
     _cli_prints(monkeypatch, 0, printed, "\x1b[31mwarning\x1b[0m")
 
     result = mcp_server._call_tool(_measured(tmp_path), "list_runs", {})

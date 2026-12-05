@@ -147,11 +147,12 @@ def test_a_json_answer_reaches_the_client_parsed_as_well_as_printed():
     from crapkit.mcp_server import _answer
     from crapkit.payload import read_outcome
 
-    text = '{"empty": false, "top": 1}'
+    text = '{"empty": false, "exit": 0, "schema": 2, "status": "ok", "top": 1}'
     result = _answer(read_outcome(("worklist", "--json"), text, 0), text)
 
-    assert result["structuredContent"] == {"empty": False, "top": 1}
-    assert result["content"][0]["text"] == '{"empty": false, "top": 1}'
+    assert result["structuredContent"] == {
+        "empty": False, "exit": 0, "schema": 2, "status": "ok", "top": 1}
+    assert result["content"][0]["text"] == text
 
 
 def test_prose_and_errors_stay_text_only():
@@ -160,7 +161,10 @@ def test_prose_and_errors_stay_text_only():
 
     prose = _answer(read_outcome(("doctor",), "doctor: no problems found", 0),
                     "doctor: no problems found")
-    err = _answer(read_outcome(("doctor", "--json"), '{"a": 1}', 1), '{"a": 1}')
+    err = _answer(
+        read_outcome(("doctor", "--json"), '{"a": 1, "exit": 1, "schema": 2, "status": "error"}', 1),
+        '{"a": 1, "exit": 1, "schema": 2, "status": "error"}',
+    )
 
     assert "structuredContent" not in prose
     assert "structuredContent" not in err

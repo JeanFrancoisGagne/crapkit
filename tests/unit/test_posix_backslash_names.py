@@ -156,7 +156,7 @@ def _comment(tmp_path: Path, flag: str, changed: bytes, rows: dict[str, str]) ->
     worklist = tmp_path / "worklist.json"
     worklist.write_text(json.dumps({"active": [
         {"path": path, "function": name, "ccn": 7, "risk": 7, "remedy": "decompose"}
-        for path, name in rows.items()]}), encoding="utf-8")
+        for path, name in rows.items()], "exit": 0, "schema": 2, "status": "ok"}), encoding="utf-8")
     out = tmp_path / "comment.md"
 
     done = subprocess.run([sys.executable, str(ROOT / "tools" / "action" / "comment.py"),
