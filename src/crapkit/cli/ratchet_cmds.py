@@ -1091,7 +1091,7 @@ def _seeded(prior: list, fresh: list, cfg, scope: str | None, rising: frozenset,
                                              scope=admits, raises=rises, carry=carry)
     head = "" if scope is None else f"scope {scope}: "
     counts = f"added {added}, tightened {tightened}{_rekeyed_note(prior, entries, fresh)}"
-    return entries, f"{head}{counts}{_raised_note(raised_marks(prior, entries, fresh))}"
+    return entries, f"{head}{counts}{_raised_note(raised_marks(prior, entries, fresh, carry=carry))}"
 
 
 def _raised_note(raised: list) -> str:

@@ -1432,15 +1432,18 @@ def _raise_mark(marks: dict, key: tuple, crap: float) -> tuple[int, int]:
 
 
 def raised_marks(prior: list[RatchetEntry], seeded: list[RatchetEntry],
-                 fresh: list[ScoredRow]) -> list[tuple[RatchetEntry, float]]:
+                 fresh: list[ScoredRow], *, carry: bool = True) -> list[tuple[RatchetEntry, float]]:
     """(mark, the mark it replaced) for each mark of `seeded` above `prior`'s,
-    in file order. FRESH are the rows the seed read: a mark seed moved to the
-    key of the function `keys.carriers` carries it to is read against the
-    mark it carried."""
+    in file order. FRESH are the rows the seed read: when `carry` is True, a
+    mark seed moved to the key of the function `keys.carriers` carries it to
+    is read against the mark it carried; `carry` False reads each mark under
+    its own key only."""
     before = MarkIndex(prior)
-    carried = {new: old for old, new in carried_keys(rows_by_key(fresh), before.keys()).items()}
-    olds = ((entry, before.mark(carried.get(mark_key(entry), mark_key(entry)))) for entry in seeded)
-    return [(entry, old) for entry, old in olds if old is not None and entry.crap > old]
+    carried = ({new: old for old, new in carried_keys(rows_by_key(fresh), before.keys()).items()}
+               if carry else {})
+    return [(entry, old) for entry in seeded
+            if (old := before.mark(carried.get(mark_key(entry), mark_key(entry)))) is not None
+            and entry.crap > old]
 
 
 def _repath(entries: list[RatchetEntry], dest_of) -> tuple[list[RatchetEntry], int]:
