@@ -1185,6 +1185,25 @@ def _added_suppressions(patch: str, cfg, dirty: set[str],
     return tuple(added_suppressions(added, claimed, dirty, configs, root=root))
 
 
+def _read_reasons(root: Path, ratchet_file: str, commit: str | None) -> dict[tuple[str, str], str]:
+    """`(path, key_name) -> reason` from `crapkit-reasons.tsv` beside `ratchet_file`,
+    falling back to `commit`'s blob when verifying against a committed stand-in."""
+    from ..errors import GitError
+    from ..gitio import blob_at
+    from ..ratchetfile import REASONS_FILE, ReasonsFile, reasons_path
+
+    path = reasons_path(root / ratchet_file)
+    sidecar = ReasonsFile.read(path)
+    if not sidecar.blank or commit is None:
+        return sidecar.reasons_map()
+    rel = Path(ratchet_file).with_name(REASONS_FILE).as_posix()
+    try:
+        blob = blob_at(root, commit, rel)
+    except GitError:
+        return {}
+    return {} if blob is None else ReasonsFile.committed(path, blob).reasons_map()
+
+
 def _read_added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _JudgedMarks,
                       judged_dict: dict, dirty: set[str]) -> tuple:
     """Compute the marks added since `base_commit` against `judged_dict`."""
@@ -1198,7 +1217,8 @@ def _read_added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _
     if not candidates:
         return ()
     held = held_functions(root, base_commit, {item.path for item in candidates})
-    return tuple(added_marks(base_marks, judged_dict, moved, held, dirty=dirty))
+    reasons = _read_reasons(root, ratchet_file, judged.commit)
+    return tuple(added_marks(base_marks, judged_dict, moved, held, dirty=dirty, reasons=reasons))
 
 
 def _added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _JudgedMarks,

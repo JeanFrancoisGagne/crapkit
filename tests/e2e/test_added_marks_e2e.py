@@ -151,7 +151,7 @@ def test_probe_fresh_ccn8_lists_same_set_in_text_json_and_comment(tmp_path):
     (repo / "calc" / "new.py").write_text(FRESH, encoding="utf-8", newline="\n")
     git_commit_all(repo, "add fresh")
     assert run_cli(repo, "coverage").returncode == 0
-    assert run_cli(repo, "ratchet", "seed").returncode == 0
+    assert run_cli(repo, "ratchet", "seed", "--reason", "spike, split in #12").returncode == 0
     git_commit_all(repo, "seed fresh")
 
     cov_res = run_cli(repo, "coverage", "--json")
@@ -163,7 +163,7 @@ def test_probe_fresh_ccn8_lists_same_set_in_text_json_and_comment(tmp_path):
     as_json = run_cli(repo, "verify", "--baseline", "2", "--no-tighten", "--json")
     assert text.returncode == 0 and as_json.returncode == 0, text.stdout + text.stderr
 
-    expected_line = "  MARKED ON THIS BRANCH  calc/new.py  fresh( a , b ) 72.0 (new function)"
+    expected_line = '  MARKED ON THIS BRANCH  calc/new.py  fresh( a , b ) 72.0 (new function)  "spike, split in #12"'
     marked_lines = [line for line in text.stdout.splitlines() if "MARKED ON THIS BRANCH" in line]
     assert marked_lines == [expected_line], text.stdout
 
@@ -176,7 +176,7 @@ def test_probe_fresh_ccn8_lists_same_set_in_text_json_and_comment(tmp_path):
         "kind": "added_mark", "fails": False, "exit_code": None, "overridable": False,
         "dirty": False, "rule": "marks added on this branch",
         "path": "calc/new.py", "long_name": "fresh( a , b )", "key_name": "fresh( a , b )",
-        "mark": 72.0, "held_at_baseline": False, "reason": None,
+        "mark": 72.0, "held_at_baseline": False, "reason": "spike, split in #12",
     }]
 
     from crapkit.payload import read_outcome
@@ -310,7 +310,7 @@ def test_renamed_marks_file_and_past_encodings_read_baseline_marks(tmp_path):
         (repo / "calc" / "new.py").write_text(FRESH, encoding="utf-8", newline="\n")
         git_commit_all(repo, "add fresh")
         assert run_cli(repo, "coverage").returncode == 0
-        assert run_cli(repo, "ratchet", "seed").returncode == 0
+        assert run_cli(repo, "ratchet", "seed", "--reason", f"{encoding_case} probe").returncode == 0
         git_commit_all(repo, "seed fresh")
 
         res = run_cli(repo, "verify", "--baseline", base_id, "--no-tighten", "--json")
@@ -330,7 +330,7 @@ def test_deleted_or_emptied_marks_file_lists_against_committed_stand_in(tmp_path
     (repo / "calc" / "new.py").write_text(FRESH, encoding="utf-8", newline="\n")
     git_commit_all(repo, "add fresh")
     assert run_cli(repo, "coverage").returncode == 0
-    assert run_cli(repo, "ratchet", "seed").returncode == 0
+    assert run_cli(repo, "ratchet", "seed", "--reason", f"{how} stand-in").returncode == 0
     git_commit_all(repo, "seed fresh")
 
     marks = repo / "crapkit-ratchet.tsv"

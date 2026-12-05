@@ -809,7 +809,8 @@ def _ratchet_report(root: Path, cfg, as_json: bool, enforce: bool) -> int:
 
 def cmd_ratchet(args: argparse.Namespace) -> int:
     scope = getattr(args, "scope", None)  # a Namespace built by hand may predate --scope
-    requested = _requested_run(args, scope)
+    reason = getattr(args, "reason", None)  # a Namespace built by hand may predate --reason
+    requested = _requested_run(args, scope, reason)
     function = _function_form(args)
     if args.action == "merge":  # a git merge driver runs with no crapkit.toml in sight
         return _ratchet_merge(args.files)
@@ -819,7 +820,7 @@ def cmd_ratchet(args: argparse.Namespace) -> int:
         return _ratchet_report(root, cfg, args.json, args.enforce)
     if args.action == "move":  # a hand-declared rename needs no run to follow
         return _ratchet_move(root, cfg, args.files, _stand(args.repo), function)
-    return _ratchet_from_run(root, cfg, args.action, requested, _known_scope(cfg, scope))
+    return _ratchet_from_run(root, cfg, args.action, requested, _known_scope(cfg, scope), reason)
 
 
 def _function_form(args: argparse.Namespace) -> list | None:
@@ -832,19 +833,46 @@ def _function_form(args: argparse.Namespace) -> list | None:
     return function
 
 
-def _requested_run(args: argparse.Namespace, scope: str | None = None) -> int | None:
-    """`--baseline ID`, which only the two actions that read a run take, and
-    `--scope NAME`, which only seed takes.
+def _refuse_seed_only(action: str, flag: str, what: str) -> None:
+    if action != "seed":
+        raise ConfigError(f"ratchet {action} {what}, so it takes no {flag}; only seed does")
 
-    Ignoring either elsewhere would let `ratchet report --baseline 3` read as a
-    report about run 3.
+
+def _requested_run(args: argparse.Namespace, scope: str | None = None,
+                   reason: str | None = None) -> int | None:
+    """`--baseline ID` (seed and prune only), `--scope NAME` and `--reason TEXT` (seed only).
+
+    Ignoring any of them elsewhere would silently drop a flag on an action that
+    never uses it.
     """
     if args.baseline is not None and args.action not in ("seed", "prune"):
         raise ConfigError(f"ratchet {args.action} reads no run, so it takes no --baseline")
-    if scope is not None and args.action != "seed":
-        raise ConfigError(f"ratchet {args.action} signs no scope's stamp, so it takes no --scope; "
-                          "only seed does")
+    if scope is not None:
+        _refuse_seed_only(args.action, "--scope", "signs no scope's stamp")
+    if reason is not None:
+        _refuse_seed_only(args.action, "--reason", "records no seed reason")
     return args.baseline
+
+
+_FORBIDDEN_REASON = ("\t", "\n", "\r")
+
+
+def _validate_reason(reason: str | None) -> str | None:
+    """Refuse a blank reason or one holding a tab or newline before any write."""
+    from ..repotext import os_text
+
+    if reason is None:
+        return None
+    text = os_text(reason)
+    if any(ch in text for ch in _FORBIDDEN_REASON):
+        raise ConfigError("ratchet seed --reason cannot contain a tab or newline because "
+                          "crapkit-reasons.tsv stores one tab-separated row per line; "
+                          "nothing was written")
+    cleaned = text.strip()
+    if not cleaned:
+        raise ConfigError("ratchet seed --reason cannot be blank; state why the new "
+                          "function's mark is accepted; nothing was written")
+    return cleaned
 
 
 def _known_scope(cfg, scope: str | None) -> str | None:
@@ -857,7 +885,7 @@ def _known_scope(cfg, scope: str | None) -> str | None:
 
 
 def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
-                      scope: str | None = None) -> int:
+                      scope: str | None = None, reason: str | None = None) -> int:
     """seed and prune: both work from the run verify would compare against,
     or from the run `--baseline` names.
 
@@ -872,6 +900,7 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     from ..ratchetfile import RatchetFile
     from ._shared import _check_ratchet_identity
 
+    reason = _validate_reason(reason)
     store = _open_store(root)
     work = _latest_full_run(store, requested, behind=behind_head(GitFacts(root)))
     latest = work.run
@@ -885,18 +914,22 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     # An unproved key identity (key version 0) proves no carry, so seed and
     # prune read each mark under its own key, as 0.8.1 did.
     carry = key_version == KEY_VERSION
+    sidecar_write = None
     if action == "seed":
-        entries, note, text = _seed(saved, _SeedRead(work, fresh, key_version), cfg, scope)
+        entries, note, text, sidecar_write = _seed(
+            root, saved, _SeedRead(work, fresh, key_version), cfg, scope, reason)
     else:
         entries, note = _pruned(root, store, marks, fresh, carry)
         text = saved.kept(entries, keys=key_version, new_file_stamp=running_stamp(cfg))
     _publish_checked(saved, text, entries, fresh, latest["tool_versions"])
+    if sidecar_write is not None:
+        sidecar_write[0].publish(sidecar_write[1])
     # A scoped seed refused a run that measured its scope under other rules.
     metric_note = "" if scope else _metric_note(work, action, cfg, created=saved.text is None)
     print(f"{cfg.ratchet_file}: {note} - {len(entries)} mark(s) vs run {latest['id']} "
           f"({latest['commit'][:11]}){_skip_note(work.skipped, work.newer)}{metric_note}")
     _print_kept(cfg.ratchet_file, entries if carry else [], fresh)
-    _print_seed_next(action, cfg.ratchet_file, metric_note)
+    _print_seed_next(action, cfg.ratchet_file, metric_note, wrote_reasons=sidecar_write is not None)
     return 0
 
 
@@ -946,7 +979,8 @@ def _newer_than_install(saved, action: str, running: MetricStamp) -> str:
             f"on purpose restores the {saved.path.name} it last wrote from git history")
 
 
-def _print_seed_next(action: str, ratchet_file: str, metric_note: str) -> None:
+def _print_seed_next(action: str, ratchet_file: str, metric_note: str, *,
+                     wrote_reasons: bool = False) -> None:
     """The README's two steps after a seed. seed printed none, so a user who
     followed what crapkit printed never committed the marks or ran the verify
     that makes the first passing verdict.
@@ -954,8 +988,11 @@ def _print_seed_next(action: str, ratchet_file: str, metric_note: str) -> None:
     A seed that signed another crapkit's metric has already said verify refuses
     those marks and named the run that restamps them, so it adds nothing.
     """
+    from ..ratchetfile import REASONS_FILE
+
     if action == "seed" and not metric_note:
-        print(f"-> next: commit {ratchet_file}, then run `{_self()} verify`")
+        files = f"{ratchet_file} and {REASONS_FILE}" if wrote_reasons else ratchet_file
+        print(f"-> next: commit {files}, then run `{_self()} verify`")
 
 
 def _identity_advice(work: _WorkRun, action: str) -> str:
@@ -1000,10 +1037,11 @@ class _SeedRead(NamedTuple):
     key_version: int
 
 
-def _seed(saved, read: _SeedRead, cfg, scope: str | None) -> tuple[list, str, str]:
-    """seed's marks, the counts its line prints, and the text it writes. A
-    scope whose stamp moved in a way `ratchet.SEED_RAISES` lets rise takes the
-    run's values; every other mark only falls."""
+def _seed(root: Path, saved, read: _SeedRead, cfg, scope: str | None,
+          reason: str | None) -> tuple[list, str, str, tuple | None]:
+    """seed's marks, the counts its line prints, the marks text and the sidecar
+    write (or None). A scope whose stamp moved in a way `ratchet.SEED_RAISES`
+    lets rise takes the run's values; every other mark only falls."""
     from ..ratchet import KEY_VERSION
 
     rising = _rising(saved, read.work.run, cfg)
@@ -1011,7 +1049,64 @@ def _seed(saved, read: _SeedRead, cfg, scope: str | None) -> tuple[list, str, st
     _refuse_unkeyable_twins(cfg.ratchet_file, read.work, saved.entries, entries, read.fresh,
                             read.key_version)
     run_stamps = _signed_stamps(saved, read.work, cfg, scope)
-    return entries, note, saved.reseeded(entries, run_stamps, scope=scope, keys=read.key_version)
+    text = saved.reseeded(entries, run_stamps, scope=scope, keys=read.key_version)
+    sidecar_write = _prepare_reasons(root, saved, entries, read.fresh, cfg, scope, reason)
+    return entries, note, text, sidecar_write
+
+
+def _reference_commit(root: Path, ratchet_file: str) -> str | None:
+    """The marks file's newest committed revision, or None when none exists."""
+    from ..errors import GitError
+    from ..gitio import head_commit
+    from ..marks_history import marks_history
+
+    try:
+        head_commit(root)
+    except GitError:
+        return None
+    revisions = marks_history(root, ratchet_file)
+    return next((rev.commit for rev in reversed(revisions) if rev.marks is not None), None)
+
+
+def _new_marks_refusal(new_marks: list, ref_commit: str, scope: str | None) -> str:
+    flag = f" --scope {scope}" if scope else ""
+    lines = [
+        f"ratchet seed refused: {len(new_marks)} mark(s) sit on functions commit "
+        f"{ref_commit[:11]} did not hold:",
+        *(f"  {entry.path} {entry.long_name} {entry.crap}" for entry in new_marks),
+        f"pass `{_self()} ratchet seed{flag} --reason TEXT` explaining why this debt is "
+        "accepted; nothing was written",
+    ]
+    return "\n".join(lines)
+
+
+def _utc_date() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _prepare_reasons(root: Path, saved, entries: list, fresh: list, cfg,
+                     scope: str | None, reason: str | None):
+    """Refuse new-function marks without `--reason`, else prepare the sidecar write."""
+    from ..marks_history import held_functions
+    from ..ratchet import added_seed_marks, new_seed_marks
+    from ..ratchetfile import ReasonsFile, reasons_path
+
+    added = added_seed_marks(saved.entries, entries)
+    if not added:
+        return None
+    ref_commit = _reference_commit(root, cfg.ratchet_file)
+    if ref_commit is None:
+        return None
+    held = held_functions(root, ref_commit, {entry.path for entry in added})
+    new_marks = new_seed_marks(saved.entries, entries, fresh, held)
+    if not new_marks:
+        return None
+    if reason is None:
+        raise ConfigError(_new_marks_refusal(new_marks, ref_commit, scope))
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    return sidecar, sidecar.merged(new_marks, reason, _utc_date())
 
 
 def _rising(saved, run: dict, cfg) -> frozenset[str]:

@@ -261,7 +261,7 @@ class AddedMark(NamedTuple):
     """A ratchet mark the branch added since the baseline commit: reported only,
     never fails. `held_at_baseline` says whether the baseline commit's tree
     already held the function under the current languages and extensions;
-    `reason` stays None until recorded."""
+    `reason` holds the sentence from crapkit-reasons.tsv, or None."""
     path: str
     long_name: str
     key_name: str
@@ -293,17 +293,20 @@ def _carried_baseline(baseline_keys: Iterable[tuple[str, str]],
 
 
 def added_marks(baseline_marks, judged_marks, moves, held, *,
-                dirty: Collection[str] = ()) -> list[AddedMark]:
+                dirty: Collection[str] = (),
+                reasons: Mapping[tuple[str, str], str] | None = None) -> list[AddedMark]:
     """One AddedMark per judged mark the baseline commit's marks lack after
     replaying `moves`, sorted by `(path, key_name)`. `held` names the
-    `(path, key_name)` functions the baseline commit's tree already held."""
+    `(path, key_name)` functions the baseline commit's tree already held, and
+    `reasons` maps `(path, key_name)` to the sentence recorded in the sidecar."""
     from .keys import split_ordinal
 
     carried = _carried_baseline(_marks_view(baseline_marks).keys(), moves)
     judged = _marks_view(judged_marks)
     held_set = set(held)
+    by_key = reasons or {}
     return [AddedMark(path, split_ordinal(key_name)[0], key_name, judged.get((path, key_name)),
-                      (path, key_name) in held_set, None, path in dirty)
+                      (path, key_name) in held_set, by_key.get((path, key_name)), path in dirty)
             for path, key_name in sorted(judged.keys() - carried)]
 
 
@@ -786,7 +789,8 @@ def _suppression_line(s: Suppression, dirty: bool) -> str:
 
 def _added_mark_line(a: AddedMark, dirty: bool) -> str:
     origin = "held at the baseline commit" if a.held_at_baseline else "new function"
-    return f"  MARKED ON THIS BRANCH  {a.path}  {a.key_name} {a.mark} ({origin}){_dirty_tag(dirty)}"
+    why = f'  "{a.reason}"' if a.reason is not None else ""
+    return f"  MARKED ON THIS BRANCH  {a.path}  {a.key_name} {a.mark} ({origin}){why}{_dirty_tag(dirty)}"
 
 
 def _failure_line(test_id: str, dirty: bool) -> str:

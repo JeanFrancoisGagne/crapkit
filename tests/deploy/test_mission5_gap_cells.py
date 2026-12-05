@@ -196,3 +196,54 @@ def test_added_marks_fresh(box, templates, key):
                           "branch lists MARKED ON THIS BRANCH (new function) and added_mark in --json"))
 def test_added_marks_upgrade(box, candidate, record_property, key):
     assert_added_marks_are_listed(box, _upgraded(box, candidate, record_property, key), clean=2)
+
+
+def assert_seed_reason_is_required_and_quoted(box, repo: Path, clean: int) -> None:
+    """m5-comment-fixture-09: after a committed marks file exists, adding a new
+    ccn-8 fresh(a, b) refuses `ratchet seed` without --reason (exit 3), passes
+    with --reason writing crapkit-reasons.tsv, and verify text and --json quote it."""
+    box.script("crapkit ratchet seed", shell="sh", cwd=repo, expect=0)
+    profiles.commit(box, repo, "commit baseline marks")
+    with (repo / "src" / "app.py").open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(FRESH_CCN8)
+    profiles.commit(box, repo, "add fresh")
+    box.script("crapkit coverage", shell="sh", cwd=repo, expect=0)
+
+    refused = box.script("crapkit ratchet seed", shell="sh", cwd=repo, expect=3)
+    assert "src/app.py fresh( a , b ) 8.0" in refused.stderr, box.transcript.text()
+    assert "--reason TEXT" in refused.stderr, box.transcript.text()
+    assert not (repo / "crapkit-reasons.tsv").exists(), box.transcript.text()
+
+    reason = "spike, split in #12"
+    box.script(f'crapkit ratchet seed --reason "{reason}"', shell="sh", cwd=repo, expect=0)
+    assert (repo / "crapkit-reasons.tsv").is_file(), box.transcript.text()
+    profiles.commit(box, repo, "seed fresh with reason")
+
+    text = box.script(f"crapkit verify --baseline {clean} --no-tighten", shell="sh", cwd=repo, expect=0)
+    as_json = box.script(f"crapkit verify --baseline {clean} --no-tighten --json",
+                         shell="sh", cwd=repo, expect=0)
+    payload = json.loads(as_json.stdout)
+    added = [item for item in payload["findings"] if item["kind"] == "added_mark"]
+
+    assert f'  MARKED ON THIS BRANCH  src/app.py  fresh( a , b ) 8.0 (new function)  "{reason}"' in text.stdout, (
+        box.transcript.text())
+    assert payload["ok"] is True, box.transcript.text()
+    assert len(added) == 1, box.transcript.text()
+    assert (added[0]["path"], added[0]["key_name"], added[0]["held_at_baseline"],
+            added[0]["reason"]) == ("src/app.py", "fresh( a , b )", False, reason), box.transcript.text()
+
+
+@pytest.mark.parametrize("key", _harness_cells(
+    "lin-seed-reason", "fresh: README pip start; new ccn-8 fresh(a, b) refuses ratchet seed without "
+                       "--reason (exit 3), passes with --reason writing crapkit-reasons.tsv, and "
+                       "verify quotes the reason"))
+def test_seed_reason_fresh(box, templates, key):
+    assert_seed_reason_is_required_and_quoted(box, _fresh(box, templates, key), clean=1)
+
+
+@pytest.mark.parametrize("key", _harness_cells(
+    "lin-up-seed-reason", "upgrade from N-1 by the guide's pip row: new ccn-8 fresh(a, b) refuses "
+                          "ratchet seed without --reason (exit 3), passes with --reason writing "
+                          "crapkit-reasons.tsv, and verify quotes the reason"))
+def test_seed_reason_upgrade(box, candidate, record_property, key):
+    assert_seed_reason_is_required_and_quoted(box, _upgraded(box, candidate, record_property, key), clean=2)

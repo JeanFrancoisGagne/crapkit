@@ -2659,10 +2659,10 @@ def test_no_function_in_the_builder_names_the_changed_function_kind():
 
 def _added_mark_item(path: str = "calc/new.py", name: str = "fresh( a , b )",
                      key_name: str | None = None, mark: float = 72.0,
-                     held: bool = False) -> dict:
+                     held: bool = False, reason: str | None = None) -> dict:
     return {"dirty": False, "exit_code": None, "fails": False, "held_at_baseline": held,
             "key_name": key_name or name, "kind": "added_mark", "long_name": name, "mark": mark,
-            "overridable": False, "path": path, "reason": None,
+            "overridable": False, "path": path, "reason": reason,
             "rule": "marks added on this branch"}
 
 
@@ -2712,4 +2712,17 @@ def test_comment_labels_only_the_added_twin_marked_on_this_branch():
 
     assert "| `calc/t.py:1` | `dup( x )` | 8 | 8.0 | decompose (accepted debt) |" in rendered
     assert "| `calc/t.py:20` | `dup( x )` | 8 | 8.0 | decompose (marked on this branch) |" in rendered
+
+
+def test_comment_generic_bullet_quotes_added_mark_reason_through_cell_text():
+    """The generic builder quotes `reason` on an `added_mark` item through
+    `_cell_text` (escaping pipes and backticks) with no per-kind branch."""
+    lines = _builder().verdict_line(
+        _passed(_added_mark_item(reason="spike | `hot` path, split in #12")), 0
+    )
+    assert (
+        "- marks added on this branch: `calc/new.py` `fresh( a , b )`: "
+        "held_at_baseline false, key_name `fresh( a , b )`, mark 72.0, "
+        "reason `spike \\| \\u0060hot\\u0060 path, split in #12`"
+    ) in lines
 

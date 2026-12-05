@@ -404,7 +404,7 @@ def test_verify_added_marks_matches_plain_git_show_oracle_across_moves_and_new_d
     repos.git(root, "add", "-A")
     repos.git(root, "commit", "-q", "-m", "add fresh")
     assert driver.run("coverage").code == 0
-    assert driver.run("ratchet", "seed").code == 0
+    assert driver.run("ratchet", "seed", "--reason", "oracle probe").code == 0
     repos.git(root, "add", "-A")
     repos.git(root, "commit", "-q", "-m", "seed fresh")
 
@@ -442,7 +442,7 @@ def test_verify_added_marks_matches_plain_git_show_oracle_for_rename_and_utf16(t
     repos.git(root, "add", "-A")
     repos.git(root, "commit", "-q", "-m", "add fresh")
     assert driver.run("coverage").code == 0
-    assert driver.run("ratchet", "seed").code == 0
+    assert driver.run("ratchet", "seed", "--reason", "oracle probe").code == 0
     repos.git(root, "add", "-A")
     repos.git(root, "commit", "-q", "-m", "seed fresh")
 

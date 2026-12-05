@@ -408,6 +408,26 @@ A function whose carry keys refused gets no mark, outside a coverage flip: a new
 CRAP would let seed and prune swap signed debt for a mark that rose. seed prints the kept-marks
 line [prune prints](#pruning-and-renames); `ratchet move --function`, then seed, ends it.
 
+**New functions require `--reason TEXT`.** Once a marks file has been committed, `ratchet
+seed` checks every mark it would add against the **reference commit**: the marks file's
+newest commit. With no committed marks file (the first seed at adoption) every function
+counts as held, so the 60-second start and quickstarts still run `crapkit ratchet seed` with
+no flag. Functions the reference commit already held under the current languages and
+extensions (legacy debt exposed by a new scope or extension), and functions `keys` carries
+across a signature edit, also count as held and need no reason. For any added mark on a
+function the reference commit did not hold, `ratchet seed` never prompts and refuses with
+exit 3, listing one `path key_name mark` line per function and the `--reason TEXT` flag,
+leaving both files unchanged. `--reason` is accepted by `seed` only (other ratchet actions
+exit 3 naming `seed`); a blank reason or one containing a tab or newline exits 3 before any
+write. Passing `crapkit ratchet seed --reason TEXT` writes the marks and appends one row per
+new-function mark (never for held functions) to `crapkit-reasons.tsv` beside the marks file:
+tab-separated with header `path`, `long_name`, `crap`, `reason`, `date` (UTC `YYYY-MM-DD`),
+UTF-8 with LF line endings, sorted by `(path, long_name)`. Existing rows stay, rewriting
+with no change leaves the file byte-identical, and a sidecar saved with CRLF or a UTF-16 BOM
+reads and is rewritten as UTF-8 with LF on the next write. `verify`'s `MARKED ON THIS
+BRANCH` line, `verify --json`'s `added_mark.reason` field and the pull-request comment then
+quote that reason.
+
 **Seed once, early.** Skipping it means a legacy repo's existing debt carries no marks, so
 the ratchet check has nothing to compare and coverage rot on untouched code goes unnoticed.
 `verify` still gates the diff, but the standing debt is unprotected. Since 0.5.1 every

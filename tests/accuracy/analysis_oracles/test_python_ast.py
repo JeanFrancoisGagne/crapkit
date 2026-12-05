@@ -189,7 +189,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # added 22, for 4,316.
 # The added-marks listing and held_functions (m5-comment-fixture-08) added 11,
 # for 4,327.
-SRC_DEFS = 4327
+# Requiring --reason for new-function marks and crapkit-reasons.tsv
+# (m5-comment-fixture-09) added 23, for 4,350.
+SRC_DEFS = 4350
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -29,6 +29,7 @@ session works in does not hold those pages.
 | Which branches need tests | `uncovered_lines` and `est_uncovered_paths` in the packet |
 | Running the owning scope's tests | `commands.scoped_tests`, run verbatim, never retyped |
 | Before a PR | `crapkit verify --reuse-artifacts`, or `crapkit verify --base REF` |
+| Seeding standing or accepted debt | `crapkit ratchet seed` on a first seed or legacy functions; once a marks file is committed, adding a mark on a new function requires `crapkit ratchet seed --reason TEXT` (recorded in `crapkit-reasons.tsv` and quoted by `verify` and the PR comment) |
 | verify prints a `SUPPRESSION` line | The change adds a coverage-suppression comment (`# pragma: no cover`, an istanbul, c8 or v8 ignore). It fails nothing, but the score it lowers is not a fix: write the test that runs those lines, or keep the comment only on a line no test can reach |
 | Did the last refactor hold | `crapkit explain PATH NAME`, and the packet's `regrowth` |
 | What this session changed | `crapkit digest` |
