@@ -1,0 +1,9 @@
+golden	path	handle	column	old	new	oracle	oracle_value	ruling
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/common.cts	formatEntry	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/esm.mts	wrapItem	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/common.cts	formatEntry	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/esm.mts	wrapItem	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/common.cts	formatEntry	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/esm.mts	wrapItem	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/common.cts	formatEntry	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/esm.mts	wrapItem	row	absent	present			

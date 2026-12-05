@@ -5,7 +5,7 @@
    "history": [
     {
      "ccn": 8,
-     "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+     "commit": "4fc098c6b9bb4b21a94e47bdce6fd54ca74c30f0",
      "cov": null,
      "crap": null,
      "created_at": "<created_at>",
@@ -15,7 +15,7 @@
     },
     {
      "ccn": 8,
-     "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+     "commit": "4fc098c6b9bb4b21a94e47bdce6fd54ca74c30f0",
      "cov": 0.6666666666666666,
      "crap": 10.37037037037037,
      "created_at": "<created_at>",

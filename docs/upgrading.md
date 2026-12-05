@@ -391,6 +391,11 @@ provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+### `.mts` and `.cts` files score under `typescript` on upgrade
+
+0.9.0 scores `.mts` and `.cts` files under your existing `typescript` scope with no config change, through `TypeScriptReader` with template masking and typed expression-arrow parsing enabled, and joins istanbul coverage for them like `.ts`. `crapkit init` also excludes `**/*.config.cts` by default.
+
+If your repo already holds `.mts` or `.cts` files with functions over the ceiling, `crapkit verify` warns that they are unmarked. Run `crapkit coverage`, then `crapkit ratchet seed`. `ratchet seed` signs functions that were already in the repo at the baseline commit without needing `--reason`, and `verify` lists them as held at the baseline commit. Existing `.ts` scores do not move.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

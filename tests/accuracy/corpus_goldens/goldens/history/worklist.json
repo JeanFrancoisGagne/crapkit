@@ -1056,7 +1056,7 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+ "commit": "158aa25032750010604278aeb9bb0cb7247acb10",
  "dormant_count": 0,
  "dormant_top": [],
  "floor": 5,

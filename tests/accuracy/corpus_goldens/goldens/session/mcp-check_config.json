@@ -7,7 +7,7 @@
    {
     "artifact": ".crapkit/cov/py.json",
     "artifact_present": true,
-    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+    "commit": "4fc098c6b9bb4b21a94e47bdce6fd54ca74c30f0",
     "name": "py",
     "refusal": null,
     "seconds": "<seconds>",
@@ -19,7 +19,7 @@
    {
     "artifact": ".crapkit/cov/js.json",
     "artifact_present": true,
-    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+    "commit": "4fc098c6b9bb4b21a94e47bdce6fd54ca74c30f0",
     "name": "js",
     "refusal": null,
     "seconds": "<seconds>",

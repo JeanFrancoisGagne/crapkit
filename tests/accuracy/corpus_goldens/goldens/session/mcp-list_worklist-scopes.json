@@ -113,7 +113,7 @@
   "commands": {
    "refresh": "crapkit coverage --reuse-unchanged"
   },
-  "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+  "commit": "4fc098c6b9bb4b21a94e47bdce6fd54ca74c30f0",
   "dormant_count": 0,
   "dormant_top": [],
   "floor": 5,
@@ -250,7 +250,7 @@
   "commands": {
    "refresh": "crapkit coverage --reuse-unchanged"
   },
-  "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+  "commit": "4fc098c6b9bb4b21a94e47bdce6fd54ca74c30f0",
   "dormant_count": 0,
   "dormant_top": [],
   "floor": 5,

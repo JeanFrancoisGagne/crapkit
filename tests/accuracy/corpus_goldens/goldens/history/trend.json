@@ -1,7 +1,7 @@
 {
  "runs": [
   {
-   "avg": 4.0648,
+   "avg": 4.0554,
    "by_scope": {
     "legacy": {
      "crap_load": 32.0,
@@ -34,16 +34,16 @@
      "over_target": 12
     },
     "web": {
-     "crap_load": 142.48,
-     "functions": 29,
+     "crap_load": 146.48,
+     "functions": 31,
      "grade": "F",
      "over_target": 7
     }
    },
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
-   "crap_load": 1768.21,
+   "commit": "158aa25032750010604278aeb9bb0cb7247acb10",
+   "crap_load": 1772.21,
    "created_at": "<created_at>",
-   "functions": 435,
+   "functions": 437,
    "over_target": 33,
    "run_id": 2
   }

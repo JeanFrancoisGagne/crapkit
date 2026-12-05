@@ -1041,7 +1041,7 @@ def _outside_testpaths(positionals: list[str], lane_dir: Path | None) -> list[st
 # Only what a vitest command line can carry: this tuple guards a step that
 # spells vitest against a positional file filter, and no .swift or .go path
 # appears in one.
-_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".py")
+_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py")
 
 # vitest options that read the NEXT token as their value. A source path after one
 # of these is that value — the config file, an exclude glob, a reporter module —

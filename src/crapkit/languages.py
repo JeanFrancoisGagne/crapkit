@@ -6,7 +6,7 @@ never measures costs a stat and no config parse.
 """
 
 LANGUAGE_EXTENSIONS = {
-    "typescript": (".ts",),
+    "typescript": (".ts", ".mts", ".cts"),
     "tsx": (".tsx",),
     "javascript": (".js", ".jsx", ".mjs", ".cjs"),
     "python": (".py",),

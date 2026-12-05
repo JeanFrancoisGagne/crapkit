@@ -53,7 +53,7 @@ DEFAULT_EXCLUDES = (
     # production code in plenty of repos — and the two dotted spellings a shell
     # suite does use are already covered by `**/*.test.*` and `**/*.spec.*`.
     # runner config files the docs themselves tell users to create
-    "**/*.config.ts", "**/*.config.js", "**/*.config.mts",
+    "**/*.config.ts", "**/*.config.js", "**/*.config.mts", "**/*.config.cts",
     # Gradle build scripts are build configuration, as runner configs are; a
     # kotlin scope over a module would otherwise score app/build.gradle.kts.
     "**/*.gradle.kts",
