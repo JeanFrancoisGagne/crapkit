@@ -25,7 +25,7 @@ from crapkit import mutate_pool, repotext
 from crapkit.analyze import analyze_one, decode_source
 from crapkit.cli._shared import _load_sources
 from crapkit.cli.analyses import _file_mutants
-from crapkit.cli.claude_hook import _records
+from crapkit.step import _records
 from crapkit.cli.parser import main
 from crapkit.hook import staged_records
 
@@ -205,7 +205,7 @@ def test_a_cached_record_from_before_the_letters_is_read_again(tmp_path):
 def test_the_advisory_hook_reads_an_edited_utf16_file(tmp_path, encode):
     (tmp_path / "big.py").write_bytes(encode(TANGLED))
 
-    _, records = _records(tmp_path / "big.py", "big.py")
+    records = _records(tmp_path / "big.py", "big.py")
 
     assert [(r.long_name, r.ccn) for r in records] == [("tangled( a )", 8)]
 

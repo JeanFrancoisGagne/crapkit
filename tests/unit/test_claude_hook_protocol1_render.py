@@ -29,49 +29,6 @@ HOOK_GOLDENS = ROOT / "tests" / "goldens" / "claude_hook"
 CLOSING = ("the commit gate enforces this; decompose it, or sign it as new debt with "
            "crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer")
 
-# Every ladder function recorded in protocol-2-step-03a's premise check;
-# protocol-2-step-03c deletes them once `_advise` no longer reaches any of them.
-LADDER_FUNCTIONS = (
-    "_judge_paths",
-    "_judge_path",
-    "_advise_command",
-    "_repo_root",
-    "_sequencing",
-    "_judge",
-    "_read",
-    "_refused_name",
-    "_claimed_lines",
-    "_check_advisory",
-    "_config",
-    "_scoped",
-    "_diff_proc",
-    "_records",
-    "_changed",
-    "_without_diff",
-    "_git_said",
-    "_empty_diff",
-    "_answer",
-    "_base_ccn",
-    "_scope_name",
-    "_change",
-    "_worded",
-    "_records_of",
-    "_unread_advisory",
-    "_unjudged_lines",
-    "_marks_for",
-    "_file_lines",
-    "_carries",
-    "_names",
-    "_proved_entries",
-    "_advisory_lines",
-    "_over_lines",
-    "_with_ambiguity",
-    "_past_mark_lines",
-    "_rise_lines",
-    "_ccn_rise",
-    "_marked_lines",
-)
-
 
 @pytest.fixture(autouse=True)
 def console_script(monkeypatch):
@@ -270,23 +227,12 @@ def test_protocol_1_renderer_edge_cases():
     ]
 
 
-# --- call spy: _advise reaches step.run and no ladder function ----------------
-
-
-def _poison_ladder(monkeypatch) -> None:
-    for name in LADDER_FUNCTIONS:
-        assert hasattr(claude_hook, name), f"ladder function {name} missing before 03c"
-        monkeypatch.setattr(
-            claude_hook,
-            name,
-            lambda *args, _name=name, **kwargs: pytest.fail(f"_advise reached ladder function {_name}"),
-        )
+# --- call spy: _advise reaches step.run ---------------------------------------
 
 
 def test_advise_reaches_step_run_and_no_ladder_function(tmp_path, monkeypatch, capsys):
     """Edit, Bash, Copilot CLI, Cursor and VS Code payloads all flow through
-    `step.run` and touch none of the legacy ladder functions."""
-    _poison_ladder(monkeypatch)
+    `step.run`."""
     real_run = step.run
     seen: list[step.StepEvent] = []
 

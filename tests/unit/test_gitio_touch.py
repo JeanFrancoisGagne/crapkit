@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from crapkit.cli.claude_hook import _diff_proc
+from crapkit.gitio import SourcePatch
 from crapkit.gitio import status_entries
 from crapkit.gitio import diff_since, status_names, unstaged_paths, worktree_changes
 from crapkit.lane_changes import ChangeReads
@@ -159,7 +159,7 @@ def test_the_advisory_hooks_status_read_leaves_the_index_alone(tmp_path):
 
 
 def _hook_patch(root: Path) -> str:
-    read = _diff_proc(root, "src/a.ts")
+    read = SourcePatch(root, "HEAD", paths=("src/a.ts",))
     try:
         return read.result()
     finally:
