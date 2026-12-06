@@ -179,6 +179,20 @@ def test_an_overridden_crossing_lists_the_crossing_s_own_fields():
                     "dirty": False, "rule": "override", **OWN["crossing"]}
 
 
+def test_an_unmeasured_gate_violation_prints_null_cov_and_dash_text():
+    """A gate violation on an unmeasured row (such as a cc-only scope) carries
+    cov null in JSON and `cov -` in both text and SARIF messages."""
+    unmeasured = GateViolation("src/a.py", "f( x )", 3, 9, None, 9.0, "decompose", key_name="f( x )")
+    verdict = verify.settle_verdict(Verdict.passing()._replace(gate_violations=[unmeasured]))
+
+    (item,) = items(verdict, "gate_violation")
+
+    assert item["cov"] is None
+    assert json_type_ok(item["cov"], _declared("cov"))
+    assert "cov -" in verify.gate_line(unmeasured, False)
+    assert "cov -" in verify._gate_message(unmeasured)
+
+
 # --- order -------------------------------------------------------------------------
 
 def _own(item: dict) -> dict:

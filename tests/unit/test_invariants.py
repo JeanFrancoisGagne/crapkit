@@ -356,7 +356,7 @@ def test_the_active_list_ranks_by_risk_highest_first():
 
 
 @pytest.mark.parametrize("over, functions, letter", [
-    (0, 0, "A+"), (0, 100, "A+"), (1, 100, "A"), (2, 100, "B"), (4, 100, "B"),
+    (0, 0, None), (0, 1, "A+"), (0, 100, "A+"), (1, 100, "A"), (2, 100, "B"), (4, 100, "B"),
     (5, 100, "C"), (9, 100, "C"), (10, 100, "D"), (19, 100, "D"), (20, 100, "F"),
     (100, 100, "F"), (1, 49, "B"), (1, 50, "B"), (1, 51, "A"),
 ])
@@ -372,6 +372,10 @@ def test_a_wrong_grade_stops_the_rollup():
                                               "grade": "A", "crap_load": 300.0}})
     assert "the grade follows the README band table (B)" in text
     assert "scope src: grade A for 2 of 100 over" in text
+    empty_text = stopped(inv.check_rollup, {"src": {"functions": 0, "over_target": 0,
+                                                    "grade": "A+", "crap_load": 0.0}})
+    assert "the grade follows the README band table (None)" in empty_text
+    inv.check_rollup({"src": {"functions": 0, "over_target": 0, "grade": None, "crap_load": 0.0}})
 
 
 @pytest.mark.parametrize("functions, over, load, check", [
@@ -398,6 +402,8 @@ def summary(**over) -> dict:
 
 def test_a_summary_inside_its_bounds_passes():
     inv.check_summary(summary(), judged=10)  # 1 of 10 is 10%: not under 10%, so D
+    inv.check_summary(summary(functions=0, measured=0, untested=0, excluded=0, no_lane=0,
+                              cc_only=0, over_target=0, grade=None, crap_load=0.0), judged=0)
 
 
 def test_a_partial_run_sums_its_load_over_the_rows_it_judged():
@@ -443,6 +449,25 @@ def test_each_budget_bound_stops_its_wrong_estimate(ccn, cov, target, splits, pa
     text = stopped(inv.check_budget, scored(ccn=ccn, cov=cov), target,
                    {"est_splits": splits, "est_uncovered_paths": paths})
     assert check in text and inv.PRINTED in text
+
+
+@pytest.mark.parametrize("flag, unmeasured", [
+    ("no-lane", None),
+    ("cc-only", None),
+    ("untested", True),
+])
+def test_unmeasured_budget_requires_null_est_uncovered_paths(flag, unmeasured):
+    row = scored(ccn=8, cov=0.0, flag=flag, crap=8.0 if flag == "cc-only" else 72.0, remedy="decompose")
+    inv.check_budget(row, 6, {"est_splits": 2, "est_uncovered_paths": None}, unmeasured=unmeasured)
+    text = stopped(inv.check_budget, row, 6, {"est_splits": 2, "est_uncovered_paths": 8},
+                   unmeasured=unmeasured)
+    assert "est_uncovered_paths is null when nothing measured the row" in text and inv.PRINTED in text
+
+
+def test_measured_budget_stops_null_est_uncovered_paths():
+    text = stopped(inv.check_budget, scored(ccn=8, cov=0.0, flag="measured"), 6,
+                   {"est_splits": 2, "est_uncovered_paths": None})
+    assert "est_uncovered_paths is (1 - cov) * ccn rounded" in text and inv.PRINTED in text
 
 
 def test_a_rejudged_row_follows_today_s_ceiling():

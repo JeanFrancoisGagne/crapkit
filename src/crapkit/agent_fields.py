@@ -64,8 +64,8 @@ _SHALLOW = ("true when this checkout is a shallow clone: {counts} count only the
             "clone holds; set fetch-depth: 0 on the checkout or run git fetch --unshallow for "
             "the real counts")
 _UNMEASURED = ("true when no measurement stands behind cov: flag no-lane (no lane covers the "
-               "scope) or cc-only (the scope asks for no coverage). cov 0.0 and "
-               "est_uncovered_paths are then stand-ins, not a count of paths no test walks")
+               "scope), cc-only (the scope asks for no coverage), or a scope whose lane failed "
+               "or --lane left out. cov and est_uncovered_paths are then null")
 _UNREAD = ("changed files no reader could read, so none of their functions was judged; any "
            "entry fails the gate (exit 6, or for a file whose name is not UTF-8 the exit-3 "
            "refusal, which check_gate answers as this verdict)")
@@ -143,8 +143,8 @@ _ADDED = (
                "--enforce refuses to judge the debt policy there (exit 4)"),
     AgentField("rescore --gate --json", "functions[].unmeasured", ("boolean",),
                "true when no measurement stands behind cov: the baseline run holds no row this "
-               "function joins by name (it was added or renamed since), or its scope has no lane "
-               "or asks for none. cov 0.0 is then a stand-in"),
+               "function joins by name (it was added or renamed since), its scope has no lane "
+               "or asks for none, or its scope's lane did not measure it. cov is then null"),
     *_unread_fields("rescore --gate --json", "gate.unread_files",
                     "always true here: the gate judges the working tree's changes since HEAD"),
     *_unread_fields(ERROR_OBJECT, "error.unread_files", _UNREAD_DIRTY, _REFUSED_NAMES),
@@ -364,12 +364,15 @@ def _lanes_schema(payload: str) -> dict:
 
 # The scorer's remedy vocabulary, said once: a structured result carrying a value
 # its outputSchema does not list is rejected whole by a validating client.
-_REMEDIES = ("decompose", "split-lines", "add-tests", "ok")
+_REMEDIES = ("decompose", "split-lines", "add-tests", "run-coverage", "ok")
 _REMEDY_DESCRIPTION = ("decompose (ccn over ceiling), split-lines (another function shares its "
                        "source lines, or a Python def's body starts on the line its signature "
                        "ends, where coverage.py reads it as the def statement, so coverage cannot "
                        "tell them apart and no test lowers the score until they sit on separate "
-                       "lines), add-tests (coverage short) or ok (nothing left to do)")
+                       "lines), add-tests (coverage short), run-coverage (nothing measured the "
+                       "row, and a coverage run would: a function added or renamed since the "
+                       "run, or a scope whose lane failed or --lane left out) or ok (nothing "
+                       "left to do)")
 _REMEDY = {"type": "string", "description": _REMEDY_DESCRIPTION, "enum": _REMEDIES}
 
 # Every function row carries it (docs/agent-json.md), so every row schema says so once.
@@ -382,10 +385,13 @@ _OCCURRENCE = {"type": "integer", "description": (
 _COV_DESCRIPTION = ("branch coverage inside the span, 0.0 to 1.0; statement coverage when the "
                     "span has no branches, and invoked-or-not (1.0 or 0.0) when it has no "
                     "statements; Python and/or add to ccn but coverage.py records no branch arc "
-                    "for them; 0.0 on an untested, excluded, no-lane or cc-only row")
+                    "for them; 0.0 on an untested or excluded row; null when nothing measured "
+                    "the row (no-lane, cc-only, a failed or skipped lane, or a function added "
+                    "or renamed since the run)")
 _CRAP_DESCRIPTION = "ccn^2 x (1 - cov)^3 + ccn, or ccn on a cc-only or excluded row"
 _CEILING_DESCRIPTION = "the highest CRAP a function may carry, and so also the highest ccn"
-_UNCOVERED_PATHS_DESCRIPTION = "(1 - cov) x ccn rounded half to even, so 2.5 reads 2"
+_UNCOVERED_PATHS_DESCRIPTION = ("(1 - cov) x ccn rounded half to even, so 2.5 reads 2; "
+                                "null when nothing measured the row")
 
 
 def _unread_files_schema(payload: str, key: str) -> dict:
@@ -439,7 +445,7 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
                'description': 'Sonar-spec cognitive complexity, reporting only, never gated'},
  'nloc': {'type': 'integer', 'description': 'non-comment lines of code'},
  'nesting': {'type': 'integer', 'description': 'maximum nesting depth'},
- 'cov': {'type': 'number', 'description': _COV_DESCRIPTION},
+ 'cov': {'type': ('number', 'null'), 'description': _COV_DESCRIPTION},
  'flag': {'type': 'string',
           'description': 'measured, untested, excluded, no-lane or cc-only: whether a lane '
                          'artifact could measure this span',
@@ -453,7 +459,7 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
  'est_splits': {'type': 'integer',
                 'description': '0 when ccn <= target, else ceil(ccn / target): roughly how many '
                                'functions this must become'},
- 'est_uncovered_paths': {'type': 'integer',
+ 'est_uncovered_paths': {'type': ('integer', 'null'),
                          'description': _UNCOVERED_PATHS_DESCRIPTION + ': decision paths no '
                                         'test walks'},
  'uncovered_lines': {'type': ('array', 'null'),
@@ -494,7 +500,7 @@ _WORKLIST_ITEM = {'type': 'object',
                                         'on an inventory-only run',
                          'enum': (*_FLAGS, None)},
                 'remedy': {'type': ('string', 'null'),
-                           'description': 'decompose, split-lines, add-tests or ok, as the run '
+                           'description': 'decompose, split-lines, add-tests, run-coverage or ok, as the run '
                                           'judged it; null on an inventory-only run. A row a '
                                           'lane measures reaches get_next_item unless its remedy '
                                           'is ok. After a crapkit.toml ceiling edit no run has '
@@ -765,7 +771,7 @@ _BRIEF = {
         "value get_next_item prints")},
     "remedy": {
         "type": "string",
-        "description": ("decompose, split-lines, add-tests or ok: the branch the "
+        "description": ("decompose, split-lines, add-tests, run-coverage or ok: the branch the "
         "session takes; scored.remedy carries the same value"),
         "enum": _REMEDIES},
     "target": {
@@ -814,7 +820,7 @@ _BRIEF = {
                 "type": "integer",
                 "description": "parameter count"},
             "cov": {
-                "type": "number",
+                "type": ("number", "null"),
                 "description": _COV_DESCRIPTION},
             "flag": {
                 "type": "string",
@@ -848,7 +854,7 @@ _BRIEF = {
         "type": "integer",
         "description": "0 when ccn <= target, else ceil(ccn / target)"},
     "est_uncovered_paths": {
-        "type": "integer",
+        "type": ("integer", "null"),
         "description": _UNCOVERED_PATHS_DESCRIPTION},
     "uncovered_lines": {
         "type": ("array", "null"),
@@ -1498,7 +1504,7 @@ _RESCORE_GATE = {
                     "type": "integer",
                     "description": "complexity measured fresh from the working tree"},
                 "cov": {
-                    "type": "number",
+                    "type": ("number", "null"),
                     "description": "from the baseline run: " + _COV_DESCRIPTION},
                 "flag": {
                     "type": "string",
@@ -1557,7 +1563,7 @@ _RESCORE_GATE = {
                             "type": "integer",
                             "description": "fresh complexity"},
                         "cov": {
-                            "type": "number",
+                            "type": ("number", "null"),
                             "description": "from the baseline run: " + _COV_DESCRIPTION},
                         "crap": {
                             "type": "number",
@@ -1672,9 +1678,9 @@ _COVERAGE = {
     "crap_load": {"type": "number",
                   "description": ("sum of crap over the functions over_target is counted over, "
                                   "two decimals")},
-    "grade": {"type": "string", "enum": ("A+", "A", "B", "C", "D", "F"),
+    "grade": {"type": ("string", "null"), "enum": ("A+", "A", "B", "C", "D", "F", None),
               "description": ("the letter for over-ceiling density over the same functions; A+ "
-                              "only at zero")},
+                              "only at zero; null when no function was judged")},
     "by_scope": {
         "type": "object", "description": "scope name to that scope's totals and grade",
         "additionalProperties": {
@@ -1732,7 +1738,8 @@ _GATE_FIELDS = {
     "long_name": {"type": "string", "description": "the function's long name"},
     "start": {"type": "integer", "description": "first line"},
     "ccn": {"type": "integer", "description": "the complexity the gate judged"},
-    "cov": {"type": "number", "description": "coverage this run measured, 0.0 to 1.0"},
+    "cov": {"type": ("number", "null"),
+            "description": "coverage this run measured, 0.0 to 1.0; null when nothing measured the row"},
     "crap": {"type": "number", "description": "the score"},
     "remedy": _REMEDY,
     "key_name": {"type": "string",
@@ -2027,6 +2034,16 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
     SchemaChange(ERROR_OBJECT, "error.exit", "moved from inside error to top-level exit"),
     SchemaChange("doctor --json", "problems",
                  "non-empty FAIL findings stamp status fail at exit 1 and check_config answers isError false"),
+    SchemaChange("coverage --json", "grade",
+                 "null when no function was judged, where schema 1 printed A+"),
+    SchemaChange("*", "cov",
+                 "null when nothing measured the row, where schema 1 printed 0.0"),
+    SchemaChange("next-item", "est_uncovered_paths",
+                 "null when nothing measured the row, where schema 1 printed ccn"),
+    SchemaChange("brief --json", "est_uncovered_paths",
+                 "null when nothing measured the row, where schema 1 printed ccn"),
+    SchemaChange("*", "remedy",
+                 "run-coverage where add-tests rested on an unmeasured row a coverage run would measure"),
 )
 
 

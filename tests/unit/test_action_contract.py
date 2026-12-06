@@ -1763,14 +1763,27 @@ def test_the_scored_line_quotes_the_first_line_of_a_lane_failure():
 @pytest.mark.parametrize("files, why", [(0, "it claims no file"),
                                         (2, "no reader could read its 2 files")])
 def test_the_scored_line_names_a_scope_that_scored_no_function(files, why):
-    """A scope that scored nothing adds nothing over the ceiling, so the line's
-    grade reads as a clean tree unless the line says what went unscored."""
-    coverage = _coverage(functions=0, over_target=0, crap_load=0, grade="A+",
+    """A scope that scored nothing adds nothing over the ceiling, so the line
+    says no grade and names what went unscored."""
+    coverage = _coverage(functions=0, over_target=0, crap_load=0, grade=None,
                          empty_scopes={"src": files})
 
     line = _builder().scored_line(coverage)
 
-    assert line.endswith(f"grade A+; scope `src` scored no function: {why}."), line
+    assert line.endswith(
+        f"no grade (nothing scored); scope `src` scored no function: {why}."), line
+    assert "grade None" not in line and "grade ?" not in line, line
+
+
+@pytest.mark.parametrize("coverage", [
+    {"functions": 0, "files": 0, "over_target": 0, "crap_load": 0, "grade": None},
+    {"functions": 0, "files": 0, "over_target": 0, "crap_load": 0},
+], ids=["null-grade", "missing-grade"])
+def test_scored_line_prints_no_grade_when_nothing_was_scored(coverage):
+    line = _builder().scored_line(coverage)
+
+    assert line == "0 functions in 0 files, 0 over the ceiling, CRAP load 0, no grade (nothing scored)."
+    assert "grade None" not in line and "grade ?" not in line
 
 
 def test_the_scored_line_quotes_the_error_message_when_coverage_died_under_json():

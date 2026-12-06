@@ -13,7 +13,7 @@ by-design flags score crap = ccn.
 from __future__ import annotations
 
 from array import array
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 import heapq
 import math
 import sys
@@ -252,8 +252,10 @@ def flagged_crap(ccn: int, cov: float, flag: str) -> float:
 _GRADES = ((0.02, "A"), (0.05, "B"), (0.10, "C"), (0.20, "D"))
 
 
-def grade(over_target: int, total: int) -> str:
-    """One letter for over-target density; A+ is reserved for zero debt."""
+def grade(over_target: int, total: int) -> str | None:
+    """One letter for over-target density; None when nothing was judged, A+ at zero debt."""
+    if total == 0:
+        return None
     if over_target == 0:
         return "A+"
     ratio = over_target / total
@@ -468,6 +470,49 @@ UNJOINED = ("no-lane", "cc-only")
 def unjoined(flag: str) -> bool:
     """Whether a row with this flag has no measurement behind its cov."""
     return flag in UNJOINED
+
+
+class PublishedCoverage(NamedTuple):
+    """A row's coverage as JSON and text publish it: cov (None when unmeasured),
+    whether nothing measured the row, and the published remedy."""
+    cov: float | None
+    unmeasured: bool
+    remedy: str | None
+
+
+def _is_unmeasured(flag: str, scope_unmeasured: bool, in_unjoined: bool) -> bool:
+    return unjoined(flag) or scope_unmeasured or in_unjoined
+
+
+def _would_measure(flag: str, scope_unmeasured: bool, in_unjoined: bool) -> bool:
+    """Whether a coverage run would measure this unmeasured row."""
+    if flag == "cc-only":
+        return False
+    return scope_unmeasured or (in_unjoined and not unjoined(flag))
+
+
+def published_coverage(
+    row,
+    unmeasured_scopes: Collection[str] = (),
+    unjoined_rows: Collection = (),
+) -> PublishedCoverage:
+    """Published (cov, unmeasured, remedy) for one scored or worklist row.
+
+    Unmeasured rows publish cov=None; rows a coverage run would measure
+    (a failed or skipped lane's scope, or a function added or renamed in
+    rescore) turn add-tests into run-coverage while no-lane and cc-only rows
+    keep their remedy.
+    """
+    remedy_in = getattr(row, "remedy", None)
+    if row.flag is None:
+        return PublishedCoverage(row.cov, False, remedy_in)
+    scope_unmeasured = bool(unmeasured_scopes) and getattr(row, "scope", None) in unmeasured_scopes
+    in_unjoined = row in unjoined_rows
+    if not _is_unmeasured(row.flag, scope_unmeasured, in_unjoined):
+        return PublishedCoverage(row.cov, False, remedy_in)
+    remedy_now = ("run-coverage" if remedy_in == "add-tests"
+                  and _would_measure(row.flag, scope_unmeasured, in_unjoined) else remedy_in)
+    return PublishedCoverage(None, True, remedy_now)
 
 
 def _cov_without_join(row, lane_scopes: set, cc_only_scopes) -> tuple[float, str] | None:

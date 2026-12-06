@@ -875,3 +875,73 @@ def test_an_undeclared_print_json_call_fails_naming_file_and_function(tmp_path):
 
     assert _undeclared_print_json_sites(tmp_path, PRINT_JSON_SITES) == [
         "src/crapkit/cli/extra.py:cmd_extra"]
+
+
+def test_coverage_grade_declares_string_or_null_and_validates_empty_run(repo: Path, capsys):
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    grade_schema = PAYLOADS["coverage --json"]["grade"]
+    assert grade_schema["type"] == ("string", "null")
+    assert None in grade_schema["enum"]
+    assert any((c.payload, c.key) == ("coverage --json", "grade") for c in CHANGED_IN_2)
+
+    git(repo, "mv", "src", "lib")
+    git(repo, "mv", "web", "web_moved")
+    commit_all(repo, "empty scopes")
+    seed_artifacts(repo)
+    sample = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+
+    assert sample["grade"] is None
+    assert _undeclared("coverage --json", [sample]) == []
+    assert _mistyped("coverage --json", [sample]) == []
+
+
+def test_unmeasured_payloads_print_null_cov_null_budget_and_run_coverage(repo: Path, capsys):
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    assert {("*", "cov"), ("next-item", "est_uncovered_paths"),
+            ("brief --json", "est_uncovered_paths"), ("*", "remedy")} <= keys
+
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8") + '\n[[scope]]\nname = "opt"\npaths = ["opt"]\n'
+        'languages = ["typescript"]\ncoverage_optional = true\n',
+        encoding="utf-8", newline="\n",
+    )
+    (repo / "opt").mkdir(exist_ok=True)
+    (repo / "opt" / "m.ts").write_text(KNOTTY, encoding="utf-8", newline="\n")
+    commit_all(repo, "cc-only scope")
+    seed_artifacts(repo)
+    assert main(["coverage", "--reuse-artifacts", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+
+    brief = run_json(repo, capsys, "brief", "opt/m.ts", "knotty", "--json")
+    nxt = run_json(repo, capsys, "next-item")
+    wl = run_json(repo, capsys, "worklist", "--json")
+    exp = run_json(repo, capsys, "explain", "opt/m.ts", "knotty", "--json")
+
+    assert (brief["unmeasured"], brief["scored"]["cov"], brief["est_uncovered_paths"]) == (
+        True, None, None)
+    assert brief["est_splits"] == 2
+    assert (nxt["item"]["path"], nxt["item"]["cov"], nxt["item"]["est_uncovered_paths"],
+            nxt["item"]["unmeasured"]) == ("opt/m.ts", None, None, True)
+    (opt_row,) = [r for r in wl["active"] if r["path"] == "opt/m.ts"]
+    assert opt_row["cov"] is None
+    assert exp["functions"][0]["history"][0]["cov"] is None
+
+    # Added function in rescore prints cov=None and remedy=run-coverage
+    added = "\nexport function added(a: number, b: number): number {\n  if (a) return 1;\n  if (b) return 2;\n  return 0;\n}\n"
+    (repo / "src" / "app.ts").write_text(
+        (repo / "src" / "app.ts").read_text(encoding="utf-8") + added,
+        encoding="utf-8", newline="\n",
+    )
+    rescore = run_json(repo, capsys, "rescore", "src/app.ts", "--gate", "--json")
+    (added_row,) = [f for f in rescore["functions"] if f["function"].startswith("added")]
+    assert (added_row["unmeasured"], added_row["cov"], added_row["remedy"]) == (
+        True, None, "run-coverage")
+
+    for name, sample in (("brief --json", brief), ("next-item", nxt), ("worklist --json", wl),
+                         ("explain --json", exp), ("rescore --gate --json", rescore)):
+        assert _undeclared(name, [sample]) == [], name
+        assert _mistyped(name, [sample]) == [], name

@@ -248,7 +248,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # into 090/integration met at 4,774.
 # TypeScript and JavaScript shorthand decision and regex counts (mission-2-20) added 18,
 # and the landing into 090/integration met at 4,792.
-SRC_DEFS = 4792
+# Null grade on empty runs and published null coverage on unmeasured rows
+# (schema-2-08, schema-2-09) added 6, and the landing into 090/integration met at 4,798.
+SRC_DEFS = 4798
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
