@@ -15,11 +15,11 @@ from .. import keys, packet
 from ..churn_cache import load_churn
 from ..errors import ConfigError, CrapkitError
 from ..gitio import head_commit, ls_files, shallow_checkout, shallow_warning
-from ..invocation import _self
+from ..invocation import _self, console_script
 from ..repopath import Fragment, fragments
 from ..keys import claim_key, key_names, key_of, lookup, position, split_ordinal
 from ..named import first_few
-from ..score import CRAP_PLACES, SCORED_COLUMNS, published_coverage
+from ..score import CRAP_PLACES, EXPORT_COLUMNS, criterion, export_values, published_coverage
 from ..store import SnapshotStore
 from ..uncovered import lane_verdicts, load_uncovered
 from ..worklist import (NO_RATCHET, Marks, RatchetMarks, Worklist, admission, build_worklist,
@@ -448,7 +448,7 @@ def _next_item_payload(top, adm, cfg, uncovered, handle: str | None = None,
         "handle": handle,
         "start": top.start, "end": top.end, "occurrence": position(top)[1],
         "ccn": top.ccn, "ccn_std": top.ccn_std,
-        "cov": pub.cov, "flag": top.flag, "crap": top.crap, "remedy": pub.remedy,
+        "cov": pub.cov, "criterion": criterion(top), "flag": top.flag, "crap": top.crap, "remedy": pub.remedy,
         "nloc": top.nloc, "nesting": top.nesting, "cognitive": top.cognitive,
         "commits": c.commits, "authors": c.authors,
         "target": ceiling,
@@ -957,7 +957,7 @@ def _brief_packet(loader, row) -> dict:
     handle = keys.handles(rows, run_id=loader.latest["id"])[lookup(row)]
     mark = loader.mark(row)
     pub = published_coverage(row, loader.unmeasured_scopes)
-    scored = {**dict(zip(SCORED_COLUMNS, row)), "cov": pub.cov, "remedy": pub.remedy}
+    scored = {**dict(zip(EXPORT_COLUMNS, export_values(row))), "cov": pub.cov, "remedy": pub.remedy}
     return {
         "run_id": loader.latest["id"], "commit": loader.latest["commit"],
         "path": row.path, "function": row.long_name,
@@ -1015,9 +1015,20 @@ def _print_brief_context(out: dict) -> None:
 
 
 def _cov_word(out: dict) -> str:
-    """The coverage a reader at a terminal sees: a percentage, or the fact that
-    nothing measured it, which a 0% beside a no-lane row used to hide."""
-    return "not measured" if out["unmeasured"] else f"{out['scored']['cov']:.0%}"
+    """The coverage a reader at a terminal sees: a percentage with its criterion
+    on a measured row (or a not-recorded note when an older crapkit stored the
+    run), a bare percentage on untested or excluded rows, or `not measured`."""
+    if out["unmeasured"]:
+        return "not measured"
+    scored = out["scored"]
+    pct = f"{scored['cov']:.0%}"
+    if scored["flag"] != "measured":
+        return pct
+    crit = scored["criterion"]
+    if crit is not None:
+        return f"{pct} ({crit})"
+    return (f"{pct} (criterion not recorded: an older crapkit stored run "
+            f"{out['run_id']}; run {console_script()} coverage)")
 
 
 def _print_brief(as_json: bool, out: dict) -> None:

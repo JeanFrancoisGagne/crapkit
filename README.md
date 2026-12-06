@@ -25,7 +25,8 @@ Alberto Savoia and Bob Evans in 2007.
 `ccn` is the smaller of standard and modified cyclomatic complexity, both read off one
 lizard pass. `cov` is branch coverage inside the function's span; with no branches it
 falls back to statement coverage, and with no statements to invoked-or-not, so a
-half-executed straight-line function never reads as fully covered.
+half-executed straight-line function never reads as fully covered; `criterion` names
+which counter scored the row ([Criterion](#criterion-which-coverage-the-number-counts)).
 
 Start one of three ways. Read
 [docs/first-run.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/first-run.md)
@@ -1412,6 +1413,21 @@ goes out as UTF-8; to capture one of those, set
 The coverage summary counts all five as `measured` / `untested` / `excluded` / `no_lane` /
 `cc_only`.
 
+### Criterion: which coverage the number counts
+
+| Criterion | Meaning |
+|---|---|
+| `branch` | The lane's artifact recorded branch counters inside the span and `cov` is branch coverage. |
+| `statement` | The artifact recorded no branches in the span (either straight-line code or a statement-only run) and `cov` is statement coverage: 100% says every line ran, not every path. |
+| `invoked` | The artifact recorded neither branches nor statements in the span and `cov` is invoked-or-not (1.0 or 0.0). |
+| `null` | No counter scored the row: `untested` (silent file or a shared-span/def-line floor), `excluded`, `no-lane`, `cc-only`, or a `measured` row stored by an older crapkit. |
+
+`crapkit next-item`, `crapkit brief --json`, `brief --batch` and the MCP tools
+`get_next_item` and `get_function_brief` carry `criterion` beside `cov`. `brief`'s text
+line names it (`cov 50% (branch)`), or prints
+`cov 50% (criterion not recorded: an older crapkit stored run N; run crapkit coverage)`
+when an older crapkit stored the run.
+
 ### Remedy: what to do about it
 
 | Remedy | Condition | Action |
@@ -1795,7 +1811,7 @@ not empty when the burn-down does. `next-item` is the other view of that run: it
 
 ```
 $ crapkit next-item
-{"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "fae4db93108b4841a00959f9117430679e7250ca", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 14, "ccn_std": 14, "cognitive": 13, "commits": 1, "cov": 0.5, "crap": 38.5, "end": 28, "est_splits": 3, "est_uncovered_paths": 7, "flag": "measured", "function": "classify( score , attempts , late , bonus )", "handle": "classify", "nesting": 3, "nloc": 22, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 7, "target": 6, "uncovered_lines": [9, 11, 15, 17, 19, 24, 25, 26, 27, 28], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 1, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
+{"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "fae4db93108b4841a00959f9117430679e7250ca", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 14, "ccn_std": 14, "cognitive": 13, "commits": 1, "cov": 0.5, "crap": 38.5, "criterion": "branch", "end": 28, "est_splits": 3, "est_uncovered_paths": 7, "flag": "measured", "function": "classify( score , attempts , late , bonus )", "handle": "classify", "nesting": 3, "nloc": 22, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 7, "target": 6, "uncovered_lines": [9, 11, 15, 17, 19, 24, 25, 26, 27, 28], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 1, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
 ```
 
 `remedy: "decompose"`, `est_splits: 3` (this needs roughly three pieces to fit under 6),

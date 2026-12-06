@@ -164,13 +164,14 @@ _OVERRIDE = (
 
 
 def _forget_content(repo: Path) -> None:
-    """Drop every run's content record: the store 0.8.0 wrote held none, so
-    `scored_changes` reads null."""
+    """Drop every run's content record and criterion columns: the store 0.8.0
+    wrote held none, so `scored_changes` and `criterion` read null."""
     import sqlite3
     from contextlib import closing
 
     with closing(sqlite3.connect(repo / ".crapkit" / "crap.sqlite")) as db, db:
         db.execute("DELETE FROM run_sources")
+        db.execute("UPDATE functions SET cov_reason = NULL, cov_floor = NULL")
 
 
 def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
@@ -405,7 +406,7 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     out["doctor --json"] = _doctor_payloads(repo, capsys)
     _print_all(out, repo, capsys, _CLAIMS)
     _forget_content(repo)
-    _print_all(out, repo, capsys, _RANKED.items())
+    _print_all(out, repo, capsys, (*_RANKED.items(), ("next-item", ("next-item", "--top", "2"))))
     _gate_and_errors(out, repo, capsys)
     _verifies(out, repo, capsys)
     _verify_stop(out, repo, capsys)
@@ -945,3 +946,92 @@ def test_unmeasured_payloads_print_null_cov_null_budget_and_run_coverage(repo: P
                          ("explain --json", exp), ("rescore --gate --json", rescore)):
         assert _undeclared(name, [sample]) == [], name
         assert _mistyped(name, [sample]) == [], name
+
+
+def test_criterion_declaration_and_cov_description():
+    from crapkit.score import CRITERIA
+
+    assert len(mcp_server.tool_listing()) == 12
+    expected_enum = (*CRITERIA, None)
+    schemas = [
+        _schema_at(_served("next-item"), "item.criterion"),
+        _schema_at(_served("next-item"), "items[].criterion"),
+        _schema_at(_served("brief --json"), "scored.criterion"),
+        PAYLOADS["next-item"]["item"]["properties"]["criterion"],
+        PAYLOADS["brief --json"]["scored"]["properties"]["criterion"],
+    ]
+    for schema in schemas:
+        assert _declared_types(schema) == ("string", "null")
+        assert tuple(schema["enum"]) == expected_enum
+        for word in ("0.9.0", "measured", "untested", "excluded", "no-lane", "cc-only"):
+            assert word in schema["description"], (word, schema["description"])
+
+    for payload, key in (("next-item", "item.cov"), ("brief --json", "scored.cov")):
+        desc = _schema_at(_served(payload), key)["description"]
+        assert "branch coverage inside the span" not in desc
+        assert "criterion" in desc
+
+
+def test_mcp_next_item_and_brief_carry_criterion_and_validate_against_schema(tmp_path, capsys):
+    import shutil
+    from crapkit.score import CRITERIA
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    cases = {
+        "py-branch": [
+            ("src/py/branch.py", "decide", "branch"),
+            ("src/py/branch.py", "linear", "statement"),
+            ("src/py/branch.py", "inline_fn", None),
+            ("src/py/silent.py", "silent_fn", None),
+            ("src/cc_only/mod.py", "optional_fn", None),
+            ("src/unlaned/mod.py", "unlaned_fn", None),
+        ],
+        "py-statement": [
+            ("src/stmt.py", "choose", "statement"),
+            ("src/stmt.py", "plain", "statement"),
+        ],
+        "istanbul": [
+            ("src/sample.js", "branching", "branch"),
+            ("src/sample.js", "straight", "statement"),
+            ("src/sample.js", "empty", "invoked"),
+            ("src/sample.js", "pairA", None),
+            ("src/sample.js", "pairB", None),
+        ],
+    }
+    next_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("next-item"))))
+    brief_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("brief --json"))))
+
+    for name, rows in cases.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        toml = dest / "crapkit.toml"
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+            encoding="utf-8", newline="\n",
+        )
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        for args, cli_args in (({}, ("next-item",)), ({"top": 5}, ("next-item", "--top", "5"))):
+            mcp_res = mcp_server._call_tool(dest, "get_next_item", args)
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            next_validator.validate(body)
+            cli_body = run_json(dest, capsys, *cli_args)
+            if "item" in body:
+                assert body["item"]["criterion"] == cli_body["item"]["criterion"]
+                assert body["item"]["criterion"] in (*CRITERIA, None)
+            else:
+                assert [i["criterion"] for i in body["items"]] == [
+                    i["criterion"] for i in cli_body["items"]]
+
+        for rel, fn_name, want in rows:
+            mcp_res = mcp_server._call_tool(dest, "get_function_brief", {"path": rel, "name": fn_name})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            brief_validator.validate(body)
+            cli_body = run_json(dest, capsys, "brief", rel, fn_name, "--json")
+            assert body["scored"]["criterion"] == cli_body["scored"]["criterion"] == want
