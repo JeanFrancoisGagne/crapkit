@@ -162,7 +162,14 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 14,
+  "analysis_version": {
+   "languages": {
+    "javascript": 13
+   },
+   "readers": {
+    "istanbul": 1
+   }
+  },
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

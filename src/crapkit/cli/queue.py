@@ -875,10 +875,9 @@ class _BriefLoader:
 def _brief_versions() -> dict:
     """What produced these numbers. doctor already assembles the tool block, so
     a packet and a doctor report name the same three strings."""
-    from ..analyze import ANALYSIS_VERSION
     from .admin import _version_report
 
-    return packet.versions_block(_version_report(), ANALYSIS_VERSION)
+    return _version_report()
 
 
 def _row_ceiling(cfg, row) -> int:
@@ -923,16 +922,17 @@ def _packet_context(loader, row, rows: list, mark: BriefMark) -> dict:
     history of attempts, and the commands to run next."""
     cfg = loader.cfg
     scope = _packet_scope(cfg, row)
+    lane = packet.lane_for(scope, cfg.visible_lanes)
+    reader = None if lane is None or scope in cfg.coverage_optional_scopes else lane.parser
     return {
         "source": packet.function_source(loader.source(row.path), row.start, row.end),
         "file_functions": packet.file_functions(rows, loader.unmeasured_scopes),
         "file_totals": packet.file_totals(rows, cfg.scope_targets, cfg.target),
         "gate_rule": _packet_gate(loader, row, mark),
-        "lane": packet.lane_record(packet.lane_for(scope, cfg.visible_lanes),
-                                   loader.uncovered().verdicts()),
+        "lane": packet.lane_record(lane, loader.uncovered().verdicts()),
         **loader.freshness().fields(),
         "shallow": loader.shallow,
-        "versions": loader.versions(),
+        "versions": packet.versions_block(loader.versions(), row.path, reader),
         "commands": _packet_commands(cfg, row, scope),
         "attempts": loader.attempts(row),
         "regrowth": packet.regrowth(loader.store.function_history(*loader.key(row))),

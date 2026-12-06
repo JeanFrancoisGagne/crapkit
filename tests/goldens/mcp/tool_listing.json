@@ -1813,8 +1813,26 @@
               "description": "interpreter version"
             },
             "analysis_version": {
-              "type": "integer",
-              "description": "the revision of the analysis tables, raised whenever a language or reader number rises"
+              "type": "object",
+              "description": "this row's language analysis numbers and its lane's coverage reader version: {languages: {language: number}, readers: {parser: number}}; readers is {} when no lane measures the row",
+              "properties": {
+                "languages": {
+                  "type": "object",
+                  "description": "analysis number of each language that claims this row's file",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "description": "analysis number"
+                  }
+                },
+                "readers": {
+                  "type": "object",
+                  "description": "version of the coverage reader of the lane that measures this row's scope, or {} when no lane measures it",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "description": "reader version"
+                  }
+                }
+              }
             }
           }
         },
@@ -2433,8 +2451,26 @@
           }
         },
         "analysis_version": {
-          "type": "integer",
-          "description": "the revision of the analysis tables, raised whenever a language or reader number rises"
+          "type": "object",
+          "description": "per-language analysis numbers and per-reader coverage versions: {languages: {language: number}, readers: {parser: number}}",
+          "properties": {
+            "languages": {
+              "type": "object",
+              "description": "each language's analysis number",
+              "additionalProperties": {
+                "type": "integer",
+                "description": "analysis number"
+              }
+            },
+            "readers": {
+              "type": "object",
+              "description": "each coverage reader's version",
+              "additionalProperties": {
+                "type": "integer",
+                "description": "reader version"
+              }
+            }
+          }
         },
         "resources": {
           "type": "object",
