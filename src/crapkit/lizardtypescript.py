@@ -28,11 +28,13 @@ from __future__ import annotations
 import re
 from collections import deque
 
+from lizard_languages.code_reader import CodeStateMachine
 from lizard_languages.javascript import JavaScriptReader
 from lizard_languages.tsx import TSXReader
 from lizard_languages.typescript import TypeScriptReader, TypeScriptStates
 
 _ANGLE_DELTAS = {"<": 1, ">": -1}
+_DESTRUCTURE_DELTAS = {"{": 1, "[": 1, "}": -1, "]": -1}
 _OPEN_BRACKET = {"(": 0, "[": 1, "{": 2, "${": 2}
 _CLOSE_BRACKET = {")": 0, "]": 1, "}": 2}
 _PREFIX_KEYWORDS = frozenset({
@@ -115,6 +117,42 @@ _REGEX_BODY_FLAGS = re.compile(
 _TPL_SKIP = re.compile(r"\\.|(?P<close>`)|(?P<open>\$\{)", re.S)
 _DECISION_OPERATORS = frozenset({"??", "??=", "?."})
 _WORD_QUESTION = re.compile(r"\w+\?")
+_TYPE_QUESTION_TOKEN = "?type"
+_COND_TYPE_OBJECT_PREV = frozenset({"extends", "&", "|", "=>", "readonly", "infer", "keyof"})
+_COND_TYPE_STOP = frozenset({";", "=", ",", ":"})
+_TYPE_OBJECT_OPENERS = frozenset({
+    ":", "=", "|", "&", "?", _TYPE_QUESTION_TOKEN, "=>",
+    "extends", "infer", "keyof", "readonly", "is", "asserts",
+})
+_TYPE_CONT_PREV = frozenset({
+    "=", "|", "&", _TYPE_QUESTION_TOKEN, ":", "=>",
+    "extends", "infer", "keyof", "readonly", "typeof", "unique",
+    "new", "abstract", "is", "asserts", ",", "<",
+})
+_TYPE_CONT_NEXT = frozenset({
+    "|", "&", _TYPE_QUESTION_TOKEN, ":", "=>", "extends", "[", "<", "is",
+})
+_TYPE_ALIAS_CONT_PREV = _TYPE_CONT_PREV | {"?"}
+_TYPE_ALIAS_CONT_NEXT = _TYPE_CONT_NEXT | {"?"}
+_STMT_KEYWORDS = frozenset({
+    "if", "else", "for", "while", "do", "switch", "case", "default",
+    "try", "catch", "finally", "return", "throw", "break", "continue",
+    "var", "let", "const", "function", "class", "export", "import",
+    "debugger", "with", "yield", "await",
+})
+_NOT_TYPE_DEPTH0 = frozenset({
+    "&&", "||", "??", "??=", "?.", "==", "!=", "===", "!==", "<=", ">=",
+    "+", "*", "/", "%", "**", "++", "--", "!", "~", "^",
+    "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=",
+    "&&=", "||=",
+})
+_TYPE_STOP_DEPTH0 = frozenset({";", ",", ")", "]", "}", "=", "?"}) | _STMT_KEYWORDS | _NOT_TYPE_DEPTH0
+_EXPR_CONT_START = frozenset({"?", ":", "&&", "||", "??", ".", "?."})
+_EXPR_CONT_END = frozenset({
+    "?", ":", "&&", "||", "??", "+", "-", "*", "/", "%", "**",
+    "==", "!=", "===", "!==", "<", "<=", ">=", "&", "|", "^",
+    "<<", ">>", ">>>", ".", "?.", "as", "satisfies", "in", "instanceof",
+})
 
 
 def reads_templates(reader) -> bool:
@@ -483,6 +521,209 @@ def _is_type_argument_list(stream: _TokenBuffer) -> bool:
     return False
 
 
+def _is_cond_type_stop(tok: str, prev: str) -> bool:
+    if tok in _COND_TYPE_STOP:
+        return True
+    return tok == "{" and prev not in _COND_TYPE_OBJECT_PREV
+
+
+def _step_cond_depth(tok: str, angle: int, brackets: list[int]) -> int | None:
+    if tok == "<":
+        return angle + 1
+    if tok == ">":
+        return angle - 1 if angle > 0 else None
+    return angle if _step_brackets(tok, brackets) else None
+
+
+def _cond_depth0_outcome(tok: str, prev: str, angle: int, brackets: list[int]) -> int:
+    """1 when TOK is the conditional-type `?`, -1 when the scan stops, 0 to continue."""
+    if angle != 0 or any(brackets):
+        return 0
+    if tok == "?":
+        return 1
+    return -1 if _is_cond_type_stop(tok, prev) else 0
+
+
+def _find_cond_type_question(buf: _TokenBuffer) -> int | None:
+    """Peek index of the conditional-type `?` following `extends`, or None."""
+    angle, brackets, prev, index = 0, [0, 0, 0], "extends", 0
+    while (step := _next_code(buf, index))[0] is not None:
+        tok, next_idx, _ = step
+        outcome = _cond_depth0_outcome(tok, prev, angle, brackets)
+        if outcome:
+            return next_idx - 1 if outcome > 0 else None
+        angle = _step_cond_depth(tok, angle, brackets)
+        if angle is None:
+            return None
+        prev, index = tok, next_idx
+    return None
+
+
+def _maybe_mark_cond_question(token: str, prev_code: str | None, buf: _TokenBuffer,
+                              pos: int, marked: set[int]) -> None:
+    if token != "extends" or prev_code in (".", "?."):
+        return
+    offset = _find_cond_type_question(buf)
+    if offset is not None:
+        marked.add(pos + 1 + offset)
+
+
+def _neutralize_cond_type_questions(tokens):
+    """Rewrite conditional-type `?` tokens so ccn and cognitive skip them."""
+    buf = _TokenBuffer(tokens)
+    marked: set[int] = set()
+    prev_code: str | None = None
+    for pos, token in enumerate(buf):
+        if pos in marked:
+            marked.discard(pos)
+            prev_code = _TYPE_QUESTION_TOKEN
+            yield _TYPE_QUESTION_TOKEN
+            continue
+        _maybe_mark_cond_question(token, prev_code, buf, pos, marked)
+        if not _is_trivia(token):
+            prev_code = token
+        yield token
+
+
+def _is_ident_start(token: str) -> bool:
+    return bool(token) and (token[0].isalpha() or token[0] in ("_", "$", "#"))
+
+
+def _is_single_generic_token(token: str) -> bool:
+    return len(token) > 1 and token.startswith("<") and token.endswith(">")
+
+
+class _TypeAnnotationStates(CodeStateMachine):
+    """Read a TypeScript type annotation, including function and conditional types."""
+
+    def __init__(self, context, *, allow_arrow_end: bool = False):
+        super().__init__(context)
+        self.saved_token: str | None = None
+        self.allow_arrow_end = allow_arrow_end
+        self.brackets = [0, 0, 0]
+        self.angle = 0
+        self.prev = ":"
+        self.in_extends = False
+        self.cond_depth = 0
+        self.started = False
+
+    def _stop(self, token: str) -> None:
+        self.saved_token = token
+        self.statemachine_return()
+
+    def _stops_at_depth0(self, token: str) -> bool:
+        if token in _TYPE_STOP_DEPTH0:
+            return True
+        if token in ("-", "{") and self.prev not in _TYPE_OBJECT_OPENERS:
+            return True
+        return self._stops_on_arrow(token) or self._stops_on_newline(token)
+
+    def _stops_on_arrow(self, token: str) -> bool:
+        if token == ":" and self.cond_depth == 0:
+            return True
+        return (token == "=>" and self.allow_arrow_end
+                and not self.in_extends and self.cond_depth == 0)
+
+    def _stops_on_newline(self, token: str) -> bool:
+        if not (self.started and self.context.newline):
+            return False
+        return self.prev not in _TYPE_CONT_PREV and token not in _TYPE_CONT_NEXT
+
+    def _update_cond(self, token: str) -> None:
+        if token == "extends":
+            self.in_extends = True
+        elif token == _TYPE_QUESTION_TOKEN:
+            self.in_extends = False
+            self.cond_depth += 1
+        elif token == ":" and self.cond_depth > 0:
+            self.cond_depth -= 1
+
+    def _state_global(self, token):
+        if self.angle == 0 and not any(self.brackets):
+            if self._stops_at_depth0(token):
+                self._stop(token)
+                return
+            self._update_cond(token)
+        if token == ">" and self.angle == 0:
+            self._stop(token)
+            return
+        self.angle += _ANGLE_DELTAS.get(token, 0)
+        _step_brackets(token, self.brackets)
+        self.started = True
+        self.prev = token
+
+
+class _TypeAliasStates(CodeStateMachine):
+    """Skip a TypeScript `type Name<...> = ...` declaration, single- or multi-line."""
+
+    def __init__(self, context):
+        super().__init__(context)
+        self.saved_token: str | None = None
+        self.aborted_name = False
+        self.phase = 0
+        self.angle = 0
+        self.brackets = [0, 0, 0]
+        self.prev = ""
+
+    def _exit(self, token: str | None = None) -> None:
+        self.saved_token = token
+        self.statemachine_return()
+
+    def _state_global(self, token):
+        if self.phase == 0:
+            self._phase_name(token)
+        elif self.phase == 1:
+            self._phase_head(token)
+        elif self.phase == 2:
+            self._phase_body(token)
+        else:
+            self._phase_generics(token)
+
+    def _phase_name(self, token: str) -> None:
+        if _is_ident_start(token):
+            self.phase = 1
+        else:
+            self.aborted_name = True
+            self._exit(token)
+
+    def _phase_head(self, token: str) -> None:
+        if token == "<":
+            self.angle = 1
+            self.phase = 3
+        elif _is_single_generic_token(token):
+            return
+        elif token == "=":
+            self.phase = 2
+            self.prev = "="
+        elif token == ";":
+            self._exit()
+        else:
+            self._exit(token)
+
+    def _phase_generics(self, token: str) -> None:
+        self.angle += _ANGLE_DELTAS.get(token, 0)
+        if self.angle == 0:
+            self.phase = 1
+
+    def _stops_body(self, token: str) -> bool:
+        if token in ("}",) or token in _STMT_KEYWORDS:
+            return True
+        return (self.context.newline and self.prev not in _TYPE_ALIAS_CONT_PREV
+                and token not in _TYPE_ALIAS_CONT_NEXT)
+
+    def _phase_body(self, token: str) -> None:
+        if self.angle == 0 and not any(self.brackets):
+            if token == ";":
+                self._exit()
+                return
+            if self._stops_body(token):
+                self._exit(token)
+                return
+        self.angle = max(0, self.angle + _ANGLE_DELTAS.get(token, 0))
+        _step_brackets(token, self.brackets)
+        self.prev = token
+
+
 class ExpressionStates(TypeScriptStates):
     def __init__(self, context, stream: _TokenBuffer | None = None):
         super().__init__(context)
@@ -496,11 +737,28 @@ class ExpressionStates(TypeScriptStates):
         self.stream = stream
         self.in_arrow_expr = False
         self._type_arg_depth = 0
+        self._dec_in_type = False
+        self._dec_skip_fn_type = False
+        self._dec_brackets = [0, 0, 0]
+        self._dec_angle = 0
+        self._dec_destructure = 0
+        self._is_arrow_candidate = True
+        self.in_class_body = False
+        self._expecting_class_body = False
+        self._in_case_label = False
+        self._after_case_colon = False
 
     def __call__(self, token, reader=None):
-        answer = super().__call__(token, reader)
+        if self._state(token):
+            self.next(self.saved_state)
+            cb = self.callback
+            self.callback = None
+            if cb:
+                cb()
+        self.last_token = token
         self.last_line = self.context.current_line
-        return answer
+        if self.to_exit:
+            return True
 
     def sub_state(self, state, callback=None, token=None):
         if isinstance(state, ExpressionStates):
@@ -509,47 +767,263 @@ class ExpressionStates(TypeScriptStates):
             state.in_arrow_expr = (self.expression_body or self.in_arrow_expr) and not state.as_object
         return super().sub_state(state, callback, token)
 
-    def _arrow_function(self, token):
+    def read_object(self):
+        in_class = self._expecting_class_body
+        self._expecting_class_body = False
+
+        def callback():
+            self.next(self._state_global)
+
+        object_reader = self.__class__(self.context)
+        object_reader.as_object = True
+        object_reader.in_class_body = in_class
+        object_reader._static_seen = self._static_seen
+        object_reader._async_seen = self._async_seen
+        self.sub_state(object_reader, callback)
+        self._static_seen = False
+        self._async_seen = False
+
+    def _start_arrow(self) -> None:
+        if not self.started_function:
+            self._push_function_to_stack()
+        self.function_name = ""
+        self._async_seen = False
+        self._static_seen = False
+        self._state = self._arrow_function
+
+    def _handle_arrow_operator(self) -> None:
         if self.expression_body:
             child = self.__class__(self.context)
             child.expression_child = True
             self.next(self._state_global)
             self.sub_state(child, self._pop_function_from_stack)
-            child._arrow_function(token)
+            child._start_arrow()
         else:
-            self.expression_body = token != "{"
+            self._start_arrow()
+
+    def _arrow_function(self, token):
+        self.expression_body = token != "{"
+        newline = self.context.newline
+        if self.expression_body:
+            self.context.newline = False
+        try:
             super()._arrow_function(token)
+        finally:
+            self.context.newline = newline
 
     def _pop_function_from_stack(self):
         if self.expression_body and self.started_function:
             fn = self.context.current_function
+            if self.context.newline and self.context.current_line > self.last_line:
+                fn.nloc = max(1, fn.nloc - 1)
             fn.end_line = max(fn.start_line, self.last_line)
         super()._pop_function_from_stack()
         self.expression_body = False
         self._type_arg_depth = 0
 
+    def _function(self, token):
+        if token == "<":
+            self._consume_generic_type_params(self._function)
+            return
+        super()._function(token)
+
+    def _consume_generic_type_params(self, return_state=None):
+        target = return_state or self._state_global
+        depth = 1
+
+        def consume(token):
+            nonlocal depth
+            depth += _ANGLE_DELTAS.get(token, 0)
+            if depth == 0:
+                self.next(target)
+
+        self.next(consume)
+
+    def _exits_dec_fn_type(self, token: str) -> bool:
+        if self._dec_angle != 0 or any(self._dec_brackets):
+            return False
+        if token == ">" and getattr(self, "_generic_depth_in_dec", 0) > 0:
+            self._dec_skip_fn_type = False
+            return True
+        if token in (",", "=", ")"):
+            self._dec_in_type = False
+            self._dec_skip_fn_type = False
+            return True
+        return False
+
+    def _consume_dec_type(self, token: str) -> bool:
+        if not self._dec_skip_fn_type:
+            return self._enter_or_exit_dec_type(token)
+        if self._exits_dec_fn_type(token):
+            return False
+        self._dec_angle = max(0, self._dec_angle + _ANGLE_DELTAS.get(token, 0))
+        _step_brackets(token, self._dec_brackets)
+        return True
+
+    def _enter_or_exit_dec_type(self, token: str) -> bool:
+        if token == "(":
+            self._dec_skip_fn_type = True
+            self._dec_brackets = [1, 0, 0]
+            self._dec_angle = 0
+            return True
+        if token in (",", "=", ")") and not getattr(self, "_generic_depth_in_dec", 0):
+            self._dec_in_type = False
+        return False
+
+    def _track_dec_structure(self, token: str) -> bool:
+        if token == "(":
+            self._dec_skip_fn_type = False
+            self._dec_brackets = [0, 0, 0]
+            self._dec_angle = 0
+            self._dec_destructure = 0
+            return False
+        self._dec_destructure = max(0, self._dec_destructure + _DESTRUCTURE_DELTAS.get(token, 0))
+        if token == ":" and self.typed and self._dec_destructure == 0:
+            self._dec_in_type = True
+            return True
+        return False
+
+    def _dec(self, token):
+        if self._dec_in_type:
+            if self._consume_dec_type(token):
+                return
+        elif self._track_dec_structure(token):
+            return
+        super()._dec(token)
+
+    def _expecting_func_opening_bracket(self, token):
+        if token == ":" and self.typed:
+            self._state = self._state_global
+            self._consume_type_annotation(allow_arrow_end=self._is_arrow_candidate)
+            return
+        super()._expecting_func_opening_bracket(token)
+
+    def _consume_type_annotation(self, *, allow_arrow_end: bool = False):
+        type_states = _TypeAnnotationStates(self.context, allow_arrow_end=allow_arrow_end)
+
+        def callback():
+            if type_states.saved_token:
+                self(type_states.saved_token)
+
+        self.sub_state(type_states, callback)
+
+    def _consume_type_alias(self) -> None:
+        alias_states = _TypeAliasStates(self.context)
+
+        def callback():
+            if alias_states.aborted_name:
+                self.last_tokens = "type"
+            if alias_states.saved_token:
+                self(alias_states.saved_token)
+
+        self.sub_state(alias_states, callback)
+
+    def _keeps_expression_open(self, token: str) -> bool:
+        if not self.expression_body:
+            return False
+        return (self.array_expression or token in _EXPR_CONT_START
+                or self.last_token in _EXPR_CONT_END)
+
     def _state_global(self, token):
         self.child_array = token == "[" or (self.array_expression and token != "{")
         newline = self.context.newline
-        if self.expression_body and self.array_expression:
+        if self._keeps_expression_open(token):
             self.context.newline = False
         try:
             self._global_token(token)
         finally:
             self.context.newline = newline
 
-    def _global_token(self, token):
-        if self._type_arg_token(token):
-            return
+    def _case_block_token(self, token: str) -> bool:
+        if not self._after_case_colon:
+            return False
+        self._after_case_colon = False
+        if token == "{" and not self.started_function:
+            self.sub_state(self.__class__(self.context))
+            return True
+        return False
+
+    def _prefix_global_token(self, token: str) -> bool:
+        if self._case_block_token(token):
+            return True
+        if self._type_arg_token(token) or self._ts_syntax_token(token):
+            return True
         if token == "?.":
             self._optional_chain_token()
+            return True
+        if token == "=>":
+            self._handle_arrow_operator()
+            return True
+        return False
+
+    def _global_token(self, token):
+        if self._prefix_global_token(token):
             return
         self._separate_comma(token)
         if self._end_nested_expression(token):
             return
-        if self._ternary_token(token) or self._square_token(token):
+        if self._ternary_token(token) or self._colon_token(token) or self._square_token(token):
             return
+        self._track_declaration_kind(token)
         super()._state_global(token)
+
+    def _starts_as_type(self, token: str) -> bool:
+        if token not in ("as", "satisfies") or self._prev_token in (".", "?."):
+            return False
+        nxt, _, _ = _next_code(self.stream, 0)
+        return nxt != "const"
+
+    def _ts_syntax_token(self, token: str) -> bool:
+        if not self.typed:
+            return False
+        if token == "type" and not self.as_object:
+            self._consume_type_alias()
+            return True
+        if self._starts_as_type(token):
+            self._consume_type_annotation(allow_arrow_end=False)
+            return True
+        return False
+
+    def _object_colon_token(self, token: str) -> bool:
+        if self.in_class_body and self.typed and not self._in_prop_value:
+            self._consume_type_annotation(allow_arrow_end=False)
+            self._prev_token = token
+            return True
+        return False
+
+    def _colon_token(self, token: str) -> bool:
+        if token != ":":
+            return False
+        if self._in_case_label:
+            self._in_case_label = False
+            self._after_case_colon = True
+            self._remember_operator(token)
+            return True
+        if self.as_object:
+            return self._object_colon_token(token)
+        if not self.typed:
+            self._remember_operator(token)
+            return True
+        self._consume_type_annotation(allow_arrow_end=(self.last_token == ")"))
+        self._prev_token = token
+        return True
+
+    def _track_scope_markers(self, token: str) -> None:
+        if self._prev_token not in (".", "?."):
+            if token == "class":
+                self._expecting_class_body = True
+            elif token in ("case", "default") and not self.as_object:
+                self._in_case_label = True
+        if token == ";":
+            self._expecting_class_body = False
+
+    def _track_declaration_kind(self, token: str) -> None:
+        self._track_scope_markers(token)
+        if token == "function":
+            self._is_arrow_candidate = False
+        elif token == "(":
+            self._is_arrow_candidate = (
+                not self.as_object or self.last_tokens == "=" or self._in_prop_value)
 
     def _optional_chain_token(self) -> None:
         self.last_tokens += "?."
@@ -560,6 +1034,11 @@ class ExpressionStates(TypeScriptStates):
 
     def _in_typed_expression(self) -> bool:
         return self.typed and (self.expression_body or self.in_arrow_expr)
+
+    def _can_scan_type_args(self) -> bool:
+        if not self.typed:
+            return False
+        return self._in_typed_expression() or not self.as_object or self._in_prop_value
 
     def _remember_operator(self, token: str) -> None:
         self.last_tokens = token
@@ -575,7 +1054,7 @@ class ExpressionStates(TypeScriptStates):
         if _can_precede_type_args(self.last_token) and _is_type_argument_list(self.stream):
             self._type_arg_depth = 1
             return True
-        if self.as_object:
+        if self.as_object and self._in_typed_expression():
             self._remember_operator(token)
             return True
         return False
@@ -584,7 +1063,7 @@ class ExpressionStates(TypeScriptStates):
         if self._type_arg_depth:
             self._consume_type_arg(token)
             return True
-        if token == "<" and self._in_typed_expression():
+        if token == "<" and self._can_scan_type_args():
             return self._open_type_args(token)
         return False
 
@@ -629,7 +1108,10 @@ class LizardExtension:
             yield from tokens
             return
         reader.conditions.update(_DECISION_OPERATORS)
-        stream = _TokenBuffer(_normalize_decisions(tokens))
+        normalized = _normalize_decisions(tokens)
+        if uses_type_syntax(reader.context.fileinfo.filename):
+            normalized = _neutralize_cond_type_questions(normalized)
+        stream = _TokenBuffer(normalized)
         reader.parallel_states = [ExpressionStates(reader.context, stream)
                                   if type(state) is TypeScriptStates else state
                                   for state in reader.parallel_states]

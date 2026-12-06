@@ -103,6 +103,7 @@
 - ESM TypeScript .mts and .cts files now score under typescript. (accuracy change C202)
 - csharp: switch expressions and property accessors are scored, through crapkit's own correction of lizard's C# reader. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C204)
 - typescript: an arrow body with a generic call, such as `x => pair<T,U>(x)`, is scored; crapkit no longer refuses the file.
+- TypeScript and JavaScript functions end on their own closing brace, an arrow whose body starts on the next line keeps that body's decisions, a generic function declaration gets a row, a function or constructor type lists no function, and a conditional type's `?` counts as no decision; TS and JS scopes reseed after upgrading (analysis version 16). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-16) (accuracy change C207)
 - TypeScript and JavaScript count `??`, `??=` and each `?.` as one decision, as Swift does, and a `?` inside a regex as none; TS and JS scopes reseed after upgrading (analysis version 15). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-15) (accuracy change C206)
 <!-- /0.9.0:mission-2 -->
 

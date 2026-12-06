@@ -115,10 +115,12 @@ PATCHES = (
           "docs/configuration.md 'crapkit's correction of lizard's Lua reader keeps each colon "
           "method's own name': colon methods named `Table:method` instead of their table, their "
           "declared parameters, and nesting read off crapkit's cognitive pass"),
-    Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None, r"=>|`|\?[^\n]*:",
+    Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None,
+          r"=>|`|\?[^\n]*:|\?\.|\?\?|/[^/\n]+/|\)\s*:|\bfunction\s+\w+\s*<",
           "README.md 'Expression arrows in arrays and argument lists are measured "
-          "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "
-          "bracket and ternary-colon states)"),
+          "separately'; docs/upgrading.md 'Analysis version 15' and 'Analysis version 16' "
+          "(arrows, templates, ??, ?., regexes, TS return/parameter/function/conditional types, "
+          "and generic declarations)"),
     # Stock lizard declares only .ts for TypeScriptReader and answers .mts and .cts with
     # its CLikeReader fallback (zero functions on typed generic arrows); crapkit maps both
     # in analyze._SUFFIX_READERS to TypeScriptReader.

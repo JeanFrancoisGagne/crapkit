@@ -1,2 +1,2 @@
-CRAP load 1790.46 -> 1764.46; over ceiling 31 -> 30; functions 450 -> 450
+CRAP load 1815.46 -> 1789.46; over ceiling 32 -> 31; functions 452 -> 452
 improved -25.0: src/legacy/old.py migrate( rows , version ) (crap 5.0)

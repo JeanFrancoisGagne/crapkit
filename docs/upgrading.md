@@ -437,6 +437,23 @@ exits 0. Commit `crapkit-ratchet.tsv` once `verify` passes. When you later add a
 language to a scope's `languages = [...]`, run `crapkit coverage`, then `crapkit ratchet
 seed`, and commit the updated config and marks file.
 
+### Analysis version 16
+
+In TypeScript, TSX and JavaScript, functions with return types, function-typed
+parameters, backtick regexes or optional calls now end on their own closing braces; an
+arrow whose body starts on the line after `=>` keeps that body's decisions and spans to
+its body; a generic function declaration (`function f<T>(x: T)`, `function f<T,>(x: T)`)
+gets a row; a function or constructor type (`(a: T) => R`, `new () => T`) in a type
+alias, conditional type, return type, parameter list or variable annotation lists no row
+and ends no enclosing function; and a conditional type's `?` adds nothing to `ccn` or
+`cognitive`. The `typescript`, `tsx` and `javascript` analysis numbers rise from `14` to
+`15` and the analysis version rises from `15` to `16`.
+
+For a repository with TypeScript, TSX or JavaScript scopes, reseed those scopes after
+upgrading: run `crapkit coverage`, then `crapkit ratchet seed --scope NAME` per TS, TSX or
+JS scope, and commit `crapkit-ratchet.tsv`. Scopes that read no TypeScript, TSX or
+JavaScript keep their marks and stamps.
+
 ### Analysis version 15
 
 In TypeScript, TSX and JavaScript, `??`, `??=` and each `?.` now count as one decision
@@ -1120,7 +1137,7 @@ can move what an existing config scores. None of them moves the analysis version
 asks for a re-seed of its own: the re-seed for [analysis version
 13](#analysis-version-13) is the one 0.8.1 asks for, [analysis version
 14](#analysis-version-14) the one 0.9.0 asks for in Python scopes, and [analysis version
-15](#analysis-version-15) the one 0.9.0 asks for in TypeScript, TSX and JavaScript scopes. Before upgrading, run
+15](#analysis-version-15) and [analysis version 16](#analysis-version-16) the ones 0.9.0 asks for in TypeScript, TSX and JavaScript scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.

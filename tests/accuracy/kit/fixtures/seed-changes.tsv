@@ -14,3 +14,4 @@ K12	2026-11-03	none					coverage --json gives each lane fresh, changed, git_erro
 K13	2026-11-03	none					worklist --json and next-item carry a top-level lanes map, each visible lane's line verdict; the seed's py and ts lanes read fresh and no seed score moved
 K14	2026-11-03	none					doctor --json names analysis version 14, the raise the Python reader's PEP 701 f-string fix makes; no seed function or score moved		
 K15	2026-12-06	none					doctor --json names analysis version 15, the raise the TypeScript and JavaScript shorthand decision and regex fix makes; no seed function or score moved		
+K16	2026-12-06	fix	Function discovery and spans; ccn_std, ccn_mod and gated ccn; Cognitive complexity; Nesting depth; nloc; CRAP score				doctor reports analysis version 16, and the seed's TypeScript src/ts/grade.ts ends band and label on their closing braces and gives the later-line arrow clamp its line-14 body decisions		
