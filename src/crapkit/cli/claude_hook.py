@@ -127,7 +127,7 @@ def cmd_claude_hook(args) -> int:
 
 
 def _advise(args, stream) -> int:
-    """The ladder. Each rung that fails to advance exits 0 and says nothing."""
+    """Translate a PostToolUse payload into a step event, run step, and deliver protocol 1."""
     payload = _payload(stream)
     if args.protocol != PROTOCOL:
         return 0
@@ -135,13 +135,189 @@ def _advise(args, stream) -> int:
 
 
 def _advisory(payload: dict) -> list[str]:
-    """Every advisory line this event earns: the edited files' when it names
-    any, else the Bash fallback's."""
+    """Every advisory line this event earns: translate edited or Bash-picked
+    files into a `StepEvent`, call `step.run`, record judged content in session
+    memory, and render protocol 1's lines."""
+    from .. import step
+
     memory = _memory(payload)
+    paths = _event_paths(payload, memory)
+    if not paths:
+        return []
+    event = step.StepEvent(
+        kind="end",
+        cwd=_event_cwd(payload),
+        session=memory.session,
+        paths=tuple(os.path.abspath(path) for path in paths),
+    )
+    result = step.run(event)
+    _remember_judged(result, memory)
+    return _render_protocol_1(result)
+
+
+def _event_paths(payload: dict, memory: _Memory) -> list[Path]:
+    """Edited files after suffix screening, or the Bash fallback's fresh Python files."""
     edited = _edited_files(payload)
     if edited:
-        return _judge_paths(_measured(payload, edited), memory)
-    return _advise_command(payload, memory)
+        return _measured(payload, edited)
+    return _command_paths(payload, memory)
+
+
+def _command_paths(payload: dict, memory: _Memory) -> list[Path]:
+    """Fresh unjudged *.py files under the shell event's git worktree, or []."""
+    if not _command_event(payload):
+        return []
+    top = _worktree_top(_native_path(payload.get("cwd")))
+    return [] if top is None else _fresh_python(top, memory)
+
+
+def _event_cwd(payload: dict) -> Path:
+    """The payload's `cwd` as a native path when given as a string, else the process cwd."""
+    raw = payload.get("cwd")
+    return _native_path(raw) if isinstance(raw, str) and raw else Path.cwd()
+
+
+def _is_git_unjudged(item) -> bool:
+    """Whether an `unread` StepFile came from git failing to report changes."""
+    reason = item.reason or ""
+    return reason.startswith((f"git diff HEAD -- {item.path}: ", f"git ls-files -- {item.path}: "))
+
+
+def _should_remember(item) -> bool:
+    """Whether an evaluated `StepFile`'s bytes belong in session memory."""
+    return item.state == "judged" or (item.state == "unread" and not _is_git_unjudged(item))
+
+
+def _remember_judged(result, memory: _Memory) -> None:
+    """Record the bytes of each judged or reader-unread file in session memory."""
+    if memory.session is None:
+        return
+    for step_root in result.roots:
+        root_path = Path(step_root.root)
+        for item in step_root.files:
+            if _should_remember(item):
+                _remember_file(root_path / item.path, memory)
+
+
+def _remember_file(path: Path, memory: _Memory) -> None:
+    """Read `path`'s bytes and record them; unreadable paths record nothing."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return
+    memory.remember(path, raw)
+
+
+def _render_protocol_1(result) -> list[str]:
+    """Render a `StepResult` as protocol 1's advisory lines."""
+    return [line for step_root in result.roots for line in _render_root(step_root)]
+
+
+def _render_root(step_root) -> list[str]:
+    """Render each file in one `StepRoot` in file order."""
+    return [line for item in step_root.files for line in _render_file(item, step_root.functions)]
+
+
+def _render_file(item, functions) -> list[str]:
+    """Render one `StepFile` and its matching `StepFunction` rows."""
+    if item.state == "unreadable_name":
+        return _render_unreadable_name(item)
+    if item.state == "unread":
+        return _render_unread(item)
+    if item.state != "judged":
+        return []
+    return _render_judged(item, _for_path(functions, item.path))
+
+
+def _for_path(functions, rel: str) -> list:
+    return [fn for fn in functions if fn.path == rel]
+
+
+def _of_finding(functions: list, finding: str) -> list:
+    return [fn for fn in functions if fn.finding == finding]
+
+
+def _render_judged(item, functions: list) -> list[str]:
+    """Render unmarked, marked, and warn blocks for one judged file."""
+    return [
+        *_render_over(item.path, item.ceiling, _of_finding(functions, "over_ceiling")),
+        *_render_marked(item.path, _of_finding(functions, "marked_rise"), _PAST_MARK, _render_ccn),
+        *_render_marked(item.path, _of_finding(functions, "unproven_rise"), _ROSE, _render_ccn_rise),
+    ]
+
+
+def _render_unreadable_name(item) -> list[str]:
+    """Protocol-1 advisory for a claimed file whose name is not UTF-8."""
+    return [f"crapkit advisory: {item.path} is in scope {item.scope!r}, but git names it in bytes "
+            "that are not UTF-8 and crapkit reads every path as UTF-8, so no function in it was "
+            "judged (the edit landed; nothing was blocked)",
+            "the commit gate refuses such a file (exit 3); rename it to a UTF-8 name"]
+
+
+def _render_unread(item) -> list[str]:
+    """Protocol-1 advisory for a git failure or reader refusal on one file."""
+    if _is_git_unjudged(item):
+        if (item.reason or "").endswith(": git executable not found"):
+            return []
+        return [f"crapkit advisory: git could not report what changed in {item.path}, "
+                "so no function in it was judged (the edit landed; nothing was blocked)",
+                f"  {item.reason}", _GIT_NEXT]
+    from ..merge import UNREAD_ADVICE
+
+    return [f"crapkit advisory: {item.path} could not be read, so no function in it was judged "
+            "(the edit landed; nothing was blocked)",
+            f"  UNREAD  {item.path}: {item.reason}",
+            f"the commit gate refuses this file once staged; {UNREAD_ADVICE}"]
+
+
+def _render_over(rel: str, ceiling: int | None, over: list) -> list[str]:
+    """Protocol-1 unmarked breach block, opening with `step.head_line`."""
+    if not over:
+        return []
+    from ..invocation import _self
+    from ..step import head_line
+
+    head = f"{head_line(len(over), ceiling)} in {rel} (the edit landed; nothing was blocked)"
+    worst = sorted(over, key=lambda fn: (-fn.ccn, fn.line))
+    closing = (f"the commit gate enforces this; decompose it, or sign it as new debt with "
+               f"{_self()} ratchet seed --reason TEXT, which the pull request shows its reviewer")
+    return [head, *_render_over_rows(rel, worst), closing]
+
+
+def _render_over_rows(rel: str, worst: list) -> list[str]:
+    """One row per unmarked breach (bare long name, no `#N`), plus any ambiguity sentence."""
+    from ..keys import split_ordinal
+
+    rows: list[str] = []
+    for fn in worst:
+        rows.append(f"  ccn {fn.ccn}  {rel}:{fn.line}  {split_ordinal(fn.handle)[0]}")
+        if fn.mark_ambiguity is not None:
+            rows.append(f"    {fn.mark_ambiguity}")
+    return rows
+
+
+def _render_ccn(fn) -> str:
+    return f"{fn.ccn}"
+
+
+def _render_ccn_rise(fn) -> str:
+    """`HEAD -> now` ccn transition for a straddling marked function."""
+    before = "new" if fn.base_ccn is None else fn.base_ccn
+    return f"{before} -> {fn.ccn}"
+
+
+def _render_marked(rel: str, breaches: list, said: tuple[str, str], ccn_of) -> list[str]:
+    """Protocol-1 marked or warn block, worst ccn first under each function's mark handle."""
+    if not breaches:
+        return []
+    rose, closing = said
+    head = (f"crapkit advisory: {len(breaches)} marked function(s) {rose} in {rel} "
+            "(the edit landed; nothing was blocked)")
+    worst = sorted(breaches, key=lambda fn: (-fn.ccn, fn.line))
+    rows = [f"  ccn {ccn_of(fn)}  {rel}:{fn.line}  {fn.handle}  mark {fn.mark:.4f}"
+            f"{'' if fn.carried_from is None else f' (carried from {fn.carried_from})'}"
+            for fn in worst]
+    return [head, *rows, closing]
 
 
 def _judge_paths(paths: list[Path], memory: _Memory) -> list[str]:
