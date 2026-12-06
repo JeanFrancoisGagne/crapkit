@@ -301,10 +301,9 @@ def _lane_verdicts(ranked: dict[str, dict]) -> list[dict]:
 def _run_freshness(root: Path) -> dict:
     """`stale` and `scored_changes` as RunFreshness answers them for this tree."""
     from crapkit.cli.queue import _scored_store, run_freshness
-    from crapkit.gitio import head_commit
 
     store, latest = _scored_store(root)
-    return run_freshness(root, store, latest, head_commit(root)).fields()
+    return run_freshness(root, store, latest).fields()
 
 
 def test_a_fresh_lane_reads_fresh_in_every_ranked_payload(tmp_path):

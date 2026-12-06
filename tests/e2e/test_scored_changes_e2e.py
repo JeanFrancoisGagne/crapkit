@@ -169,14 +169,14 @@ def _nothing(repo: Path) -> None:
 
 
 # variation -> (change after the run, stale, whether a scored file changed).
-# `stale` keeps its 0.8.x meaning in every row: the run's commit is not HEAD.
+# In schema 2 `stale` agrees with `scored_changes`: true iff a scored file changed.
 QUEUE_ROWS = {
     "clean": (_nothing, False, False),
     "touch": (_touch_app, False, False),
-    "dirty-edit": (_uncommitted_edit, False, True),
-    "empty-commit": (_empty_commit, True, False),
-    "amend-message-only": (_amend_message_only, True, False),
-    "commit-outside-every-scope": (_commit_outside_every_scope, True, False),
+    "dirty-edit": (_uncommitted_edit, True, True),
+    "empty-commit": (_empty_commit, False, False),
+    "amend-message-only": (_amend_message_only, False, False),
+    "commit-outside-every-scope": (_commit_outside_every_scope, False, False),
 }
 
 
@@ -209,7 +209,7 @@ def test_a_run_measured_dirty_then_reverted_counts_the_revert(tmp_path):
 
     out = _json(repo, "next-item")
 
-    assert out["stale"] is False
+    assert out["stale"] is True
     assert out["scored_changes"] == 1
     assert (out["item"]["start"], out["item"]["end"]) == (3, 10), "the run's span, as measured"
 
@@ -264,7 +264,7 @@ def test_a_corrupt_index_reads_null_and_names_git_s_error(tmp_path):
     out = _json(repo, "worklist", "--json")
     res = run_cli(repo, "worklist")
 
-    assert (out["stale"], out["scored_changes"]) == (False, None), out
+    assert (out["stale"], out["scored_changes"]) == (None, None), out
     assert res.returncode == 0, res.stdout + res.stderr
     assert "because git failed" in res.stderr and "index" in res.stderr, res.stderr
 
@@ -383,11 +383,11 @@ def _ts_touch(repo: Path) -> None:
 
 
 C12_ROWS = {
-    "lane-scope/uncommitted-edit": (False, _ts_edit, False, True),
-    "cc-only-scope/uncommitted-edit": (True, _ts_edit, False, True),
+    "lane-scope/uncommitted-edit": (False, _ts_edit, True, True),
+    "cc-only-scope/uncommitted-edit": (True, _ts_edit, True, True),
     "lane-scope/touch": (False, _ts_touch, False, False),
     "cc-only-scope/touch": (True, _ts_touch, False, False),
-    "lane-scope/commit-outside-scope": (False, _commit_outside_every_scope, True, False),
+    "lane-scope/commit-outside-scope": (False, _commit_outside_every_scope, False, False),
 }
 
 
@@ -403,15 +403,15 @@ def test_brief_counts_an_uncommitted_edit_in_a_lane_scope_and_a_cc_only_scope(tm
     assert ('kind === "z"' in out["source"]) is (change is _ts_edit), "source is read from disk"
 
 
-def test_a_commit_outside_every_scope_still_warns_that_head_moved(tmp_path):
-    """True as stated: HEAD did move. The count beside it says no scored byte did."""
+def test_a_commit_outside_every_scope_prints_no_warning(tmp_path):
+    """HEAD moved, but no scored byte did, so the run is still fresh."""
     repo = _ts_repo(tmp_path, cc_only=False)
     _commit_outside_every_scope(repo)
 
     res = run_cli(repo, "worklist")
 
     assert res.returncode == 0, res.stderr
-    assert "HEAD has moved on" in res.stderr
+    assert "HEAD has moved on" not in res.stderr
     assert "changed since run" not in res.stderr
 
 
@@ -585,16 +585,16 @@ def test_each_mcp_tool_carries_the_count_and_the_refresh_the_cli_prints(tmp_path
 
 
 def test_an_empty_queue_over_an_uncommitted_regression_does_not_meet_the_stop_rule(tmp_path):
-    """The stop rule reads `empty: true` with `scored_changes: 0`. A run whose
-    queue was finished, then an uncommitted edit that puts a ccn-4 function
-    over the ceiling: the queue still reads empty and `stale` false, so only
-    the count keeps the loop from stopping on numbers the edit made false."""
+    """The stop rule reads `empty: true` with `scored_changes: 0` (and `stale: false`).
+    A run whose queue was finished, then an uncommitted edit that puts a ccn-4 function
+    over the ceiling: the queue still reads empty, while both `stale: true` and
+    `scored_changes: 1` keep the loop from stopping on numbers the edit made false."""
     repo = _py_repo(tmp_path, {"src/app.py": SIMPLE})
     _measure(repo)
     done = _json(repo, "next-item")
-    assert (done["empty"], done["scored_changes"]) == (True, 0), done
+    assert (done["empty"], done["stale"], done["scored_changes"]) == (True, False, 0), done
 
     _write(repo, "src/app.py", APP)
     out = _json(repo, "next-item")
 
-    assert (out["empty"], out["stale"], out["scored_changes"]) == (True, False, 1), out
+    assert (out["empty"], out["stale"], out["scored_changes"]) == (True, True, 1), out

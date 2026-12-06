@@ -309,13 +309,15 @@ def test_worklist_prints_the_plain_table(inventoried_repo: Path):
     assert "warning:" not in plain.stderr
 
 
-def test_worklist_plain_table_warns_when_the_snapshot_predates_head(inventoried_repo: Path):
-    write(inventoried_repo / "src" / "app.ts", APP_TS + "\nexport const tail = 1;\n")
-    commit(inventoried_repo, "move head past the snapshot")
+def test_worklist_plain_table_warns_when_scored_files_changed(scored_repo: Path):
+    write(scored_repo / "src" / "app.ts", APP_TS + "\nexport const tail = 1;\n")
+    commit(scored_repo, "change a scored file past the snapshot")
 
-    plain = run_cli(inventoried_repo, "worklist")
+    plain = run_cli(scored_repo, "worklist")
     assert plain.returncode == 0, plain.stderr
-    assert "HEAD has moved on" in plain.stderr
+    assert "src/app.ts" in plain.stderr
+    assert "coverage --reuse-unchanged" in plain.stderr
+    assert "HEAD has moved on" not in plain.stderr
     assert plain.stdout.splitlines()[0].startswith("worklist @ ")
 
 

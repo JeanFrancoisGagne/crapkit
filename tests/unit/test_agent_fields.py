@@ -962,3 +962,14 @@ def test_mutate_exit_5_schema_declarations_and_changed_in_2(capsys):
     assert sample["killed"] + sample["survived"] + sample["no_verdict"] == sample["mutants"]
     assert _undeclared("mutate --json", [sample]) == []
     assert _mistyped("mutate --json", [sample]) == []
+
+
+def test_stale_schema_declares_boolean_or_null_and_registers_changed_in_2():
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    payloads = ("next-item", "brief --json", "brief --batch", "worklist --json",
+                "worklist --batches --json")
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    for name in payloads:
+        assert PAYLOADS[name]["stale"]["type"] == ("boolean", "null"), name
+        assert (name, "stale") in keys, name
