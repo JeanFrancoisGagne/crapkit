@@ -226,6 +226,9 @@ modules = ["tests/deploy/test_npm_shim_cells.py"]
 [packets.release-bytes-07]
 modules = ["tests/deploy/test_host_images.py"]
 
+[packets.mission-9-06]
+modules = ["tests/deploy/test_harness_ts_provider.py", "tests/deploy/test_kit_harness_call.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -624,6 +627,41 @@ lin-up-m4-carry-cli-opencode = { packet = "mission-4-09", cadence = "nightly", o
 lin-up-m4-carry-cli-vscode-test-electron = { packet = "mission-4-09", cadence = "nightly", os = "linux", image = "full", row = "mission-4-09/cli" }
 # mission-9-04
 lin-ts-provider-mismatch = { packet = "deploy-channels", cadence = "push", os = "linux", image = "core" }
+# mission-9-06: check_config names the provider findings under every pinned harness, fresh and upgrade
+lin-provider-claude-code = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-up-provider-claude-code = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-provider-codex = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-up-provider-codex = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-provider-cursor-agent = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-up-provider-cursor-agent = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-provider-omp = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-up-provider-omp = { packet = "mission-9-06", cadence = "push", os = "linux", image = "core", row = "mission-9-06" }
+lin-provider-gemini-cli = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-gemini-cli = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-opencode = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-opencode = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-copilot-cli = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-copilot-cli = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-cline = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-cline = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-continue = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-continue = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-crush = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-crush = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-claude-agent-sdk = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-claude-agent-sdk = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-amp = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-amp = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-junie = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-junie = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-goose = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-goose = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-aider = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-aider = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-vscode-test-electron = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-vscode-test-electron = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-provider-claude-agent-sdk-py = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
+lin-up-provider-claude-agent-sdk-py = { packet = "mission-9-06", cadence = "nightly", os = "linux", image = "full", row = "mission-9-06" }
 # m6-step-coverage-06; -08 moves the JS cells into m6-step-coverage-06 once that module exists
 lin-step-coverage-py-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
 lin-step-coverage-py-upgrade = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
@@ -1767,29 +1805,29 @@ schedules = { "17 6 * * *" = "nightly", "17 7 * * 1" = "weekly" }
 # The 27 harness profiles, then the tools that drive a surface without an agent.
 
 [harnesses]
-claude-code = ["lin-claude-plugin-fresh", "lin-claude-mcp-scopes", "lin-call-claude", "lin-claude-hook-stub", "lin-plugin-floors", "win-uvtool-claude-plugin", "win-claude-hook-stub", "lin-profiles-sim", "lin-hooks-sim", "lin-plugin-floor-doctor", "lin-plugin-validate-strict", "win-plugin-validate-strict", "docs-plugin-floors", "lin-flip-route-claude-code", "lin-up-flip-route-claude-code"]
+claude-code = ["lin-claude-plugin-fresh", "lin-claude-mcp-scopes", "lin-call-claude", "lin-claude-hook-stub", "lin-plugin-floors", "win-uvtool-claude-plugin", "win-claude-hook-stub", "lin-profiles-sim", "lin-hooks-sim", "lin-plugin-floor-doctor", "lin-plugin-validate-strict", "win-plugin-validate-strict", "docs-plugin-floors", "lin-flip-route-claude-code", "lin-up-flip-route-claude-code", "lin-provider-claude-code", "lin-up-provider-claude-code"]
 claude-desktop = ["lin-profiles-sim", "win-profiles-sim"]
-claude-agent-sdk = ["lin-agent-sdk", "lin-agent-sdk-py"]
-codex = ["lin-codex-plugin-fresh", "lin-codex-mcp-add", "lin-codex-autoupgrade", "lin-up-codex-plugin-0.7.6", "lin-up-codex-tools-0.5.1", "win-codex-plugin", "lin-codex-plugin-manifest", "win-codex-plugin-manifest", "lin-codex-onboard-explicit", "lin-codex-plugin-hooks-0.8.0", "docs-codex-skills", "lin-flip-route-codex", "lin-up-flip-route-codex"]
-cursor = ["lin-cursor-cli", "lin-up-cursor-0.7.6", "lin-cursor-claude-import", "win-cursor-cli", "lin-flip-route-cursor-agent", "lin-up-flip-route-cursor-agent"]
+claude-agent-sdk = ["lin-agent-sdk", "lin-agent-sdk-py", "lin-provider-claude-agent-sdk", "lin-up-provider-claude-agent-sdk", "lin-provider-claude-agent-sdk-py", "lin-up-provider-claude-agent-sdk-py"]
+codex = ["lin-codex-plugin-fresh", "lin-codex-mcp-add", "lin-codex-autoupgrade", "lin-up-codex-plugin-0.7.6", "lin-up-codex-tools-0.5.1", "win-codex-plugin", "lin-codex-plugin-manifest", "win-codex-plugin-manifest", "lin-codex-onboard-explicit", "lin-codex-plugin-hooks-0.8.0", "docs-codex-skills", "lin-flip-route-codex", "lin-up-flip-route-codex", "lin-provider-codex", "lin-up-provider-codex"]
+cursor = ["lin-cursor-cli", "lin-up-cursor-0.7.6", "lin-cursor-claude-import", "win-cursor-cli", "lin-flip-route-cursor-agent", "lin-up-flip-route-cursor-agent", "lin-provider-cursor-agent", "lin-up-provider-cursor-agent"]
 windsurf = ["lin-profiles-sim", "calibrate-all"]
-vscode-copilot = ["lin-vscode-electron", "lin-profiles-sim", "lin-hooks-sim"]
-copilot-cli = ["lin-copilot-cli", "lin-call-copilot", "lin-copilot-plugin-hooks", "win-real-cli"]
+vscode-copilot = ["lin-vscode-electron", "lin-profiles-sim", "lin-hooks-sim", "lin-provider-vscode-test-electron", "lin-up-provider-vscode-test-electron"]
+copilot-cli = ["lin-copilot-cli", "lin-call-copilot", "lin-copilot-plugin-hooks", "win-real-cli", "lin-provider-copilot-cli", "lin-up-provider-copilot-cli"]
 copilot-cloud-agent = ["lin-copilot-cloud-sim"]
 kiro = ["lin-profiles-sim", "calibrate-all"]
-gemini-cli = ["lin-gemini", "lin-call-gemini", "win-real-cli"]
-opencode = ["lin-opencode", "lin-call-opencode", "win-real-cli"]
-goose = ["lin-goose", "lin-call-goose"]
-amp = ["lin-amp"]
-crush = ["lin-crush", "lin-call-crush"]
-oh-my-pi = ["lin-omp"]
-cline = ["lin-cline", "lin-call-cline", "win-real-cli"]
+gemini-cli = ["lin-gemini", "lin-call-gemini", "win-real-cli", "lin-provider-gemini-cli", "lin-up-provider-gemini-cli"]
+opencode = ["lin-opencode", "lin-call-opencode", "win-real-cli", "lin-provider-opencode", "lin-up-provider-opencode"]
+goose = ["lin-goose", "lin-call-goose", "lin-provider-goose", "lin-up-provider-goose"]
+amp = ["lin-amp", "lin-provider-amp", "lin-up-provider-amp"]
+crush = ["lin-crush", "lin-call-crush", "lin-provider-crush", "lin-up-provider-crush"]
+oh-my-pi = ["lin-omp", "lin-provider-omp", "lin-up-provider-omp"]
+cline = ["lin-cline", "lin-call-cline", "win-real-cli", "lin-provider-cline", "lin-up-provider-cline"]
 roo-code = ["lin-profiles-sim"]
-continue = ["lin-continue", "lin-call-continue"]
+continue = ["lin-continue", "lin-call-continue", "lin-provider-continue", "lin-up-provider-continue"]
 zed = ["lin-zed-xvfb", "win-profiles-sim"]
 jetbrains-ai-assistant = ["lin-profiles-sim"]
-junie = ["lin-junie", "lin-call-junie"]
-aider = ["lin-aider", "docs-harness-aider"]
+junie = ["lin-junie", "lin-call-junie", "lin-provider-junie", "lin-up-provider-junie"]
+aider = ["lin-aider", "docs-harness-aider", "lin-provider-aider", "lin-up-provider-aider"]
 antigravity = ["lin-profiles-sim"]
 kilo-code = ["lin-profiles-sim"]
 qwen-code = ["lin-profiles-sim", "calibrate-all"]
@@ -1900,6 +1938,7 @@ devcontainers-cli = ["lin-devcontainer"]
 "plugin manifest validation" = ["lin-plugin-validate-strict", "win-plugin-validate-strict"]
 "release check" = ["lin-release-check-candidate", "win-release-check-candidate"]
 "ratchet report in a depth-1 clone" = ["lin-depth1-checkout"]
+"doctor: coverage provider" = ["lin-uvtool-ts-quickstart", "lin-ts-provider-mismatch", "lin-jest-start", "lin-provider-claude-code", "lin-up-provider-claude-code", "lin-provider-codex", "lin-up-provider-codex", "lin-provider-cursor-agent", "lin-up-provider-cursor-agent", "lin-provider-omp", "lin-up-provider-omp", "lin-provider-gemini-cli", "lin-up-provider-gemini-cli", "lin-provider-opencode", "lin-up-provider-opencode", "lin-provider-copilot-cli", "lin-up-provider-copilot-cli", "lin-provider-cline", "lin-up-provider-cline", "lin-provider-continue", "lin-up-provider-continue", "lin-provider-crush", "lin-up-provider-crush", "lin-provider-claude-agent-sdk", "lin-up-provider-claude-agent-sdk", "lin-provider-amp", "lin-up-provider-amp", "lin-provider-junie", "lin-up-provider-junie", "lin-provider-goose", "lin-up-provider-goose", "lin-provider-aider", "lin-up-provider-aider", "lin-provider-vscode-test-electron", "lin-up-provider-vscode-test-electron", "lin-provider-claude-agent-sdk-py", "lin-up-provider-claude-agent-sdk-py"]
 
 # --- channel and consumer pairs ------------------------------------------------------
 # What finds crapkit when a consumer starts it: a git hook, the merge driver,

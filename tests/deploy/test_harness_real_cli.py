@@ -24,8 +24,9 @@ from pathlib import Path
 
 import pytest
 
-from kit import clock, docsnip, gitmirror, profiles, repos, shim
+from kit import clock, docsnip, gitmirror, profiles, repos, shim, state
 from kit.cells import cell
+from kit.harness_call import AppServer
 from kit.mcp_client import McpClient
 
 PACKET = "deploy-harnesses"
@@ -110,18 +111,6 @@ def install_claude_plugin(box, repo: Path, candidate) -> None:
 
 # --- Codex: `codex mcp add` and an app-server thread -----------------------------------------
 
-class AppServer(McpClient):
-    """`codex app-server`: JSON-RPC over stdio, the same framing an MCP client uses."""
-
-    def start_thread(self, cwd: Path) -> dict:
-        self.request("initialize", {"clientInfo": {"name": "deploy-cell", "version": "1"}})
-        self.notify("initialized")
-        return self.request("thread/start", {"cwd": str(cwd)})["thread"]
-
-    def call_tool(self, thread: str, tool: str, arguments: dict) -> dict:
-        return self.request("mcpServer/tool/call",
-                            {"server": "crapkit", "tool": tool, "threadId": thread, "arguments": arguments})
-
 
 def codex_config(box) -> Path:
     return Path(box.env["CODEX_HOME"]) / "config.toml"
@@ -187,14 +176,6 @@ def test_cursor_cli(box, templates):
     assert_cursor_start(box, repo)
 
 
-def upgrade_command(row: str) -> str:
-    """The command docs/upgrading.md's install table gives for `row`, verbatim."""
-    text = (docsnip.root() / "docs" / "upgrading.md").read_text(encoding="utf-8")
-    match = re.search(rf"^\| {re.escape(row)} \| `([^`]+)` \|$", text, re.M)
-    assert match, f"docs/upgrading.md has no install-table row {row!r}"
-    return match[1]
-
-
 def user_venv_crapkit(box, version: str) -> Path:
     """crapkit==version in the user's own venv, behind the shim, with the harness CLIs on PATH."""
     venv = box.root / "user-venv"
@@ -215,7 +196,7 @@ def test_up_cursor_0_7_6(box, templates, candidate):
     profiles.doc_server(box, repo, "cursor")
     assert len(cursor_tools(box, repo)) == TOOLS and server_version(box, repo) == OLD
 
-    box.script(upgrade_command("pip with the Python coverage extra"), cwd=repo, expect=0)
+    box.script(state.upgrade_line("pip with the Python coverage extra"), cwd=repo, expect=0)
     assert len(cursor_tools(box, repo)) == TOOLS
     assert server_version(box, repo) == candidate.version
 
