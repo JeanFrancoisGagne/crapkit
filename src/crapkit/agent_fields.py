@@ -2112,6 +2112,8 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
                  "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
     SchemaChange("doctor --json", "lanes[].seconds",
                  "declared number or null; reads recorded stamp duration or JUnit wall seconds, null when unknown"),
+    SchemaChange("verify --json", "findings",
+                 "replaces the eight 0.8.1 per-kind keys with one findings list in exit order and a counts object"),
 )
 
 
