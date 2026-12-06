@@ -36,7 +36,7 @@ GRADE = ("\n\ndef grade(score, curve):\n"
          "    if score + curve >= 80:\n        return 'B'\n"
          "    if score < 0:\n        return '?'\n"
          "    return 'C'\n")
-AMBIGUOUS = "const f = [(x: number) => x < 2, (y: number) => y];\n"
+TRUNCATED = "def cut(a,\n        b"
 # The suite's own coverage arms every Python child; a lane opts its children out.
 QUIET = 'env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }\n'
 
@@ -161,13 +161,13 @@ def test_an_empty_step_says_nothing_changed(repo):
 
 def test_a_file_lizard_cannot_read_is_listed_unread_with_its_reason(repo):
     append(repo, "pkg/calc.py", GRADE)
-    (repo / "pkg/broken.ts").write_text(AMBIGUOUS, encoding="utf-8")
+    (repo / "pkg/broken.py").write_text(TRUNCATED, encoding="utf-8")
 
     answer = answer_of(repo)
 
-    assert [item.path for item in answer.unread] == ["pkg/broken.ts"]
+    assert [item.path for item in answer.unread] == ["pkg/broken.py"]
     assert answer.unread[0].reason
-    assert "  unread pkg/broken.ts: " in step_coverage.render(answer)
+    assert "  unread pkg/broken.py: " in step_coverage.render(answer)
 
 
 def test_changed_files_in_untemplated_scopes_are_counted_in_one_line(repo):

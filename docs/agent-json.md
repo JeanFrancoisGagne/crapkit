@@ -1868,13 +1868,13 @@ already on disk and nothing can block it. `hook-precommit` stays the only enforc
 The head line states that outright, because the reader is a model holding a nonzero exit
 code.
 
-A file no reader could read (a TypeScript arrow the reader refuses, a Python def cut off at
-its signature) scores as zero functions, and the commit gate refuses it once staged. The
-advisory names it instead of reading zero functions as zero breaches:
+A file no reader could read (a Python def cut off at its signature, or a file saved as
+UTF-16 with no byte-order mark) scores as zero functions, and the commit gate refuses it
+once staged. The advisory names it instead of reading zero functions as zero breaches:
 
 ```
 crapkit advisory: src/a.ts could not be read, so no function in it was judged (the edit landed; nothing was blocked)
-  UNREAD  src/a.ts: lizard failed on src/a.ts: src/a.ts:1: expression-arrow body has '<' before a comma; lizard cannot distinguish type arguments from an expression separator here; wrap that arrow body in parentheses or a block
+  UNREAD  src/a.ts: src/a.ts: the file reads as UTF-16 LE with no byte-order mark (a NUL at every other byte), and the scorer reads UTF-16 only behind its mark, so the file is not scored. Save it as UTF-8, or as UTF-16 with its byte-order mark
 the commit gate refuses this file once staged; change what the reason names so a reader can parse the file, or list it under [exclude] globs in crapkit.toml to leave it ungated
 ```
 

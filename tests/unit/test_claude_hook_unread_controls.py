@@ -15,12 +15,12 @@ import json
 import subprocess
 
 from crapkit.cli import main
-from test_claude_hook import ARROW, ARROW_TOML, KNOTTY_TS, _event, _unread_repo
+from test_claude_hook import TOML, TRUNCATED, _event, _unread_repo
 
 
 def test_an_unreadable_file_the_edit_left_unchanged_draws_no_advisory(tmp_path, capsys,
                                                                       monkeypatch):
-    edited = _unread_repo(tmp_path, "src/a.ts", ARROW_TOML, KNOTTY_TS + ARROW)
+    edited = _unread_repo(tmp_path, "calc/cut.py", TOML, TRUNCATED)
     for args in (["init", "-q", "-b", "main"], ["add", "-A"],
                  ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "a"]):
         subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)

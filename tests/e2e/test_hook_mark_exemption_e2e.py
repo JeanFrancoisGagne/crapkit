@@ -515,36 +515,35 @@ def test_a_rise_beside_an_unmarked_breach_prints_both_blocks_the_unmarked_first(
     assert DECOMPOSE in res.stdout, res.stdout
 
 
-UNREAD_CONFIG = CONFIG.replace('languages = ["python"]', 'languages = ["python", "typescript"]')
-REFUSED_ARROW = "export const handlers = {\n  pick: ({ x }) => new Set<string>([x]).has(x),\n};\n"
+TRUNCATED = "def cut(a,\n        b"
 
 
 def test_a_rise_beside_an_unread_staged_file_prints_both(tmp_path: Path):
     """The unread file is refused whatever else the commit holds, and the rise
     is still named: the developer fixes both before the next attempt."""
-    repo = seeded_repo(tmp_path, "unread", LEGACY_AT_9, UNREAD_CONFIG)
-    write(repo, "src/handlers.ts", REFUSED_ARROW)
-    git(repo, "add", "src/handlers.ts")
+    repo = seeded_repo(tmp_path, "unread", LEGACY_AT_9)
+    write(repo, "src/broken.py", TRUNCATED)
+    git(repo, "add", "src/broken.py")
     stage_legacy_at_ccn_10(repo)
 
     res = run_cli(repo, "hook-precommit")
 
     assert res.returncode == 6, res.stdout + res.stderr
-    assert "UNREAD  src/handlers.ts" in res.stdout, res.stdout
+    assert "UNREAD  src/broken.py" in res.stdout, res.stdout
     assert rise_rows(res.stdout) == [LEGACY_ROW], res.stdout
 
 
 def test_a_warn_beside_an_unread_staged_file_exits_6_and_prints_both(tmp_path: Path):
     """The unread file refuses the commit; the warn about legacy still prints."""
-    repo = seeded_repo(tmp_path, "unread-warn", LEGACY_MARK, UNREAD_CONFIG)
-    write(repo, "src/handlers.ts", REFUSED_ARROW)
+    repo = seeded_repo(tmp_path, "unread-warn", LEGACY_MARK)
+    write(repo, "src/broken.py", TRUNCATED)
     write(repo, "src/mod.py", tangled("legacy", 11) + "\n" + tangled("newer"))
     git(repo, "add", "-A")
 
     res = run_cli(repo, "hook-precommit")
 
     assert res.returncode == 6, res.stdout + res.stderr
-    assert "UNREAD  src/handlers.ts" in res.stdout, res.stdout
+    assert "UNREAD  src/broken.py" in res.stdout, res.stdout
     assert warn_rows(res.stderr) == [("8", "12", "src/mod.py", "1", "legacy( n )", "63.6000")], res.stderr
 
 
