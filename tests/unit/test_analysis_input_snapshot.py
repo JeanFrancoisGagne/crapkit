@@ -99,13 +99,12 @@ def test_verified_input_keeps_reader_refusals(tmp_path, capsys):
     cached empty record set reads exactly like a real file of zero functions, so
     the warning would sound once and then go quiet while nothing was scored.
     """
-    (tmp_path / "source.ts").write_text(
-        "const callbacks = [(x: number) => x < 2, (y: number) => y];", encoding="utf-8")
+    (tmp_path / "source.py").write_text("def cut(a,\n        b", encoding="utf-8")
 
-    fresh, _, cache = analyze.analyze_files(tmp_path, ["source.ts"], cache={})
+    fresh, _, cache = analyze.analyze_files(tmp_path, ["source.py"], cache={})
 
-    assert isinstance(fresh["source.ts"], UnanalyzableFile)
-    assert list(fresh["source.ts"]) == [], "an unread file holds zero functions"
-    assert "source.ts" in fresh["source.ts"].reason
+    assert isinstance(fresh["source.py"], UnanalyzableFile)
+    assert list(fresh["source.py"]) == [], "an unread file holds zero functions"
+    assert "source.py" in fresh["source.py"].reason
     assert cache["entries"] == {}, "a refusal cached as an empty file goes silent"
-    assert "source.ts" in capsys.readouterr().err
+    assert "source.py" in capsys.readouterr().err

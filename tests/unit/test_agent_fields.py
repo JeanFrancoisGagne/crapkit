@@ -30,8 +30,8 @@ from name_bytes import NOT_UTF8_NAMES
 ROOT = Path(__file__).resolve().parents[2]
 TOOL_LISTING_GOLDEN = ROOT / "tests" / "goldens" / "mcp" / "tool_listing.json"
 MARKS = "crapkit-ratchet.tsv"
-# One TypeScript arrow the reader refuses: the file scores zero functions.
-ARROW = "export const pick = (x: number) => convert<string, number>(x);\n"
+# Unmarked UTF-16 bytes: no reader reads the file, so it scores zero functions.
+UNREAD_TS = "export const pick = (x: number) => x;\n".encode("utf-16-le")
 # A file a scope takes whose name is not UTF-8: on POSIX byte e9, on NTFS a lone
 # surrogate. Every command refuses it with the error object.
 UNREADABLE = "src/caf\udce9.ts"
@@ -257,10 +257,10 @@ def _gate_and_errors(out: dict, repo: Path, capsys) -> None:
     """rescore with and without the gate over a file the reader refuses, and
     the error object: a name that is not UTF-8, then a function no run holds."""
     _print(out, repo, capsys, "rescore --json", "rescore", "src/app.ts", "--json")
-    (repo / "src" / "b.ts").write_text(ARROW, encoding="utf-8")
+    (repo / "src" / "b.ts").write_bytes(UNREAD_TS)
     _print(out, repo, capsys, "rescore --gate --json",
            "rescore", "src/app.ts", "src/b.ts", "--gate", "--json")
-    (repo / UNREADABLE).write_text(ARROW, encoding="utf-8")
+    (repo / UNREADABLE).write_bytes(UNREAD_TS)
     _print(out, repo, capsys, ERROR_OBJECT, "rescore", "--gate", "--json", UNREADABLE)
     verdict = mcp_server._call_tool(repo, "check_gate", {"path": UNREADABLE})
     assert verdict["isError"] is False, verdict["content"][0]["text"][-600:]
@@ -295,7 +295,7 @@ def _verify_stop(out: dict, repo: Path, capsys) -> None:
     import subprocess
 
     name = UNREADABLE.encode("utf-8", "surrogateescape")
-    blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=repo, input=ARROW.encode(),
+    blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=repo, input=UNREAD_TS,
                           capture_output=True, check=True).stdout.strip()
     subprocess.run(["git", "update-index", "--add", "-z", "--index-info"], cwd=repo,
                    input=b"100644 " + blob + b"\t" + name + b"\0", capture_output=True, check=True)

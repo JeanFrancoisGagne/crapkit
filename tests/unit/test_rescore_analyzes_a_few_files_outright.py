@@ -21,7 +21,7 @@ from crapkit.cli import main
 from crapkit.cli.scoring import _RESCORE_OUTRIGHT_BYTES
 from crapkit.hook import _HOOK_POOL_THRESHOLD
 
-AMBIGUOUS = "const f = [(x: number) => x < 2, (y: number) => y];\n"
+UNREADABLE_TS = "export function f() { return 1; }\n".encode("utf-16-le").decode("latin-1")
 
 # Every input the two paths could read differently: a BOM, CRLF endings, a cp1252
 # byte in a string and in a name, two functions with one name, and two arrow
@@ -152,8 +152,8 @@ def test_files_no_reader_can_tokenize_are_named_in_one_note(scored, capsys):
     """The note the cache path prints for its misses: one count, every file under it."""
     files = []
     for i in range(2):
-        rel = f"src/ambiguous{i}.ts"
-        (scored / rel).write_text(f"// {i}\n" + AMBIGUOUS, encoding="utf-8")
+        rel = f"src/broken{i}.ts"
+        (scored / rel).write_text(UNREADABLE_TS, encoding="utf-8")
         files.append(rel)
 
     assert main(["rescore", *files, "--json", "--repo", str(scored)]) == 0
@@ -161,7 +161,7 @@ def test_files_no_reader_can_tokenize_are_named_in_one_note(scored, capsys):
 
     assert err.count("could not be tokenized") == 1, err
     assert "crapkit: 2 file(s) could not be tokenized" in err, err
-    assert all(f"lizard failed on {rel}" in err for rel in files), err
+    assert all(f"{rel}: the file reads as UTF-16 LE" in err for rel in files), err
 
 
 def test_both_paths_score_a_file_the_same(scored, capsys):

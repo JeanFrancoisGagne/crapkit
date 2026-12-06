@@ -5,9 +5,9 @@ from a crapkit run:
 - CONTEXT.md "Unanalyzable file": a file the analysis names on stderr and
   scores as zero functions, because lizard failed on it or a Python def in it
   was read no further than its signature; every run tries it again.
-- src/crapkit/lizardtypescript.py's module text (the refusal's only statement):
-  an unparenthesized arrow body with an unmatched `<` before a comma is
-  refused, and parentheses around the body give the reader its delimiter.
+- src/crapkit/lizardtypescript.py's module text: an unparenthesized arrow body
+  with `<` before a comma resolves type arguments vs comparisons by TypeScript's
+  expression rule and scores rather than refusing the file.
 - docs/ratchet.md "Twin keys": one line per file that defines a name more than
   once, five files at most in path order, then one line counting the rest.
 - A file ast.parse rejects is the only kind of Python file the net may refuse.
@@ -76,12 +76,12 @@ def test_each_truncated_file_moves_the_count_by_one(tmp_path):
     assert counts == [0, 1, 2]
 
 
-@pytest.mark.parametrize("body, refused", [("a < 1", True), ("(a < 1)", False)])
-def test_an_ambiguous_arrow_body_refuses_only_without_parentheses(body, refused, tmp_path):
+@pytest.mark.parametrize("body", ["a < 1", "(a < 1)", "convert<string, number>(a)",
+                                  "(convert<string, number>(a))"])
+def test_an_expression_arrow_with_angles_scores_with_or_without_parentheses(body, tmp_path):
     text = f"export const pair = [(a: number) => {body}, (b: number) => b];\n"
     measured = _measure({**GOOD, "arrow.ts": text}, tmp_path)
-    assert (_refused_count(measured.stderr), measured.in_file("arrow.ts") == []) == (
-        int(refused), refused)
+    assert (_refused_count(measured.stderr), len(measured.in_file("arrow.ts"))) == (0, 2)
 
 
 @rulings.applies("AO-REFUSED-SAME-BYTES")

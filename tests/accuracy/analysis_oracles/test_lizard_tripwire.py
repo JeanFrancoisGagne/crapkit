@@ -125,15 +125,12 @@ PATCHES = (
     Patch("TRIP-ESM-TS", (".mts", ".cts"), None, None,
           "README.md Languages table: TypeScript scores .ts, .mts and .cts through "
           "TypeScriptReader instead of lizard's CLikeReader fallback"),
-    # C# runs on the stock CSharpReader, so its rows match stock lizard's except in a
-    # file crapkit refuses: lizard lists `*global*` there, and crapkit lists no row.
-    Patch("TRIP-CSHARP-REFUSED", (".cs",), ("row",), None,
-          "docs/configuration.md 'csharp runs on lizard's CSharpReader with no correction "
-          "yet': an expression-bodied switch member makes lizard list its *global* "
-          "pseudo-function, and crapkit refuses the whole file"),
+    Patch("TRIP-CSHARP", (".cs",), None, None,
+          "docs/configuration.md 'csharp runs on crapkit's correction of lizard's CSharpReader': "
+          "switch expressions (expression- and block-bodied) and property/indexer accessors"),
     # PHP runs on the stock PHPReader, so only the nesting column, which crapkit
     # reads off its cognitive pass, can differ from stock lizard's.
-    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs", ".php"), ("nesting",), None,
+    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".php"), ("nesting",), None,
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),

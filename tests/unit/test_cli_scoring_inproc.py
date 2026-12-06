@@ -279,8 +279,8 @@ def _lose_scope_src(repo, form: str) -> None:
         toml = toml.replace('paths = ["src"]\nlanguages = ["typescript"]',
                             'paths = ["src"]\nlanguages = ["python"]')
     else:
-        with open(repo / "src" / "app.ts", "a", encoding="utf-8", newline="\n") as fh:
-            fh.write("\nexport const pick = (x: number) => convert<string, number>(x);\n")
+        (repo / "src" / "app.ts").write_bytes(
+            "export const pick = (x: number) => x;\n".encode("utf-16-le"))
     (repo / "crapkit.toml").write_text(toml, encoding="utf-8", newline="\n")
     commit_all(repo, form)
 

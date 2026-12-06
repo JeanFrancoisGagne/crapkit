@@ -375,29 +375,30 @@ def test_a_cache_from_the_reader_before_whole_templates_reads_cold(tmp_path):
 
 # --- equal bytes under two readers (R30) --------------------------------------------------------
 
-# An unparenthesized arrow body with `<` before a comma: a comparison in
-# JavaScript, and the TypeScript readers' documented refusal
-# (src/crapkit/lizardtypescript.py module text).
-AMBIGUOUS = "export const pair = [(a) => a < 1, (b) => b];\n"
+# An unparenthesized arrow body with a generic call before `||`: in JavaScript
+# and JSX the comma ends the arrow (ccn 1), while TypeScript and TSX read
+# `<A, B>` as type arguments so `|| x` stays inside the arrow (ccn 2).
+TYPED_ARROW = "export const pair = (x) => convert<A, B>(x) || x;\n"
 
 
 @pytest.mark.parametrize("first, second", [("a.jsx", "b.tsx"), ("a.js", "b.ts"),
                                            ("a.tsx", "b.jsx")])
-def test_jsx_warm_record_cannot_bypass_tsx_refusal(first, second, tmp_path):
-    warm = Warm({first: AMBIGUOUS}, tmp_path / "warm")
+def test_jsx_warm_record_cannot_answer_for_tsx(first, second, tmp_path):
+    warm = Warm({first: TYPED_ARROW}, tmp_path / "warm")
     warm.run()
-    warm.write(second, AMBIGUOUS)
+    warm.write(second, TYPED_ARROW)
     got = warm.run()
-    alone = cold({second: AMBIGUOUS}, tmp_path / "alone")
+    alone = cold({second: TYPED_ARROW}, tmp_path / "alone")
     assert got.rows == _cold_of(warm, tmp_path / "cold").rows
     assert got.in_file(second) == alone.in_file(second)
 
 
-def test_the_two_readers_read_the_ambiguous_bytes_differently(tmp_path):
+def test_the_two_readers_read_the_typed_arrow_bytes_differently(tmp_path):
     """The precondition: the bytes above are read differently by the two
     readers, so the check above would see a record served across them."""
-    both = cold({"a.jsx": AMBIGUOUS, "b.tsx": AMBIGUOUS}, tmp_path)
-    assert (len(both.in_file("a.jsx")), len(both.in_file("b.tsx"))) == (2, 0)
+    both = cold({"a.jsx": TYPED_ARROW, "b.tsx": TYPED_ARROW}, tmp_path)
+    assert ([row["ccn"] for row in both.in_file("a.jsx")],
+            [row["ccn"] for row in both.in_file("b.tsx")]) == ([1], [2])
 
 
 # --- a scripted walk through every change kind (push) -----------------------------------------------

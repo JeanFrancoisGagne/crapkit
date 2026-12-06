@@ -5,11 +5,13 @@ Brackets need their own state, and a ternary colon must not start a type reader.
 This extension replaces only a fresh reader instance's state before its first
 token. It does not change installed code, reader registration, or token values.
 
-An unparenthesized TypeScript arrow body containing an unmatched `<` before a
-comma is ambiguous here: the comma can separate type arguments or expressions.
-Refuse that file instead of guessing. Parentheses or a block around the arrow
-body give the reader the missing delimiter. Generic arrow parameters still use
-the stock declaration reader and remain supported.
+An unparenthesized TypeScript arrow body can hold `<` as either a comparison
+or a generic call's type-argument list. After an identifier, `)` or `]`, `<`
+looks ahead to its matching `>` and applies TypeScript's expression rule: `(`,
+a template literal, a token that cannot start an expression, or a line break
+resolves it as type arguments, so commas and function types inside `<...>` stay
+part of the arrow body; anything else reads `<` as a comparison. Generic arrow
+parameter declarations still use the stock declaration reader.
 
 Template literals are fixed in the source text instead, before any reader sees
 it. The stock tokenizer reads a template as the regex `.*?` between two
@@ -24,14 +26,31 @@ mislead it, so the tokens that come out are the ones a flat template gives.
 from __future__ import annotations
 
 import re
+from collections import deque
 
 from lizard_languages.javascript import JavaScriptReader
 from lizard_languages.tsx import TSXReader
 from lizard_languages.typescript import TypeScriptReader, TypeScriptStates
 
-from .errors import ToolError
-
 _ANGLE_DELTAS = {"<": 1, ">": -1}
+_OPEN_BRACKET = {"(": 0, "[": 1, "{": 2, "${": 2}
+_CLOSE_BRACKET = {")": 0, "]": 1, "}": 2}
+_PREFIX_KEYWORDS = frozenset({
+    "return", "throw", "yield", "await", "typeof", "void", "delete", "new",
+    "in", "instanceof", "of", "case", "else", "do", "extends", "as", "satisfies",
+})
+_NOT_TYPE_TOKENS = frozenset({
+    "&&", "||", "==", "!=", "===", "!==", "<=", ">=",
+    "+=", "-=", "*=", "/=", "&=", "|=", "^=", "<<=", ">>=",
+    "++", "--", "=", "+", "*", "/", "%", "^", "!", "~",
+})
+_FOLLOW_TYPE_ARGS = frozenset({
+    "(", ",", ";", ")", "]", "}", ":", "?", ".", "=>",
+    "&&", "||", "==", "!=", "===", "!==", "<=", ">=",
+    "=", "+=", "-=", "*=", "/=", "&=", "|=", "^=", "<<=", ">>=",
+    "*", "%", "^", "&", "|", "**",
+    "as", "satisfies", "in", "instanceof",
+})
 
 # The readers that tokenize with TypeScriptReader's template regex and nothing
 # ahead of it that can swallow a quote or a backtick. VueReader is left out: its
@@ -184,8 +203,105 @@ def uses_type_syntax(filename: str) -> bool:
     return filename.lower().endswith((".ts", ".tsx", ".mts", ".cts"))
 
 
+class _TokenBuffer:
+    """Single-pass lookahead over a reader's token generator."""
+
+    def __init__(self, tokens):
+        self._source = iter(tokens)
+        self._buf: deque[str] = deque()
+
+    def __iter__(self):
+        while True:
+            if self._buf:
+                yield self._buf.popleft()
+                continue
+            try:
+                yield next(self._source)
+            except StopIteration:
+                return
+
+    def peek(self, index: int) -> str | None:
+        """The token at INDEX ahead of the last yielded token, or None at EOF."""
+        while len(self._buf) <= index:
+            try:
+                self._buf.append(next(self._source))
+            except StopIteration:
+                return None
+        return self._buf[index]
+
+
+def _is_trivia(token: str) -> bool:
+    return token.isspace() or token.startswith(("//", "/*"))
+
+
+def _next_code(stream: _TokenBuffer, index: int) -> tuple[str | None, int, bool]:
+    """Return (token, next_index, saw_newline) skipping whitespace and comments."""
+    saw_newline = False
+    while (token := stream.peek(index)) is not None:
+        index += 1
+        if _is_trivia(token):
+            saw_newline = saw_newline or ("\n" in token)
+            continue
+        return token, index, saw_newline
+    return None, index, saw_newline
+
+
+def _can_precede_type_args(token: str | None) -> bool:
+    if not token or token in _PREFIX_KEYWORDS:
+        return False
+    return token in (")", "]") or token[0].isalpha() or token[0] in ("_", "$", "#")
+
+
+def _can_follow_type_args(token: str | None, after_newline: bool) -> bool:
+    if token is None or token in _FOLLOW_TYPE_ARGS or token.startswith("`"):
+        return True
+    return after_newline and token not in ("<", ">")
+
+
+def _invalid_type_token(token: str, prev: str, brace_depth: int) -> bool:
+    if token in _NOT_TYPE_TOKENS or token.startswith("</"):
+        return True
+    if token == ";":
+        return brace_depth == 0
+    return token == "=>" and prev != ")"
+
+
+def _step_brackets(token: str, brackets: list[int]) -> bool:
+    if token in _OPEN_BRACKET:
+        brackets[_OPEN_BRACKET[token]] += 1
+        return True
+    slot = _CLOSE_BRACKET.get(token)
+    if slot is None:
+        return True
+    if brackets[slot] == 0:
+        return False
+    brackets[slot] -= 1
+    return True
+
+
+def _close_type_arguments(stream: _TokenBuffer, index: int, brackets: list[int]) -> bool:
+    if any(brackets):
+        return False
+    token, _, after_newline = _next_code(stream, index)
+    return _can_follow_type_args(token, after_newline)
+
+
+def _is_type_argument_list(stream: _TokenBuffer) -> bool:
+    """True when the `<` just yielded closes a valid TypeScript type-argument list."""
+    angle, brackets, prev, index = 1, [0, 0, 0], "<", 0
+    while (step := _next_code(stream, index))[0] is not None:
+        token, index, _ = step
+        angle += _ANGLE_DELTAS.get(token, 0)
+        if angle == 0:
+            return _close_type_arguments(stream, index, brackets)
+        if not _step_brackets(token, brackets) or _invalid_type_token(token, prev, brackets[2]):
+            return False
+        prev = token
+    return False
+
+
 class ExpressionStates(TypeScriptStates):
-    def __init__(self, context):
+    def __init__(self, context, stream: _TokenBuffer | None = None):
         super().__init__(context)
         self.ternaries = 0
         self.expression_body = False
@@ -193,8 +309,10 @@ class ExpressionStates(TypeScriptStates):
         self.array_expression = False
         self.child_array = False
         self.last_line = 0
-        self.type_depth = 0
         self.typed = uses_type_syntax(context.fileinfo.filename)
+        self.stream = stream
+        self.in_arrow_expr = False
+        self._type_arg_depth = 0
 
     def __call__(self, token, reader=None):
         answer = super().__call__(token, reader)
@@ -204,6 +322,8 @@ class ExpressionStates(TypeScriptStates):
     def sub_state(self, state, callback=None, token=None):
         if isinstance(state, ExpressionStates):
             state.array_expression = self.child_array
+            state.stream = self.stream
+            state.in_arrow_expr = (self.expression_body or self.in_arrow_expr) and not state.as_object
         return super().sub_state(state, callback, token)
 
     def _arrow_function(self, token):
@@ -223,7 +343,7 @@ class ExpressionStates(TypeScriptStates):
             fn.end_line = max(fn.start_line, self.last_line)
         super()._pop_function_from_stack()
         self.expression_body = False
-        self.type_depth = 0
+        self._type_arg_depth = 0
 
     def _state_global(self, token):
         self.child_array = token == "[" or (self.array_expression and token != "{")
@@ -236,7 +356,8 @@ class ExpressionStates(TypeScriptStates):
             self.context.newline = newline
 
     def _global_token(self, token):
-        self._track_type_angles(token)
+        if self._type_arg_token(token):
+            return
         self._separate_comma(token)
         if self._end_nested_expression(token):
             return
@@ -244,26 +365,42 @@ class ExpressionStates(TypeScriptStates):
             return
         super()._state_global(token)
 
-    def _track_type_angles(self, token):
-        delta = _ANGLE_DELTAS.get(token, 0)
-        if delta and self.typed and self.expression_body:
-            self.type_depth = max(0, self.type_depth + delta)
+    def _in_typed_expression(self) -> bool:
+        return self.typed and (self.expression_body or self.in_arrow_expr)
+
+    def _remember_operator(self, token: str) -> None:
+        self.last_tokens = token
+        if self._prev_token not in ("new", "."):
+            self._prev_token = token
+
+    def _consume_type_arg(self, token: str) -> None:
+        self._type_arg_depth += _ANGLE_DELTAS.get(token, 0)
+        if self._type_arg_depth == 0:
+            self._remember_operator(token)
+
+    def _open_type_args(self, token: str) -> bool:
+        if _can_precede_type_args(self.last_token) and _is_type_argument_list(self.stream):
+            self._type_arg_depth = 1
+            return True
+        if self.as_object:
+            self._remember_operator(token)
+            return True
+        return False
+
+    def _type_arg_token(self, token: str) -> bool:
+        if self._type_arg_depth:
+            self._consume_type_arg(token)
+            return True
+        if token == "<" and self._in_typed_expression():
+            return self._open_type_args(token)
+        return False
 
     def _separate_comma(self, token):
         if token != "," or not self.started_function:
             return
-        self._refuse_type_comma()
         if not self.expression_child:
             self._pop_function_from_stack()
             self.function_name = ""
-
-    def _refuse_type_comma(self):
-        if self.type_depth:
-            fn = self.context.current_function
-            raise ToolError(
-                f"{fn.filename}:{fn.start_line}: expression-arrow body has '<' before a comma; "
-                "lizard cannot distinguish type arguments from an expression separator here; "
-                "wrap that arrow body in parentheses or a block")
 
     def _end_nested_expression(self, token):
         if self.expression_child and token in (",", ";"):
@@ -295,7 +432,11 @@ class ExpressionStates(TypeScriptStates):
 
 class LizardExtension:
     def __call__(self, tokens, reader):
-        reader.parallel_states = [ExpressionStates(reader.context)
+        if not any(type(state) is TypeScriptStates for state in reader.parallel_states):
+            yield from tokens
+            return
+        stream = _TokenBuffer(tokens)
+        reader.parallel_states = [ExpressionStates(reader.context, stream)
                                   if type(state) is TypeScriptStates else state
                                   for state in reader.parallel_states]
-        yield from tokens
+        yield from stream
