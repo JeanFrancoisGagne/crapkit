@@ -226,10 +226,10 @@ A checkout that holds only part of its history (`git clone --depth N`, the `acti
 ### Mutation
 
 **Killed mutant**:
-A mutant whose suite failed a test, ran past `mutation_timeout_seconds`, or ran no test (exit 5), also reported as no verdict. A timeout counts as killed and is reported apart, as `timed_out`.
+A mutant whose suite failed a test or ran past `mutation_timeout_seconds`. A timeout counts as killed and is reported apart, as `timed_out`.
 
 **No verdict**:
-A mutant whose suite ran no test (exit 5, pytest's "no tests collected"). No test judged it. JSON schema 1 counts it inside `killed` and the kill rate and reports it again as `no_verdict`; schema 2 will leave it out of both.
+A mutant whose suite ran no test (exit 5, pytest's "no tests collected"). No test judged it. It is counted as `no_verdict` outside `killed` and left out of the kill rate (`killed + survived + no_verdict = mutants`).
 _Avoid_: a plain kill, for a suite that never ran a test
 
 ### What crapkit prints
