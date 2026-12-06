@@ -224,11 +224,60 @@ def test_bare_cov_flag_and_lane_without_cov_or_exclude_globs():
         "python -m pytest",
     )
     bare_cov = no_cov.replace("python -m pytest", "python -m pytest --cov")
+    bare_before_flag = no_cov.replace("python -m pytest", "python -m pytest --cov -q")
+    no_cov_flag = no_cov.replace("python -m pytest", "python -m pytest --no-cov")
+    trailing_value = no_cov.replace("python -m pytest", "python -m pytest -q --cov src/pkg")
 
     assert detect("crapkit.toml", no_cov, no_cov) == []
     assert detect("crapkit.toml", no_cov, bare_cov) == [
         Suppression("crapkit.toml", None, "added", "--cov", "crapkit.toml lane py --cov"),
     ]
+    assert detect("crapkit.toml", no_cov, bare_before_flag) == [
+        Suppression("crapkit.toml", None, "added", "--cov", "crapkit.toml lane py --cov"),
+    ]
+    assert detect("crapkit.toml", no_cov, no_cov_flag) == [
+        Suppression("crapkit.toml", None, "added", "--no-cov", "crapkit.toml lane py --cov"),
+    ]
+    assert detect("crapkit.toml", no_cov, trailing_value) == [
+        Suppression("crapkit.toml", None, "added", "--cov src/pkg", "crapkit.toml lane py --cov"),
+    ]
+
+
+def test_prefixed_ini_configs_ignore_bare_sections_and_keep_commas_in_regex_options():
+    assert detect("setup.cfg", "", "[run]\nomit = a.py\n") == []
+    assert detect("tox.ini", "", "[report]\nexclude_lines =\n    if debug:\n") == []
+    assert detect(".coveragerc", "", "[report]\nexclude_lines =\n    foo{1,2}\n") == [
+        Suppression(".coveragerc", None, "added", "foo{1,2}", ".coveragerc [report] exclude_lines"),
+    ]
+    assert detect("setup.cfg", "", "[coverage:report]\nexclude_also =\n    bar{3,4}\n") == [
+        Suppression("setup.cfg", None, "added", "bar{3,4}", "setup.cfg [coverage:report] exclude_also"),
+    ]
+
+
+def test_toml_regex_options_clean_lines_while_omit_preserves_list_entries():
+    exclude_after = '[tool.coverage.report]\nexclude_lines = ["  pragma: no cover  ", "   ", "if debug:"]\n'
+    omit_after = '[tool.coverage.run]\nomit = ["  src/spaced.py  "]\n'
+
+    assert detect("pyproject.toml", "", exclude_after) == [
+        Suppression("pyproject.toml", None, "added", "pragma: no cover, if debug:",
+                    "pyproject.toml [tool.coverage.report] exclude_lines"),
+    ]
+    assert detect("pyproject.toml", "", omit_after) == [
+        Suppression("pyproject.toml", None, "added", "  src/spaced.py  ",
+                    "pyproject.toml [tool.coverage.run] omit"),
+    ]
+
+
+def test_unreadable_config_message_names_sides_separator_and_exact_parse_detail():
+    (both,) = detect("pyproject.toml", "[tool.coverage]\nrun = 1\n", "[tool.coverage.run]\nomit = [123]\n")
+    (ini_bad,) = detect(".coveragerc", "no_section = 1\n", "[run]\nomit = a.py\n")
+
+    assert both.text == (
+        "could not be read (basis: [tool.coverage.run] must be a table; "
+        "tree: omit must be a list of strings)"
+    )
+    assert ini_bad.text.startswith("could not be read (basis: File contains no section headers.")
+    assert "basis: None" not in ini_bad.text
 
 
 def test_unrelated_crapkit_and_lane_edits_list_nothing():
