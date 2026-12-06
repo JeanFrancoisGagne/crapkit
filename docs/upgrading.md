@@ -470,6 +470,7 @@ key; for `verify --json`'s replaced per-kind keys, see
 | `error.exit` | Moved out of `error` to top-level `exit`; `error` now holds `kind`, `message` and optional `unread_files`, and appears only when the command raised. |
 | `check_config` (`doctor --json` `problems`) | A `doctor` FAIL finding (non-empty `problems`, exit 1) stamped `status: "error"` and answered `isError: true` with no `structuredContent`; it now stamps `status: "fail"` and `check_config` answers `isError: false` with the payload as `structuredContent`. |
 | MCP `isError` results | Every MCP tool sets `isError: true` only when `status` is `"error"` (or the command printed no JSON) and carries the schema 2 error envelope in `structuredContent`; argument refusals and the no-config pointer stay text-only `isError: true` results with no envelope. |
+| `grade` | Was `A+` on an empty run that judged no function; now `null` in `coverage --json` (`no grade: nothing scored` in text, `no grade (nothing scored)` in the Action comment, `no grade` in the HTML report). A reader treats `null` as "nothing scored", never as a pass. |
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->

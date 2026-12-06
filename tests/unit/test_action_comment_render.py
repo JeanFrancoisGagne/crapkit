@@ -2,8 +2,8 @@
 
 tools/action/comment.py reads crapkit's JSON and nothing else, so an older
 crapkit's payload, a skipped step's empty file and a push with no changed-file
-list all render; a missing count reads 0, a missing score `-` and a missing
-grade `?`. The sentences are quoted whole, since a reviewer acts on them.
+list all render; a missing count reads 0, a missing score `-` and a missing or
+null grade `no grade (nothing scored)`. The sentences are quoted whole, since a reviewer acts on them.
 """
 import argparse
 import importlib.util
@@ -36,12 +36,12 @@ def read(command: str, payload, exit_code: int = 0):
     return read_outcome(argv, json.dumps(doc), exit_code)
 
 
-def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_a_question_mark():
+def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_nothing_scored():
     c = builder()
 
     assert (c.scored_line({"ceilings": {"default": 6}}), c.scored_line({"grade": "B"}),
             c.coverage_line(read("coverage", None))) == (
-        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, grade ?.",
+        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, no grade (nothing scored).",
         "0 functions in 0 files, 0 over the ceiling, CRAP load 0, grade B.",
         "`crapkit coverage` wrote no run summary.")
 

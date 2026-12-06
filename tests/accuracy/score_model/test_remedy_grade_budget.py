@@ -162,7 +162,8 @@ def test_shared_span_reads_split_lines():
 @pytest.mark.parametrize("given_,expected", [row[1:] for row in GRADE_ROWS],
                          ids=[row[0] for row in GRADE_ROWS])
 def test_grade_hand_rows(given_, expected):
-    assert production.load("score:grade")(*_ints(given_, "over", "total")) == expected["grade"]
+    want = None if expected["grade"] == "null" else expected["grade"]
+    assert production.load("score:grade")(*_ints(given_, "over", "total")) == want
 
 
 def test_grade_matches_the_band_table_for_every_count_to_400():

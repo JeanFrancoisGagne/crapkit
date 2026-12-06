@@ -356,7 +356,7 @@ def test_the_active_list_ranks_by_risk_highest_first():
 
 
 @pytest.mark.parametrize("over, functions, letter", [
-    (0, 0, "A+"), (0, 100, "A+"), (1, 100, "A"), (2, 100, "B"), (4, 100, "B"),
+    (0, 0, None), (0, 1, "A+"), (0, 100, "A+"), (1, 100, "A"), (2, 100, "B"), (4, 100, "B"),
     (5, 100, "C"), (9, 100, "C"), (10, 100, "D"), (19, 100, "D"), (20, 100, "F"),
     (100, 100, "F"), (1, 49, "B"), (1, 50, "B"), (1, 51, "A"),
 ])
@@ -372,6 +372,10 @@ def test_a_wrong_grade_stops_the_rollup():
                                               "grade": "A", "crap_load": 300.0}})
     assert "the grade follows the README band table (B)" in text
     assert "scope src: grade A for 2 of 100 over" in text
+    empty_text = stopped(inv.check_rollup, {"src": {"functions": 0, "over_target": 0,
+                                                    "grade": "A+", "crap_load": 0.0}})
+    assert "the grade follows the README band table (None)" in empty_text
+    inv.check_rollup({"src": {"functions": 0, "over_target": 0, "grade": None, "crap_load": 0.0}})
 
 
 @pytest.mark.parametrize("functions, over, load, check", [
@@ -398,6 +402,8 @@ def summary(**over) -> dict:
 
 def test_a_summary_inside_its_bounds_passes():
     inv.check_summary(summary(), judged=10)  # 1 of 10 is 10%: not under 10%, so D
+    inv.check_summary(summary(functions=0, measured=0, untested=0, excluded=0, no_lane=0,
+                              cc_only=0, over_target=0, grade=None, crap_load=0.0), judged=0)
 
 
 def test_a_partial_run_sums_its_load_over_the_rows_it_judged():
