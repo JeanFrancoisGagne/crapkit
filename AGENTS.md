@@ -347,10 +347,18 @@ summary line splits them. In a shared checkout, dirty findings may not be yours.
 
 ## The advisory hook
 
-With the Claude Code plugin installed, `crapkit claude-hook` runs after every edit you
-make and writes three lines to stderr when that edit pushed a function over its ceiling.
-In Cursor, Copilot CLI and VS Code, which load the same plugin, the same three lines
-arrive as added context instead, and the hook exits 0:
+With the Claude Code plugin installed, `crapkit claude-hook --protocol 2` runs after every
+edit you make and delivers the bounded step packet (`crapkit step`'s renderer, within 2,000
+bytes) to the model as context on exit 0 via one JSON object on stdout carrying top-level
+`additionalContext` and `hookSpecificOutput.additionalContext` (`hookEventName`:
+`"PostToolUse"`). Every harness that loads the plugin (Claude Code, Cursor, Copilot CLI and
+VS Code) receives that same exit-0 JSON object, and silence is exit 0 with empty stdout; no
+protocol-2 answer exits 2. Unjudged edits, unread refusals and the rename sentence for a
+non-UTF-8 claimed name ride in `additionalContext` too.
+
+Protocol 1 (`--protocol 1`, kept for one minor release for hand-registered hooks) writes
+three lines to stderr with exit 2 in Claude Code (and the same lines as added context on exit
+0 in Cursor, Copilot CLI and VS Code):
 
     crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py (the edit landed; nothing was blocked)
       ccn 9  calc/grade.py:67  curve( scores , mode , floor , ceiling , skip_none )

@@ -1965,25 +1965,39 @@ plus after every Bash command wherever you register that matcher. It names funct
 edit pushed over their ceiling, while the session can still act on it.
 
 ```
-crapkit claude-hook --protocol 1
+crapkit claude-hook --protocol 2
 ```
 
 **In:** one PostToolUse event, as JSON on stdin, in the shape the harness sends it.
-**Out:** for Claude Code, the advisory on stderr and nothing on stdout, ever, because Claude
-Code parses stdout JSON on exit 0. For Cursor, Copilot CLI and VS Code, the same lines as one
-JSON object on stdout ([Other harnesses](#other-harnesses)). There is no `--repo`: the root
-is the first `crapkit.toml` above the edited file. The plugin registers it async with a
-20-second timeout, so no Claude Code edit waits on it.
+**Out (protocol 2):** for every harness (Claude Code, Cursor, Copilot CLI and VS Code), one
+line of JSON on stdout at exit 0 carrying the bounded step packet (`step.render_text`) under
+both top-level `additionalContext` and `hookSpecificOutput.additionalContext`
+(`hookEventName`: `"PostToolUse"`), with empty stderr. Silence is exit 0 with empty stdout; no
+protocol-2 answer exits 2. Unjudged results, unread refusals and the rename sentence for a
+claimed non-UTF-8 name ride in `additionalContext` as well.
+**Out (protocol 1, kept for one minor release):** for Claude Code, the advisory on stderr with
+exit 2 and empty stdout; for Cursor, Copilot CLI and VS Code, the same protocol-1 lines as one
+JSON object on stdout at exit 0 ([Other harnesses](#other-harnesses)).
+There is no `--repo`: the root is the first `crapkit.toml` above the edited file. The plugin
+registers it async with a 20-second timeout, so no Claude Code edit waits on it.
 
 | Exit | Means | Output |
 |---|---|---|
-| `0` | nothing to say | stdout and stderr both empty |
-| `2` | a changed function is over its ceiling, or a changed file went unjudged, in Claude Code | three or more lines on stderr, which reach the model |
-| `2` | a changed marked function's ccn passed its mark, in Claude Code | the marked block on stderr, after any unmarked block for the same file |
-| `2` | a changed marked function's ccn rose since HEAD while its CRAP range straddles its mark, in Claude Code | the warn block on stderr, after the other two |
-| `0` | any of these, in Cursor, Copilot CLI or VS Code | one line of JSON on stdout carrying those lines; stderr empty |
+| `0` | nothing to say (protocol 1 or 2) | stdout and stderr both empty |
+| `0` | protocol 2: any advice or unjudged result, in every harness (Claude Code, Cursor, Copilot CLI, VS Code) | one line of JSON on stdout carrying `step.render_text` under `additionalContext` and `hookSpecificOutput.additionalContext`; stderr empty |
+| `2` | protocol 1 only: a changed function is over its ceiling, or a changed file went unjudged, in Claude Code | three or more lines on stderr, which reach the model |
+| `2` | protocol 1 only: a changed marked function's ccn passed its mark, in Claude Code | the marked block on stderr, after any unmarked block for the same file |
+| `2` | protocol 1 only: a changed marked function's ccn rose since HEAD while its CRAP range straddles its mark, in Claude Code | the warn block on stderr, after the other two |
+| `0` | protocol 1 only: any of these, in Cursor, Copilot CLI or VS Code | one line of JSON on stdout carrying those lines; stderr empty |
 
-Captured from a real run, on a file whose `route` reached ccn 7 under a ceiling of 6:
+Protocol-2 answer shape (exit 0, one line of JSON on stdout, same object for every harness):
+
+```json
+{"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 529 bytes (0 left out, cap 2000)", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
+```
+
+Protocol-1 stderr text (kept for one minor release), captured from a real run on a file whose
+`route` reached ccn 7 under a ceiling of 6:
 
 ```
 crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)
@@ -2042,10 +2056,10 @@ written. Each names the edited file its own way and reads exit 2 its own way:
 
 | Harness | The event, and where it names the file | The advisory |
 |---|---|---|
-| Claude Code | `PostToolUse`, `tool_input.file_path` | stderr and exit 2; `asyncRewake` wakes the model with it |
-| GitHub Copilot CLI | `PostToolUse`, `tool_input.path` | JSON on exit 0: Copilot shows exit 2's stderr to the user and never to the model |
-| Cursor | `postToolUse`, `tool_input.file_path` | JSON on exit 0: Cursor reads exit 2 as a deny |
-| VS Code | `PostToolUse`, `tool_input.filePath`, each `replacements[].filePath`, or the file lines of an `apply_patch` | JSON on exit 0: VS Code reads exit 2 as a blocking error |
+| Claude Code | `PostToolUse`, `tool_input.file_path` | JSON on exit 0 (`hookSpecificOutput.additionalContext`, protocol 2); protocol 1 keeps stderr and exit 2 for one minor release |
+| GitHub Copilot CLI | `PostToolUse`, `tool_input.path` | JSON on exit 0 (`additionalContext`): Copilot shows exit 2's stderr to the user and never to the model |
+| Cursor | `postToolUse`, `tool_input.file_path` | JSON on exit 0 (`additionalContext`): Cursor reads exit 2 as a deny |
+| VS Code | `PostToolUse`, `tool_input.filePath`, each `replacements[].filePath`, or the file lines of an `apply_patch` | JSON on exit 0 (`hookSpecificOutput.additionalContext`): VS Code reads exit 2 as a blocking error |
 | Codex | none: the plugin's Codex manifest registers no hook, since Codex reports an edit as `apply_patch` patch text | none |
 
 The JSON carries the advisory under both keys those three read, top-level `additionalContext`
@@ -2124,7 +2138,7 @@ terminal call, which reaches the hook whatever the matcher says, never scans the
       {
         "matcher": "Bash",
         "hooks": [
-          {"type": "command", "command": "crapkit claude-hook --protocol 1", "timeout": 20}
+          {"type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20}
         ]
       }
     ]
@@ -2142,7 +2156,7 @@ Six rungs, each exiting 0 with both streams empty. Any uncaught exception does t
 
 | Rung | Silent when |
 |---|---|
-| protocol | `--protocol` is anything but `1` |
+| protocol | `--protocol` is anything other than `1` or `2` (`--protocol 3` exits 0 silent) |
 | event | stdin is not one JSON object, or not a `PostToolUse` (`postToolUse` from Cursor) naming the file it wrote or a shell tool's `tool_input.command`, or the file it names has a suffix crapkit does not measure |
 | repo | no `crapkit.toml` above the edited file; the walk up stops at any `.git` entry, so a worktree never borrows its parent's config. On a `Bash` event: no git repo above the command's `cwd`, or no changed `*.py` fresh enough to judge (a file whose bytes match this session's `.crapkit/steps/` digest is skipped) |
 | git state | mid-rebase, mid-merge or mid-cherry-pick |

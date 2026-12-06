@@ -177,7 +177,7 @@ advisory at all. A second entry, same command, matcher `Bash`, closes that. Add 
           {
             "matcher": "Bash",
             "hooks": [
-              { "type": "command", "command": "crapkit claude-hook --protocol 1", "timeout": 20 }
+              { "type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20 }
             ]
           }
         ]

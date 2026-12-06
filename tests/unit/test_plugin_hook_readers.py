@@ -31,7 +31,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "plugin"
 HOOKS = "hooks/hooks.json"
-INVOCATION = ["crapkit", "claude-hook", "--protocol", "1"]
+INVOCATION = ["crapkit", "claude-hook", "--protocol", "2"]
 EDITED = "calc/grade.py"
 
 
@@ -143,7 +143,7 @@ def _exec_form_plugin(root: Path) -> Path:
 
 
 @pytest.mark.parametrize("name,count,argv", [
-    ("Claude Code 2.1.139+", 1, INVOCATION),
+    ("Claude Code 2.1.139+", 1, ["crapkit", "claude-hook", "--protocol", "1"]),
     ("Claude Code 2.1.138", 1, ["crapkit"]),
     ("Codex 0.156.1", 10, ["crapkit"]),
     ("Cursor 2026.09.23", 10, ["crapkit"]),

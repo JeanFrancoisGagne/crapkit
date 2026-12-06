@@ -1,0 +1,53 @@
+# crapkit plugin
+
+The crapkit plugin ships three skills (`crapkit`, `crapkit-recover`, `crapkit-onboard`), the
+read-side MCP server (`crapkit mcp`), and the advisory PostToolUse hook that hands the bounded
+step packet to the model as context on exit 0 whenever an edit pushes a function over its
+ceiling.
+
+## Install
+
+Install through the Claude Code marketplace once per user (requires the `crapkit` console
+script on `PATH` at the same release as the plugin):
+
+```sh
+claude plugin marketplace add JeanFrancoisGagne/crapkit --sparse .claude-plugin plugin
+claude plugin install crapkit@crapkit
+```
+
+After upgrading the `crapkit` CLI, refresh the marketplace and update the installed plugin,
+then restart running Claude Code sessions:
+
+```sh
+claude plugin marketplace update crapkit
+claude plugin update crapkit@crapkit --scope user
+crapkit doctor --plugin-root
+```
+
+## Hooks
+
+`hooks/hooks.json` registers shell-form handlers so every harness that loads the plugin runs
+each command as written. Every handler is async and bounded by a 20-second timeout so no edit
+waits on it.
+
+| Event | Matcher | Command | Timeout | Mode |
+|---|---|---|---|---|
+| `PostToolUse` | `Edit\|Write` | `crapkit claude-hook --protocol 2` | 20 s | async |
+
+Protocol 2 delivers the bounded step packet on exit 0 as JSON (`additionalContext` and
+`hookSpecificOutput.additionalContext`), and exits 0 with empty stdout when silent. Protocol 1
+remains accepted for one minor release for hand-registered hooks.
+
+## Checking an install with `crapkit doctor --plugin-root`
+
+Run `crapkit doctor --plugin-root` (or pass a specific plugin directory) to verify the installed
+plugin against the `crapkit` executable on `PATH`:
+
+- Compares the plugin manifest version against the spawned CLI version and prints the update or
+  upgrade commands when they drift.
+- Checks every `--protocol` in `hooks/hooks.json`: accepts protocols 1 and 2, notes protocol-1
+  entries as kept for one minor release, and flags a protocol the installed CLI does not answer
+  (such as a 0.9.0 protocol-2 plugin over a 0.8.x CLI).
+- Checks Claude settings files (`settings.json` and `settings.local.json`) for hand-registered
+  `crapkit claude-hook` entries whose matcher overlaps a matcher this plugin already registers,
+  so one edit does not run the hook twice.

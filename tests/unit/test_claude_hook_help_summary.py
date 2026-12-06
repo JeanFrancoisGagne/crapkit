@@ -27,3 +27,15 @@ def test_the_summary_names_every_case_the_hook_speaks_in():
     assert "a function over its ceiling" in summary
     assert "a file it could not judge" in summary
     assert "a flag this crapkit does not know" in summary
+
+
+def test_claude_hook_help_names_protocols_1_and_2_and_protocol_1_sunset():
+    """`crapkit claude-hook --help` names protocols 1 and 2 and states that
+    protocol 1 goes after one minor release, under conftest's colour/width pin."""
+    (group,) = [a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    text = " ".join(group.choices["claude-hook"].format_help().split())
+
+    assert "protocols 1 and 2" in text, text
+    assert "protocol 2" in text and "additionalContext" in text, text
+    assert "protocol 1" in text and "goes after one minor release" in text, text
+    assert "exits 0 silent" in text, text

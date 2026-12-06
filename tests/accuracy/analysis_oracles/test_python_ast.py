@@ -260,7 +260,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # `_bare_name` (protocol-2-step-03c) removed 38, for 4,820. Adding StepState
 # and step-relative history while removing claude-hook's git-dir session memory
 # (protocol-2-step-04) added 28, for 4,848.
-SRC_DEFS = 4877
+SRC_DEFS = 4903
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

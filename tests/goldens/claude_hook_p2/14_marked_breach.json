@@ -1,0 +1,31 @@
+{
+  "case": "marked_breach",
+  "why": "Same breach as scoped_breach, with a ratchet mark of 72.0 on the function. The working-tree file carries no coverage, so its CRAP is a range: from ccn 8, every branch run, up to 8^2 + 8 = 72, none run. The whole range sits at or under the mark, so the mark pardons it, as the commit gate pardons the same staged blob, and the HEAD copy is never read. A mark inside the range leaves the number to verify; one under the ccn draws the marked block.",
+  "fixture": "marked_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "permission_mode": "acceptEdits",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{REPO}/calc/grade.py",
+      "old_string": "def grade(n):",
+      "new_string": "def sprawl(n):"
+    },
+    "tool_response": {
+      "filePath": "{REPO}/calc/grade.py",
+      "success": true
+    }
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

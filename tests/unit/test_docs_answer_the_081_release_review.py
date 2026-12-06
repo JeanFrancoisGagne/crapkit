@@ -324,7 +324,7 @@ def test_adding_a_language_edits_no_hook_file_and_the_contributor_guide_says_so(
                 for groups in hooks.values() for group in groups for handler in group["hooks"]]
     suffixes = {e.lower() for exts in LANGUAGE_EXTENSIONS.values() for e in exts}
 
-    assert handlers == [("Edit|Write", "crapkit claude-hook --protocol 1")]
+    assert handlers == [("Edit|Write", "crapkit claude-hook --protocol 2")]
     assert [s for s in suffixes if s in raw.lower()] == []
     assert _suffixes() == suffixes
 

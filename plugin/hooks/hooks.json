@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "crapkit claude-hook --protocol 1",
+            "command": "crapkit claude-hook --protocol 2",
             "timeout": 20,
             "statusMessage": "crapkit advisory",
             "async": true,

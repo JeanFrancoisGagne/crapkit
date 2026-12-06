@@ -654,14 +654,24 @@ def build_parser() -> argparse.ArgumentParser:
     # No --repo: the root comes from the edited file's own path, walked upward to
     # the first crapkit.toml and never past a .git entry. A session root passed in
     # would resolve a worktree edit to the mainline checkout's store.
-    chk = sub.add_parser("claude-hook", help="advisory ccn check for one PostToolUse edit "
-                                             "read from stdin (Claude Code, Copilot CLI, "
-                                             "Cursor, VS Code); silent unless the edit leaves "
-                                             "a function over its ceiling or a file it could "
-                                             "not judge, or the hook passes a flag this "
-                                             "crapkit does not know")
+    chk = sub.add_parser(
+        "claude-hook",
+        help="advisory ccn check for one PostToolUse edit "
+             "read from stdin (Claude Code, Copilot CLI, "
+             "Cursor, VS Code); silent unless the edit leaves "
+             "a function over its ceiling or a file it could "
+             "not judge, or the hook passes a flag this "
+             "crapkit does not know",
+        description="Advisory check for one PostToolUse edit read from stdin. "
+                    "Answers protocols 1 and 2: protocol 2 prints the bounded step packet as "
+                    "additionalContext JSON on exit 0 for every harness; protocol 1 keeps "
+                    "0.8.1's text (stderr on exit 2 for Claude Code) and goes after one minor "
+                    "release. Any other protocol exits 0 silent.",
+    )
     chk.add_argument("--protocol", default="1", metavar="N",
-                     help="hook payload protocol (default 1); anything else exits 0 silent")
+                     help="hook payload protocol: 1 or 2 (default 1; protocol 1 goes after one "
+                          "minor release; protocol 2 prints additionalContext JSON on exit 0); "
+                          "anything else exits 0 silent")
     chk.set_defaults(func=_Handler("claude_hook", "cmd_claude_hook"))
 
     wl = sub.add_parser("worklist", help="ranked risk map: every admitted function, "

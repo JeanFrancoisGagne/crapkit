@@ -1,6 +1,6 @@
 """What a harness does with the plugin's hooks/hooks.json, per its profile's [hooks].
 
-The plugin ships one PostToolUse handler, `crapkit claude-hook --protocol 1`
+The plugin ships one PostToolUse handler, `crapkit claude-hook --protocol 2`
 in shell form, on Edit and Write; claude-hook itself skips a file no lane
 measures. Releases up to 0.8.0 shipped 50 exec-form handlers instead: `crapkit`
 in `command`, the rest in `args`, and an `if` pattern per file type. A harness
@@ -155,13 +155,26 @@ def heard(profile, step) -> bool:
     A harness with a dialect of its own reads it as JSON on exit 0: Cursor
     denies on exit 2, VS Code blocks, and Copilot CLI 1.0.88 shows exit 2's
     stderr to the user alone (a stub-model session heard only a top-level
-    additionalContext). Claude Code reads exit 2's stderr. True where exit 2 is
-    ignored and no dialect is known, since that harness reads neither."""
+    additionalContext). Claude Code reads hookSpecificOutput.additionalContext
+    on exit 0 (protocol 2) or exit 2's stderr (protocol 1). True where exit 2
+    is ignored and no dialect is known, since that harness reads neither."""
     if profile.key in DIALECTS:
         return step.exit == 0 and "crapkit advisory" in _json_text(step.stdout)
-    return profile.hooks["exit2"] != "feedback" or (step.exit == 2 and "crapkit advisory" in step.stderr)
+    if profile.hooks["exit2"] != "feedback":
+        return True
+    if step.exit == 0 and "crapkit advisory" in _hook_specific_context(step.stdout):
+        return True
+    return step.exit == 2 and "crapkit advisory" in step.stderr
 
 
 def _json_text(stdout: str) -> str:
     """stdout read as the one JSON object a harness parses; a line that is not JSON raises."""
     return json.dumps(json.loads(stdout or "{}"))
+
+
+def _hook_specific_context(stdout: str) -> str:
+    """Claude Code's nested hookSpecificOutput.additionalContext from stdout JSON, or ''."""
+    parsed = json.loads(stdout or "{}")
+    nested = parsed.get("hookSpecificOutput") if isinstance(parsed, dict) else None
+    text = nested.get("additionalContext", "") if isinstance(nested, dict) else ""
+    return text if isinstance(text, str) else ""

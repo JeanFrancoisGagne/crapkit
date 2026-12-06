@@ -68,7 +68,7 @@ def _write(path: Path, payload) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def plugin(root: Path, *, version: str = CLI, protocol: str | None = "1",
+def plugin(root: Path, *, version: str = CLI, protocol: str | None = "2",
            manifest: bool = True, name: str = "crapkit") -> Path:
     """A plugin tree shaped like an installed one: a manifest and a hooks file.
 
@@ -850,3 +850,106 @@ def test_the_help_says_what_an_agreeing_check_prints(tmp_path, capsys):
     assert "silent when they agree" not in text
     assert ("exit 0 when they agree, after naming a root it found under PATH rather than the "
             "root PATH named") in text
+
+
+# --- protocol 2, protocol 1 sunset, and duplicate settings entries ------------
+
+def test_protocol_2_plugin_over_protocol_1_only_cli_names_both():
+    (line,) = _lines(protocols=("2",), supported=frozenset({"1"}))
+
+    assert "hook protocol 2" in line and "answers 1" in line, line
+    assert "The CLI is behind" in line, line
+
+
+def test_protocol_1_plugin_over_090_cli_prints_kept_one_release_line(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.chdir(tmp_path)
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="1"), capsys)
+
+    assert (code, err) == (0, "")
+    assert len(lines) == 1, lines
+    assert "protocol 1" in lines[0] and "kept for one minor release" in lines[0], lines[0]
+    assert "--protocol 2" in lines[0], lines[0]
+
+
+def test_protocol_2_plugin_over_090_cli_prints_nothing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.chdir(tmp_path)
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, lines, err) == (0, [], "")
+
+
+def test_hand_registered_overlapping_settings_hook_is_named_as_duplicate(tmp_path, capsys, monkeypatch):
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.chdir(tmp_path)
+    settings = config / "settings.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {"matcher": "Edit", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 1"}]},
+                {"matcher": "Bash", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+            ]
+        }
+    })
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "Edit" in lines[0], lines[0]
+    assert "Bash" not in lines[0], lines[0]
+
+
+def test_hand_registered_project_settings_overlapping_hook_is_named_as_duplicate(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    project = tmp_path / "proj"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    settings = project / ".claude" / "settings.local.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {"matcher": "Write", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+            ]
+        }
+    })
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "Write" in lines[0], lines[0]
+
+
+def test_wildcard_settings_matcher_counts_as_duplicate_and_bad_entries_do_not_crash(
+        tmp_path, capsys, monkeypatch):
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.chdir(tmp_path)
+    settings = config / "settings.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {"matcher": "Edit", "hooks": [{"type": "command", "command": '"unterminated'}]},
+                {"matcher": "[unclosed", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+                {"matcher": "*", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+            ]
+        }
+    })
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "(*)" in lines[0], lines[0]
+
+
+def test_non_numeric_supported_protocol_names_both_repairs():
+    (line,) = _lines(protocols=("2",), supported="beta")
+
+    assert "Update whichever is behind" in line, line
+

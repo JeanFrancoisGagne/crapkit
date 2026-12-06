@@ -159,7 +159,7 @@ def test_below_the_args_floor_the_shell_form_hook_advises_an_edit(box, candidate
     result = run_case(box, repo, write_turns(repo)["write-new"], advisory("calc/big.py"))
     hooks = [start["argv"][1:] for start in shim.starts(box) if start["argv"][1:] not in (["mcp"], ["--version"])]
 
-    assert hooks == [["claude-hook", "--protocol", "1"]]
+    assert hooks == [["claude-hook", "--protocol", "2"]]
     assert result["advisories"] == 1
 
 

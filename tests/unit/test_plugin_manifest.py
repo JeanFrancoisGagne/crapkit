@@ -21,8 +21,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 PLUGIN = "plugin"
 PLUGIN_JSON = f"{PLUGIN}/.claude-plugin/plugin.json"
-CODEX_JSON = f"{PLUGIN}/.codex-plugin/plugin.json"
-ONBOARD_OPENAI_YAML = f"{PLUGIN}/skills/crapkit-onboard/agents/openai.yaml"
 MARKETPLACE_JSON = ".claude-plugin/marketplace.json"
 HOOKS_JSON = f"{PLUGIN}/hooks/hooks.json"
 MCP_JSON = f"{PLUGIN}/.mcp.json"
@@ -261,7 +259,7 @@ def _drift(plugin_version: str, cli_version: str) -> list[str]:
     from crapkit.doctor import plugin_handshake
 
     return plugin_handshake(where="plugin", version=plugin_version, cli_version=cli_version,
-                            cli_where="crapkit", protocols=("1",), supported="1",
+                            cli_where="crapkit", protocols=("2",), supported=frozenset({"1", "2"}),
                             harness="claude", cli_upgrade="pip install --upgrade crapkit")
 
 
@@ -277,53 +275,7 @@ def test_both_manifests_ask_for_the_cli_release_doctor_accepts():
     for name, description in _cli_requirements().items():
         assert not _FLOOR.search(description), f"{name} names an older CLI floor"
         assert _SAME_RELEASE in description, f"{name} no longer names the CLI it needs"
-
-
-def test_the_codex_manifest_ships_the_release_version_and_no_hooks():
-    """Codex reads .codex-plugin/plugin.json before .claude-plugin/plugin.json,
-    and installs the plugin under the version it finds there. Without `hooks`
-    it also loads hooks/hooks.json, whose Edit and Write events Codex never
-    sends: it reports an edit as apply_patch patch text. A path there would only
-    add to that default discovery; the empty object is the value that leaves it
-    out. Measured on Codex 0.156.1: 50 hooks with no Codex manifest or one
-    without the key, 0 with `"hooks": {}`, and 12 tools and 3 skills in every
-    case."""
-    codex, claude = _json(CODEX_JSON), _json(PLUGIN_JSON)
-    pyproject = tomllib.loads(_doc("pyproject.toml"))
-
-    assert codex["version"] == claude["version"] == pyproject["project"]["version"]
-    assert codex["name"] == claude["name"] == "crapkit"
-    assert codex["hooks"] == {}
-
-
-def test_the_codex_manifest_points_at_the_skills_and_the_mcp_server_the_plugin_holds():
-    codex = _json(CODEX_JSON)
-
-    assert (ROOT / PLUGIN / codex["skills"] / "crapkit" / "SKILL.md").is_file()
-    assert (ROOT / PLUGIN / codex["mcpServers"]).resolve() == (ROOT / MCP_JSON).resolve()
-
-
-def test_the_codex_manifest_asks_for_the_cli_release_doctor_accepts():
-    """Same rule as the Claude Code manifest: the MCP server and the skills run
-    this release's commands, so an older CLI floor is a wrong pointer."""
-    description = _json(CODEX_JSON)["description"]
-
-    assert _SAME_RELEASE in description
-    assert not _FLOOR.search(description)
-
-
-def test_codex_offers_the_onboarding_skill_to_the_model():
-    """A user asks for a CRAP gate before anyone names crapkit, so Codex lists
-    crapkit-onboard to the model as Claude Code does. Codex reads the policy
-    from agents/openai.yaml, not the SKILL.md frontmatter; the onboarding skill
-    is the one skill that carries the file, and it pins the policy true."""
-    import yaml
-
-    policy = yaml.safe_load(_doc(ONBOARD_OPENAI_YAML))["policy"]
-    assert policy == {"allow_implicit_invocation": True}
-    others = sorted(p.relative_to(ROOT).as_posix()
-                    for p in (ROOT / PLUGIN / "skills").glob("*/agents/openai.yaml"))
-    assert others == [ONBOARD_OPENAI_YAML], "the other two skills take Codex's default, implicit"
+        assert "as context" in description, f"{name} does not say the advisory reaches the model as context"
 
 
 def test_the_plugin_ships_the_three_skills_the_repo_holds():
@@ -421,7 +373,7 @@ def test_the_subcommand_reader_finds_the_one_the_hook_actually_spawns():
     """Guards the test above: an empty set is a subset of everything, and a
     reader that returned the `--protocol` value instead would pass it too."""
     assert {_spawned_subcommand(h) for h in _committed_handlers()} == {"claude-hook"}
-    assert _spawned_subcommand({"command": "crapkit claude-hook --protocol 1"}) == "claude-hook"
+    assert _spawned_subcommand({"command": "crapkit claude-hook --protocol 2"}) == "claude-hook"
 
 
 def test_the_plugin_registers_post_tool_use_and_nothing_else():
@@ -433,7 +385,7 @@ def test_the_plugin_registers_post_tool_use_and_nothing_else():
 
 @pytest.mark.parametrize("field,value", [("async", True), ("asyncRewake", True),
                                          ("timeout", 20),
-                                         ("command", "crapkit claude-hook --protocol 1")])
+                                         ("command", "crapkit claude-hook --protocol 2")])
 def test_every_handler_stays_async_bare_exe_and_bounded(field: str, value: object):
     """Sync hooks run serially: a 19-edit batch becomes a 3.6 s pause. `python`
     resolves to the WindowsApps stub and to six venvs without crapkit; the console

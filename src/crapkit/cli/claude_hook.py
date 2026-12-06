@@ -1,11 +1,13 @@
-"""Protocol 1: translate a Claude Code (or sibling harness) PostToolUse payload
-into a `StepEvent`, call `step.run`, and print protocol 1's advisory lines.
+"""Protocols 1 and 2: translate a Claude Code (or sibling harness) PostToolUse
+payload into a `StepEvent`, call `step.run`, and print the advisory answer.
 
-The hook never blocks and never says it did. Module scope stays stdlib-only so
-unmeasured edits pay nothing until a path reaches judging, and the catch-all
-turns any failure into exit 0 and silence. The snapshot store is opened
-read-only and never migrated; the hook writes bounded step state under
-`.crapkit/steps/` and nothing else.
+Protocol 2 prints the bounded step packet as two-key `additionalContext` JSON
+on exit 0 for every harness; protocol 1 keeps 0.8.1's text (stderr on exit 2
+for Claude Code) for one minor release. The hook never blocks and never says it
+did. Module scope stays stdlib-only so unmeasured edits pay nothing until a
+path reaches judging, and the catch-all turns any failure into exit 0 and
+silence. The snapshot store is opened read-only and never migrated; the hook
+writes bounded step state under `.crapkit/steps/` and nothing else.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-PROTOCOL = "1"
+PROTOCOLS = frozenset({"1", "2"})
 
 # The one event judged, as Claude Code, Copilot CLI and VS Code spell it, then
 # as Cursor does.
@@ -82,29 +84,44 @@ def cmd_claude_hook(args) -> int:
 
 
 def _advise(args, stream) -> int:
-    """Translate a PostToolUse payload into a step event, run step, and deliver protocol 1."""
+    """Translate a PostToolUse payload into a step event, run step, and deliver."""
     payload = _payload(stream)
-    if args.protocol != PROTOCOL:
+    if args.protocol not in PROTOCOLS:
         return 0
+    if args.protocol == "2":
+        return _deliver_context(_step_packet(payload))
     return _deliver(payload, _advisory(payload))
 
 
-def _advisory(payload: dict) -> list[str]:
-    """Every advisory line this event earns: translate edited or Bash-picked
-    files into a `StepEvent`, call `step.run`, and render protocol 1's lines."""
+def _run_step(payload: dict):
+    """Translate edited or Bash-picked files into a `StepEvent` and call `step.run`, or None."""
     from .. import step
 
     reader = step.StepState.reader(payload.get("session_id"))
     paths = _event_paths(payload, reader)
     if not paths:
-        return []
+        return None
     event = step.StepEvent(
         kind="end",
         cwd=_event_cwd(payload),
         session=reader.session,
         paths=tuple(os.path.abspath(path) for path in paths),
     )
-    return _render_protocol_1(step.run(event))
+    return step.run(event)
+
+
+def _advisory(payload: dict) -> list[str]:
+    """Every protocol-1 advisory line this event earns."""
+    result = _run_step(payload)
+    return [] if result is None else _render_protocol_1(result)
+
+
+def _step_packet(payload: dict) -> str:
+    """Protocol-2 bounded step packet text for this event, or empty string when silent."""
+    from .. import step
+
+    result = _run_step(payload)
+    return "" if result is None else step.render_text(result)
 
 
 def _event_paths(payload: dict, reader=None) -> list[Path]:
@@ -422,8 +439,17 @@ def _fresh(path: Path, cutoff: float) -> bool:
         return False
 
 
+def _deliver_context(text: str) -> int:
+    """Print `text` as the two-key PostToolUse context JSON on exit 0, or stay silent."""
+    if not text:
+        return 0
+    print(json.dumps({"additionalContext": text,
+                      "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
+    return 0
+
+
 def _deliver(payload: dict, lines: list[str]) -> int:
-    """Hand the advisory to the harness that sent the event, or stay silent.
+    """Hand protocol 1's advisory to the harness that sent the event, or stay silent.
 
     Claude Code gets three lines of stderr and exit 2, which `asyncRewake`
     hands the model; its stdout stays empty, because it parses stdout JSON on
@@ -437,9 +463,7 @@ def _deliver(payload: dict, lines: list[str]) -> int:
     if not _reads_context(payload):
         print(text, file=sys.stderr)
         return 2
-    print(json.dumps({"additionalContext": text,
-                      "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
-    return 0
+    return _deliver_context(text)
 
 
 def _reads_context(payload: dict) -> bool:
