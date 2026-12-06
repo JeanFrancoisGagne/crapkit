@@ -534,6 +534,7 @@ $ crapkit init
 wrote crapkit.toml with 4 scope(s): calc, go, java, rust
 detected 1 lane(s) from this repo's own files: py - next: run `crapkit coverage`
 added to .gitignore: .crapkit/, .coverage
+added to .gitattributes: crapkit-reasons.tsv merge=union
 $ crapkit doctor
 ...
 ok   scope 'calc': 2 files
@@ -563,11 +564,11 @@ $ crapkit worklist
 $ crapkit ratchet seed
 crapkit-ratchet.tsv: added 1, tightened 0 - 1 mark(s) vs run <n> (<sha>)
 -> next: commit crapkit-ratchet.tsv, then run `crapkit verify`
-$ git add crapkit.toml crapkit-ratchet.tsv .gitignore
+$ git add crapkit.toml crapkit-ratchet.tsv .gitignore .gitattributes
 $ git commit -m "adopt crapkit"
 $ crapkit verify
-verify OK @ <sha> vs baseline <sha> (3 changed files)
-  changed files: .gitignore, crapkit-ratchet.tsv, crapkit.toml
+verify OK @ <sha> vs baseline <sha> (4 changed files)
+  changed files: .gitattributes, .gitignore, crapkit-ratchet.tsv and 1 more
 """
 # What init wrote: the live pytest lane, then the commented rust, gradle and go lanes.
 POLYGLOT_LANES = ('parser = "coveragepy"\nscopes = ["calc"]\n',

@@ -1,7 +1,7 @@
 packet	tests
 analysis_oracles	285
 change_control	248
-corpus_goldens	171
+corpus_goldens	175
 coverage_oracles	117
 definitions	43
 history_oracles	84
@@ -11,4 +11,4 @@ runtime_guards	19
 score_model	141
 step_coverage	9
 suite_strength	533
-verdict_model	219
+verdict_model	220

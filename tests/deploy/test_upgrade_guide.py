@@ -274,7 +274,9 @@ def test_lin_up_pip_n1(box, templates, candidate, record_property):
     refuses_the_foreign_tree(box, foreign, n1)
     wrapped = wrapped_lane_repo(box)
     wrapped_lane_loads(box, wrapped, n1, loads=False)
-    moved = state.analysis_of(state.stamp_of(repo)) != state.analysis_version(candidate)
+    old = state.analysis_of(state.stamp_of(repo))
+    versions = state.analysis_versions(candidate)
+    moved = any(old != versions[language] for language in state.scope_languages(repo))
     record_property("analysis_moved", moved)
 
     if moved:
@@ -300,9 +302,10 @@ def churn_adopted(box, repo) -> None:
 
 def guide_refusal(candidate) -> str:
     """docs/upgrading.md 'Analysis version 8': the quoted refusal, with each
-    scope's new number moved to the candidate's analysis version."""
+    scope's new number moved to the candidate's per-language analysis version."""
     [(_command, printed)] = docsnip.outputs(docsnip.fence("docs/upgrading.md", "Analysis version 8"))
-    return re.sub(r"(analysis \d+ to )\d+", rf"\g<1>{state.analysis_version(candidate)}", printed)
+    versions = state.analysis_versions(candidate)
+    return re.sub(r"(\w+) (analysis \d+ to )\d+", lambda match: f"{match[1]} {match[2]}{versions[match[1]]}", printed)
 
 
 @cell("lin-up-pip-0.4.0", channel="pip venv", harness="none",
@@ -442,3 +445,36 @@ def test_the_manifest_reads_a_store_from_a_copy(tmp_path):
     assert taken["stamp"] == ["# crapkit-analysis=11 lizard=1.24.0", "# crapkit-keys=1"]
     assert taken["store"]["counts"] == {"runs": 1} and taken["store"]["runs"] == [1]
     assert taken["store"]["claims"] == [] and sorted(taken["files"]) == [".crapkit/crap.sqlite", "crapkit-ratchet.tsv"]
+
+
+@pytest.mark.kit
+def test_analysis_versions_reads_per_language_map_and_scope_languages(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.setattr(docsnip, "root", lambda: root)
+    candidate = SimpleNamespace(staged=root)
+    versions = state.analysis_versions(candidate)
+    assert versions["python"] == state.analysis_version(candidate)
+    assert versions["typescript"] == state.analysis_version(candidate, "typescript")
+    assert f"python analysis 7 to {versions['python']}" in guide_refusal(candidate)
+
+    assert state.scope_languages(tmp_path) == ["python"]
+    (tmp_path / "crapkit.toml").write_text(
+        '[[scope]]\nname = "calc"\npaths = ["calc"]\nlanguages = ["python"]\n\n'
+        '[[scope]]\nname = "web"\npaths = ["web"]\nlanguages = ["javascript"]\n',
+        encoding="utf-8",
+    )
+    assert state.scope_languages(tmp_path) == ["python", "javascript"]
+    (tmp_path / "crapkit-ratchet.tsv").write_text(
+        "# crapkit-analysis=13 lizard=1.24.0\npath\tlong_name\tcrap\ncalc/a.py\tf()\t8.0000\n",
+        encoding="utf-8",
+    )
+    assert state.scope_languages(tmp_path) == ["python"]
+    (tmp_path / "crapkit-ratchet.tsv").write_text(
+        "# crapkit-analysis=13 lizard=1.24.0\npath\tlong_name\tcrap\n"
+        "calc/a.py\tf()\t8.0000\nweb/b.js\tg()\t8.0000\n",
+        encoding="utf-8",
+    )
+    assert state.scope_languages(tmp_path) == ["python", "javascript"]

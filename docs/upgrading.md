@@ -391,6 +391,86 @@ provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+### New languages and file extensions
+
+0.9.0 grows the language map to 20 languages and 37 file extensions. Neither the new
+extensions nor the six new languages raise any analysis number, and no already-scored
+function moves.
+
+- **New extensions of existing languages are on by default** with no `crapkit.toml` change:
+  - `typescript` now scores `.mts` and `.cts` through `TypeScriptReader` with template
+    masking and typed expression-arrow parsing enabled, joining istanbul coverage like
+    `.ts`. `crapkit init` also excludes `**/*.config.cts` by default.
+  - `cpp` now scores `.hh`, `.hxx` and `.ipp` headers
+    ([`cpp` gotchas](configuration.md#per-language-gotchas)).
+  - If your repo already holds functions over the ceiling in those extensions, `crapkit
+    verify` prints the unmarked-over-ceiling warning for them until the next seed (once
+    any scope whose analysis number moved in 0.9.0 is reseeded).
+- **Six new cc-only languages are opt-in per scope**: `csharp` (`.cs`), `php` (`.php`),
+  `kotlin` (`.kt`, `.kts`, with `**/*.gradle.kts` excluded by `init`), `ruby` (`.rb`),
+  `lua` (`.lua`) and `scala` (`.scala`). Existing scopes do not score them until you add
+  the language to a scope's `languages = [...]`. `crapkit doctor` prints a `WARN` naming
+  tracked files in unlisted languages by extension and the languages to add. Adding a
+  language to an existing scope causes no metric-stamp conflict; its functions over the
+  ceiling print as unmarked until seeded. Read each language's reader limits before opting
+  a scope in: [`csharp`](configuration.md#per-language-gotchas),
+  [`php`](configuration.md#per-language-gotchas),
+  [`kotlin`](configuration.md#per-language-gotchas),
+  [`ruby`](configuration.md#per-language-gotchas),
+  [`lua`](configuration.md#per-language-gotchas) and
+  [`scala`](configuration.md#per-language-gotchas).
+
+After upgrading from 0.8.1 in a repo whose `typescript` or `cpp` scopes already hold
+`.mts`, `.cts`, `.hh`, `.hxx` or `.ipp` files over the ceiling, run:
+
+```sh
+crapkit doctor
+crapkit coverage
+crapkit ratchet seed
+crapkit verify
+```
+
+`crapkit doctor` names any tracked files in unlisted languages and warns on any scope
+whose analysis number moved in 0.9.0 (`typescript` rises from `13` to `15` under
+[Analysis version 15](#analysis-version-15) and [Analysis version 16](#analysis-version-16),
+so `crapkit verify` exits 3 on a `typescript` scope until it is reseeded). Reseed before
+verifying: `crapkit ratchet seed` restamps any moved scope and signs functions that were
+already in the repo at the baseline commit with no `--reason`, and `crapkit verify` lists
+each added mark as held at the baseline commit and exits 0. Commit `crapkit-ratchet.tsv`
+once `verify` passes. When you later add a new language to a scope's `languages = [...]`,
+run `crapkit coverage`, then `crapkit ratchet seed`, and commit the updated config and
+marks file.
+
+### Analysis version 16
+
+In TypeScript, TSX and JavaScript, functions with return types, function-typed
+parameters, backtick regexes or optional calls now end on their own closing braces; an
+arrow whose body starts on the line after `=>` keeps that body's decisions and spans to
+its body; a generic function declaration (`function f<T>(x: T)`, `function f<T,>(x: T)`)
+gets a row; a function or constructor type (`(a: T) => R`, `new () => T`) in a type
+alias, conditional type, return type, parameter list or variable annotation lists no row
+and ends no enclosing function; and a conditional type's `?` adds nothing to `ccn` or
+`cognitive`. The `typescript`, `tsx` and `javascript` analysis numbers rise from `14` to
+`15` and the analysis version rises from `15` to `16`.
+
+For a repository with TypeScript, TSX or JavaScript scopes, reseed those scopes after
+upgrading: run `crapkit coverage`, then `crapkit ratchet seed --scope NAME` per TS, TSX or
+JS scope, and commit `crapkit-ratchet.tsv`. Scopes that read no TypeScript, TSX or
+JavaScript keep their marks and stamps.
+
+### Analysis version 15
+
+In TypeScript, TSX and JavaScript, `??`, `??=` and each `?.` now count as one decision
+each in `ccn` (and `0` in `cognitive`), and a regular expression literal reads as one
+token so a `?` or `(?` group inside it adds nothing to `ccn` or `cognitive`. Because
+`??`, `?.` and a regex's `?` now count as the CRAP formula's decisions do, the
+`typescript`, `tsx` and `javascript` analysis numbers rise from `13` to `14` and the
+analysis version rises from `14` to `15`.
+
+For a repository with TypeScript, TSX or JavaScript scopes, reseed those scopes after
+upgrading: run `crapkit coverage`, then `crapkit ratchet seed --scope NAME` per TS, TSX or
+JS scope, and commit `crapkit-ratchet.tsv`. Scopes that read no TypeScript, TSX or
+JavaScript keep their marks and stamps.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
@@ -1084,8 +1164,9 @@ some of its paths as the text typed. 0.8.1 reads each one the way git spells a p
 ([the rules](configuration.md#file-paths-and-root-discovery)). Three of those changes
 can move what an existing config scores. None of them moves the analysis version or
 asks for a re-seed of its own: the re-seed for [analysis version
-13](#analysis-version-13) is the one 0.8.1 asks for, and [analysis version
-14](#analysis-version-14) the one 0.9.0 asks for in Python scopes. Before upgrading, run
+13](#analysis-version-13) is the one 0.8.1 asks for, [analysis version
+14](#analysis-version-14) the one 0.9.0 asks for in Python scopes, and [analysis version
+15](#analysis-version-15) and [analysis version 16](#analysis-version-16) the ones 0.9.0 asks for in TypeScript, TSX and JavaScript scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.

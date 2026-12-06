@@ -36,8 +36,8 @@ BUILDER = ROOT / "tools" / "action" / "comment.py"
 UPGRADING = ROOT / "docs" / "upgrading.md"
 _SLOT_COMMENT = re.compile(r"<!--\s*/?0\.9\.0:[^>]+-->\n?")
 
-# An expression-arrow body the TypeScript reader refuses: a changed unread file.
-ARROW = "\nexport const pick = (x: number) => convert<string, number>(x);\n"
+# UTF-16 without a byte-order mark: the analyzer refuses it as an unread file.
+UNMARKED_UTF16_TS = "export function pick(x: number): number {\n  return x;\n}\n".encode("utf-16-le")
 
 # Untouched, unmarked ccn=3 function: cov=1.0 -> CRAP 3.0 (<= 6), cov=0.0 -> CRAP 12.0 (> 6).
 BAND_TS = """
@@ -211,8 +211,8 @@ def test_gate_violation_stamps_fail_exit_6_and_matches_sarif(measured: Path, cap
 
 
 def test_unread_file_stamps_fail_exit_6_and_matches_sarif(measured: Path, capsys):
-    with open(measured / "src" / "app.ts", "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(ARROW)
+    (measured / "src" / "unmarked.ts").write_bytes(UNMARKED_UTF16_TS)
+    git(measured, "add", "--", "src/unmarked.ts")
     sarif = measured / "unread.sarif"
 
     code, printed, raw, _ = _run_verify(measured, capsys, "--sarif", str(sarif))

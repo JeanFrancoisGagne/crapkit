@@ -156,12 +156,15 @@ def _mapped(line: str, path: str, rows: list[dict]) -> str:
 def reconcile_marks(candidate):
     """docs/ratchet.md#reconcile-saved-marks for the file the refusal names:
     each mark carried to the function it measured, found in the coverage
-    export by name and score, then the current stamp and the key line."""
+    export by name and score, then a single-number stamp no scope's running
+    version sits below and the key line."""
     def reconcile(box, repo, refusal):
         path = re.search(r"anonymous function ordinals in (\S+?);", output(refusal))[1]
         rows = [row for row in state.export_rows(state.export_path(repo)) if row["path"] == path]
         lines = state.mark_rows(repo)
-        stamp = f"# {state.metric(state.analysis_version(candidate))}\n# crapkit-keys=1\n"
+        versions = state.analysis_versions(candidate)
+        analysis = min(versions[language] for language in state.scope_languages(repo))
+        stamp = f"# {state.metric(analysis)}\n# crapkit-keys=1\n"
         body = "".join(_mapped(line, path, rows) + "\n" for line in lines)
         state.rewrite(repo / "crapkit-ratchet.tsv", lambda _text: stamp + "path\tlong_name\tcrap\n" + body)
         box.transcript.note(f"user edit: the reviewed mapping for {path}, per docs/ratchet.md#reconcile-saved-marks")

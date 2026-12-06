@@ -63,6 +63,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.request
 import zipfile
 
@@ -380,9 +381,205 @@ def run_commands(root: Path, site: Path, out: Path, commands, date_now: int) -> 
     return exports
 
 
+_LANG_QUERY = (
+    "import json\n"
+    "found = []\n"
+    "for mod, attr in (('crapkit.config', 'SUPPORTED_LANGUAGES'), "
+    "('crapkit.languages', 'LANGUAGE_EXTENSIONS'), "
+    "('crapkit.universe', 'LANGUAGE_EXTENSIONS')):\n"
+    "    try:\n"
+    "        found.append(set(getattr(__import__(mod, fromlist=[attr]), attr)))\n"
+    "    except (ImportError, AttributeError):\n"
+    "        pass\n"
+    "if not found:\n"
+    "    raise SystemExit('no language registry in crapkit')\n"
+    "print(json.dumps(sorted(set.intersection(*found))))\n"
+)
+_BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def supported_languages(site: Path) -> frozenset[str]:
+    """The language names the unpacked wheel at `site` accepts in crapkit.toml."""
+    done = subprocess.run([sys.executable, "-c", _LANG_QUERY],
+                          env=drive.child_env({"PYTHONPATH": str(site)}),
+                          capture_output=True, text=True, cwd=site.parent)
+    if done.returncode != 0:
+        raise WheelDiffError(f"could not read supported languages from {site.name}: "
+                             f"{done.stderr[-400:].strip()}")
+    return frozenset(json.loads(done.stdout))
+
+
+def _toml_str(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _toml_key(key: str) -> str:
+    return key if _BARE_KEY.fullmatch(key) else _toml_str(key)
+
+
+def _toml_inline(table: dict) -> str:
+    items = ", ".join(f"{_toml_key(key)} = {_toml_value(val)}" for key, val in table.items())
+    return "{ " + items + " }" if items else "{}"
+
+
+_TOML_SCALARS = {
+    bool: lambda value: "true" if value else "false",
+    int: repr,
+    float: repr,
+    str: _toml_str,
+    dict: _toml_inline,
+}
+
+
+def _toml_value(value) -> str:
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    return _TOML_SCALARS[type(value)](value)
+
+
+def _is_table_array(value) -> bool:
+    return isinstance(value, list) and bool(value) and all(isinstance(item, dict) for item in value)
+
+
+def _header(prefix: tuple[str, ...]) -> str:
+    return ".".join(_toml_key(part) for part in prefix)
+
+
+def _emit_array(lines: list[str], path: str, items: list[dict]) -> None:
+    for item in items:
+        lines.append(f"[[{path}]]")
+        lines.extend(f"{_toml_key(key)} = {_toml_value(val)}" for key, val in item.items())
+        lines.append("")
+
+
+def _needs_section(prefix: tuple[str, ...], scalars: list, nested: bool) -> bool:
+    return bool(scalars) or (bool(prefix) and not nested)
+
+
+def _emit_scalars(lines: list[str], prefix: tuple[str, ...], scalars: list) -> None:
+    if prefix:
+        lines.append(f"[{_header(prefix)}]")
+    for key, val in scalars:
+        lines.append(f"{_toml_key(key)} = {_toml_value(val)}")
+    lines.append("")
+
+
+def _split_table(table: dict) -> tuple[list, list, list]:
+    scalars, subtables, arrays = [], [], []
+    for key, value in table.items():
+        if isinstance(value, dict):
+            subtables.append((key, value))
+        elif _is_table_array(value):
+            arrays.append((key, value))
+        else:
+            scalars.append((key, value))
+    return scalars, subtables, arrays
+
+
+def _emit_table(lines: list[str], prefix: tuple[str, ...], table: dict) -> None:
+    scalars, subtables, arrays = _split_table(table)
+    if _needs_section(prefix, scalars, bool(subtables or arrays)):
+        _emit_scalars(lines, prefix, scalars)
+    for key, value in subtables:
+        _emit_table(lines, (*prefix, key), value)
+    for key, items in arrays:
+        _emit_array(lines, _header((*prefix, key)), items)
+
+
+def _dump_toml(data: dict) -> str:
+    lines: list[str] = []
+    _emit_table(lines, (), data)
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _all_supported(scopes: list, supported: frozenset[str]) -> bool:
+    return all(lang in supported for scope in scopes for lang in scope.get("languages", ()))
+
+
+def _filter_scopes(scopes: list, supported: frozenset[str]) -> list[dict]:
+    kept = []
+    for scope in scopes:
+        langs = [lang for lang in scope.get("languages", ()) if lang in supported]
+        if langs:
+            kept.append({**scope, "languages": langs})
+    return kept
+
+
+def _filter_lanes(lanes: list, scope_names: set[str]) -> list[dict]:
+    kept = []
+    for lane in lanes:
+        scopes = [name for name in lane.get("scopes", ()) if name in scope_names]
+        if scopes:
+            kept.append({**lane, "scopes": scopes})
+    return kept
+
+
+def _prune_lanes(updated: dict, kept_scopes: list[dict]) -> None:
+    if not isinstance(updated.get("lane"), list):
+        return
+    kept_lanes = _filter_lanes(updated["lane"], {scope["name"] for scope in kept_scopes})
+    if kept_lanes:
+        updated["lane"] = kept_lanes
+    else:
+        updated.pop("lane", None)
+
+
+def filter_config_toml(raw: bytes, supported: frozenset[str]) -> bytes:
+    """Drop languages `supported` lacks from each [[scope]] in crapkit.toml.
+
+    Returns `raw` untouched when every declared language is supported. Drops any
+    scope whose `languages` becomes empty, along with any lane reference to it.
+    """
+    data = tomllib.loads(raw.decode("utf-8"))
+    scopes = data.get("scope")
+    if not isinstance(scopes, list) or _all_supported(scopes, supported):
+        return raw
+    kept_scopes = _filter_scopes(scopes, supported)
+    updated = {**data, "scope": kept_scopes}
+    _prune_lanes(updated, kept_scopes)
+    return _dump_toml(updated).encode("utf-8")
+
+
+def _first_commit(spec) -> repos.Commit | None:
+    if isinstance(spec, repos.Spec) and spec.steps and isinstance(spec.steps[0], repos.Commit):
+        return spec.steps[0]
+    return None
+
+
+def _config_key(spec: repos.Spec) -> str:
+    return f"{spec.root}/crapkit.toml" if spec.root else "crapkit.toml"
+
+
+def _as_bytes(raw: str | bytes) -> bytes:
+    return raw.encode("utf-8") if isinstance(raw, str) else raw
+
+
+def _adapt_spec(spec, site: Path):
+    """Filter unsupported languages out of crapkit.toml in `spec` for `site`.
+
+    Older wheels (0.7.x/0.8.x) reject languages added in newer releases with
+    exit 3; dropping only those languages from the temporary repo copy lets them
+    score the languages they know while leaving full-support wheels untouched.
+    """
+    first = _first_commit(spec)
+    if first is None:
+        return spec
+    key = _config_key(spec)
+    if key not in first.files:
+        return spec
+    data = _as_bytes(first.files[key])
+    filtered = filter_config_toml(data, supported_languages(site))
+    if filtered == data:
+        return spec
+    step = repos.Commit(files={**first.files, key: filtered}, message=first.message,
+                        date=first.date, author=first.author, renames=first.renames)
+    return repos.Spec(steps=(step, *spec.steps[1:]), root=spec.root)
+
+
 def measure_tree(tree: Path, site: Path, work: Path, commands, date_now: int) -> dict[str, str]:
     """Commit `tree` to a fresh repo under work and run the commands there."""
-    built = repos.build(repos.tree_spec(tree), work / "repo")
+    spec = _adapt_spec(repos.tree_spec(tree), site)
+    built = repos.build(spec, work / "repo")
     out = work / "out"
     out.mkdir(parents=True)
     return run_commands(built.root, site, out, commands, date_now)

@@ -7,8 +7,8 @@
    "over_target": 0
   },
   "native": {
-   "crap_load": 115.0,
-   "functions": 37,
+   "crap_load": 123.0,
+   "functions": 40,
    "grade": "B",
    "over_target": 1
   },
@@ -25,34 +25,34 @@
    "over_target": 0
   },
   "vendor": {
-   "crap_load": 1134.0,
-   "functions": 304,
+   "crap_load": 1158.0,
+   "functions": 314,
    "grade": "B",
    "over_target": 12
   },
   "web": {
-   "crap_load": 142.48,
-   "functions": 29,
-   "grade": "F",
-   "over_target": 7
+   "crap_load": 157.73,
+   "functions": 33,
+   "grade": "D",
+   "over_target": 6
   }
  },
- "cache_hits": 72,
- "cc_only": 357,
+ "cache_hits": 77,
+ "cc_only": 370,
  "ceilings": {
   "default": 6,
   "scripts": 8,
   "vendor": 15
  },
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
- "crap_load": 1742.21,
+ "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
+ "crap_load": 1789.46,
  "db": "<root>/repo/.crapkit/crap.sqlite",
  "dirty": false,
  "empty_scopes": {},
  "excluded": 1,
  "exit": 0,
- "files": 72,
- "functions": 435,
+ "files": 77,
+ "functions": 452,
  "grade": "C",
  "kind": "coverage",
  "lane_failures": {},
@@ -90,14 +90,14 @@
    "tests_total": 10
   }
  },
- "measured": 67,
+ "measured": 69,
  "no_lane": 0,
- "over_target": 32,
+ "over_target": 31,
  "run_id": 3,
  "schema": 2,
  "skipped_max_bytes": 0,
  "status": "ok",
  "unmeasured_scopes": [],
  "unreadable_names": [],
- "untested": 10
+ "untested": 12
 }

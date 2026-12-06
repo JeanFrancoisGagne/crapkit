@@ -9,6 +9,7 @@ import argparse
 import os
 import posixpath
 import re
+import sqlite3
 import sys
 from collections.abc import Callable
 from functools import lru_cache, partial
@@ -42,10 +43,34 @@ if TYPE_CHECKING:
     from ..scaffold import NpmPackage
 
 
+def _is_file(path: Path) -> bool:
+    """True when `path` is a regular file, False when missing or unreadable."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _is_dir(path: Path) -> bool:
+    """True when `path` is a directory, False when missing or unreadable."""
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def _exists(path: Path) -> bool:
+    """True when `path` exists, False when missing or unreadable."""
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
 def _present_lockfiles(root: Path) -> frozenset[str]:
     from ..scaffold import LOCKFILE_RUNNERS
 
-    return frozenset(name for name, _ in LOCKFILE_RUNNERS if (root / name).is_file())
+    return frozenset(name for name, _ in LOCKFILE_RUNNERS if _is_file(root / name))
 
 
 def _python_name() -> str:
@@ -82,10 +107,10 @@ def _venv_dirs(root: Path, scopes: tuple[str, ...]) -> list[Path]:
 def _venv_launcher(venv: Path) -> Path | None:
     """The interpreter inside this venv, or None when the directory is not a
     venv or does not carry one."""
-    if not (venv / _VENV_MARKER).is_file():
+    if not _is_file(venv / _VENV_MARKER):
         return None
     launcher = venv.joinpath(*_VENV_LAUNCHER)
-    return launcher if launcher.is_file() else None
+    return launcher if _is_file(launcher) else None
 
 
 def _imports_pytest(launcher: Path) -> bool:
@@ -180,7 +205,7 @@ def _present_markers(root: Path) -> frozenset[str]:
     from ..scaffold import PYTEST_MARKERS
     from ..toolchain import MARKERS
 
-    return frozenset(name for name in MARKERS.union(PYTEST_MARKERS) if (root / name).is_file())
+    return frozenset(name for name in MARKERS.union(PYTEST_MARKERS) if _is_file(root / name))
 
 
 def _marker_texts(root: Path) -> dict[str, str]:
@@ -188,8 +213,15 @@ def _marker_texts(root: Path) -> dict[str, str]:
     the lane; `testpaths` inside it says whether one lane can measure them all."""
     from ..scaffold import PYTEST_MARKERS
 
-    return {name: config.pytest_config_text(name, (root / name).read_bytes())
-            for name in PYTEST_MARKERS if (root / name).is_file()}
+    texts: dict[str, str] = {}
+    for name in PYTEST_MARKERS:
+        if not _is_file(root / name):
+            continue
+        try:
+            texts[name] = config.pytest_config_text(name, (root / name).read_bytes())
+        except OSError as exc:
+            print(f"crapkit: init skipped {name}: {exc.strerror or exc}", file=sys.stderr)
+    return texts
 
 
 
@@ -227,7 +259,7 @@ def _package_json(root: Path, caller=None) -> dict:
 
 
 def _package_files(root: Path) -> list[str]:
-    return [path for path in ls_files(root) if _tracked_manifest(path) and (root / path).is_file()]
+    return [path for path in ls_files(root) if _tracked_manifest(path) and _is_file(root / path)]
 
 
 def _tracked_manifest(path: str) -> bool:
@@ -246,7 +278,10 @@ def _read_package(path: Path, what: str) -> NpmPackage:
     from .. import repotext
     from ..scaffold import npm_package
 
-    return npm_package(repotext.repo_json(path, what))
+    try:
+        return npm_package(repotext.repo_json(path, what))
+    except OSError as exc:
+        raise ConfigError(f"{what} cannot be read ({exc.strerror or exc})") from None
 
 
 def _package_object(root: Path, rel: str) -> NpmPackage | None:
@@ -988,7 +1023,7 @@ def _doctor_scopes(root: Path, cfg, files: list[str], show_files: bool) -> list[
 
 
 def _lane_problem(root: Path, lane) -> str | None:
-    if not launch_spec(root, lane).cwd.is_dir():
+    if not _is_dir(launch_spec(root, lane).cwd):
         return f"lane {lane.name!r}: cwd {quoted_path(lane.cwd)} does not exist"
     return None
 
@@ -999,7 +1034,7 @@ _SCRIPT_SUFFIXES = (".py", ".mjs", ".js", ".ts", ".ps1", ".sh")
 def _missing_named_script(cwd: Path, tok: str) -> bool:
     if not tok.endswith(_SCRIPT_SUFFIXES) or tok.startswith("-") or "=" in tok:
         return False
-    return not (cwd / tok).is_file()
+    return not _is_file(cwd / tok)
 
 
 def _segment_problems(name: str, spec: LaunchSpec, tokens: list[str]) -> list[str]:
@@ -1378,12 +1413,13 @@ def _node_install(lane_dir: Path, names, root: Path) -> NodeInstall:
     unreadable, modules = [], []
     pnp = False
     for directory in (here, *here.parents):
-        if (directory / ".pnp.cjs").is_file():
+        if _is_file(directory / ".pnp.cjs"):
             pnp = True
             break
         unreadable += _settle(directory / "node_modules", names, top, settled, modules)
     in_repo = _up_to(here, top)
-    return NodeInstall(pnp, tuple(modules), _found(settled), _nearest_lockfile(in_repo),
+    return NodeInstall(pnp, tuple(modules), _found(settled),
+                       _nearest_lockfile(_up_to(here, top, to_git=True)),
                        _package_dir(in_repo, top), tuple(unreadable))
 
 
@@ -1391,13 +1427,13 @@ def _settle(modules: Path, names, top: Path, settled: dict, read: list) -> list[
     """Read each name not yet settled whose package.json this node_modules
     holds into `settled`, None when it cannot be read; the unreadable ones
     come back with their reasons. `read` gains each node_modules met."""
-    if not modules.is_dir():
+    if not _is_dir(modules):
         return []
     read.append(_shown(top, modules))
     problems = []
     for name in names:
         path = modules / name / "package.json"
-        if name in settled or not path.is_file():
+        if name in settled or not _is_file(path):
             continue
         try:
             settled[name] = _read_package(path, "it")
@@ -1411,10 +1447,15 @@ def _found(settled: dict) -> MappingProxyType:
     return MappingProxyType({name: package for name, package in settled.items() if package})
 
 
-def _up_to(here: Path, top: Path) -> list[Path]:
-    """The lane's directory and each one above it, up to the repo root."""
+def _up_to(here: Path, top: Path, *, to_git: bool = False) -> list[Path]:
+    """The lane's directory and each one above it, up to `top`, or up to the
+    enclosing git top when `to_git` is set."""
     chain = [here, *here.parents]
-    return chain[:chain.index(top) + 1] if top in chain else [here]
+    if top not in chain:
+        return [here]
+    end = next((d for d in (top, *top.parents)[:MAX_LEVELS]
+                if _exists(d / ".git")), top) if to_git else top
+    return chain[:chain.index(end) + 1]
 
 
 def _nearest_lockfile(directories: list[Path]) -> str | None:
@@ -1422,13 +1463,13 @@ def _nearest_lockfile(directories: list[Path]) -> str | None:
     from ..doctor import PACKAGE_MANAGERS
 
     return next((name for directory in directories for name in PACKAGE_MANAGERS
-                 if (directory / name).is_file()), None)
+                 if _is_file(directory / name)), None)
 
 
 def _package_dir(directories: list[Path], top: Path) -> str:
     """The repo-relative directory of the package.json nearest the lane, "." for the root."""
     nearest = next((directory for directory in directories
-                    if (directory / "package.json").is_file()), top)
+                    if _is_file(directory / "package.json")), top)
     return _shown(top, nearest)
 
 
@@ -1624,12 +1665,17 @@ def _doctor_unmeasured(root: Path, cfg, files: list[str]) -> list[Finding]:
     """
     from ..doctor import unmeasured_directories
 
-    store = _store_if_any(root)
-    run = _newest_coverage_run(store) if store else None
-    if run is None:
-        return []
-    counts = store.count_by_path(run["id"], flag="untested",
-                                 skip_scopes=cfg.coverage_optional_scopes)
+    try:
+        store = _store_if_any(root)
+        run = _newest_coverage_run(store) if store else None
+        if run is None:
+            return []
+        counts = store.count_by_path(run["id"], flag="untested",
+                                     skip_scopes=cfg.coverage_optional_scopes)
+    except (sqlite3.Error, OSError) as exc:
+        return [Finding("WARN", f".crapkit/crap.sqlite cannot be opened ({exc}); doctor skipped "
+                                "store checks - restore or remove .crapkit/crap.sqlite, then "
+                                f"run `{_self()} coverage`")]
     return [Finding("WARN", f"{g.directory}: {g.functions} function(s) all flagged untested "
                             f"while {g.example_test} exists - tests exist but no lane "
                             "measures them")
@@ -1655,11 +1701,14 @@ def _doctor_unread(root: Path, cfg, files: list[str]) -> list[Finding]:
 
 def _newest_scored_paths(root: Path) -> set[str] | None:
     """The paths the newest coverage run scored a function in; None with no such run."""
-    store = _store_if_any(root)
-    run = _newest_coverage_run(store) if store else None
-    if run is None:
+    try:
+        store = _store_if_any(root)
+        run = _newest_coverage_run(store) if store else None
+        if run is None:
+            return None
+        return {path for path, *_ in store.count_by_path(run["id"], flag="untested")}
+    except (sqlite3.Error, OSError):
         return None
-    return {path for path, *_ in store.count_by_path(run["id"], flag="untested")}
 
 
 def _scoped_files(root: Path, cfg, files: list[str]) -> set[str]:
@@ -2096,13 +2145,20 @@ def _version_report() -> dict:
 
 def _store_report(root: Path) -> dict:
     path = _store_path(root)
-    present = path.is_file()
-    return {"path": ".crapkit/crap.sqlite", "present": present,
-            "size_bytes": path.stat().st_size if present else 0}
+    try:
+        present = path.is_file()
+        size = path.stat().st_size if present else 0
+    except OSError:
+        present, size = False, 0
+    return {"path": ".crapkit/crap.sqlite", "present": present, "size_bytes": size}
 
 
-def _newest_run_report(store: SnapshotStore | None, held_out: bool = True) -> dict | None:
-    runs = store.list_runs(held_out=held_out) if store else []
+def _newest_run_report(root: Path, held_out: bool = True) -> dict | None:
+    try:
+        store = _store_if_any(root)
+        runs = store.list_runs(held_out=held_out) if store else []
+    except (sqlite3.Error, OSError):
+        return None
     if not runs:
         return None
     return {"id": runs[-1]["id"], "kind": runs[-1]["kind"],
@@ -2117,7 +2173,7 @@ def _lane_report(root: Path, lane, stamps, packages: PackageMap = NO_PACKAGES) -
     stamp = stamps.entry(lane.artifact)
     found = _lane_toolchain(lane, packages)
     return {"artifact": lane.artifact,
-            "artifact_present": (root / lane.artifact).is_file(),
+            "artifact_present": _is_file(root / lane.artifact),
             "commit": stamp.get("commit"),
             "name": lane.name,
             "refusal": _lane_refusal(lane, stamps),
@@ -2202,7 +2258,7 @@ def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMa
     return {"analysis_version": {"languages": dict(ANALYSIS_VERSIONS),
                                  "readers": dict(READER_VERSIONS)},
             "lanes": _lane_reports(root, cfg, packages),
-            "newest_run": _newest_run_report(_store_if_any(root), held_out),
+            "newest_run": _newest_run_report(root, held_out),
             "problems": _at_level(findings, "FAIL"),
             "resources": _resource_policy(cfg),
             "store": _store_report(root),
@@ -2266,13 +2322,13 @@ def _lane_durations(root: Path, cfg) -> tuple[tuple[float, ...], tuple[str, ...]
     return tuple(known), tuple(unknown)
 
 
-def _doctor_tune(root: Path, cfg) -> int:
+def _doctor_tune(root: Path, cfg, declared=()) -> int:
     """Advisory only: knob lines from this machine's cpu count and whatever lane
     durations are already on disk. Nothing is written and nothing is executed."""
     from ..doctor import shared_coverage_data, suggest_knobs, tune_lines
     from ..resources import available_cpus
 
-    for finding in _doctor_stamps(root, cfg.lanes):
+    for finding in _doctor_stamps(root, cfg.lanes, declared):
         print(f"{finding.level} {finding.text}", file=sys.stderr)
     cpus, _ = available_cpus()
     knobs = suggest_knobs(cpus=cpus, lanes=len(cfg.lanes), shared=shared_coverage_data(cfg.lanes))
@@ -2966,13 +3022,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return _doctor_plugin(args.plugin_root)
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)  # a config that does not parse already exits 3 here
-    if args.tune:
-        return _doctor_tune(root, cfg)
-    raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
-    packages = _doctor_packages(root)  # read once, for the text lines and --json alike
     # --visible-only lints and lists what agents read (check_config sends it);
     # plain doctor keeps every lane and run, held-out ones included.
     shown = cfg._replace(lanes=cfg.visible_lanes) if args.visible_only else cfg
+    if args.tune:
+        return _doctor_tune(root, shown, cfg.lanes)
+    raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
+    packages = _doctor_packages(root)  # read once, for the text lines and --json alike
     findings = _doctor_findings(root, cfg, raw, ls_files(root), args.show_files, packages, shown)
     _emit_doctor(root, shown, findings, args.json, packages, held_out=not args.visible_only)
     return 1 if _at_level(findings, "FAIL") else 0

@@ -11,7 +11,8 @@ from crapkit.cli import main
 from crapkit.digest import Totals, scope_rollup
 from crapkit.score import grade
 
-UNREADABLE_ARROW = "export const pick = (x: number) => convert<string, number>(x);\n"
+# Unmarked UTF-16 LE TypeScript: a permanent refusal from the analyzer.
+UNREADABLE_ARROW = "export function f() { return 1; }\n".encode("utf-16-le").decode("latin-1")
 
 
 def test_grade_boundaries():

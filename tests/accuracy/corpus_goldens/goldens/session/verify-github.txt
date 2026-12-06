@@ -13,7 +13,7 @@
 ::warning file=src/py/fresh.py,line=14,title=crapkit/diff-uncovered::changed line has no coverage: no lane ran it
 ::warning file=src/py/fresh.py,line=15,title=crapkit/diff-uncovered::changed line has no coverage: no lane ran it
 ::warning file=src/py/fresh.py,line=16,title=crapkit/diff-uncovered::changed line has no coverage: no lane ran it
-verify FAILED @ 387fff1332e vs baseline 387fff1332e (3 changed files)
+verify FAILED @ 0a91addbb64 vs baseline 0a91addbb64 (3 changed files)
   changed files: src/py/fresh.py, src/py/grades.py, crapkit.toml
   GATE  crap     90.0  ccn   9 cov 0%  src/py/fresh.py:4  route( a , b , c , d )  -> decompose  [dirty]
   GATE  crap     13.1  ccn   7 cov 50%  src/py/grades.py:8  letter( score )  -> decompose  [dirty]
@@ -35,8 +35,7 @@ verify FAILED @ 387fff1332e vs baseline 387fff1332e (3 changed files)
   MARKED ON THIS BRANCH  src/web/arrows.js  down ( x ) 12.0 (held at the baseline commit)
   MARKED ON THIS BRANCH  src/web/arrows.js  up ( x ) 12.0 (held at the baseline commit)
   MARKED ON THIS BRANCH  src/web/esm.mjs  retry ( fn , times ) 12.0 (held at the baseline commit)
-  MARKED ON THIS BRANCH  src/web/nullish.ts  firstSet ( a , b , c ) 13.125 (held at the baseline commit)
-  MARKED ON THIS BRANCH  src/web/nullish.ts  withDefaults ( options port host null ) 8.125 (held at the baseline commit)
+  MARKED ON THIS BRANCH  src/web/generic.ts  mapKeep ( items T , fn ) 12.0 (held at the baseline commit)
   MARKED ON THIS BRANCH  vendor/cjson/cJSON_Utils.c  apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive) 37.0 (held at the baseline commit)
   MARKED ON THIS BRANCH  vendor/cjson/cJSON_Utils.c  compare_json( cJSON * a , cJSON * b , const cJSON_bool case_sensitive) 19.0 (held at the baseline commit)
   MARKED ON THIS BRANCH  vendor/cjson/cJSON_Utils.c  compare_pointers( const unsigned char * name , const unsigned char * pointer , const cJSON_bool case_sensitive) 17.0 (held at the baseline commit)

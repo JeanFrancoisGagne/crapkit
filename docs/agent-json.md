@@ -940,21 +940,6 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
       "rule": "changed functions",
       "start": 21,
       "status": "new"
-    },
-    {
-      "baseline_crap": 6.0,
-      "dirty": true,
-      "exit_code": null,
-      "fails": false,
-      "fresh_crap": 6.0,
-      "key_name": "plain ( x )",
-      "kind": "changed_function",
-      "long_name": "plain ( x )",
-      "overridable": false,
-      "path": "src/app.ts",
-      "rule": "changed functions",
-      "start": 13,
-      "status": "same"
     }
   ],
   "forgiven_failures": [],
@@ -971,7 +956,7 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
   "run_id": 2,
   "schema": 2,
   "status": "fail",
-  "tool_versions": {"analysis_version": "14", "crapkit": "<version>", "lizard": "1.24.0"},
+  "tool_versions": {"analysis_version": "16", "crapkit": "<version>", "lizard": "1.24.0"},
   "unmarked_over_target": 1,
   "unreadable_names": [],
   "untracked_in_scope": []
@@ -1338,7 +1323,7 @@ $ crapkit doctor --json
 
 ```json
 {
-  "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 13, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 13, "typescript": 13, "vue": 13, "zig": 13}, "readers": {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1, "lcov": 1}},
+  "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 15, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 15, "typescript": 15, "vue": 13, "zig": 13}, "readers": {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1, "lcov": 1}},
   "lanes": [
     {
       "artifact": ".crapkit/cov/py.json",
@@ -1900,13 +1885,13 @@ already on disk and nothing can block it. `hook-precommit` stays the only enforc
 The head line states that outright, because the reader is a model holding a nonzero exit
 code.
 
-A file no reader could read (a TypeScript arrow the reader refuses, a Python def cut off at
-its signature) scores as zero functions, and the commit gate refuses it once staged. The
-advisory names it instead of reading zero functions as zero breaches:
+A file no reader could read (a Python def cut off at its signature, or a file saved as
+UTF-16 with no byte-order mark) scores as zero functions, and the commit gate refuses it
+once staged. The advisory names it instead of reading zero functions as zero breaches:
 
 ```
 crapkit advisory: src/a.ts could not be read, so no function in it was judged (the edit landed; nothing was blocked)
-  UNREAD  src/a.ts: lizard failed on src/a.ts: src/a.ts:1: expression-arrow body has '<' before a comma; lizard cannot distinguish type arguments from an expression separator here; wrap that arrow body in parentheses or a block
+  UNREAD  src/a.ts: src/a.ts: the file reads as UTF-16 LE with no byte-order mark (a NUL at every other byte), and the scorer reads UTF-16 only behind its mark, so the file is not scored. Save it as UTF-8, or as UTF-16 with its byte-order mark
 the commit gate refuses this file once staged; change what the reason names so a reader can parse the file, or list it under [exclude] globs in crapkit.toml to leave it ungated
 ```
 

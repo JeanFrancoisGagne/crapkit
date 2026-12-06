@@ -253,6 +253,7 @@ paths_to_mutate = [
     "src/crapkit/lanes.py",
     "src/crapkit/lizardclike.py",
     "src/crapkit/lizardcognitive.py",
+    "src/crapkit/lizardcsharp.py",
     "src/crapkit/lizardgolike.py",
     "src/crapkit/lizardjava.py",
     "src/crapkit/lizardkotlin.py",

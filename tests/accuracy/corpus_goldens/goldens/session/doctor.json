@@ -5,7 +5,7 @@
    "csharp": 13,
    "go": 13,
    "java": 13,
-   "javascript": 13,
+   "javascript": 15,
    "kotlin": 13,
    "lua": 13,
    "objectivec": 13,
@@ -17,8 +17,8 @@
    "scala": 13,
    "shell": 13,
    "swift": 13,
-   "tsx": 13,
-   "typescript": 13,
+   "tsx": 15,
+   "typescript": 15,
    "vue": 13,
    "zig": 13
   },
@@ -36,7 +36,7 @@
   {
    "artifact": ".crapkit/cov/py.json",
    "artifact_present": true,
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
    "name": "py",
    "refusal": null,
    "seconds": "<seconds>",
@@ -48,7 +48,7 @@
   {
    "artifact": ".crapkit/cov/js.json",
    "artifact_present": true,
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
    "name": "js",
    "refusal": null,
    "seconds": "<seconds>",

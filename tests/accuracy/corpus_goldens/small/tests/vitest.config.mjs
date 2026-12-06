@@ -12,6 +12,10 @@ export default {
       provider: "istanbul",
       reporter: ["json"],
       include: ["src/web/**"],
+      // Uncovered .cts/.mts corpus fixtures have no Vitest tests; excluding them keeps
+      // @vitest/coverage-istanbul from passing raw .cts TypeScript to Babel and keeps
+      // recorded/js.json aligned with the untested rows in goldens/small/scored.tsv.
+      exclude: ["src/web/*.cts", "src/web/*.mts"],
     },
   },
 };

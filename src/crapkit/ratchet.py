@@ -288,11 +288,12 @@ def running_stamp(cfg) -> ScopeStamps:
 
 
 def _coverage_mode(cfg, scope: str, readers: dict) -> str | dict:
-    """`cc-only` for a `coverage_optional` scope, `no-lane` for one no lane
-    measures, else {parser: reader number} of the lanes that measure it."""
+    """`cc-only` for a `coverage_optional` scope, `no-lane` for one no visible
+    lane measures, else {parser: reader number} of the visible lanes that
+    measure it."""
     if scope in cfg.coverage_optional_scopes:
         return "cc-only"
-    parsers = sorted({lane.parser for lane in cfg.lanes if scope in lane.scopes})
+    parsers = sorted({lane.parser for lane in cfg.visible_lanes if scope in lane.scopes})
     return {parser: readers[parser] for parser in parsers} if parsers else "no-lane"
 
 

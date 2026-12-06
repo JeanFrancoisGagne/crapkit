@@ -360,6 +360,10 @@ LINT_TABLE = [
     ("istanbul", True, "pytest tests/unit --cov=app", SH, None, [_narrows("tests/unit")]),
     ("coveragepy", False, "npx vitest run --coverage src/a.test.ts", SH, None,
      [_filters("src/a.test.ts")]),
+    ("coveragepy", True, "python -m pytest -- tests", SH, None, [_narrows("tests")]),
+    ("coveragepy", True, "python -m pytest -- tests", CMD, None, [_narrows("tests")]),
+    ("coveragepy", True, "python -m pytest --cov=app -- tests", SH, None, [_narrows("tests")]),
+    ("coveragepy", True, "python -m pytest --cov=app -- tests/unit", SH, None, [_narrows("tests/unit")]),
     ("coveragepy", True, "npm test -- tests/unit", SH, None, []),
 ]
 
@@ -426,3 +430,38 @@ def test_each_module_imports_first_in_a_fresh_interpreter(module):
                           text=True, timeout=HANG_SECONDS)
 
     assert done.returncode == 0, done.stderr
+
+
+def test_npm_script_running_pytest_checks_positionals_after_dashdash(tmp_path):
+    """POSIX/npm `--` is an argument separator, not a flag taking a value:
+    `npm run py -- tests` must be caught while `npm run py -- -n 8` stays valid."""
+    import json
+    from crapkit.lane_command import LaneLint, lint
+
+    (tmp_path / "package.json").write_text(
+        json.dumps({"scripts": {"py": "pytest --cov=app"}}), encoding="utf-8")
+
+    narrowed = lint(_lint_lane("coveragepy", True, "npm run py -- tests"), tmp_path, cmd=SH)
+    parallel = lint(_lint_lane("coveragepy", True, "npm run py -- -n 8"), tmp_path, cmd=SH)
+
+    assert narrowed == (LaneLint("py", *_narrows("tests")),)
+    assert parallel == ()
+
+
+def test_held_out_walkthrough_toml_in_docs_lanes_passes_lane_lint():
+    """The held-out walkthrough TOML in docs/lanes.md declares scoped pytest
+    lanes that must pass lane_command.lint as written."""
+    import re
+    import textwrap
+    from crapkit.config import load_config_text
+    from crapkit.lane_command import lint
+
+    text = (Path(__file__).resolve().parents[2] / "docs" / "lanes.md").read_text(encoding="utf-8")
+    start = text.index("### The harness author's walkthrough")
+    section = text[start:text.index("\n---\n", start)]
+    match = re.search(r"^( *)```toml\n(.*?)^\1```", section, re.DOTALL | re.MULTILINE)
+    assert match is not None
+    cfg = load_config_text(textwrap.dedent(match.group(2)))
+
+    assert [lane.name for lane in cfg.lanes] == ["unit", "hidden"]
+    assert [(lane.name, lint(lane, None)) for lane in cfg.lanes] == [("unit", ()), ("hidden", ())]

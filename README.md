@@ -359,7 +359,7 @@ or `pip install crapkit` of the same version instead.
 
 Keep the CLI and plugin versions aligned, measure fresh coverage after upgrading,
 and review any ratchet identity refusal before reseeding. The current reader is
-analysis version 14: it ends a Python f-string where PEP 701 ends it, so a same-quote nested f-string no longer hides the functions after it, and Python scopes re-seed once. Version 13, in 0.8.1, reads a coverage.py function's span from the `start_line`
+analysis version 16: TypeScript and JavaScript functions end on their closing braces, later-line arrow bodies keep their decisions, generic declarations get a row, function and constructor types list no row, and a conditional type's `?` adds nothing to `ccn` or `cognitive`, so TypeScript, TSX and JavaScript scopes re-seed once. Version 15 counts `??`, `??=` and each `?.` as one decision, and a `?` inside a regex as none. Version 14 ends a Python f-string where PEP 701 ends it, so a same-quote nested f-string no longer hides the functions after it, and Python scopes re-seed once. Version 13, in 0.8.1, reads a coverage.py function's span from the `start_line`
 coverage.py 7.13.1 and newer write, and refuses a report without one. It scores a source
 saved as UTF-16 and keys an identifier that holds one of the five bytes cp1252 leaves
 undefined by its name. It moves numbers in every language but Python and some of
@@ -596,7 +596,7 @@ them; everything else scores on complexity alone.
 | Language | Files | Coverage |
 |---|---|---|
 | Python | `.py` | coverage.py |
-| TypeScript | `.ts` | istanbul |
+| TypeScript | `.ts` `.mts` `.cts` | istanbul |
 | TSX | `.tsx` | istanbul |
 | JavaScript | `.js` `.jsx` `.mjs` `.cjs` | istanbul |
 | Vue | `.vue` | istanbul, when your vitest run reports on `.vue` files |
@@ -605,11 +605,11 @@ them; everything else scores on complexity alone.
 | Rust | `.rs` | lcov, once a lane is declared; cc-only until then |
 | shell | `.sh` `.bash` | none: cc-only |
 | PowerShell | `.ps1` `.psm1` | none: cc-only |
-| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` | lcov or Cobertura, once a lane is declared; cc-only until then |
+| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` `.hh` `.hxx` `.ipp` | lcov or Cobertura, once a lane is declared; cc-only until then |
 | Objective-C | `.m` `.mm` | lcov, once a lane is declared; cc-only until then |
 | Java | `.java` | jacoco, once a lane is declared; cc-only until then |
 | Zig | `.zig` | none: cc-only |
-| csharp | `.cs` | none: cc-only, with four [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
+| csharp | `.cs` | none: cc-only, with one [named limit](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | PHP | `.php` | none: cc-only, with three [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | Kotlin | `.kt` `.kts` | none: cc-only |
 | Ruby | `.rb` | none: cc-only |
@@ -658,13 +658,13 @@ left unnamed and array parameters out of `params`; the
 [per-language notes](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas)
 list what crapkit reads differently.
 
-Expression arrows in arrays and argument lists are measured separately. In TypeScript,
-wrap an arrow body in parentheses when it contains `<` before a comma, such as
-`x => (pair<T,U>(x))` or `x => (x < 0)`. Without that delimiter, analysis refuses
-the file because this reader cannot distinguish type arguments from an expression
-separator. A run scores the refused file as zero functions and names it, and every gate
-refuses it once a change touches it ([The gate](#the-gate)). Generic arrow parameter
-declarations remain supported.
+Expression arrows in arrays and argument lists are measured separately. In TypeScript
+(`.ts`, `.tsx`, `.mts`, `.cts`), an unparenthesized arrow body with a generic call such as
+`x => pair<T,U>(x)` or a comparison before a comma is resolved the way the TypeScript
+compiler resolves it and scored directly. Generic arrow parameter declarations remain
+supported. A file no reader can parse (such as a truncated Python signature) still scores
+as zero functions and is refused by every gate once a change touches it
+([The gate](#the-gate)).
 
 Functions on the same line have separate occurrence identifiers. Existing ratchet
 marks with ambiguous old identities require a reviewed mapping; see
@@ -699,14 +699,14 @@ commit still goes through: add tests or decompose before `verify` judges it. A m
 
 Every gate refuses a changed file no reader could read, exit 6, because it judged none of
 the functions in it: `crapkit gate: 1 staged file(s) could not be read, so no function in
-them was judged:`, then `UNREAD  src/a.ts: ...` with the reader's reason, then what to
-do. A TypeScript expression-arrow body with `<` before a comma is the common case; wrap the
-body in parentheses or a block. `claude-hook` names the same file after the edit, and an
-override grants nothing while one is in the change. `crapkit coverage` scores such a file
-as zero functions and names it on stderr, and `crapkit doctor` WARNs about each one the
-newest run could not read, so you meet the file before the commit gate refuses it. A file
-the change never touched still passes, so an old unanalyzable file blocks nothing until
-someone edits it.
+them was judged:`, then `UNREAD  src/cut.py: ...` with the reader's reason, then what to
+do. A truncated Python signature or a file saved as UTF-16 without a byte-order mark is a
+typical cause; fix what the reason names so a reader can parse it, or exclude the file.
+`claude-hook` names the same file after the edit, and an override grants nothing while one
+is in the change. `crapkit coverage` scores such a file as zero functions and names it on
+stderr, and `crapkit doctor` WARNs about each one the newest run could not read, so you
+meet the file before the commit gate refuses it. A file the change never touched still
+passes, so an old unanalyzable file blocks nothing until someone edits it.
 
 **The crapkit root can sit below the Git top.** A config in `packages/api` gates
 that package's staged files as project-relative paths such as `app/m.py`. A CI step
@@ -1703,6 +1703,7 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
   "**/*.gradle.kts",
 ]
 
@@ -1838,7 +1839,7 @@ table of cases pushed into parametrized tests. Commit the fix, then:
 $ crapkit verify
 verify OK @ 8d10c13303d vs baseline fae4db93108 (6 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: calc/grade.py, .gitattributes, .gitignore and 3 more
-  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.config.cts, **/*.gradle.kts (added; a suppression is not a fix)
   SUPPRESSION  crapkit.toml scope calc paths  calc (added; a suppression is not a fix)
   SUPPRESSION  crapkit.toml lane py --cov  --cov --cov-branch --cov-report=json:.crapkit/cov/py.json (added; a suppression is not a fix)
   MARKED ON THIS BRANCH  calc/grade.py  grade( score , attempts , late , bonus ) 38.5 (held at the baseline commit)
@@ -2133,7 +2134,7 @@ Commit the fix and its tests, then:
 $ crapkit verify
 verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (8 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: src/grade.ts, .gitattributes, .gitignore and 5 more
-  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.config.cts, **/*.gradle.kts (added; a suppression is not a fix)
   SUPPRESSION  crapkit.toml scope src paths  src (added; a suppression is not a fix)
   MARKED ON THIS BRANCH  src/grade.ts  grade ( score , attempts , late , bonus ) 52.4344 (held at the baseline commit)
   CHANGED  new      crap - -> 5.0  src/grade.ts:22  band ( score )

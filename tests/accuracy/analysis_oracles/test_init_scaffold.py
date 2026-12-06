@@ -55,7 +55,8 @@ PARSED = {"python", "typescript", "tsx", "javascript", "vue"}
 README_EXCLUDES = ["**/node_modules/**", "**/dist/**", "**/build/**", "**/vendor/**",
                    "**/generated/**", "**/__generated__/**", "**/*.generated.*", "**/*.test.*",
                    "**/*.spec.*", "**/test_*.py", "**/*_test.py", "**/conftest.py",
-                   "**/*_test.go", "**/*.config.ts", "**/*.config.js", "**/*.config.mts"]
+                   "**/*_test.go", "**/*.config.ts", "**/*.config.js", "**/*.config.mts",
+                   "**/*.config.cts", "**/*.gradle.kts"]
 PYTEST_GITIGNORE = [".crapkit/", ".coverage", "__pycache__/"]
 # README:1186, the WARN a vitest scope carries until its scoped_tests line is uncommented.
 VITEST_WARN = "scope 'src' has a lane but no [crapkit.scoped_tests] template"
