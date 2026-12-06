@@ -1801,8 +1801,8 @@ $ crapkit next-item
 and `uncovered_lines` naming the ten lines no test walks. `handle` is the name form to
 pass back. `scored_changes: 0` says no file the run scored holds other content now, so
 these numbers describe the files on disk; anything but `0`, `null` included, means run
-`commands.refresh` before acting on them. `stale: false` says HEAD is still the run's
-commit, a question about the commit and not the files. `lanes` holds each lane's line
+`commands.refresh` before acting on them. `stale: false` agrees with `scored_changes: 0`:
+both judge the scored files' content rather than HEAD. `lanes` holds each lane's line
 verdict: read `lanes.<name>.fresh` before trusting `uncovered_lines`. `true` says the
 lane's line numbers still point at the files on disk; `false` lists the files that moved
 in `changed`, and their lines are withheld until `commands.refresh` runs. Every field is in

@@ -161,7 +161,9 @@ def test_an_edit_under_a_lane_turns_the_banner_on(scored_repo: Path):
     page = Path(after.stdout.strip()).read_text(encoding="utf-8")
     assert 'class="banner stale"' in page
     assert "1 of 1 lanes are stale" in page
-    assert "crapkit coverage" in page
+    assert "src/app.ts" in page
+    assert "crapkit coverage --reuse-unchanged" in page
+    assert "HEAD has moved on" not in page
 
 
 def test_an_inventory_only_repo_still_gets_a_page(tmp_path: Path):

@@ -94,11 +94,12 @@ def cmd_next_item(args: argparse.Namespace) -> int:
     ranked = [r for r in ranked if not _excluded_item(r, excludes)]
     handles = _Handles(store, latest["id"])
     ranked, skipped_claimed = _unclaimed(store, ranked, handles)
-    # one HEAD read for both the staleness verdict and the claims this call takes
-    commit = head_commit(root)
+    commit = head_commit(root) if args.claim else ""
     ranked, conflicts = _maybe_claim(commit, args.claim, ranked, handles, args.top)
+    fresh = run_freshness(root, store, latest)
     head = _next_head(latest, skipped_no_lane, skipped_claimed + conflicts,
-                      run_freshness(root, store, latest, commit), shallow_checkout(root))
+                      fresh, shallow_checkout(root))
+    _warn_unknown_freshness(fresh, latest)
     _warn_shallow(head["shallow"], "churn counts")
     unmeasured = _run_unmeasured_scopes(cfg, latest)
     _emit_next(store, head, ranked, args.top, adm, cfg, scored, excludes, scopes, root, handles,
@@ -184,18 +185,18 @@ def _claim_available(row, held: dict, legacy: set, handles) -> bool:
 class RunFreshness(NamedTuple):
     """Whether the run a payload ranks still describes the tree.
 
-    `stale` keeps the meaning it has always had: the run's commit is not HEAD.
-    It says nothing about content, so an amend that moves no byte sets it and
-    an uncommitted rewrite of a scored function leaves it false. `changed`
-    names the files the run scored that hold other content now than the run
-    recorded, or is None for a run that recorded none (every run 0.8.0 wrote)
-    and when git could not read the tree to compare, whose error `unread`
-    carries. 0.9.0's schema 2 redefines `stale` from `changed`, here and
-    nowhere else.
+    `changed` names the files the run scored that hold other content now than
+    the run recorded, or is None for a run that recorded none (every run 0.8.0
+    wrote) and when git could not read the tree to compare, whose error
+    `unread` carries. `stale` derives from `changed` here and nowhere else:
+    True when any scored file moved, False when none did, None when unknown.
     """
-    stale: bool
     changed: list[str] | None
     unread: str = ""
+
+    @property
+    def stale(self) -> bool | None:
+        return None if self.changed is None else bool(self.changed)
 
     @property
     def scored_changes(self) -> int | None:
@@ -211,11 +212,11 @@ class RunFreshness(NamedTuple):
         return {**self.fields(), "commands": packet.refresh_command()}
 
 
-def run_freshness(root: Path, store, latest: dict, head: str) -> RunFreshness:
+def run_freshness(root: Path, store, latest: dict) -> RunFreshness:
     """`stale` and the scored files that moved since the run, for every payload
     that carries them, so no two payloads can disagree about one run."""
     changed, unread = _moved_since(root, store.run_sources(latest["id"]))
-    return RunFreshness(latest["commit"] != head, changed, unread)
+    return RunFreshness(changed, unread)
 
 
 def _moved_since(root: Path, recorded: dict | None) -> tuple[list[str] | None, str]:
@@ -802,9 +803,9 @@ class _BriefLoader:
         return self._once("head", lambda: head_commit(self.root))
 
     def freshness(self) -> RunFreshness:
-        """One read of HEAD and of the run's record for a whole batch."""
+        """One content compare of the run's record for a whole batch."""
         return self._once("freshness",
-                          lambda: run_freshness(self.root, self.store, self.latest, self.head()))
+                          lambda: run_freshness(self.root, self.store, self.latest))
 
     def versions(self) -> dict:
         return self._once("versions", _brief_versions)
@@ -1092,12 +1093,16 @@ def cmd_brief(args: argparse.Namespace) -> int:
     loader = _BriefLoader(root, cfg, store, latest, shallow_checkout(root))
     _warn_shallow(loader.shallow, "churn counts and mark ages")
     if args.batch is not None:
-        _print_json(_brief_batch(loader, _resolve_batch(args.batch)))
+        out = _brief_batch(loader, _resolve_batch(args.batch))
+        _warn_unknown_freshness(loader.freshness(), latest)
+        _print_json(out)
         return 0
     path, name = _brief_target(args)
     path = _repo_relative(path, root, _stand(args.repo))  # said from where the user stands
     row = _pick_function(path, loader.scored_file(path), name, latest["id"])
-    _print_brief(args.json, _brief_packet(loader, row))
+    out = _brief_packet(loader, row)
+    _warn_unknown_freshness(loader.freshness(), latest)
+    _print_brief(args.json, out)
     return 0
 
 
@@ -1108,30 +1113,53 @@ def _resolve_top(requested: int | None, cfg) -> int:
     return top
 
 
+def _unknown_freshness_warning(fresh: RunFreshness, latest: dict) -> str:
+    """The stderr line when crapkit cannot tell whether scored files moved:
+    either git failed reading the tree or the run recorded no content.
+
+    An inventory-only run never scored files and records no content by design;
+    `_worklist_next` already points the user at `coverage`.
+    """
+    if fresh.changed is not None:
+        return ""
+    refresh = f"`{_self()} {packet.REFRESH}`"
+    if fresh.unread:
+        return (f"warning: cannot tell which files changed since run {latest['id']} "
+                f"scored them, because git failed: {fresh.unread} - fix what git "
+                f"reports, then rerun {refresh}")
+    if latest.get("kind") == "inventory":
+        return ""
+    return (f"warning: cannot tell which files changed since run {latest['id']} "
+            f"scored them, because the run recorded no content - rerun {refresh}")
+
+
+def _warn_unknown_freshness(fresh: RunFreshness, latest: dict) -> None:
+    """Emit the unknown-freshness stderr line on text and JSON commands alike."""
+    line = _unknown_freshness_warning(fresh, latest)
+    if line:
+        print(line, file=sys.stderr)
+
+
 def _stale_warning(fresh: RunFreshness, as_json: bool, latest: dict) -> None:
-    """The plain table's warnings; --json carries the same verdict as fields."""
+    """Plain worklist warns on changed files and unknown freshness; --json
+    warns only on unknown freshness, whose cause JSON does not carry."""
     if as_json:
+        _warn_unknown_freshness(fresh, latest)
         return
     for line in _freshness_warnings(fresh, latest):
         print(line, file=sys.stderr)
 
 
 def _freshness_warnings(fresh: RunFreshness, latest: dict) -> list[str]:
-    """One line per way the run no longer matches: HEAD moved past its commit,
-    and files it scored hold other content now. Either can happen without the
-    other, and the second names the files so the reader can check them."""
-    lines = []
-    if fresh.stale:
-        lines.append(f"warning: snapshot is for {latest['commit'][:11]}, HEAD has moved on - "
-                     f"rerun `{_self()} coverage`")
+    """One line when scored files changed since the run, or when crapkit
+    cannot tell (git failed, or the run recorded no content)."""
+    if fresh.changed is None:
+        line = _unknown_freshness_warning(fresh, latest)
+        return [line] if line else []
     if fresh.changed:
-        lines.append(f"warning: {len(fresh.changed)} file(s) changed since run {latest['id']} "
-                     f"scored them: {first_few(fresh.changed)} - rerun `{_self()} coverage`")
-    if fresh.unread:
-        lines.append(f"warning: cannot tell which files changed since run {latest['id']} "
-                     f"scored them, because git failed: {fresh.unread} - fix what git "
-                     f"reports, then rerun `{_self()} coverage`")
-    return lines
+        return [f"warning: {len(fresh.changed)} file(s) changed since run {latest['id']} "
+                f"scored them: {first_few(fresh.changed)} - rerun `{_self()} {packet.REFRESH}`"]
+    return []
 
 
 def _entry_json(e, unmeasured_scopes: Collection[str] = ()) -> dict:
@@ -1163,18 +1191,17 @@ def _row_marker(e) -> str:
     return "  " + " ".join(marks) if marks else ""
 
 
-def _worklist_payload(wl, latest: dict, cfg, stale: bool, batches: list | None, *,
-                      changed: list[str] | None = None) -> dict:
+def _worklist_payload(wl, latest: dict, cfg, fresh: RunFreshness,
+                      batches: list | None) -> dict:
     """The queue, plus `batches` when one was asked for.
 
     ADDED, never swapped in: a reader that wants active[] or stale off a batched
     call gets them, because the cut is a second view of the same queue.
-    `changed` is RunFreshness.changed: None when the run recorded no content.
     """
     unmeasured = _run_unmeasured_scopes(cfg, latest)
     payload = {
         "run_id": latest["id"], "commit": latest["commit"],
-        **RunFreshness(stale, changed).envelope(),
+        **fresh.envelope(),
         "floor": cfg.worklist_floor, "churn_window_months": cfg.churn_window_months,
         "active": [_entry_json(e, unmeasured) for e in wl.active],
         # what the cap hid: distinct from the over-ceiling total `trend` carries
@@ -1218,8 +1245,7 @@ def _worklist_print(as_json: bool, wl, latest: dict, cfg, fresh: RunFreshness,
     _stale_warning(fresh, as_json, latest)
     _warn_shallow(shallow, "churn counts")
     if as_json:
-        _print_json({**_worklist_payload(wl, latest, cfg, fresh.stale, batches,
-                                         changed=fresh.changed), "shallow": shallow,
+        _print_json({**_worklist_payload(wl, latest, cfg, fresh, batches), "shallow": shallow,
                      "lanes": lane_verdicts(root, cfg)})
         return
     print(f"worklist @ {latest['commit'][:11]} (run {latest['id']}, floor ccn>={cfg.worklist_floor}, "
@@ -1299,7 +1325,7 @@ def cmd_worklist(args: argparse.Namespace) -> int:
     wl = _worklist_for(root, cfg, store, latest, top=top, scopes=scopes)
     batches = _worklist_batches(root, cfg, wl.active, args.batches)
     _worklist_print(args.json, wl, latest, cfg,
-                    run_freshness(root, store, latest, head_commit(root)), batches,
+                    run_freshness(root, store, latest), batches,
                     _cap_label(args.top, top), shallow_checkout(root), root)
     _print_next_step(args.json, root, cfg, latest)
     return 0

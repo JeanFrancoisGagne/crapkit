@@ -70,7 +70,7 @@ def test_a_lowered_ceiling_makes_brief_say_decompose_beside_its_own_budget(lower
     assert (packet["target"], packet["est_splits"]) == (4, 2)
     assert packet["remedy"] == "decompose", "ccn 5 over a ceiling of 4"
     assert packet["scored"]["remedy"] == "decompose", "scored.remedy carries the same value"
-    assert packet["stale"] is False, "HEAD did not move; the remedy is what changed"
+    assert packet["stale"] is None, "write_run recorded no content; the remedy is what changed"
 
 
 def test_a_lowered_ceiling_rejudges_every_function_in_the_file(lowered, capsys):

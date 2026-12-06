@@ -407,16 +407,16 @@ _SHALLOW_CHURN = schema_of("worklist --json", "shallow")
 _UNMEASURED_SCHEMA = schema_of("next-item", "item.unmeasured")
 
 # Whether the ranked run still describes the files on disk, said once for every
-# payload that carries it. `stale` keeps its schema 1 meaning, the run's commit
-# against HEAD; `scored_changes`, the content answer beside it, and the
-# commands.refresh that answers both are 0.8.1 fields, declared once in
-# agent_fields.
+# payload that carries it. In schema 2 `stale` answers the content question
+# beside `scored_changes`: true when any scored file differs from the run's
+# recorded content, false when none does, null when crapkit cannot tell.
 _STALE = {
-    "type": "boolean",
-    "description": ("true when the run's commit is not HEAD. It judges the commit, not the "
-    "files: an amend or a commit that touched no scored file sets it, and an uncommitted "
-    "edit leaves it false; scored_changes counts the files whose content moved. "
-    "Schema 2 redefines it as that content difference")}
+    "type": ("boolean", "null"),
+    "description": ("true when at least one file the run scored holds other content now than "
+                    "the run recorded (deleted files included), false when none does, null "
+                    "when crapkit cannot compare (the run recorded no content or git failed "
+                    "reading the tree); always agrees with scored_changes (> 0 is true, 0 is "
+                    "false, null is null)")}
 # brief's commands.refresh is 0.8.0's field; it names the same call the added one does.
 _REFRESH_SCHEMA = schema_of("next-item", "commands.refresh")
 
@@ -2048,6 +2048,21 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
                  "excludes exit-5 no-verdict mutants; killed + survived + no_verdict equals mutants"),
     SchemaChange("mutate --json", "no_verdict",
                  "counted outside killed and outside the printed kill rate"),
+    SchemaChange("next-item", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("brief --json", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("brief --batch", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("worklist --json", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("worklist --batches --json", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
 )
 
 

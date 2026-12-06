@@ -202,23 +202,25 @@ def test_a_repo_with_no_lanes_says_so_rather_than_claiming_freshness():
     assert "no [[lane]]" in page
 
 
-def test_a_run_behind_head_is_its_own_stale_banner():
-    """`stale: true` means the snapshot predates HEAD. Fresh artifacts do not
-    rescue a run measured at a different commit."""
+def test_a_changed_scored_file_lists_up_to_three_files_in_the_banner():
     data = payload()
     data["worklist"]["stale"] = True
+    data["worklist"]["scored_changes"] = 4
+    data["changed_files"] = ["src/a.py", "src/b.py", "src/c.py", "src/d.py"]
 
     page = render_report(data)
 
     assert 'class="banner stale"' in page
-    assert "HEAD has moved on" in page
+    assert "src/a.py, src/b.py, src/c.py and 1 more" in page
+    assert "crapkit coverage --reuse-unchanged" in page
+    assert "HEAD has moved on" not in page
 
 
 @pytest.mark.parametrize("count,loud", [(None, False), (0, False), (2, True)],
                          ids=["unrecorded", "unchanged", "changed"])
 def test_files_the_run_scored_that_changed_since_are_their_own_stale_banner(count, loud):
-    """An uncommitted edit leaves `stale` false and, in a coverage_optional
-    scope, every lane note empty, while the page shows the pre-edit numbers."""
+    """An uncommitted edit in a coverage_optional scope leaves every lane note
+    empty, while the page shows the pre-edit numbers."""
     data = payload()
     data["worklist"]["scored_changes"] = count
 

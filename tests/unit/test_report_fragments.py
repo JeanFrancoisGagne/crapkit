@@ -30,15 +30,16 @@ def test_the_header_and_footer_name_the_run_and_its_window():
 
 
 def test_the_banner_stacks_every_reason_the_numbers_cannot_be_trusted():
-    payload = {"lanes": [], "worklist": _worklist(stale=True)}
+    payload = {"lanes": [], "worklist": _worklist(stale=True, scored_changes=2),
+               "changed_files": ["src/a.py", "src/b.py"]}
 
     assert report._banner(payload) == (
         '<div class="banner stale"><p class="shout">Read this before the numbers below</p>'
         "<p>This repo declares no [[lane]], so no artifact can say which lines any test ran. "
         "Coverage reads 0 by default here, not by measurement.</p>"
-        "<p>The snapshot is run 7 at <code>0123456789a</code> and HEAD has moved on. Fresh "
-        "artifacts do not rescue a run measured at another commit: rerun "
-        "<code>crapkit coverage</code>.</p></div>")
+        "<p><b>2 file(s) the run scored changed since (src/a.py, src/b.py).</b> Its numbers "
+        "describe those files as they were: rerun "
+        "<code>crapkit coverage --reuse-unchanged</code>.</p></div>")
 
 
 def test_the_stale_lanes_are_counted_and_listed_with_their_notes():

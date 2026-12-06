@@ -1,10 +1,10 @@
 """The run freshness verdict every payload about a scored run carries.
 
-`stale` is the commit question and `scored_changes` the content question, and
-one function answers both for next-item, brief, brief --batch, worklist and the
-report page, so no two payloads can disagree about one run. These pin the
-verdict itself, the stderr lines the plain worklist prints from it, and what a
-run that recorded no content reads as: null, with the refresh beside it.
+`stale` and `scored_changes` both answer the content question, and one function
+answers both for next-item, brief, brief --batch, worklist and the report page,
+so no two payloads can disagree about one run. These pin the verdict itself, the
+stderr lines printed from it, and what a run that recorded no content reads as:
+null, with the refresh beside it.
 """
 from __future__ import annotations
 
@@ -36,24 +36,24 @@ def _tree(tmp_path: Path, files: dict[str, str]) -> Path:
 
 # --- the verdict ---------------------------------------------------------------
 
-def test_the_commit_and_the_content_are_two_answers(tmp_path):
+def test_an_edited_scored_file_is_stale_and_counted(tmp_path):
     root = _tree(tmp_path, {"src/a.py": "a = 1\n", "src/b.py": "b = 1\n"})
     record = lane_sources.record(root, ["src/a.py", "src/b.py"])
     (root / "src" / "b.py").write_text("b = 2\n", encoding="utf-8")
 
-    fresh = run_freshness(root, _store(record), LATEST, LATEST["commit"])
+    fresh = run_freshness(root, _store(record), LATEST)
 
-    assert fresh == RunFreshness(False, ["src/b.py"])
-    assert fresh.fields() == {"stale": False, "scored_changes": 1}
+    assert fresh == RunFreshness(["src/b.py"])
+    assert fresh.fields() == {"stale": True, "scored_changes": 1}
 
 
-def test_a_moved_head_over_unmoved_content_is_stale_with_nothing_changed(tmp_path):
+def test_unchanged_content_is_not_stale_regardless_of_run_commit(tmp_path):
     root = _tree(tmp_path, {"src/a.py": "a = 1\n"})
     record = lane_sources.record(root, ["src/a.py"])
 
-    fresh = run_freshness(root, _store(record), LATEST, "f" * 40)
+    fresh = run_freshness(root, _store(record), {"id": 4, "commit": "f" * 40})
 
-    assert fresh.fields() == {"stale": True, "scored_changes": 0}
+    assert fresh.fields() == {"stale": False, "scored_changes": 0}
 
 
 def test_a_deleted_scored_file_counts_as_changed(tmp_path):
@@ -61,17 +61,19 @@ def test_a_deleted_scored_file_counts_as_changed(tmp_path):
     record = lane_sources.record(root, ["src/a.py"])
     (root / "src" / "a.py").unlink()
 
-    assert run_freshness(root, _store(record), LATEST, LATEST["commit"]).changed == ["src/a.py"]
+    fresh = run_freshness(root, _store(record), LATEST)
+    assert fresh.changed == ["src/a.py"]
+    assert fresh.stale is True
 
 
 def test_a_run_that_recorded_no_content_reads_null(tmp_path):
-    assert run_freshness(tmp_path, _store(None), LATEST, LATEST["commit"]).fields() == {
-        "stale": False, "scored_changes": None}
+    assert run_freshness(tmp_path, _store(None), LATEST).fields() == {
+        "stale": None, "scored_changes": None}
 
 
 def test_a_git_failure_reads_null_and_carries_git_s_error(tmp_path, monkeypatch):
-    """A failed read is neither "changed" nor "unchanged": the count is null,
-    as for a run that recorded nothing, and the error rides with it."""
+    """A failed read is neither "changed" nor "unchanged": both stale and the
+    count are null, as for a run that recorded nothing, and the error rides with it."""
     root = _tree(tmp_path, {"src/a.py": "a = 1\n"})
     record = lane_sources.record(root, ["src/a.py"])
 
@@ -79,47 +81,51 @@ def test_a_git_failure_reads_null_and_carries_git_s_error(tmp_path, monkeypatch)
         raise GitError("git diff failed: fatal: index file corrupt")
 
     monkeypatch.setattr(lane_sources, "moved", refuse)
-    fresh = run_freshness(root, _store(record), LATEST, LATEST["commit"])
+    fresh = run_freshness(root, _store(record), LATEST)
 
-    assert fresh.fields() == {"stale": False, "scored_changes": None}
+    assert fresh.fields() == {"stale": None, "scored_changes": None}
     assert fresh.unread == "git diff failed: fatal: index file corrupt"
 
 
 def test_the_envelope_adds_the_refresh_the_packet_spells():
     from crapkit.packet import commands
 
-    envelope = RunFreshness(True, []).envelope()
+    envelope = RunFreshness([]).envelope()
 
-    assert envelope == {"stale": True, "scored_changes": 0, "commands": REFRESH}
+    assert envelope == {"stale": False, "scored_changes": 0, "commands": REFRESH}
     assert envelope["commands"]["refresh"] == commands("a.py", False)["refresh"]
 
 
 # --- the plain worklist's stderr lines -------------------------------------------
 
 @pytest.mark.parametrize("fresh,expected", [
-    (RunFreshness(False, []), []),
-    (RunFreshness(False, None), []),
-    (RunFreshness(True, []), ["warning: snapshot is for abc123def45, HEAD has moved on"]),
-    (RunFreshness(False, ["src/a.py"]),
+    (RunFreshness([]), []),
+    (RunFreshness(None),
+     ["warning: cannot tell which files changed since run 4 scored them, "
+      "because the run recorded no content"]),
+    (RunFreshness(["src/a.py"]),
      ["warning: 1 file(s) changed since run 4 scored them: src/a.py"]),
-    (RunFreshness(True, ["src/a.py", "src/b.py"]),
-     ["warning: snapshot is for abc123def45, HEAD has moved on",
-      "warning: 2 file(s) changed since run 4 scored them: src/a.py, src/b.py"]),
-], ids=["fresh", "no-record", "head-moved", "one-changed", "both"])
+    (RunFreshness(["src/a.py", "src/b.py"]),
+     ["warning: 2 file(s) changed since run 4 scored them: src/a.py, src/b.py"]),
+], ids=["fresh", "no-record", "one-changed", "two-changed"])
 def test_each_way_the_run_went_stale_gets_its_own_line(fresh, expected):
     lines = _freshness_warnings(fresh, LATEST)
 
     assert [line.split(" - ")[0] for line in lines] == expected
-    assert all(line.endswith("coverage`") for line in lines), lines
+    assert all(line.endswith("coverage --reuse-unchanged`") for line in lines), lines
 
 
 def test_a_git_failure_gets_a_line_quoting_git_instead_of_silence():
-    fresh = RunFreshness(False, None, "git diff failed: fatal: index file corrupt")
+    fresh = RunFreshness(None, "git diff failed: fatal: index file corrupt")
 
     assert _freshness_warnings(fresh, LATEST) == [
         "warning: cannot tell which files changed since run 4 scored them, because git "
         "failed: git diff failed: fatal: index file corrupt - fix what git reports, then "
-        f"rerun `{_self()} coverage`"]
+        f"rerun `{_self()} coverage --reuse-unchanged`"]
+
+
+def test_an_inventory_run_skips_the_unrecorded_content_warning():
+    assert _freshness_warnings(RunFreshness(None), {**LATEST, "kind": "inventory"}) == []
 
 
 # --- every payload, off a run that recorded no content ---------------------------
@@ -146,17 +152,17 @@ def test_every_payload_says_null_and_names_the_refresh_for_an_unrecorded_run(unr
                 "worklist": _payload(unrecorded, capsys, "worklist", "--json")}
     packet = _payload(unrecorded, capsys, "brief", "src/app.py", "parse", "--json")
 
-    assert {name: (p["scored_changes"], p["commands"]) for name, p in payloads.items()} == \
-        dict.fromkeys(payloads, (None, REFRESH))
-    assert packet["scored_changes"] is None
+    assert {name: (p["stale"], p["scored_changes"], p["commands"]) for name, p in payloads.items()} == \
+        dict.fromkeys(payloads, (None, None, REFRESH))
+    assert packet["stale"] is None and packet["scored_changes"] is None
     assert packet["commands"]["refresh"] == REFRESH["refresh"]
 
 
-def test_an_unrecorded_run_prints_no_content_warning(unrecorded, capsys):
+def test_an_unrecorded_run_warns_that_it_recorded_no_content(unrecorded, capsys):
     code, _out, err = run(unrecorded, capsys, "worklist")
 
     assert code == 0, err
-    assert "changed since run" not in err
+    assert "recorded no content" in err and "coverage --reuse-unchanged" in err
 
 
 def test_a_batch_reads_the_record_once_for_every_packet(unrecorded, capsys, monkeypatch):

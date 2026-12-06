@@ -6,7 +6,7 @@ tests/accuracy/kit/fixtures/seed-goldens/duplication.json	6b747132560b03a995fddb
 tests/accuracy/kit/fixtures/seed-goldens/inventory.tsv	290444c752b538bba02a6bd1ac876ce13a285fc803d96b4a6a73dd364d8332bd	K5
 tests/accuracy/kit/fixtures/seed-goldens/inventory.txt	154af596bad2848db36b939728f47f2b85e496068271f3f1f98ae43660f5f27c	K2
 tests/accuracy/kit/fixtures/seed-goldens/next-item.json	7e9effc14bb971da4196562306eb3901c2e34ade223816ac8abf2f5fd98d5a94	K15
-tests/accuracy/kit/fixtures/seed-goldens/report.html	936c5703faad2c12c592d430425c2c2383c39d4f29ad6eb7a6233dbfb2efbdf3	K3
+tests/accuracy/kit/fixtures/seed-goldens/report.html	e30edc3957123e512cb8fe7b577d6a28cb7102f0f6551f25af6f968cee4cd681	K17
 tests/accuracy/kit/fixtures/seed-goldens/report.txt	9e2cc81b41fb522d6f49e527567ecfd6a9c2bae5074bad9cd486159fb3fc9560	K1
 tests/accuracy/kit/fixtures/seed-goldens/runs.json	0c9eb42e75d73ae49b0c202a15d35000ec6c5e9ed7af30658e4b50321bace2e5	K15
 tests/accuracy/kit/fixtures/seed-goldens/scored.tsv	741c5806304ebbf707fa3bf0e9f15a1e8c46bf4dc7a81c0c7b1799c046c52b5f	K5

@@ -65,8 +65,11 @@
           "description": "that run's commit, full sha"
         },
         "stale": {
-          "type": "boolean",
-          "description": "true when the run's commit is not HEAD. It judges the commit, not the files: an amend or a commit that touched no scored file sets it, and an uncommitted edit leaves it false; scored_changes counts the files whose content moved. Schema 2 redefines it as that content difference"
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "true when at least one file the run scored holds other content now than the run recorded (deleted files included), false when none does, null when crapkit cannot compare (the run recorded no content or git failed reading the tree); always agrees with scored_changes (> 0 is true, 0 is false, null is null)"
         },
         "scored_changes": {
           "type": [
@@ -576,8 +579,11 @@
           "description": "that run's commit, full sha"
         },
         "stale": {
-          "type": "boolean",
-          "description": "true when the run's commit is not HEAD. It judges the commit, not the files: an amend or a commit that touched no scored file sets it, and an uncommitted edit leaves it false; scored_changes counts the files whose content moved. Schema 2 redefines it as that content difference"
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "true when at least one file the run scored holds other content now than the run recorded (deleted files included), false when none does, null when crapkit cannot compare (the run recorded no content or git failed reading the tree); always agrees with scored_changes (> 0 is true, 0 is false, null is null)"
         },
         "scored_changes": {
           "type": [
@@ -1393,8 +1399,11 @@
           "description": "that run's commit, full sha"
         },
         "stale": {
-          "type": "boolean",
-          "description": "true when the run's commit is not HEAD. It judges the commit, not the files: an amend or a commit that touched no scored file sets it, and an uncommitted edit leaves it false; scored_changes counts the files whose content moved. Schema 2 redefines it as that content difference"
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "true when at least one file the run scored holds other content now than the run recorded (deleted files included), false when none does, null when crapkit cannot compare (the run recorded no content or git failed reading the tree); always agrees with scored_changes (> 0 is true, 0 is false, null is null)"
         },
         "scored_changes": {
           "type": [

@@ -44,9 +44,9 @@ Automatic reuse requires the same clean HEAD and unchanged configuration,
 environment, crapkit version and coverage/JUnit bytes, or, for a lane that lists its `inputs`, no
 change under those paths, its lane table or its `env` since the artifact's commit;
 every other lane reruns. That is what
-`stale: true` and a `scored_changes` above `0` ask for. Nothing else answers them: `stale`
-clears only when a run lands on the current commit, and `scored_changes` falls to `0` only
-when a run records the content on disk now. `commands.refresh_writes_run: true` marks that ledger write.
+`stale: true` (or `null`) and a `scored_changes` other than `0` ask for. Nothing else answers
+them: `stale` clears to `false` and `scored_changes` falls to `0` together only when a run
+records the content on disk now. `commands.refresh_writes_run: true` marks that ledger write.
 The other commands can still write caches or test artifacts; the field does not
 promise filesystem read-only execution.
 
@@ -83,7 +83,7 @@ do next.
 | `ratchet_mark`, `carried_from` | the mark the gate judges this function by, also `gate_rule.ratchet_mark`. A `carried_from` key means a signature edit carried the mark from that key: it is your debt, not new debt, and a passing verify re-keys it |
 | `commands` | the literal strings for steps 3, 4 and 5, plus `refresh` and `refresh_writes_run` |
 | `scored_changes` | how many files the run scored hold other content now, your own edits included. Anything but `0`, `null` included: run `commands.refresh` before trusting `cov` or `source` |
-| `stale` | `true` means HEAD moved past the run's commit; it says nothing about the files |
+| `stale` | `true` when at least one file the run scored holds other content now, `false` when none does, `null` when crapkit cannot tell (git failed or the run recorded no content); always agrees with `scored_changes` |
 | `file_functions`, `file_totals` | the siblings an extracted helper lands beside, and the file's rollup |
 | `regrowth` | `regrown: true` says an earlier decomposition of this function did not hold |
 | `attempts` | every claim already taken on it, oldest first. Not empty: read `regrowth.history` before repeating their split |
@@ -499,7 +499,7 @@ Act on these fields:
 | `handle` | the shorter name form, and the one to use on a function printed as `(anonymous)`: `(anonymous)#2` names a position in the file, so it outlives your own edit |
 | `start` | the other name form `brief` takes; a line number, so an edit above it invalidates it |
 | `scored_changes` | how many files the run scored hold other content now, your own uncommitted edits included. Anything but `0`, `null` included, means run `commands.refresh` before acting on `cov` or the span; `null` means the run recorded no content (crapkit 0.8.0 and older) or git could not read the tree to compare |
-| `stale` | `true` means HEAD moved past the run's commit. It judges the commit, not the files: an amend or an empty commit sets it with every number still true, and an uncommitted edit leaves it `false`, so read `scored_changes` for the content |
+| `stale` | `true` when at least one file the run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content or git failed, with a stderr line naming the cause and `commands.refresh`). Always agrees with `scored_changes`: a moved HEAD with unchanged scored bytes is `false`, and an uncommitted edit is `true` |
 | `unmeasured` | `true` means no measurement stands behind `cov` (`flag` `cc-only`, `no-lane`, or a scope whose lane failed or `--lane` left out), so `cov` and `est_uncovered_paths` are `null`, and `brief`'s text prints `not measured`. A test does not move `no-lane` or `cc-only` rows: a `no-lane` scope needs a lane, and a `cc-only` scope has none by design |
 | `shallow` | on the envelope: `true` means the checkout is a shallow clone, so `commits`, `authors` and churn count only the commits it holds (one per file at depth 1), and stderr names the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow` |
 
@@ -552,8 +552,9 @@ count non-zero means work is left somewhere the queue cannot reach. `crapkit wor
 rank those rows, marked `no-lane`, so the gap stays visible somewhere. And the queue ranks
 the run, not the tree: `scored_changes` counts the files the run scored whose content
 changed since, your own last edit included. Anything but `0`, `null` included, means run
-`commands.refresh` and ask again. `stale` is not part of the rule: it says HEAD moved past
-the run's commit, which an amend does with no byte moved.
+`commands.refresh` and ask again. `stale: false` and `scored_changes: 0` now agree: both
+judge the scored files' content, so a moved HEAD with unchanged bytes stays `false` and an
+uncommitted edit sets `stale: true`.
 
 The two read the same run, the newest trusted one, so where they disagree it is about
 ranking and never about which snapshot each is describing. `ratchet seed` and `prune` pick

@@ -278,13 +278,19 @@ def test_notes_are_null_until_the_config_carries_them(repo: Path):
     assert brief(repo, "core/alpha.py", "alpha")["notes"] == {"repo": None, "scope": None}
 
 
-def test_a_settled_tree_is_not_stale_and_a_moved_head_is(repo: Path):
+def test_a_moved_head_with_unchanged_scored_content_is_not_stale(repo: Path):
     assert brief(repo, "core/alpha.py", "alpha")["stale"] is False
 
     write(repo, "clean/second.py", "def second(a):\n    return a\n")
-    _commit(repo, "move HEAD past the run")
+    _commit(repo, "move HEAD past the run without changing scored files")
 
-    assert brief(repo, "core/alpha.py", "alpha")["stale"] is True
+    out = brief(repo, "core/alpha.py", "alpha")
+    assert (out["stale"], out["scored_changes"]) == (False, 0)
+
+    write(repo, "core/alpha.py",
+          (repo / "core" / "alpha.py").read_text(encoding="utf-8") + "\n# changed\n")
+    edited = brief(repo, "core/alpha.py", "alpha")
+    assert (edited["stale"], edited["scored_changes"]) == (True, 1)
 
 
 # --- the fields that were already there ------------------------------------------
@@ -412,14 +418,17 @@ def test_the_same_run_produces_the_same_batch_twice(repo: Path):
 
 # --- next-item gains the same staleness verdict -----------------------------------
 
-def test_next_item_says_whether_its_snapshot_still_describes_head(repo: Path):
+def test_next_item_says_whether_its_snapshot_still_describes_scored_content(repo: Path):
     res = run_cli(repo, "next-item")
     assert res.returncode == 0, res.stdout + res.stderr
     assert json.loads(res.stdout)["stale"] is False
 
     write(repo, "clean/second.py", "def second(a):\n    return a\n")
     _commit(repo, "move HEAD past the run")
+    assert json.loads(run_cli(repo, "next-item").stdout)["stale"] is False
 
+    write(repo, "core/alpha.py",
+          (repo / "core" / "alpha.py").read_text(encoding="utf-8") + "\n# changed\n")
     assert json.loads(run_cli(repo, "next-item").stdout)["stale"] is True
 
 

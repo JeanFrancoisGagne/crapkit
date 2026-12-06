@@ -129,7 +129,7 @@ $ crapkit next-item
 | `commit` | string | yes | That run's commit, full sha. |
 | `empty` | bool | yes | Whether there is work to hand out. |
 | `skipped_no_lane` | int | yes | Rows above the floor that no lane covers. They are excluded from ranking because their `cov = 0` is a tooling gap, not a testing gap. |
-| `stale` | bool | yes | `true` when the ranked run's commit is not HEAD. It judges the commit, not the files: see [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). Same field, same rule as [`worklist`](#worklist). |
+| `stale` | bool or **null** | yes | `true` when at least one file the ranked run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content, or git failed reading the tree, with a stderr line naming the cause and `crapkit coverage --reuse-unchanged`). Always agrees with `scored_changes`: see [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). Same field, same rule as [`worklist`](#worklist). |
 | `scored_changes` | int or **null** | yes | How many files the ranked run scored hold other content now than the run recorded. `0` means the numbers describe the files on disk. `null` means crapkit cannot compare: the run recorded no content, or git failed reading the tree. |
 | `commands` | object | yes | `{refresh}`: the call that answers `stale` and `scored_changes`, the same string a [`brief` packet's](#commands-steps-3-to-5-already-written) `commands.refresh` holds. |
 | `shallow` | bool | yes | `true` when the checkout is a shallow clone, so `commits`, `authors` and the churn that breaks ties in the ranking count only the commits the clone holds: a depth-1 clone counts one commit per file. stderr carries one line naming the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow`. `false` in a full clone. Same field, same rule as [`worklist`](#worklist). |
@@ -240,46 +240,46 @@ told to leave the function out, so `crap` is `ccn` and only `decompose` moves it
 
 ### `stale` and `scored_changes`: does the run still describe the files?
 
-Two fields answer two questions, and every payload that ranks a run carries both
-(`next-item`, `brief`, `brief --batch`, `worklist --json` and the MCP tools that print
+Two fields answer the content question together, and every payload that ranks a run carries
+both (`next-item`, `brief`, `brief --batch`, `worklist --json` and the MCP tools that print
 them).
 
-`stale` keeps the meaning it has had since schema 1: the ranked run's commit is not HEAD.
-It judges the commit and never the content. An amend that moves no byte, an empty commit
-and a commit that touches only a README all set it, with every scored number still true.
-An uncommitted rewrite of a scored function leaves it `false`, while the packet hands out
-the pre-edit `ccn`, `crap` and span beside a `source` read from disk.
+Each scored run records the content of every file it scored. `scored_changes` counts the
+files whose content differs now, deleted files included, and `stale` is the boolean answer
+derived from it: `true` when `scored_changes` is above `0`, `false` when `scored_changes` is
+`0`, and `null` when `scored_changes` is `null`. The two fields always agree.
 
-`scored_changes` is the content answer. Each scored run records the content of every file
-it scored, and `scored_changes` counts the files whose content differs now, deleted files
-included. A touch, a same-bytes rewrite and a commit that moves no scored byte leave it at
-`0`; an edit to a scored file raises it, committed or not, and so does reverting an edit
-the run measured. It compares content through the same record lane stamps use, so the
-limits [docs/lanes.md](lanes.md) names for lane freshness apply here too. `null` means
-crapkit cannot compare: the run recorded no content, or git failed while reading the tree.
-crapkit 0.8.0 and older wrote no record, so their runs read `null` until the next
-`crapkit coverage` writes one. A git failure is never counted as `0` or as a change; the
-plain `worklist` quotes git's error. Treat `null` as "unknown" and run `commands.refresh`.
+A touch, a same-bytes rewrite, a message-only amend, a rebase that leaves scored files alone,
+a commit touching only unscored files, a shallow CI clone and a run commit missing from the
+clone all read `stale: false` and `scored_changes: 0`. An edit to a scored file, committed or
+uncommitted, a deleted scored file, or reverting an edit the run measured sets `stale: true`
+and `scored_changes >= 1`. It compares content through the same record lane stamps use, so
+the limits [docs/lanes.md](lanes.md) names for lane freshness apply here too (a same-size
+edit under a restored mtime reads not stale while git's stat cache calls the file unchanged).
+
+`null` means crapkit cannot compare: the run recorded no content (crapkit 0.8.0 and older
+wrote no record), or git failed while reading the tree. Every command prints one stderr line
+naming git's error or saying the run recorded no content, and naming
+`crapkit coverage --reuse-unchanged`. A git failure is never counted as `0` or as a change.
+Treat `null` as "unknown" and run `commands.refresh`.
 
 | Change after the run | `stale` | `scored_changes` |
 |---|---|---|
-| nothing, or a touch | `false` | `0` |
-| uncommitted edit to a scored file | `false` | `1` or more |
-| coverage measured on an uncommitted edit, then the edit reverted | `false` | `1` or more |
-| `commit --amend -m`, `commit --allow-empty`, a commit outside every scope | `true` | `0` |
-| the run recorded no content, or git failed reading the tree | either | `null` |
+| nothing, a touch, amend, rebase, unscored commit, or shallow clone | `false` | `0` |
+| uncommitted or committed edit to a scored file, or deleted scored file | `true` | `1` or more |
+| coverage measured on an uncommitted edit, then the edit reverted | `true` | `1` or more |
+| the run recorded no content, or git failed reading the tree | `null` | `null` |
 
-The plain `worklist` prints each case on stderr, and names up to three changed files:
+The plain `worklist` prints the changed-files line on stderr (up to three files, then
+`and N more`), and every command prints the unknown-freshness line when `stale` is `null`:
 
 ```
-warning: 2 file(s) changed since run 4 scored them: calc/grade.py, calc/report.py - rerun `crapkit coverage`
-warning: cannot tell which files changed since run 4 scored them, because git failed: <git's error> - fix what git reports, then rerun `crapkit coverage`
+warning: 2 file(s) changed since run 4 scored them: calc/grade.py, calc/report.py - rerun `crapkit coverage --reuse-unchanged`
+warning: cannot tell which files changed since run 4 scored them, because git failed: <git's error> - fix what git reports, then rerun `crapkit coverage --reuse-unchanged`
+warning: cannot tell which files changed since run 4 scored them, because the run recorded no content - rerun `crapkit coverage --reuse-unchanged`
 ```
 
-`commands.refresh` answers both. Schema 2, planned for crapkit 0.9.0, redefines `stale`
-as "a scored file's content differs from the run's", which is what `scored_changes > 0`
-says today. Until then read `scored_changes` for the content question and `stale` for the
-commit question.
+`commands.refresh` answers both.
 
 ### `reasons`, and the stop condition
 
@@ -316,7 +316,7 @@ the queue has nothing to hand out, which three things cause without the work bei
 a claim hides a row from every session, a scope no lane measures can hold debt that never
 ranks, and the ranked run can describe files your own edits have since changed. The last
 is `scored_changes`: anything but `0`, `null` included, means run `commands.refresh` and
-ask again. The
+ask again (`stale` false and `scored_changes` 0 now agree). The
 `worklist_floor` is not one of them. It withheld no over-target row on its way here,
 whatever that row's ccn. Do not loop on "is there an item" either, because a function at
 ccn 6 with 100% coverage clears the `ccn >= 5` floor forever and would be handed back
@@ -512,7 +512,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
 | `params` | array of object | no | Its parameters in declaration order, each `{name, type}`: `name` as declared, `type` the annotation as lizard printed it, or `null` when there is none. A new test can call the function without opening the file. `scored.params` is the count of these. It counts a Python signature the way lizard reads it, up to its first `)` at any depth, which keeps the long name, and so the ratchet key, a def has always had: `def defaults(a, bases=(), skip=None)` counts 2. |
 | `scored` | object | no | The whole scored row, 17 keys: `scope`, `path`, `long_name`, `start`, `end`, `occurrence`, `ccn`, `ccn_std`, `ccn_mod`, `cognitive`, `nesting`, `nloc`, `params`, `cov`, `flag`, `crap`, `remedy`. `next-item` carries neither `params` nor `ccn_mod`. `ccn_mod` is lizard's modified count (`-m`): a switch and all its `case` arms are one decision. A Rust `match`, a shell `case` and a PowerShell `switch` have no `case` keyword per arm and cost one point per arm in `ccn_mod` as in `ccn_std`. A switch whose only arm is `default` reads one above `ccn_std`, as lizard reads it; `ccn` is the smaller of the two, so the gate never sees that point. |
 | `target` | int | no | The scope's effective ceiling: the highest CRAP a function may carry, and so also the highest `ccn`. Same value as `gate_rule.ceiling`. |
-| `stale` | bool | no | `true` when `commit` is not HEAD. It judges the commit, not the files; see [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). |
+| `stale` | bool or **null** | **yes** | `true` when at least one file the run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content, or git failed reading the tree); always agrees with `scored_changes`. See [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). |
 | `scored_changes` | int or **null** | **yes** | How many files the run scored hold other content now than the run recorded, as on `next-item`. Not `0` (or `null`, when crapkit cannot compare): run `commands.refresh` before trusting any number here. |
 | `shallow` | bool | no | `true` when the checkout is a shallow clone, so `churn` and `gate_rule.mark_age_days` count only the commits the clone holds: in a depth-1 clone every file changed once and every mark is 0 days old. stderr carries one line naming the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow`. The numbers keep their values. |
 | `file_functions` | array | no | Every scored function in the same file: `function`, `start`, `end`, `occurrence`, `ccn`, `crap`, `remedy`. What an extracted helper lands beside, and what names are already taken. |
@@ -595,10 +595,10 @@ in any shell on a machine that has uv.
 `test-scoped` then runs the owning scope's configured template; a template with
 no `{files}` still runs its declared arguments unchanged.
 
-`refresh` is what `stale: true` and a `scored_changes` above `0` ask for, and the only thing
-that answers them. `stale` compares the run's commit against HEAD, so nothing clears it but
-a run landing on the current commit, and `scored_changes` falls to `0` only when a run
-records the content on disk now. Another `brief` re-reads the same snapshot and reports the
+`refresh` is what `stale: true` (or `null`) and a `scored_changes` other than `0` ask for,
+and the only thing that answers them. Both judge the scored files' content against what the
+run recorded, so nothing clears `stale` to `false` and `scored_changes` to `0` but a run
+recording the content on disk now. Another `brief` re-reads the same snapshot and reports the
 same answers.
 
 ### `regrowth`: did this get fixed before?
@@ -793,7 +793,7 @@ $ crapkit worklist --json
 | Key | Type | Meaning |
 |---|---|---|
 | `run_id`, `commit` | int, string | The run ranked, and its commit. |
-| `stale` | bool | `true` when the run's commit is not HEAD. In plain output this also prints a stderr warning; in JSON it is only this field. |
+| `stale` | bool or null | `true` when at least one file the run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content, or git failed reading the tree, with a stderr line naming the cause and `crapkit coverage --reuse-unchanged`); always agrees with `scored_changes`. In plain output a change also prints a stderr warning naming up to three of the files. |
 | `scored_changes` | int or null | How many files the run scored hold other content now than the run recorded; `null` when the run recorded none or git failed reading the tree. In plain output a count above `0` prints a stderr warning naming up to three of the files. See [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). |
 | `commands` | object | `{refresh}`, as on `next-item`. |
 | `shallow` | bool | `true` when the checkout is a shallow clone. `commits`, `authors`, `weight` and `risk` count only the commits the clone holds, so in a depth-1 clone every file reads one commit and the ranking is ccn order. Plain and JSON output both print one stderr line, `warning: churn counts read only the commits this clone holds; this shallow clone does not hold every commit: set fetch-depth: 0 on the checkout or run git fetch --unshallow`, and the Action's comment repeats it above its table. `false` in a full clone. |
