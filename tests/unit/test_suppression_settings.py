@@ -393,8 +393,11 @@ def test_setting_suppression_text_lines_and_comment_bullets():
         "pragma: no cover, if debug: (changed; a suppression is not a fix)",
         "  SUPPRESSION  .coveragerc [run] omit (removed; a suppression is not a fix)  [dirty]",
     ]
-    payload = json.loads(json.dumps(verifying._verify_result(
-        verdict, 2, {"id": 1, "commit": "a" * 40}, "b" * 40, {}, [], None, 0)))
+    payload = json.loads(json.dumps({
+        **verifying._verify_result(
+            verdict, 2, {"id": 1, "commit": "a" * 40}, "b" * 40, {}, [], None, 0),
+        "lanes_without_results": [], "lanes_without_baseline_results": [],
+    }))
     lines = builder().verdict_line(payload, 0).splitlines()
     bullets = [line for line in lines if line.startswith("- ")]
     assert lines[0].startswith("**verify passed.**")

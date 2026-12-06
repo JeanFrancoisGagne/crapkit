@@ -28,7 +28,7 @@ from crapkit.cli import main
 from crapkit.store import SnapshotStore
 
 JUNIT = "junit.xml"
-RESULT_KEYS = {"tests_total", "tests_skipped", "failures"}
+RESULT_KEYS = {"tests_total", "tests_skipped", "failures", "results_artifact_sha256"}
 
 
 def run(argv: list[str], repo, capsys) -> tuple[int, str, str]:
@@ -82,7 +82,8 @@ def countless(request, repo, capsys):
 def test_coverage_json_leaves_the_counts_out_of_a_lane_that_recorded_none(countless):
     _, payload = countless
 
-    assert RESULT_KEYS.isdisjoint(payload["lanes"]["unit"]), payload["lanes"]["unit"]
+    unit = payload["lanes"]["unit"]
+    assert {k: unit[k] for k in RESULT_KEYS} == {k: None for k in RESULT_KEYS}, unit
 
 
 def test_the_stored_run_holds_no_count_for_that_lane(countless):
@@ -90,7 +91,8 @@ def test_the_stored_run_holds_no_count_for_that_lane(countless):
     first, second = SnapshotStore(repo / ".crapkit" / "crap.sqlite").list_runs()
 
     assert (first["lanes"]["unit"]["tests_total"], first["lanes"]["unit"]["failures"]) == (20, ["t::c0"])
-    assert RESULT_KEYS.isdisjoint(second["lanes"]["unit"]), second["lanes"]["unit"]
+    unit = second["lanes"]["unit"]
+    assert {k: unit[k] for k in RESULT_KEYS} == {k: None for k in RESULT_KEYS}, unit
 
 
 def _stand_ins(payload) -> list[str]:

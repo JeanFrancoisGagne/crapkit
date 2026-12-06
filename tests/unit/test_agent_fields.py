@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -195,24 +197,33 @@ def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
     return printed
 
 
-def _doctor_payloads(repo: Path, capsys) -> list[dict]:
-    """doctor over the seeded artifacts, then with the stamp file unreadable,
-    so each lane's `refusal` prints its null once and its sentence once. The
-    first runs with the unit lane spelling pytest, so its `toolchain` prints a
-    name and a source beside the ui lane's nulls."""
+def _doctor_payloads(repo: Path, capsys, monkeypatch) -> list[dict]:
+    """doctor over the seeded artifacts (with one stamped lane), with lizard
+    missing and non-spawn chunking, and with the stamp file unreadable, so
+    every nullable doctor field prints null on every OS."""
+    from crapkit import resources
+    from crapkit.cli import admin
+    from crapkit.lanes import write_stamps
+
     stamps = repo / ".crapkit" / "artifacts.json"
     kept = stamps.read_bytes() if stamps.is_file() else None
     config = (repo / "crapkit.toml").read_bytes()
     unit = b'command = "python -c pass"'  # the unit lane's, the first one the file holds
     (repo / "crapkit.toml").write_bytes(config.replace(unit, b'command = "python -m pytest"', 1))
+    write_stamps(repo, {"coverage/unit.json": {"commit": "a" * 40, "lane": "unit", "seconds": 1.5}})
     clean = run_json(repo, capsys, "doctor", "--json")
+    with monkeypatch.context() as patched:
+        patched.setattr(admin, "_lizard_version", lambda: None)
+        # Windows/macOS default to `spawn` (quantum 4 -> 524288); force quantum 1 so the null form prints on every OS.
+        patched.setattr(resources, "default_chunks_per_worker", lambda: 1)
+        no_lizard = run_json(repo, capsys, "doctor", "--json")
     (repo / "crapkit.toml").write_bytes(config)
     stamps.write_text("not json", encoding="utf-8")
     refused = run_json(repo, capsys, "doctor", "--json")
     stamps.unlink()
     if kept is not None:
         stamps.write_bytes(kept)
-    return [clean, refused]
+    return [clean, no_lizard, refused]
 
 
 def _mutate_payload(capsys) -> dict:
@@ -311,15 +322,19 @@ def _every_kind_payload(capsys) -> dict:
     from crapkit.cli._shared import _print_json, flush_json
     from crapkit.cli.verifying import _verify_result
     from crapkit.gate import Unread, UnreadableName
-    from crapkit.verify import (AddedMark, Carried, GateViolation, RatchetRegression, Suppression,
-                                Verdict, settle_verdict, with_diff_coverage)
+    from crapkit.verify import (AddedMark, Carried, Crossing, GateViolation, RatchetRegression,
+                                Suppression, Verdict, settle_verdict, with_diff_coverage)
 
     gate = GateViolation("src/app.ts", "knotty ( n )", 21, 8, 0.25, 34.75, "decompose", True, "knotty ( n )")
+    unmeasured_gate = gate._replace(start=35, cov=None)
     refused = gate._replace(start=40, mark_ambiguity=TWIN_REFUSAL)
+    crossing = Crossing("src/app.ts", "knotty ( n )", "knotty ( n )", 21, 4.0, 12.0, 4, 0.25, None, "unit")
     verdict = settle_verdict(Verdict.passing()._replace(
-        claimed_names=(UnreadableName(UNREADABLE, "src", True),), gate_violations=[gate],
+        claimed_names=(UnreadableName(UNREADABLE, "src", True),),
+        gate_violations=[gate, unmeasured_gate],
         unread_files=(Unread("src/b.ts", "src/b.ts:1: arrow refused", True),),
         ratchet_regressions=[RatchetRegression("src/app.ts", "dispatch ( kind )", 9.0, 12.5)],
+        crossings=(crossing,),
         new_failures=["tests/t.py::test_a"], overridden=(refused,),
         carried=(Carried("src/app.ts", "knotty ( n , m )", "knotty ( n , m )", "knotty ( n )", 34.75,
                          True),),
@@ -391,8 +406,99 @@ def _empty_scope(out: dict, repo: Path, capsys) -> None:
     _print(out, repo, capsys, "inventory --json", "inventory", "--json")
 
 
+def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
+    """Isolated repo copy that exercises the remaining declared-null states:
+    doctor before any run, an inventory-only run with a dormant file, a no-lane
+    optional scope, an expired/legacy claim, an uncommitted explain, a counted
+    junit, and an empty coverage run."""
+    import sqlite3
+    from contextlib import closing
+
+    add_knotty(repo)
+    commit_all(repo, "knotty")
+    seed_artifacts(repo)
+
+    # 1) doctor before any run -> newest_run: null.
+    _print(out, repo, capsys, "doctor --json", "doctor", "--json")
+
+    # 2) Add a dormant file (committed 2020) and an optional no-lane scope, then
+    #    inventory so worklist / batches print inventory nulls and dormant nulls.
+    (repo / "src" / "old.ts").write_text(KNOTTY.replace("knotty", "dormant_fn"), encoding="utf-8",
+                                         newline="\n")
+    git(repo, "add", "src/old.ts")
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE")}
+    env["GIT_AUTHOR_DATE"] = "2020-01-01T00:00:00Z"
+    env["GIT_COMMITTER_DATE"] = "2020-01-01T00:00:00Z"
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+         "commit", "-qm", "old dormant"],
+        cwd=repo, check=True, env=env,
+    )
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8") + '\n[[scope]]\nname = "opt"\npaths = ["opt"]\n'
+        'languages = ["typescript"]\ncoverage_optional = true\n',
+        encoding="utf-8", newline="\n",
+    )
+    (repo / "opt").mkdir(exist_ok=True)
+    (repo / "opt" / "m.ts").write_text(KNOTTY.replace("knotty", "unmeasured_fn"), encoding="utf-8",
+                                       newline="\n")
+    commit_all(repo, "dormant and optional no-lane scope")
+    _print(out, repo, capsys, "inventory --json", "inventory", "--json")
+    _print(out, repo, capsys, "worklist --json", "worklist", "--json")
+    _print(out, repo, capsys, "worklist --batches --json", "worklist", "--batches", "2", "--json")
+
+    # 3) Score once so unmeasured/dormant briefs, next-item, and rescore print their nulls.
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt")
+    _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt", "--top", "2")
+    _print(out, repo, capsys, "brief --json", "brief", "opt/m.ts", "unmeasured_fn", "--json")
+    _print(out, repo, capsys, "brief --json", "brief", "src/old.ts", "dormant_fn", "--json")
+    _print(out, repo, capsys, "brief --batch", "brief", "--batch", "5")
+    _print(out, repo, capsys, "rescore --json", "rescore", "opt/m.ts", "--json")
+
+    # 4) Legacy claim (handle=None) -> claims --json prints claims[].handle: null.
+    with closing(sqlite3.connect(repo / ".crapkit" / "crap.sqlite")) as db, db:
+        db.execute(
+            "INSERT INTO attempts (path, long_name, commit_sha, created_at, closed_at, handle, "
+            "key_name, key_version) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)",
+            ("src/app.ts", "knotty ( n )", "a" * 40, "2099-01-01T00:00:00Z", "knotty ( n )",
+             KEY_VERSION),
+        )
+    _print(out, repo, capsys, "claims --json", "claims", "--json")
+
+    # 5) Uncommitted function scored once -> explain --history prints commits: null.
+    with open(repo / "src" / "app.ts", "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(KNOTTY.replace("knotty", "knottier"))
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    _print(out, repo, capsys, "explain --json", "explain", "src/app.ts", "knottier", "--history", "--json")
+
+    # 6) Counted junit on unit lane so lane counts print non-null as well as null.
+    saved = toml.read_text(encoding="utf-8")
+    toml.write_text(
+        saved.replace('artifact = "coverage/unit.json"',
+                      'artifact = "coverage/unit.json"\nresults_artifact = "junit.xml"', 1),
+        encoding="utf-8", newline="\n",
+    )
+    (repo / "junit.xml").write_text(
+        '<testsuite name="t" tests="2"><testcase classname="t" name="a"/>'
+        '<testcase classname="t" name="b"/></testsuite>',
+        encoding="utf-8",
+    )
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+
+    # 7) Empty scopes -> coverage --json prints grade: null.
+    toml.write_text(
+        saved.replace('paths = ["src"]', 'paths = ["no_such_src"]')
+        .replace('paths = ["web"]', 'paths = ["no_such_web"]')
+        .replace('paths = ["opt"]', 'paths = ["no_such_opt"]'),
+        encoding="utf-8", newline="\n",
+    )
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+
+
 @pytest.fixture()
-def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
+def payloads(repo, template_repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     """Every declared payload, printed over one measured repo. The ranked
     payloads run twice, the second time over a run whose content record is
     gone, as on a run crapkit 0.8.0 wrote."""
@@ -402,7 +508,7 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     out: dict[str, list] = {}
     _print_all(out, repo, capsys, _READS)
     _carried(out, repo, capsys)
-    out["doctor --json"] = _doctor_payloads(repo, capsys)
+    out["doctor --json"] = _doctor_payloads(repo, capsys, monkeypatch)
     _print_all(out, repo, capsys, _CLAIMS)
     _forget_content(repo)
     _print_all(out, repo, capsys, _RANKED.items())
@@ -418,6 +524,9 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     _print(out, repo, capsys, "runs prune --json", "runs", "prune", "--json")
     out["mutate --json"] = [_mutate_payload(capsys)]
     out[VERSION] = _version_payloads(capsys, monkeypatch, tmp_path_factory.mktemp("version"))
+    extra = tmp_path_factory.mktemp("extra-nulls") / "repo"
+    shutil.copytree(template_repo, extra)
+    _extra_null_payloads(out, extra, capsys)
     return out
 
 
@@ -624,8 +733,8 @@ def test_the_unread_finding_has_one_shape_in_every_payload(payloads):
     assert keys == {payload: [["dirty", "path", "reason"]] for payload in shapes}
 
 
-FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "new_failure",
-                 "diff_uncovered", "overridden", "carried", "suppression", "added_mark",
+FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "crossing",
+                 "new_failure", "diff_uncovered", "overridden", "carried", "suppression", "added_mark",
                  "changed_function")
 
 
@@ -1004,3 +1113,127 @@ def test_analysis_version_table_declarations_and_payloads(payloads):
         "readers": {"istanbul": READER_VERSIONS["istanbul"]}}
     assert "analysis_versions" not in brief["versions"]
     assert "reader_versions" not in brief["versions"]
+
+
+def _et_junit_counts(raw: bytes) -> tuple[int, int, list[str]]:
+    """Independent ElementTree oracle for junit counts and failing test ids."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(raw)
+    cases = list(root.iter("testcase"))
+    skipped = sum(1 for c in cases if c.find("skipped") is not None)
+    failed = sorted(
+        f"{c.get('classname')}::{c.get('name')}" if c.get("classname") else (c.get("name") or "")
+        for c in cases
+        if c.find("failure") is not None or c.find("error") is not None
+    )
+    return len(cases), skipped, failed
+
+
+def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Path, capsys):
+    """coverage --json always carries the four lane result keys, null when absent
+    and matching ElementTree when counted, 0 included where 0 was counted."""
+    import hashlib
+    from crapkit.agent_fields import CHANGED_IN_2
+    from crapkit.lane_results import read_results
+
+    lane_props = PAYLOADS["coverage --json"]["lanes"]["additionalProperties"]["properties"]
+    assert lane_props["tests_total"]["type"] == ("integer", "null")
+    assert lane_props["tests_skipped"]["type"] == ("integer", "null")
+    assert lane_props["failures"]["type"] == ("array", "null")
+    assert lane_props["results_artifact_sha256"]["type"] == ("string", "null")
+    changed_keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    assert {
+        ("coverage --json", "lanes.*.tests_total"),
+        ("coverage --json", "lanes.*.tests_skipped"),
+        ("coverage --json", "lanes.*.failures"),
+        ("coverage --json", "lanes.*.results_artifact_sha256"),
+        ("doctor --json", "lanes[].seconds"),
+    } <= changed_keys
+
+    seed_artifacts(repo)
+    # 1) No results_artifact declared -> all four keys present and None.
+    no_decl = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit = no_decl["lanes"]["unit"]
+    assert {k: unit[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
+        "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
+    }
+    assert _undeclared("coverage --json", [no_decl]) == [] and _mistyped("coverage --json", [no_decl]) == []
+
+    # Declare results_artifact = "junit.xml" on the unit lane.
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace(
+            'artifact = "coverage/unit.json"',
+            'artifact = "coverage/unit.json"\nresults_artifact = "junit.xml"', 1),
+        encoding="utf-8", newline="\n",
+    )
+    commit_all(repo, "declare junit")
+
+    # 2) Reused junit that is gone -> all four keys present and None.
+    gone = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit_gone = gone["lanes"]["unit"]
+    assert {k: unit_gone[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
+        "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
+    }
+    assert read_results(unit_gone) == (None, None, None, frozenset())
+
+    # 3) Reused junit with zero testcases -> all four keys present and None.
+    (repo / "junit.xml").write_bytes(b'<testsuite name="t" tests="0"></testsuite>')
+    zero = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit_zero = zero["lanes"]["unit"]
+    assert {k: unit_zero[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
+        "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
+    }
+    assert read_results(unit_zero) == (None, None, None, frozenset())
+
+    # 4) Counted junit (0 skipped, 0 failures) -> numbers match ElementTree, 0 included.
+    raw = (b'<testsuite name="t" tests="2">'
+           b'<testcase classname="t" name="a"/><testcase classname="t" name="b"/></testsuite>')
+    (repo / "junit.xml").write_bytes(raw)
+    counted = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit_counted = counted["lanes"]["unit"]
+    et_total, et_skipped, et_failed = _et_junit_counts(raw)
+    assert (unit_counted["tests_total"], unit_counted["tests_skipped"], unit_counted["failures"],
+            unit_counted["results_artifact_sha256"]) == (
+        et_total, et_skipped, et_failed, hashlib.sha256(raw).hexdigest())
+    assert read_results(unit_counted) == (et_total, et_skipped, frozenset(et_failed), frozenset())
+    assert _undeclared("coverage --json", [gone, zero, counted]) == []
+    assert _mistyped("coverage --json", [gone, zero, counted]) == []
+
+
+# `brief --batch` embeds `_BRIEF` verbatim as `packets[]` so clients parse one packet
+# shape, while `_batch_rows` filters out open claims (`_unclaimed`). Its null form is
+# therefore printed on `brief --json` rather than inside a batch packet.
+_SHARED_PACKET_UNREACHABLE_NULLS = {
+    ("brief --batch", "packets[].attempts[].closed"): ("brief --json", "attempts[].closed"),
+}
+
+
+@NOT_UTF8_NAMES
+def test_every_declared_nullable_field_prints_null_in_fixtures(payloads):
+    """Every declared field whose types include null prints null in at least one fixture payload,
+    and every field made nullable in this change prints both null and non-null forms."""
+    by_key = {(f.payload, f.key): f for f in FIELDS}
+    missing_null = [
+        f"{f.payload} {f.key}"
+        for f in FIELDS
+        if f.nullable
+        and (f.payload, f.key) not in _SHARED_PACKET_UNREACHABLE_NULLS
+        and True not in _null_forms(payloads, f)
+    ]
+    assert missing_null == [], "\n".join(missing_null)
+    for alias, source in _SHARED_PACKET_UNREACHABLE_NULLS.items():
+        assert by_key[alias].nullable and True in _null_forms(payloads, by_key[source]), alias
+
+    both_forms = (
+        ("coverage --json", "lanes.*.tests_total"),
+        ("coverage --json", "lanes.*.tests_skipped"),
+        ("coverage --json", "lanes.*.failures"),
+        ("coverage --json", "lanes.*.results_artifact_sha256"),
+        ("doctor --json", "lanes[].seconds"),
+    )
+    assert {k: _null_forms(payloads, by_key[k]) for k in both_forms} == {
+        k: {True, False} for k in both_forms
+    }
+

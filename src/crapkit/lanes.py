@@ -906,26 +906,33 @@ def _warn_unreadable_results(lane: Lane, reason: ToolError) -> None:
           "this lane", file=sys.stderr)
 
 
-def _results_provenance(root: Path, lane: Lane, *, reuse_artifact: bool = False) -> dict:
-    """Counts and failures from the lane's junit; {} when reuse read a report
-    that is not there or says the run never finished.
+_NO_RESULTS = {
+    "failures": None,
+    "tests_total": None,
+    "tests_skipped": None,
+    "results_artifact_sha256": None,
+}
 
-    A run refuses both: a missing results file would make the no-NEW-failures
-    check pass vacuously, and a report with no testcases is a suite that stopped
-    before it measured anything. `--reuse-artifacts` is the operator saying run
-    nothing and read what is on disk, and the coverage JSON beside that junit
-    can be a salvage of a killed run, hand-combined from its shards. Refusing it
-    there sent one reporter to the only other exit, deleting results_artifact
-    from the config, which gives up both checks on every future run. Warning
-    instead lands the lane on the no-counts path verify already documents.
+
+def _results_provenance(root: Path, lane: Lane, *, reuse_artifact: bool = False) -> dict:
+    """Counts and failures from the lane's junit, or all four keys as None when
+    the lane declares no results_artifact or reuse read an unreadable report.
+
+    A run refuses an unreadable declared report: a missing results file would
+    make the no-NEW-failures check pass vacuously, and a report with no
+    testcases is a suite that stopped before it measured anything. On
+    `--reuse-artifacts`, warning instead lands the lane on the no-counts path
+    with null values rather than omitted keys.
     """
+    if not lane.results_artifact:
+        return dict(_NO_RESULTS)
     try:
         failed, counts, digest = _results_summary(root, lane)
     except ToolError as reason:
         if not reuse_artifact:
             raise
         _warn_unreadable_results(lane, reason)
-        return {}
+        return dict(_NO_RESULTS)
     return {"failures": sorted(failed),
             "tests_total": counts["tests"], "tests_skipped": counts["skipped"],
             "results_artifact_sha256": digest}
@@ -1099,9 +1106,8 @@ def _run_owned_lane(lane: Lane, fresh: Freshness, reuse_artifact: bool, dead_lin
         "exit_code": exit_code,
         "parser": lane.parser,
         "scopes": list(lane.scopes),
+        **_results_provenance(root, lane, reuse_artifact=reuse_artifact),
     }
-    if lane.results_artifact:
-        provenance.update(_results_provenance(root, lane, reuse_artifact=reuse_artifact))
     stamp = {} if before is None else _stamp_entry(
         _facts(root, fresh.git), lane, seconds, provenance,
         _after_run(lane, fresh, coverage, before), fresh)

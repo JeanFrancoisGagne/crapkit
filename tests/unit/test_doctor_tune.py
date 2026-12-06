@@ -354,3 +354,71 @@ def test_the_space_form_and_a_bash_c_payload_name_their_data_file():
         _lane("lb", command="bash -c \"coverage run --data-file='cov b/.coverage' -m pytest\"")]) == ()
     assert shared_coverage_data([_lane("la", command="coverage json --data-file"),
                                  _lane("lb")]) == (("la", "lb"),), "no value, the default file"
+
+
+def _et_suite_seconds(raw: bytes) -> float | None:
+    """Independent ElementTree oracle for JUnit wall seconds over raw XML bytes."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(raw)
+
+    def _sum(tag: str) -> float | None:
+        vals = []
+        for elem in root.iter(tag):
+            text = elem.get("time")
+            if text is None:
+                continue
+            try:
+                vals.append(float(text))
+            except ValueError:
+                continue
+        return sum(vals) if vals else None
+
+    suites = _sum("testsuite")
+    if suites:
+        return suites
+    cases = _sum("testcase")
+    return suites if cases is None else cases
+
+
+@pytest.mark.parametrize("raw", [
+    b'<testsuites><testsuite name="a" time="2.5"/><testsuite name="b" time="3.0"/></testsuites>',
+    b'<testsuite name="a"><testcase classname="t" name="x" time="0.25"/><testcase classname="t" name="y" time="0.75"/></testsuite>',
+    b'<testsuite time="0"><testcase name="x" time="1.5"/></testsuite>',
+    b'<testsuite time="0.0"><testcase name="x"/></testsuite>',
+    b'<testsuite><testcase classname="t" name="x"/></testsuite>',
+    b'<testsuite time="nope"><testcase name="x"/></testsuite>',
+], ids=["suite-times", "case-times", "zero-suite-falls-back", "zero-suite", "no-times", "non-numeric"])
+def test_suite_seconds_matches_elementtree_oracle(raw: bytes):
+    assert suite_seconds(raw) == _et_suite_seconds(raw)
+
+
+@pytest.mark.parametrize("variation, expected_seconds", [
+    ("control-all-three-stamped", 50.0),
+    ("no-stamp-no-junit", None),
+    ("junit-without-time-attributes", None),
+    ("junit-times-only-its-cases", 50.0),
+    ("junit-declared-but-missing", None),
+    ("junit-empty-file", None),
+    ("junit-malformed", None),
+    ("stamp-without-seconds", None),
+    ("stamp-seconds-null", None),
+    ("stamp-seconds-empty-string", None),
+])
+def test_doctor_json_lane_seconds_matches_stamp_or_junit_and_prints_null_when_unknown(
+        tmp_path, capsys, variation, expected_seconds):
+    import json
+    import subprocess
+    from crapkit.cli import main
+
+    b_stamp, b_junit, _ = _LANE_B[variation]
+    _tune_repo(tmp_path, b_stamp, b_junit)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    main(["doctor", "--json", "--repo", str(tmp_path)])
+    doc = json.loads(capsys.readouterr().out)
+    by_name = {lane["name"]: lane["seconds"] for lane in doc["lanes"]}
+
+    assert by_name == {"a": 100.0, "b": expected_seconds, "c": 30.0}
+
