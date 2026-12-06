@@ -463,6 +463,16 @@ INVOICE_CS = """public class Invoice
     }
 }
 """
+TIER_CS = """public class Tier
+{
+    public string Label(int n) => n switch
+    {
+        1 => "one",
+        2 => "two",
+        _ => "other",
+    };
+}
+"""
 
 
 def _printed_start(repo: Path, commands: list[list[str]]) -> dict[str, str]:
@@ -478,14 +488,15 @@ def _printed_start(repo: Path, commands: list[list[str]]) -> dict[str, str]:
 
 def test_the_printed_start_runs_clean_on_a_kotlin_plus_csharp_repo(tmp_path: Path):
     """init writes one cc-only scope per language directory, coverage scores all
-    five functions cc-only, the two expression-bodied ones included, and the seed
-    signs the one over the ceiling."""
+    six functions cc-only, the Kotlin expression-bodied ones and C# switch-expression
+    member included, and the seed signs the one over the ceiling."""
     repo = tmp_path / "jvmnet"
     repo.mkdir()
     run_git(repo, "init", "-q", "-b", "main")
     write(repo, "app/src/main/kotlin/Router.kt", ROUTER_KT)
     write(repo, "app/build.gradle.kts", 'plugins {\n    kotlin("jvm")\n}\n')
     write(repo, "svc/Billing/Invoice.cs", INVOICE_CS)
+    write(repo, "svc/Billing/Tier.cs", TIER_CS)
     commit_all(repo, "init")
 
     printed = _printed_start(repo, start_commands())
@@ -495,10 +506,10 @@ def test_the_printed_start_runs_clean_on_a_kotlin_plus_csharp_repo(tmp_path: Pat
     assert {scope.name: scope.languages for scope in config.scopes} == {
         "app": ("kotlin",), "svc": ("csharp",)}
     assert config.coverage_optional_scopes == frozenset({"app", "svc"})
-    assert "5 functions scored: 5 cc-only" in printed["coverage"]
+    assert "6 functions scored: 6 cc-only" in printed["coverage"]
     assert verify.returncode == 0, verify.stdout + verify.stderr
     marks = (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
-    assert "\troute " in marks and "classify" not in marks and "Total" not in marks
+    assert "\troute " in marks and "classify" not in marks and "Total" not in marks and "Label" not in marks
 
 
 MAKE_TS_COV = """import json
