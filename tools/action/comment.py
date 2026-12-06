@@ -261,7 +261,7 @@ def coverage_line(coverage: Outcome) -> str:
     names the fix; when it printed no object at all, the line says so."""
     if coverage.kind == "error":
         error = coverage.error
-        return f"`crapkit coverage` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+        return f"`crapkit coverage` exited {coverage.exit_code}: {_first_line(error.get('message'))}."
     if coverage.kind != "payload":
         return "`crapkit coverage` wrote no run summary."
     return scored_line(coverage.payload)
@@ -708,7 +708,7 @@ def worklist_gap(worklist: dict | None) -> str | None:
     """
     if worklist.kind == "error":
         error = worklist.error
-        return f"`crapkit worklist` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+        return f"`crapkit worklist` exited {worklist.exit_code}: {_first_line(error.get('message'))}."
     if worklist.kind != "payload":
         return "`crapkit worklist` printed no ranking; its error is in the job log."
     if worklist.failed:

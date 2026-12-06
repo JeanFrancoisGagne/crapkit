@@ -242,7 +242,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the landing into 090/integration met at 4,714.
 # Validating crapkit-reasons.tsv before marks publish via ReasonsFile.follow_text
 # (m5-comment-fixture-09 repair) added 1, for 4,715.
-SRC_DEFS = 4715
+# JSON schema 2 (schema-2-05..07) added 9, and the landing into 090/integration met at 4,724.
+SRC_DEFS = 4724
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

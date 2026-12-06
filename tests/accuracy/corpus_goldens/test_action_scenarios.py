@@ -196,7 +196,7 @@ CEILING = 4
 VERIFY = {"ok": False, "run_id": 3, "baseline_run": 2, "changed_files": 1, "findings": [],
           "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": CEILING}}
 COVERAGE = {"functions": 2, "files": 2, "over_target": 1, "crap_load": 8.0, "grade": "F",
-            "target": 6}
+            "target": 6, "exit": 0, "schema": 2, "status": "ok"}
 
 
 def _readme_rule(exit_code: int, ceiling) -> str:
@@ -224,14 +224,15 @@ def _failing(exit_code: int) -> dict:
     item = {"kind": kind, "fails": True, "exit_code": exit_code, "overridable": kind == "gate_violation",
             "dirty": False, "rule": rule, **own}
     uncovered = CEILING + 1 if exit_code == 9 else 0
-    return {**VERIFY, "findings": [item],
+    return {**VERIFY, "exit": exit_code, "findings": [item], "schema": 2, "status": "fail",
             "counts": {"diff_uncovered_count": uncovered, "diff_uncovered_max": CEILING}}
 
 
 def _comment(tmp_path: Path, verify: dict, exit_code: int, reason: str | None = None) -> str:
     """comment.py of the crapkit under test, over hand-written payloads."""
     files = {"coverage.json": COVERAGE, "verify.json": verify,
-             "worklist.json": {"active": [], "dormant_top": []}}
+             "worklist.json": {"active": [], "dormant_top": [],
+                               "exit": 0, "schema": 2, "status": "ok"}}
     for name, payload in files.items():
         (tmp_path / name).write_text(json.dumps(payload), encoding="utf-8")
     (tmp_path / "reason").write_text(reason or "", encoding="utf-8")
@@ -296,7 +297,7 @@ def test_each_subset_s_payload_reads_the_readme_rule_for_its_exit(seeded, subset
 
 
 def test_a_pass_reads_passed_and_a_pass_without_a_base_run_says_so(tmp_path):
-    passed = {**VERIFY, "ok": True}
+    passed = {**VERIFY, "exit": 0, "ok": True, "schema": 2, "status": "ok"}
     (tmp_path / "plain").mkdir()
     plain = _comment(tmp_path / "plain", passed, 0)
     unbased = _comment(tmp_path, passed, 0, reason="no base commit")
@@ -308,12 +309,13 @@ def test_a_pass_reads_passed_and_a_pass_without_a_base_run_says_so(tmp_path):
 
 
 # docs/agent-json.md "Errors": a command that dies under --json prints one object,
-# {"error": {"exit", "kind", "message"}, "schema": 1}; CHANGELOG: the verdict line
-# reads that object from `verify --json` (a missing baseline commit, exit 4) as
-# **`crapkit verify` exited 4 and wrote no verdict: <message>.**, never as a verdict.
-VERIFY_ERROR = {"error": {"exit": 4, "kind": "git", "message": "no baseline commit 1a2b3c here\n"
-                                                               "fetch it, then rerun"},
-                "schema": 1}
+# {"error": {"kind", "message"}, "exit": 4, "schema": 2, "status": "error"};
+# CHANGELOG: the verdict line reads that object from `verify --json` (a missing
+# baseline commit, exit 4) as **`crapkit verify` exited 4 and wrote no verdict:
+# <message>.**, never as a verdict.
+VERIFY_ERROR = {"error": {"kind": "git", "message": "no baseline commit 1a2b3c here\n"
+                                                    "fetch it, then rerun"},
+                "exit": 4, "schema": 2, "status": "error"}
 
 
 def test_an_error_object_is_not_read_as_a_verdict(tmp_path):

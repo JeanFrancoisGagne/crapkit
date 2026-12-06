@@ -185,7 +185,7 @@ def test_the_no_context_guidance_line_is_byte_identical(repo, capsys):
 def test_json_is_one_object_at_schema_1_naming_what_was_asked(repo, capsys):
     payload = _payload(repo, capsys)
 
-    assert payload["schema"] == 1
+    assert (payload["schema"], payload["status"], payload["exit"]) == (2, "ok", 0)
     assert payload["path"] == "pylib/mod.py"
     assert payload["name"] == "guard"
 

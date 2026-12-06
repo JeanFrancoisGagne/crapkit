@@ -3,6 +3,7 @@
   "refresh": "crapkit coverage --reuse-unchanged"
  },
  "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+ "exit": 0,
  "packets": [
   {
    "attempts": [],
@@ -833,8 +834,9 @@
   }
  ],
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

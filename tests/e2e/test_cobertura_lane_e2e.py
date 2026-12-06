@@ -111,4 +111,6 @@ def test_a_source_root_from_another_checkout_is_refused_with_exit_5(tmp_path):
     assert "lane 'cpp' FAILED" in res.stderr
     assert WRONG_TREE_FIX in " ".join(res.stderr.split())
     assert f"{elsewhere.as_posix()}/{SHAPES}" in res.stderr
-    assert json.loads(res.stdout)["error"]["exit"] == 5
+    doc = json.loads(res.stdout)
+    assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 5)
+    assert "exit" not in doc["error"]

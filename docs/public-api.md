@@ -16,31 +16,39 @@ answered and says whether it failed. `argv` is the command's arguments, the word
 `crapkit`, with each flag spelled in full; `stdout` is the text the command printed on
 stdout; `exit_code` is its exit code. It reads nothing else, stderr included.
 
-A nonzero exit is not always a failure. `verify` exits 3 and 6 to 9 on a verdict, and
-`rescore --gate` exits 3 and 6 on one, and each prints its payload with the verdict
-inside. `ratchet report --enforce` exits 1 when the debt policy is breached. Those exits
-carrying a payload are answers, not failures. The codes for `verify` and `rescore --gate`
-come from the tables that decide them, so a new finding kind needs no change in a
-wrapper that calls this function. The MCP server reads every tool result through it.
+For a JSON object, `read_outcome` reads the schema 2 stamp (`schema`, `status` and
+`exit`) directly from the payload instead of inferring failure from the exit code.
+`failed` is true exactly when `status` is `"error"`. Two mismatches are refused as
+`kind="error"`, `status="error"`, `failed=True` with a sentence in `error["message"]`:
+
+- A JSON object whose `schema` is not `2` (for example `"schema 1 payload: crapkit before 0.9.0"`).
+- A payload whose `exit` differs from the process `exit_code` (naming both numbers).
+
+Prose and blank stdout carry no stamp, so for them the reader keeps the exit-code rule
+over the verdict-exit table: `verify` exits 3 and 6 to 9 on a verdict, `rescore --gate`
+exits 3 and 6, and `ratchet report --enforce` exits 1. Prose at one of those exits on a
+non-`--json` command is an answer, not a failure. The MCP server and the GitHub Action
+comment read every command result through this function.
 
 ### `crapkit.payload.Outcome`
 
-A frozen dataclass with five fields:
+A frozen dataclass with six fields:
 
 | Field | Value |
 |---|---|
-| `kind` | What stdout held, read from stdout alone. One of the four kinds below. |
-| `failed` | True for an error object, and for a nonzero exit that is not one of the command's verdict exits carrying its payload. False otherwise. |
+| `kind` | One of the four kinds below (`payload`, `error`, `prose` or `nothing`). |
+| `failed` | True when `status` is `"error"`, or for prose/nothing on a nonzero exit outside a non-`--json` command's verdict exits. False otherwise. |
 | `exit_code` | The exit code the caller handed in. |
-| `payload` | The JSON object stdout printed, the whole error document for an `error`; None for `prose` and `nothing`. |
-| `error` | The object under the document's `error` key for an `error`; None for every other kind. |
+| `payload` | The JSON object stdout printed (the whole error document or refused object for `error`); None for `prose` and `nothing`. |
+| `error` | The object under the document's `error` key for an error envelope, or a `{"kind": "schema", "message": ...}` dict when the stamp is refused; None for every other kind. |
+| `status` | `"ok"`, `"fail"` or `"error"` for a JSON object (`"error"` on a refused stamp); None for `prose` and `nothing`. |
 
 The kinds:
 
 | `kind` | stdout held |
 |---|---|
-| `payload` | A JSON object whose `error` key is absent or holds no object (`{"error": null}` is a payload). |
-| `error` | A JSON object whose `error` key holds an object: the refusal a `--json` command prints ([Errors](agent-json.md#errors)). |
+| `payload` | A valid schema 2 JSON object that is not an error envelope (`status` `"ok"`, `"fail"`, or a partial payload with `"error"` and no `error` object). |
+| `error` | A schema 2 error envelope (`status: "error"` with an `error` object, [Errors](agent-json.md#errors)), or a JSON object refused for an unsupported `schema`, invalid stamp, or `exit` mismatch. |
 | `prose` | Any other text, a JSON array and text that opens with `{` and does not parse included. |
 | `nothing` | Blank text. A command that printed nothing wrote its refusal on stderr. |
 

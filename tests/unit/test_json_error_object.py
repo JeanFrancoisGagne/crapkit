@@ -1,11 +1,9 @@
-"""`--json` prints one object on stdout even when the command dies (0.5.0).
+"""`--json` prints one error envelope on stdout even when the command dies.
 
-A crapkit error used to leave stdout empty under `--json`: `coverage --json`
-with pytest-cov missing exited 5 with 0 bytes on stdout, so the Action's
-comment read "crapkit coverage wrote no run summary" while the one sentence
-naming `pip install pytest-cov` stayed in the job log. The error now reaches
-stdout as `{"error": {"exit", "kind", "message"}, "schema": 1}`; the stderr
-line and the exit code are unchanged, and without `--json` stdout stays empty.
+A crapkit error prints `{"error": {"kind", "message"}, "exit": N, "schema": 2,
+"status": "error"}` on stdout; `exit` sits at the top level and never inside
+`error`. The stderr line and the exit code are unchanged, and without `--json`
+stdout stays empty.
 """
 import json
 
@@ -28,22 +26,26 @@ def test_a_tool_error_under_json_is_one_object_on_stdout(repo, capsys):
     assert code == 5
     assert "crapkit: every lane failed (2 of 2)" in err, err
     payload = json.loads(out)
-    assert payload == {"error": {"exit": 5, "kind": "tool",
+    assert payload == {"error": {"kind": "tool",
                                  "message": "every lane failed (2 of 2); the errors are above"},
-                       "schema": 1}
+                       "exit": 5, "schema": 2, "status": "error"}
 
 
 def test_the_error_kind_names_the_class_behind_the_exit_code(repo, capsys):
     """exit 1 is a state the store lacks; exit 3 a configuration refusal."""
     code, out, _ = run(["rescore", "src/app.ts", "--json"], repo, capsys)
-    state = json.loads(out)["error"]
-    assert (code, state["exit"], state["kind"]) == (1, 1, "state")
-    assert state["message"].startswith("no snapshot in ")
+    doc = json.loads(out)
+    assert (code, doc["schema"], doc["status"], doc["exit"], doc["error"]["kind"]) == (
+        1, 2, "error", 1, "state")
+    assert "exit" not in doc["error"]
+    assert doc["error"]["message"].startswith("no snapshot in ")
 
     code, out, _ = run(["coverage", "--lane", "nope", "--json"], repo, capsys)
-    config = json.loads(out)["error"]
-    assert (code, config["exit"], config["kind"]) == (3, 3, "config")
-    assert config["message"] == "no lane named 'nope'"
+    doc = json.loads(out)
+    assert (code, doc["schema"], doc["status"], doc["exit"], doc["error"]["kind"]) == (
+        3, 2, "error", 3, "config")
+    assert "exit" not in doc["error"]
+    assert doc["error"]["message"] == "no lane named 'nope'"
 
 
 def test_without_json_a_refusal_leaves_stdout_empty(repo, capsys):

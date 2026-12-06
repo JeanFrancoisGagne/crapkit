@@ -575,11 +575,12 @@ def test_no_agent_step_answers_differently_when_a_held_out_lane_joins(fixtures):
     assert differ == [], "\n\n".join(f"{step}\n{with_hidden[step]}\n=== without\n{without[step]}"
                                      for step in differ)
     assert "crapkit advisory:" in with_hidden["advisory"], with_hidden["advisory"]
-    # Each tool ran its CLI; check_config answers isError for the template's
-    # unscoped files, the same with or without hidden.
+    # Each tool ran its CLI; check_config reports the template's unscoped files
+    # as status fail with isError false, the same with or without hidden.
     answered = [step.id for step in AGENT_STEPS if step.kind == "mcp" and '"isError": false' in with_hidden[step.id]]
-    assert answered == [step.id for step in AGENT_STEPS if step.kind == "mcp" and step.id != "check_config"]
+    assert answered == [step.id for step in AGENT_STEPS if step.kind == "mcp"]
     assert "newest_run" in with_hidden["check_config"], with_hidden["check_config"]
+    assert '"status": "fail"' in with_hidden["check_config"], with_hidden["check_config"]
     assert len(AGENT_STEPS) == 29 and sum(step.kind == "mcp" for step in AGENT_STEPS) == 12
 
 

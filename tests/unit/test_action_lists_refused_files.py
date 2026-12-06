@@ -104,18 +104,18 @@ def test_a_claimed_name_reaches_the_comment_as_a_verdict_with_its_own_bullet(mea
 def test_a_verify_config_refusal_at_exit_3_still_wrote_no_verdict():
     """A config error at exit 3 is an error object, not a claimed name: no
     verdict, and no count of anything."""
-    verify = {"error": {"exit": 3, "kind": "config", "message": "crapkit.toml: unknown language 'cobol'\n"},
-              "schema": 1}
+    verify = {"error": {"kind": "config", "message": "crapkit.toml: unknown language 'cobol'\n"},
+              "exit": 3, "schema": 2, "status": "error"}
 
     assert _builder().verify_line(_read("verify", verify, 3)) == (
         "**`crapkit verify` exited 3 and wrote no verdict: crapkit.toml: unknown language 'cobol'.**")
 
 
 def test_a_verify_that_refused_lists_every_file_under_its_line():
-    verify = {"error": {"exit": 3, "kind": "config", "message": "src/a\\xe9.ts (and 1 more) ...",
+    verify = {"error": {"kind": "config", "message": "src/a\\xe9.ts (and 1 more) ...",
                         "unread_files": [{"path": "src/a\\xe9.ts", "reason": REASON, "dirty": True},
                                          {"path": "src/b\\xe9.ts", "reason": REASON, "dirty": False}]},
-              "schema": 1}
+              "exit": 3, "schema": 2, "status": "error"}
 
     lines = _builder().verify_line(_read("verify", verify, 3)).splitlines()
 
@@ -124,15 +124,17 @@ def test_a_verify_that_refused_lists_every_file_under_its_line():
 
 
 def test_an_error_object_that_refused_no_file_stays_one_line():
-    error = {"error": {"exit": 5, "kind": "tool", "message": "lizard is not importable\n"}, "schema": 1}
+    error = {"error": {"kind": "tool", "message": "lizard is not importable\n"},
+             "exit": 5, "schema": 2, "status": "error"}
 
     assert "\n" not in _builder().no_verdict_line(_read("coverage", error, 5))
     assert "\n" not in _builder().verify_line(_read("verify", error, 5))
 
 
 def test_a_path_holding_a_backtick_or_a_bar_cannot_break_the_bullet():
-    coverage = {"error": {"exit": 3, "kind": "config", "message": "m",
-                          "unread_files": [{"path": "src/a`b|c.ts", "reason": REASON, "dirty": True}]}}
+    coverage = {"error": {"kind": "config", "message": "m",
+                          "unread_files": [{"path": "src/a`b|c.ts", "reason": REASON, "dirty": True}]},
+                "exit": 3, "schema": 2, "status": "error"}
 
     bullet = _builder().no_verdict_line(_read("coverage", coverage, 3)).splitlines()[-1]
 

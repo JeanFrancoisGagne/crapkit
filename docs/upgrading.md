@@ -499,6 +499,22 @@ is refused where 0.8.x let it run.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
+### JSON schema 2
+
+Every `--json` payload (and `next-item`, `brief --batch` and `--version --json`) moves to
+`schema: 2` and stamps its own outcome at the top level. A wrapper reads `status` (`ok`,
+`fail` or `error`) and `exit` instead of inferring failure from the presence of an `error`
+key; for `verify --json`'s replaced per-kind keys, see
+[verify --json drops the 0.8.1 per-kind keys](#verify---json-drops-the-081-per-kind-keys).
+
+| Key | Change in schema 2 |
+|---|---|
+| `schema` | Bumped from `1` to `2` on every JSON payload. |
+| `status` | Added to every JSON payload: `ok` (exit 0), `fail` (nonzero verdict exit carrying its payload) or `error` (raised or returned an error exit). |
+| `exit` | Added to every JSON payload: the process exit code. |
+| `error.exit` | Moved out of `error` to top-level `exit`; `error` now holds `kind`, `message` and optional `unread_files`, and appears only when the command raised. |
+| `check_config` (`doctor --json` `problems`) | A `doctor` FAIL finding (non-empty `problems`, exit 1) stamped `status: "error"` and answered `isError: true` with no `structuredContent`; it now stamps `status: "fail"` and `check_config` answers `isError: false` with the payload as `structuredContent`. |
+| MCP `isError` results | Every MCP tool sets `isError: true` only when `status` is `"error"` (or the command printed no JSON) and carries the schema 2 error envelope in `structuredContent`; argument refusals and the no-config pointer stay text-only `isError: true` results with no envelope. |
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
@@ -788,7 +804,7 @@ Git filenames retain their literal identity through scoring and output. Coverage
 paths still have to name the measured tree. Use the documented
 [CLI path rules](configuration.md#file-paths-and-root-discovery) and
 [portable record reader](portable-records.md) when automating around exports.
-JSON stays at `schema: 1`; consumers must accept added fields.
+0.9.0 moved JSON payloads to `schema: 2` ([JSON schema 2](#json-schema-2)); consumers still accept added fields.
 
 ### What 0.8.1 changes in saved state
 

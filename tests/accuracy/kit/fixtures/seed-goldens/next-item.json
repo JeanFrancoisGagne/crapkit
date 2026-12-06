@@ -4,6 +4,7 @@
  },
  "commit": "7d3c8e5207600c12307119cb006a526b8e16e039",
  "empty": true,
+ "exit": 0,
  "lanes": {
   "py": {
    "changed": [],
@@ -28,9 +29,10 @@
   "no_lane_over_target": 0
  },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
  "skipped_no_lane": 0,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

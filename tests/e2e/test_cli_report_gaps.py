@@ -205,7 +205,7 @@ def test_overrides_prints_an_empty_trail_when_nothing_was_ever_granted(inventori
 
     as_json = run_cli(inventoried_repo, "overrides", "--json")
     assert as_json.returncode == 0, as_json.stderr
-    assert json.loads(as_json.stdout) == {"overrides": [], "schema": 1}
+    assert json.loads(as_json.stdout) == {"exit": 0, "overrides": [], "schema": 2, "status": "ok"}
 
 
 def test_overrides_lists_a_granted_override_in_both_formats(repo: Path):

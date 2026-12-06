@@ -1,10 +1,10 @@
 """Failure classes with distinct exit codes. A broken pipeline never renders as a healthy zero.
 
 `kind` is the class's name on the wire: under `--json` an error that escapes a
-command still prints one object on stdout, `{"error": {"exit", "kind",
-"message"}, "schema": 1}`, so a wrapper reads the sentence that names the fix
-instead of an empty stream. A refusal that names files adds them beside those
-three (`json_fields`).
+command prints the schema 2 error envelope `{"error": {"kind", "message"},
+"exit": N, "schema": 2, "status": "error"}` on stdout. Wrappers read top-level
+`status` and `exit`, not the presence of `error`. A refusal that names files
+adds them inside `error` (`json_fields`).
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class CrapkitError(Exception):
     kind = "state"
 
     def json_fields(self) -> dict:
-        """What the --json error object carries beside exit, kind and message."""
+        """What the --json error object carries beside kind and message."""
         return {}
 
 
