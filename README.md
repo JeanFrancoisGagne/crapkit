@@ -359,7 +359,7 @@ or `pip install crapkit` of the same version instead.
 
 Keep the CLI and plugin versions aligned, measure fresh coverage after upgrading,
 and review any ratchet identity refusal before reseeding. The current reader is
-analysis version 14: it ends a Python f-string where PEP 701 ends it, so a same-quote nested f-string no longer hides the functions after it, and Python scopes re-seed once. Version 13, in 0.8.1, reads a coverage.py function's span from the `start_line`
+analysis version 15: TypeScript and JavaScript count `??`, `??=` and each `?.` as one decision, and a `?` inside a regex as none, so TypeScript, TSX and JavaScript scopes re-seed once. Version 14 ends a Python f-string where PEP 701 ends it, so a same-quote nested f-string no longer hides the functions after it, and Python scopes re-seed once. Version 13, in 0.8.1, reads a coverage.py function's span from the `start_line`
 coverage.py 7.13.1 and newer write, and refuses a report without one. It scores a source
 saved as UTF-16 and keys an identifier that holds one of the five bytes cp1252 leaves
 undefined by its name. It moves numbers in every language but Python and some of

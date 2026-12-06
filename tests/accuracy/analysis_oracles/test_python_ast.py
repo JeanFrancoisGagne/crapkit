@@ -246,7 +246,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # The C# reader correction, lizardcsharp (mission-2-17), added 36, and speculative
 # type-argument lookahead in lizardtypescript (mission-2-19) added 14, and the landing
 # into 090/integration met at 4,774.
-SRC_DEFS = 4774
+# TypeScript and JavaScript shorthand decision and regex counts (mission-2-20) added 18,
+# and the landing into 090/integration met at 4,792.
+SRC_DEFS = 4792
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

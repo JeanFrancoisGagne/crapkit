@@ -1,12 +1,10 @@
-worklist @ 34ec6d2e1a2 (run 2, floor ccn>=5, churn 12mo) - 50 of 103 active (worklist_top 50), 0 dormant
+worklist @ 34ec6d2e1a2 (run 2, floor ccn>=5, churn 12mo) - 50 of 102 active (worklist_top 50), 0 dormant
   risk      4.6  ccn   9  crap    19.1  cov  50%    3c/1a  src/py/signatures.py:34  __init__( self , args , bufsize = - 1 , executable = None , stdin = None , stdout = None , stderr = None , preexec_fn = None , close_fds = True , shell = False , cwd = None , env = None , universal_newlines = None , startupinfo = None , creationflags = 0 , restore_signals = True , start_new_session = False , pass_fds = ( )
   risk      4.0  ccn   8  crap    10.4  cov  67%    2c/1a  src/py/grades.py:18  curve( scores , mode , floor , ceiling , skip_none )
-  risk      3.5  ccn   7  crap    13.1  cov  50%    1c/1a  src/web/nullish.ts:8  firstSet ( a , b , c )
   risk      2.6  ccn   5  crap     8.1  cov  50%    3c/1a  src/py/signatures.py:18  make( name , * , bases = ( )
   risk      2.6  ccn   5  crap    30.0  cov   0%    3c/1a  src/py/nested.py:23  unused_branchy( flag , other )
   risk      2.5  ccn   5  crap     8.1  cov  50%   13c/2a  src/web/arrows.js:9  dispatch ( event )
   risk      2.5  ccn   5  crap     5.1  cov  83%    3c/2a  src/py/données.py:4  café( orders , sugar )  ok
-  risk      2.5  ccn   5  crap     8.1  cov  50%    1c/1a  src/web/nullish.ts:2  withDefaults ( options port host null )
   risk      2.1  ccn   4  crap     6.0  cov  50%    3c/1a  src/py/with space.py:4  spaced( a , b )  ok
   risk      2.1  ccn   4  crap    20.0  cov   0%    3c/1a  src/py/untested.py:4  orphan( a , b , c )
   risk      2.0  ccn   4  crap     4.6  cov  67%    3c/1a  src/py/hash#tag.py:4  tagged( tags , wanted )  ok
@@ -49,5 +47,7 @@ worklist @ 34ec6d2e1a2 (run 2, floor ccn>=5, churn 12mo) - 50 of 103 active (wor
   risk      0.0  ccn   9  crap     9.0  cov    -    1c/1a  vendor/cjson/cJSON_Utils.c:198  cJSONUtils_FindPointerFromObjectTo( const cJSON * const object , const cJSON * const target)  ok
   risk      0.0  ccn   9  crap     9.0  cov    -    1c/1a  vendor/click/parser.py:390  _match_short_opt( self , arg : str , state : _ParsingState )  ok
   risk      0.0  ccn   9  crap     9.0  cov    -    1c/1a  vendor/nvm/install.sh:255  install_nvm_as_script()  ok
+  risk      0.0  ccn   9  crap     9.0  cov    -    1c/1a  vendor/requests/cookies.py:423  _find_no_duplicates( self , name : str , domain : str | None = None , path : str | None = None )  ok
+  risk      0.0  ccn   8  crap     8.0  cov    -    1c/1a  vendor/afnetworking/AFNetworkReachabilityManager.m:51  AFNetworkReachabilityStatusForFlags( SCNetworkReachabilityFlags flags)  ok
 no crapkit-ratchet.tsv yet: seed marks each function over its ceiling at today's score, and from then on a mark may only fall
 -> next: crapkit ratchet seed

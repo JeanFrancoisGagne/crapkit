@@ -135,7 +135,7 @@ def test_marks_a_newer_lizard_stamped_clear_with_the_reseed_verify_names(repo, c
     """A crapkit that lets lizard float seeded these marks: verify, doctor,
     prune and seed all sent the user to a lizard upgrade the pin forbids. One
     lizard version signs every scope, so the seed named is the plain one."""
-    stamped = single_number(13, _one_patch_up(lizard.version))
+    stamped = single_number(TYPESCRIPT, _one_patch_up(lizard.version))
     (repo / MARKS).write_text(
         dump_ratchet([RatchetEntry("src/app.ts", "dispatch( kind : string )", 90.0)],
                      stamp=stamped), encoding="utf-8", newline="\n")

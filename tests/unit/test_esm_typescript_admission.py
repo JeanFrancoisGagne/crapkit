@@ -232,8 +232,8 @@ def test_default_excludes_and_init_include_config_cts():
 
 @pytest.mark.parametrize("path", ["a.mts", "a.cts", "web/B.MTS", "web/C.CTS"])
 def test_analysis_version_of_answers_typescript_number_without_bump(path: str):
-    assert analyze.ANALYSIS_VERSIONS["typescript"] == 13
-    assert analyze.analysis_version_of(path) == (("typescript", 13),)
+    assert analyze.ANALYSIS_VERSIONS["typescript"] == 14
+    assert analyze.analysis_version_of(path) == (("typescript", 14),)
 
 
 def test_raising_typescript_analysis_version_invalidates_mts_and_cts_cache(

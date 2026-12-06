@@ -1,7 +1,7 @@
 {
  "isError": false,
  "structuredContent": {
-  "analysis_version": 14,
+  "analysis_version": 15,
   "exit": 1,
   "lanes": [
    {
@@ -53,7 +53,7 @@
   "warnings": []
  },
  "text": {
-  "analysis_version": 14,
+  "analysis_version": 15,
   "exit": 1,
   "lanes": [
    {
