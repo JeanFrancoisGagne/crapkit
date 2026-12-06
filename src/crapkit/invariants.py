@@ -388,8 +388,10 @@ def check_worklist(active, dormant, over: int, churn) -> None:
 # --- totals, grade and the coverage summary --------------------------------------------
 
 
-def grade_of(over: int, functions: int) -> str:
-    """README's band table in integers: `A+` at zero, then the share over."""
+def grade_of(over: int, functions: int) -> str | None:
+    """README's band table in integers: None at zero functions, `A+` at zero over."""
+    if functions == 0:
+        return None
     if over == 0:
         return "A+"
     return next((letter for percent, letter in _BANDS if 100 * over < percent * functions), "F")
@@ -407,7 +409,7 @@ def check_totals(functions: int, over_target: int, load: float) -> None:
     _spent("totals", began)
 
 
-def check_grade(over: int, functions: int, letter: str, at: str) -> None:
+def check_grade(over: int, functions: int, letter: str | None, at: str) -> None:
     expected = grade_of(over, functions)
     if letter != expected:
         _stop(f"the grade follows the README band table ({expected})",

@@ -1427,14 +1427,14 @@ over-target count, the grade, `ratchet seed` and `verify`'s gate judge it the sa
 
 ### Grade and CRAP load
 
-The grade is the share of functions over their ceiling: `A+` at exactly zero, `A` under
-2%, `B` under 5%, `C` under 10%, `D` under 20%, `F` at 20% or more. `crap_load` beside it
-is the sum of every function's CRAP score, so it moves when a function gets better even if
-the letter does not. It is added exactly (`math.fsum`) and rounded once to 2 dp, so the
-order the rows come in and the Python or SQLite version never move it. Both are taken over the scopes the run measured: a scope
-whose lane failed or was left out by `--lane` scores at the cov-0 stand-in and reports
-its load under `by_scope` only. `trend`, `coverage`, the digest
-and `brief`'s file totals print the same load for the same rows.
+The grade is the share of functions over their ceiling: `A+` at exactly zero over one or
+more judged functions, `A` under 2%, `B` under 5%, `C` under 10%, `D` under 20%, `F` at 20%
+or more; an empty run that judged no function has no grade (`null` in JSON, `no grade` in
+text and reports). `crap_load` beside it is the sum of every function's CRAP score, added
+exactly (`math.fsum`) and rounded once to 2 dp, so row order and the Python or SQLite
+version never move it. Both are taken over the scopes the run measured: a scope whose lane
+failed or was left out by `--lane` scores at the cov-0 stand-in and reports its load under
+`by_scope` only. `trend`, `coverage`, the digest and `brief`'s file totals print the same load for the same rows.
 
 ### Risk: what ranks the worklist
 

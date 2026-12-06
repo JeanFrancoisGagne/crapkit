@@ -29,6 +29,7 @@ Remedy label	at-ceiling-dark	ccn=2 covered=0 total=1 ceiling=6 shared=0	remedy=o
 Remedy label	at-ceiling-covered	ccn=6 covered=1 total=1 ceiling=6 shared=0	remedy=ok	README.md#remedy-what-to-do-about-it (crap 6 <= ceiling 6)
 Remedy label	just-over	ccn=6 covered=99 total=100 ceiling=6 shared=0	remedy=add-tests	README.md#remedy-what-to-do-about-it (crap 6.000036 > ceiling 6)
 Remedy label	ceiling-30	ccn=5 covered=0 total=1 ceiling=30 shared=0	remedy=ok	README.md#crapkit (lines 37-38: crap4j's threshold of 30 lets an untested ccn 5 through)
+Grade letter	empty	over=0 total=0	grade=null	README.md#grade-and-crap-load (no grade when no function was judged)
 Grade letter	zero	over=0 total=10	grade=A+	README.md#grade-and-crap-load (A+ at exactly zero)
 Grade letter	one-percent	over=1 total=100	grade=A	README.md#grade-and-crap-load (A under 2 percent)
 Grade letter	just-under-two	over=1 total=51	grade=A	README.md#grade-and-crap-load (1/51 is 1.96 percent, under 2)

@@ -252,8 +252,10 @@ def flagged_crap(ccn: int, cov: float, flag: str) -> float:
 _GRADES = ((0.02, "A"), (0.05, "B"), (0.10, "C"), (0.20, "D"))
 
 
-def grade(over_target: int, total: int) -> str:
-    """One letter for over-target density; A+ is reserved for zero debt."""
+def grade(over_target: int, total: int) -> str | None:
+    """One letter for over-target density; None when nothing was judged, A+ at zero debt."""
+    if total == 0:
+        return None
     if over_target == 0:
         return "A+"
     ratio = over_target / total

@@ -720,10 +720,11 @@ def _ceiling_label(ceilings: dict[str, int]) -> str:
 def _summary_line(summary: dict) -> str:
     buckets = _bucket_text(summary)
     counted = f": {buckets}" if buckets else ""
+    scored_grade = "no grade: nothing scored" if summary["grade"] is None else f"grade {summary['grade']}"
     return (f"run {summary['run_id']} @ {summary['commit'][:11]}{_dirty_tag(summary)}: "
             f"{summary['functions']} functions scored{counted}, "
             f"{summary['over_target']} over {_ceiling_label(summary['ceilings'])}, "
-            f"CRAP load {summary['crap_load']}, grade {summary['grade']}")
+            f"CRAP load {summary['crap_load']}, {scored_grade}")
 
 
 # What the run line says of a run that measured uncommitted edits: the commit

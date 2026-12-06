@@ -1672,9 +1672,9 @@ _COVERAGE = {
     "crap_load": {"type": "number",
                   "description": ("sum of crap over the functions over_target is counted over, "
                                   "two decimals")},
-    "grade": {"type": "string", "enum": ("A+", "A", "B", "C", "D", "F"),
+    "grade": {"type": ("string", "null"), "enum": ("A+", "A", "B", "C", "D", "F", None),
               "description": ("the letter for over-ceiling density over the same functions; A+ "
-                              "only at zero")},
+                              "only at zero; null when no function was judged")},
     "by_scope": {
         "type": "object", "description": "scope name to that scope's totals and grade",
         "additionalProperties": {
@@ -2027,6 +2027,8 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
     SchemaChange(ERROR_OBJECT, "error.exit", "moved from inside error to top-level exit"),
     SchemaChange("doctor --json", "problems",
                  "non-empty FAIL findings stamp status fail at exit 1 and check_config answers isError false"),
+    SchemaChange("coverage --json", "grade",
+                 "null when no function was judged, where schema 1 printed A+"),
 )
 
 

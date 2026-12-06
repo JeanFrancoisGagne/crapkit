@@ -875,3 +875,22 @@ def test_an_undeclared_print_json_call_fails_naming_file_and_function(tmp_path):
 
     assert _undeclared_print_json_sites(tmp_path, PRINT_JSON_SITES) == [
         "src/crapkit/cli/extra.py:cmd_extra"]
+
+
+def test_coverage_grade_declares_string_or_null_and_validates_empty_run(repo: Path, capsys):
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    grade_schema = PAYLOADS["coverage --json"]["grade"]
+    assert grade_schema["type"] == ("string", "null")
+    assert None in grade_schema["enum"]
+    assert any((c.payload, c.key) == ("coverage --json", "grade") for c in CHANGED_IN_2)
+
+    git(repo, "mv", "src", "lib")
+    git(repo, "mv", "web", "web_moved")
+    commit_all(repo, "empty scopes")
+    seed_artifacts(repo)
+    sample = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+
+    assert sample["grade"] is None
+    assert _undeclared("coverage --json", [sample]) == []
+    assert _mistyped("coverage --json", [sample]) == []

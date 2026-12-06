@@ -270,11 +270,13 @@ def coverage_line(coverage: Outcome) -> str:
 def scored_line(coverage: dict) -> str:
     """What the run measured, in the words `crapkit coverage` uses for it,
     and the ceiling the over-count is judged against."""
+    letter = coverage.get("grade")
+    grade_text = "no grade (nothing scored)" if letter is None else f"grade {letter}"
     return (f"{_plural(coverage.get('functions', 0), 'function')} in "
             f"{_plural(coverage.get('files', 0), 'file')}, "
             f"{coverage.get('over_target', 0)} {_over(coverage)}, "
             f"CRAP load {coverage.get('crap_load', 0)}, "
-            f"grade {coverage.get('grade', '?')}{_empty_scopes(coverage)}{_lane_failures(coverage)}.")
+            f"{grade_text}{_empty_scopes(coverage)}{_lane_failures(coverage)}.")
 
 
 def _empty_scopes(coverage: dict) -> str:
