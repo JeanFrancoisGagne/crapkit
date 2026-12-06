@@ -28,9 +28,9 @@
    "est_uncovered_paths": null,
    "file_functions": [
     {
-     "ccn": 1,
-     "crap": 1.0,
-     "end": 18,
+     "ccn": 3,
+     "crap": 3.0,
+     "end": 22,
      "function": "getReplaceState ( value T )",
      "occurrence": 1,
      "remedy": "ok",
@@ -84,7 +84,7 @@
     {
      "ccn": 1,
      "crap": 1.0,
-     "end": 117,
+     "end": 120,
      "function": "normalizeHeaderObject ( headers Record )",
      "occurrence": 1,
      "remedy": "ok",
@@ -107,6 +107,15 @@
      "occurrence": 1,
      "remedy": "ok",
      "start": 122
+    },
+    {
+     "ccn": 5,
+     "crap": 5.0,
+     "end": 134,
+     "function": "newHookValue ( original Hooks , incoming Hooks , property K )",
+     "occurrence": 1,
+     "remedy": "ok",
+     "start": 130
     },
     {
      "ccn": 1,
@@ -138,7 +147,7 @@
     {
      "ccn": 1,
      "crap": 1.0,
-     "end": 328,
+     "end": 329,
      "function": "deepMerge ( sources Array )",
      "occurrence": 1,
      "remedy": "ok",
@@ -146,8 +155,8 @@
     }
    ],
    "file_totals": {
-    "crap_load": 85.0,
-    "functions": 13,
+    "crap_load": 92.0,
+    "functions": 14,
     "over_target": 2
    },
    "function": "deepMergeInternal ( isRoot , sources Array )",
@@ -219,7 +228,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 15,
+    "analysis_version": 16,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -668,7 +677,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/cjson/cJSON_Utils.c; parser = \"cobertura\" reads cpp: declare its lane (docs/lanes.md#cobertura) and delete coverage_optional to measure it",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 15,
+    "analysis_version": 16,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -826,7 +835,7 @@
    ],
    "unmeasured": false,
    "versions": {
-    "analysis_version": 15,
+    "analysis_version": 16,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"

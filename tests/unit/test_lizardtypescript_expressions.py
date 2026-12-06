@@ -50,7 +50,7 @@ def test_multiline_siblings_end_before_the_next_sibling_or_array_delimiter():
 
 def test_multiline_array_expression_bodies_keep_later_branches():
     source = "const f = [\n (x) =>\n  x ? 1 : 2,\n (x) =>\n  x\n  && 2\n];"
-    assert shape(functions(source)) == [("(anonymous)", 3, 3, 2), ("(anonymous)", 5, 6, 2)]
+    assert shape(functions(source)) == [("(anonymous)", 2, 3, 2), ("(anonymous)", 4, 6, 2)]
 
 
 def test_nested_array_expression_spans_include_the_inner_array_body():

@@ -250,7 +250,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the landing into 090/integration met at 4,792.
 # Null grade on empty runs and published null coverage on unmeasured rows
 # (schema-2-08, schema-2-09) added 6, and the landing into 090/integration met at 4,798.
-SRC_DEFS = 4798
+# TypeScript and JavaScript function structure corrections (mission-2-21) added 50,
+# and the landing into 090/integration met at 4,848.
+SRC_DEFS = 4848
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
