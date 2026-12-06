@@ -23,7 +23,7 @@ follows from these rules:
 - docs/lanes.md "A Python child writes its log in UTF-8": every mutate suite
   run starts with PYTHONIOENCODING=utf-8.
 - docs/configuration.md `mutation_command`: a nonzero exit kills the mutant,
-  except exit 5 (no test ran), which gets no verdict and still counts killed; a
+  except exit 5 (no test ran), which gets no verdict and leaves killed; a
   timeout is a kill counted apart. The progress line says which.
 - Python docs, os.stat_result.st_file_attributes: a Windows junction reports
   FILE_ATTRIBUTE_REPARSE_POINT and a directory mode, never S_IFLNK.
@@ -380,8 +380,7 @@ def test_progress_lines_number_from_one_against_the_total():
         "  mutant 3/7 src/a.py:12 [< -> <=] killed\n"
         "  mutant 7/7 src/b.py:3 [< -> >=] SURVIVED\n"
         "  mutant 1/7 src/b.py:4 [> -> >=] timed out, counted killed\n"
-        "  mutant 2/7 src/b.py:5 [> -> <] no verdict: the suite ran no test (exit 5), "
-        "counted killed\n")
+        "  mutant 2/7 src/b.py:5 [> -> <] no verdict: the suite ran no test (exit 5)\n")
 
 
 # --- inputs, links and paths -----------------------------------------------------------

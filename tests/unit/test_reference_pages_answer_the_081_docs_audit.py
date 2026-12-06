@@ -205,12 +205,12 @@ def test_the_live_merge_shows_the_file_a_current_merge_writes():
 
 # --- CONTEXT.md ---------------------------------------------------------------------
 
-def test_the_glossary_counts_a_no_verdict_mutant_inside_killed():
+def test_the_glossary_leaves_a_no_verdict_mutant_outside_killed():
     context = _prose("CONTEXT.md")
 
-    assert "JSON schema 1 counts it inside `killed` and the kill rate" in context
-    assert "it is in neither `killed` nor `survived`" not in context
-    assert '"killed": len(verdicts) - count[V.SURVIVED]' in _doc("src/crapkit/cli/analyses.py")
+    assert "counted as `no_verdict` outside `killed`" in context
+    assert "JSON schema 1 counts it inside `killed`" not in context
+    assert '"killed": count[V.KILLED] + count[V.TIMED_OUT]' in _doc("src/crapkit/cli/analyses.py")
 
 
 def test_the_glossary_matches_the_code_on_packets_lanes_runs_and_placeholders():

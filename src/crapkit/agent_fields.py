@@ -234,7 +234,7 @@ _ADDED = (
     AgentField("mutate --json", "timed_out", ("integer",),
                "mutants whose suite ran past mutation_timeout_seconds, a count inside killed"),
     AgentField("mutate --json", "no_verdict", ("integer",),
-               "mutants whose suite ran no test (exit 5), a count inside killed"),
+               "mutants whose suite ran no test (exit 5), counted outside killed"),
     AgentField(VERSION, "version", ("string",),
                "the installed distribution's version, the number the text line prints"),
     AgentField(VERSION, "commit", ("string", "null"),
@@ -1865,8 +1865,8 @@ _VERIFY = {
 
 _MUTATE = {
     "mutants": _count("mutants run, after --max-mutants"),
-    "killed": _count("mutants the suite failed on, timed_out and no_verdict included"),
-    "survived": _count("mutants the suite passed on; killed + survived is mutants"),
+    "killed": _count("mutants the suite failed on or timed out on, timed_out included; no_verdict excluded"),
+    "survived": _count("mutants the suite passed on; killed + survived + no_verdict is mutants"),
     "timed_out": schema_of("mutate --json", "timed_out"),
     "no_verdict": schema_of("mutate --json", "no_verdict"),
     "survivors": {
@@ -2044,6 +2044,10 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
                  "null when nothing measured the row, where schema 1 printed ccn"),
     SchemaChange("*", "remedy",
                  "run-coverage where add-tests rested on an unmeasured row a coverage run would measure"),
+    SchemaChange("mutate --json", "killed",
+                 "excludes exit-5 no-verdict mutants; killed + survived + no_verdict equals mutants"),
+    SchemaChange("mutate --json", "no_verdict",
+                 "counted outside killed and outside the printed kill rate"),
 )
 
 

@@ -95,12 +95,13 @@ def _payload(result: drive.Result) -> Mutated:
 
 
 def _counts_hold(run: Mutated) -> None:
-    """docs/agent-json.md:1177: every mutant is killed or survived, and the
-    survivors list is the survived count."""
+    """docs/agent-json.md: killed + survived + no_verdict equals mutants,
+    timed_out is at most killed, and the survivors list is the survived count."""
     body = run.payload
-    assert body["killed"] + body["survived"] == body["mutants"], body
+    no_verdict = body["no_verdict"] if body.get("schema", 1) >= 2 else 0
+    assert body["killed"] + body["survived"] + no_verdict == body["mutants"], body
+    assert 0 <= body.get("timed_out", 0) <= body["killed"] <= body["mutants"], body
     assert len(body["survivors"]) == body["survived"], body
-    assert 0 <= body["killed"] <= body["mutants"], body
 
 
 def _mutate(root: Path, *args: str) -> Mutated:
@@ -179,6 +180,33 @@ def test_back_to_back_same_size_mutants_both_die(kk_run):
     bytecode, so a same-size mutant inside one second ran the older bytecode
     and survived."""
     assert kk_run.survivors("src/kk/same.py") == []
+
+
+NV_SUITE = (
+    'import os, sys\n'
+    'src = open(os.path.join(os.path.dirname(__file__), "..", "src", "nv", "cmp.py")).read()\n'
+    'if "a > b" in src:\n'
+    '    sys.exit(0)\n'
+    'sys.exit(5 if "a >= b" in src else 1)\n'
+)
+NV_FILES = {
+    "src/nv/__init__.py": "",
+    "src/nv/cmp.py": "def above(a, b):\n    return a > b\n",
+    "checks/nv_suite.py": NV_SUITE,
+    "crapkit.toml": _toml("python checks/nv_suite.py"),
+}
+
+
+def test_exit_5_mutant_is_counted_as_no_verdict_outside_killed(repo_templates, tmp_path):
+    """`a > b` grows `>=` (exit 5 -> no_verdict) and `<=` (exit 1 -> killed);
+    killed + survived + no_verdict equals mutants."""
+    root = _built(repo_templates, tmp_path / "repo", NV_FILES)
+
+    run = _mutate(root, "--files", "src/nv/cmp.py")
+
+    body = run.payload
+    assert (body["mutants"], body["killed"], body["survived"],
+            body["timed_out"], body["no_verdict"]) == (2, 1, 0, 0, 1)
 
 
 @pytest.mark.nightly

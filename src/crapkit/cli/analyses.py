@@ -138,16 +138,15 @@ def _collect_mutants(root: Path, targets: dict, max_mutants: int) -> list:
 
 
 def _mutation_counts(verdicts: list) -> dict:
-    """`killed` keeps its meaning, every mutant that did not survive, so killed +
-    survived is still mutants. `timed_out` and `no_verdict` are counts inside it:
-    kills no failing test decided. A no-verdict mutant leaves the score only
-    with JSON schema 2, which changes the meaning of `killed`."""
+    """`killed` counts failing tests and timeouts (`timed_out` stays inside it);
+    `no_verdict` sits outside `killed`, so `killed` + `survived` + `no_verdict`
+    equals `mutants`."""
     from collections import Counter
 
     from ..mutate_pool import MutantVerdict as V
 
     count = Counter(verdicts)
-    return {"killed": len(verdicts) - count[V.SURVIVED], "survived": count[V.SURVIVED],
+    return {"killed": count[V.KILLED] + count[V.TIMED_OUT], "survived": count[V.SURVIVED],
             "timed_out": count[V.TIMED_OUT], "no_verdict": count[V.NO_VERDICT]}
 
 
@@ -164,16 +163,15 @@ def _mutation_payload(mutants: list, verdicts: list, outside: list[str]) -> dict
 
 
 def _unjudged_lines(counts: dict) -> list[str]:
-    """The kills the rate cannot show as plain ones: timeouts and no-verdict
-    mutants, both counted inside `killed`, each with where to look."""
+    """The lines the rate cannot explain alone: timeouts (counted inside
+    `killed`) and exit-5 no-verdict mutants (left out of the score)."""
     lines = []
     if counts["timed_out"]:
         lines.append(f"  {counts['timed_out']} of the {counts['killed']} killed timed out past "
                      "mutation_timeout_seconds; a timeout counts as killed")
     if counts["no_verdict"]:
-        lines.append(f"  no verdict: {counts['no_verdict']} of the {counts['killed']} killed ran "
-                     "no test (exit 5), so no test caught them; check that mutation_command "
-                     "collects a test for them")
+        lines.append(f"  no verdict: {counts['no_verdict']} ran no test (exit 5), left out of "
+                     "the score; check that mutation_command collects a test for them")
     return lines
 
 
@@ -181,7 +179,8 @@ def _print_mutation_text(mutants: list, verdicts: list) -> None:
     counts = _mutation_counts(verdicts)
     judged = counts["killed"] + counts["survived"]
     rate = f"{counts['killed'] / judged:.0%}" if judged else "n/a"
-    print(f"mutation: {counts['killed']}/{judged} killed ({rate})")
+    tail = f", {counts['no_verdict']} no verdict" if counts["no_verdict"] else ""
+    print(f"mutation: {counts['killed']}/{judged} killed ({rate}){tail}")
     for line in _unjudged_lines(counts):
         print(line)
     for m in _survivors(mutants, verdicts):

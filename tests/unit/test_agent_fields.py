@@ -945,3 +945,20 @@ def test_unmeasured_payloads_print_null_cov_null_budget_and_run_coverage(repo: P
                          ("explain --json", exp), ("rescore --gate --json", rescore)):
         assert _undeclared(name, [sample]) == [], name
         assert _mistyped(name, [sample]) == [], name
+
+
+def test_mutate_exit_5_schema_declarations_and_changed_in_2(capsys):
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    assert {("mutate --json", "killed"), ("mutate --json", "no_verdict")} <= keys
+    mutate = PAYLOADS["mutate --json"]
+    assert "no_verdict" in mutate["killed"]["description"]
+    assert "outside killed" in mutate["no_verdict"]["description"]
+    assert "inside killed" not in mutate["no_verdict"]["description"]
+    sample = _mutate_payload(capsys)
+    assert (sample["mutants"], sample["killed"], sample["survived"],
+            sample["timed_out"], sample["no_verdict"]) == (2, 0, 1, 0, 1)
+    assert sample["killed"] + sample["survived"] + sample["no_verdict"] == sample["mutants"]
+    assert _undeclared("mutate --json", [sample]) == []
+    assert _mistyped("mutate --json", [sample]) == []

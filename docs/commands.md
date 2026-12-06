@@ -131,11 +131,11 @@ nothing is left stdout says `nothing to mutate` at exit 0 without starting the s
 `--max-mutants` (default 100) caps the run and the cap warning goes to stderr only, so
 `mutants` in `--json` is the capped count. A mutant whose suite timed out counts as
 killed, and `--json` also counts it under `timed_out`, a count inside `killed`. A mutant
-whose suite exited 5 ran no test and gets no verdict: it still counts as killed, as it
-did in 0.8.0, `--json` also counts it under `no_verdict`, a count inside `killed`, and
-the summary says `no verdict: N of the K killed ran no test (exit 5), so no test caught
-them` below its `mutation: K/M killed` line. `killed` + `survived` is always `mutants`;
-JSON schema 2 is where a no-verdict mutant leaves the score.
+whose suite exited 5 ran no test and gets no verdict: `--json` counts it under
+`no_verdict` outside `killed` (`killed` + `survived` + `no_verdict` = `mutants`), the
+printed kill rate is `killed / (killed + survived)` (`n/a` when both are 0, printing
+`mutation: 0/0 killed (n/a), N no verdict`), and the summary says `no verdict: N ran no
+test (exit 5), left out of the score` below it.
 
 ### Files it refuses
 
