@@ -1,0 +1,48 @@
+{
+  "case": "untracked_breach",
+  "why": "Untracked file in scope: judged whole, advice with over_ceiling finding.",
+  "fixture": "untracked_breach",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/new.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/new.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 8,
+            "finding": "over_ceiling",
+            "handle": "sprawl( n )",
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": null,
+            "path": "calc/new.py"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "13_untracked_breach.json"
+}

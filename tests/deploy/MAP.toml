@@ -2077,6 +2077,11 @@ cells = ["lin-claude-plugin-fresh", "lin-codex-plugin-fresh"]
 
 [[doc]]
 page = "docs/adoption.md"
+headings = ["Any other host"]
+cells = ["lin-step-neutral-fresh", "lin-step-neutral-upgrade", "win-step-neutral-fresh"]
+
+[[doc]]
+page = "docs/adoption.md"
 headings = ["Planning a campaign"]
 exclude = "reference: worklist --batches output; no cell plans a campaign"
 
@@ -2100,6 +2105,11 @@ cells = ["lin-claude-plugin-fresh", "lin-codex-autoupgrade", "lin-claude-plugin-
 page = "docs/agent-json.md"
 headings = ["`claude-hook`", "Other harnesses"]
 cells = ["lin-claude-hook-stub", "lin-up-bash-matcher-0.7.6", "lin-hooks-sim"]
+
+[[doc]]
+page = "docs/agent-json.md"
+headings = ["Step result"]
+cells = ["lin-step-neutral-fresh", "lin-step-neutral-upgrade", "win-step-neutral-fresh"]
 
 [[doc]]
 page = "docs/agent-json.md"

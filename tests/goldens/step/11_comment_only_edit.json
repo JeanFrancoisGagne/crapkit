@@ -1,0 +1,36 @@
+{
+  "case": "comment_only_edit",
+  "why": "Edit outside any function span: judged, silent.",
+  "fixture": "comment_only",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "11_comment_only_edit.json"
+}

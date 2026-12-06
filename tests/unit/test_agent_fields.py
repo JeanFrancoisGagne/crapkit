@@ -397,6 +397,55 @@ def _empty_scope(out: dict, repo: Path, capsys) -> None:
     _print(out, repo, capsys, "inventory --json", "inventory", "--json")
 
 
+def _step_payloads(capsys, tmp_path: Path) -> list[dict]:
+    """`step --json` across silent, advice (over_ceiling, marked_rise,
+    unproven_rise, carried, mark_ambiguity) and unjudged (unread, skipped)
+    states so every declared field and nullable type prints both ways."""
+    from crapkit.cli._shared import _print_json, flush_json
+    from crapkit import step
+
+    r = tmp_path / "step_repo"
+    (r / "calc").mkdir(parents=True)
+    (r / "other").mkdir(parents=True)
+    (r / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "calc"\npaths = ["calc"]\nlanguages = ["python"]\n',
+        encoding="utf-8")
+    clean = "def grade(n):\n    return n\n"
+    breach = ("def sprawl(n):\n"
+              + "".join(f"    if n == {i}:\n        n += {i}\n" for i in range(1, 8))
+              + "    return n\n")
+    (r / "calc" / "grade.py").write_text(clean, encoding="utf-8")
+    (r / "other" / "x.py").write_text(clean, encoding="utf-8")
+    git(r, "init", "-q", "-b", "main")
+    commit_all(r, "base")
+    (r / "calc" / "grade.py").write_text(breach, encoding="utf-8")
+    samples = [
+        run_json(r, capsys, "step", "--event", "start", "--session", "s1", "--json"),
+        run_json(r, capsys, "step", "--path", "calc/grade.py", "other/x.py", "--json"),
+    ]
+    # Also exercise marked_rise, unproven_rise, carried, mark_ambiguity and unread/unreadable_name
+    synthetic = step.StepResult(
+        event="end", session=None, outcome="advice",
+        roots=(step.StepRoot(
+            root=r.as_posix(),
+            files=(step.StepFile("calc/grade.py", "calc", 6, "judged", None),
+                   step.StepFile("calc/bad.py", "calc", 6, "unread", "reader refused")),
+            functions=(
+                step.StepFunction("calc/grade.py", 1, "sprawl( n )", 8, "over_ceiling",
+                                  mark=None, base_ccn=None, carried_from=None,
+                                  mark_ambiguity=TWIN_REFUSAL),
+                step.StepFunction("calc/grade.py", 20, "legacy( n )", 8, "unproven_rise",
+                                  mark=10.0, base_ccn=7, carried_from="legacy( m )",
+                                  mark_ambiguity=None),
+            ),
+        ),),
+    )
+    _print_json(synthetic.to_dict())
+    flush_json(0, False)
+    samples.append(json.loads(capsys.readouterr().out))
+    return samples
+
+
 @pytest.fixture()
 def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     """Every declared payload, printed over one measured repo. The ranked
@@ -423,6 +472,7 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     _empty_scope(out, repo, capsys)
     _print(out, repo, capsys, "runs prune --json", "runs", "prune", "--json")
     out["mutate --json"] = [_mutate_payload(capsys)]
+    out["step --json"] = _step_payloads(capsys, tmp_path_factory.mktemp("step"))
     out[VERSION] = _version_payloads(capsys, monkeypatch, tmp_path_factory.mktemp("version"))
     return out
 
@@ -816,6 +866,7 @@ PRINT_JSON_SITES: dict[tuple[str, str], tuple[str, ...]] = {
     ("src/crapkit/cli/scoring.py", "cmd_inventory"): ("inventory --json",),
     ("src/crapkit/cli/scoring.py", "_print_coverage"): ("coverage --json",),
     ("src/crapkit/cli/scoring.py", "_rescore_json"): ("rescore --json", "rescore --gate --json"),
+    ("src/crapkit/cli/stepping.py", "_emit_step"): ("step --json",),
     ("src/crapkit/cli/verifying.py", "_report_verify"): ("verify --json",),
     ("src/crapkit/cli/verifying.py", "_stopped"): ("verify --json",),
 }

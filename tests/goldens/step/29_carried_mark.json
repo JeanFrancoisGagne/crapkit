@@ -1,0 +1,48 @@
+{
+  "case": "carried_mark",
+  "why": "Signature edit pardoned through a carried mark: silent, finding carried with carried_from.",
+  "fixture": "carried_mark",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": "classify( a , b )",
+            "ccn": 7,
+            "finding": "carried",
+            "handle": "classify( a , b , c = None )",
+            "line": 1,
+            "mark": 7.0,
+            "mark_ambiguity": null,
+            "path": "calc/grade.py"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "29_carried_mark.json"
+}

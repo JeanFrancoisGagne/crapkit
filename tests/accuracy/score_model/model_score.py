@@ -6,8 +6,8 @@ docs say nothing, the model says what it assumed, and rulings.tsv records the
 gap.
 
 doc: README.md:19-28 sha256=58a8efc378668435998df0eec0fcc96f968802e558c0729fda608abd82ff6346
-doc: README.md:1422-1466 sha256=8802758a84183c6c57ffb274bfadf83e7257c575a0ea88ffad1eaf62fa16d570
-doc: README.md:1467-1500 sha256=78fda9aff23776068eef1c77300abb437b55793cdf69c65629b404cf5abe1239
+doc: README.md:1423-1467 sha256=8802758a84183c6c57ffb274bfadf83e7257c575a0ea88ffad1eaf62fa16d570
+doc: README.md:1468-1501 sha256=78fda9aff23776068eef1c77300abb437b55793cdf69c65629b404cf5abe1239
 doc: README.md:1403-1403 sha256=c697d2e2a27e9e05bf2485d81a561caf42be8b8e21be87dca65fd124f8f2e627
 doc: README.md:1408-1409 sha256=d30c8f474b32d868dfad0b10b5e633bf1a406effd064b1dc9376cebe8f56bded
 doc: docs/agent-json.md:74-76 sha256=b810777e09330020c2391a09065f5d2f4f61c27f30649680c1731aee97dfa0a5

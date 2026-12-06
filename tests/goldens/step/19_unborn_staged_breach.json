@@ -1,0 +1,48 @@
+{
+  "case": "unborn_staged_breach",
+  "why": "Staged file before the first commit (no HEAD): judged whole, advice.",
+  "fixture": "unborn_staged_breach",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 8,
+            "finding": "over_ceiling",
+            "handle": "sprawl( n )",
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": null,
+            "path": "calc/grade.py"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "19_unborn_staged_breach.json"
+}

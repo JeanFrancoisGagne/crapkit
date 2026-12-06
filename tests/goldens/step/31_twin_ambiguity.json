@@ -1,0 +1,59 @@
+{
+  "case": "twin_ambiguity",
+  "why": "Signature edit leaving two twins: advice, over_ceiling with mark_ambiguity.",
+  "fixture": "twin_ambiguity",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 7,
+            "finding": "over_ceiling",
+            "handle": "classify( a , b , c = None )",
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": "calc/grade.py: no mark carries to \"classify( a , b , c = None )\", \"classify( a , b , c = None )#2\" under the name classify: twins never carry a mark; the marks that left the file are \"classify( a , b )\"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )\" or crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )#2\"",
+            "path": "calc/grade.py"
+          },
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 7,
+            "finding": "over_ceiling",
+            "handle": "classify( a , b , c = None )#2",
+            "line": 17,
+            "mark": null,
+            "mark_ambiguity": "calc/grade.py: no mark carries to \"classify( a , b , c = None )\", \"classify( a , b , c = None )#2\" under the name classify: twins never carry a mark; the marks that left the file are \"classify( a , b )\"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )\" or crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )#2\"",
+            "path": "calc/grade.py"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "31_twin_ambiguity.json"
+}

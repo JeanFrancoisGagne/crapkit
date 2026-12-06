@@ -1,0 +1,48 @@
+{
+  "case": "carried_rise",
+  "why": "Signature edit plus branch past carried mark: advice, finding marked_rise with carried_from.",
+  "fixture": "carried_rise",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": "classify( a , b )",
+            "ccn": 8,
+            "finding": "marked_rise",
+            "handle": "classify( a , b , c = None )",
+            "line": 1,
+            "mark": 7.0,
+            "mark_ambiguity": null,
+            "path": "calc/grade.py"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "30_carried_rise.json"
+}

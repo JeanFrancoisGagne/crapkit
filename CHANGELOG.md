@@ -153,6 +153,7 @@
 - `rescore FILE --coverage PATH --gate` judges changed functions' CRAP on a coverage file you measured, before the full lane runs.
 - `crapkit doctor` and `crapkit --version --json` say when the running release came out, without a network call, and the README shows how Dependabot or pre-commit can bring new releases to a pinned repo.
 - `crapkit init --skills` installs the three crapkit skills into `.agents/skills` for hosts without Claude Code's plugin manager, and refuses to overwrite a skill you edited.
+- `crapkit step` judges the functions one agent step changed and prints the result as text or JSON, for any host's hook to call.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
