@@ -28,7 +28,8 @@ from .merge import UNREAD_ADVICE
 from .ratchet import RatchetEntry
 from .repopath import file_separators
 from .repotext import lenient, repo_bytes_text
-from .score import CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_tsv, scored_tsv_lines
+from .score import (CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_tsv,
+                    published_coverage, scored_tsv_lines)
 
 
 def diff_uncovered(changed_ranges: dict, missing: dict,
@@ -132,7 +133,7 @@ class GateViolation(NamedTuple):
     long_name: str
     start: int
     ccn: int
-    cov: float
+    cov: float | None
     crap: float
     remedy: str
     dirty: bool = False
@@ -742,10 +743,9 @@ def _dirty_tag(dirty: bool) -> str:
 
 def gate_line(v, dirty: bool, unmeasured: bool = False) -> str:
     """One gate violation, however it was decided; verify and `rescore --gate`
-    report the same finding, so they must read the same. `unmeasured` prints
-    `cov -` for a cov no measurement stands behind: the GATE line said 0% where
-    the rescore table under it said `-` and `coverage not measured`."""
-    cov = "-" if unmeasured else f"{v.cov:.0%}"
+    report the same finding, so they must read the same. `unmeasured` or a null
+    `v.cov` prints `cov -`."""
+    cov = "-" if unmeasured or v.cov is None else f"{v.cov:.0%}"
     ambiguity = f"; {v.mark_ambiguity}" if v.mark_ambiguity else ""
     return (f"  GATE  crap {v.crap:8.1f}  ccn {v.ccn:>3} cov {cov}  "
             f"{v.path}:{v.start}  {v.long_name}  -> {v.remedy}{ambiguity}{_dirty_tag(dirty)}")
@@ -882,7 +882,8 @@ def _gate_start(v: GateViolation) -> tuple[str, int]:
 
 
 def _gate_message(v: GateViolation) -> str:
-    return f"{v.long_name}: CRAP {v.crap:.1f} (ccn {v.ccn}, cov {v.cov:.0%}) -> {v.remedy}"
+    cov = "-" if v.cov is None else f"{v.cov:.0%}"
+    return f"{v.long_name}: CRAP {v.crap:.1f} (ccn {v.ccn}, cov {cov}) -> {v.remedy}"
 
 
 def _unread_message(u: Unread) -> str:
@@ -1164,7 +1165,8 @@ def _judged(fresh, changed_ranges, unread, dirty, ratchet, target, scope_targets
                  allow_carry=allow_carry)
 
 
-def _gate_violations(judged: GateResult, fresh: list[ScoredRow], dirty: set[str]) -> list[GateViolation]:
+def _gate_violations(judged: GateResult, fresh: list[ScoredRow], dirty: set[str],
+                     unmeasured_scopes: Collection[str] = ()) -> list[GateViolation]:
     """The gate's findings verify fails on, worst first: every touched function
     over its ceiling that no mark pardons. Above its mark the gate fires, and
     the ratchet check reports the rise beside it (#29). verify knows each exact
@@ -1176,14 +1178,16 @@ def _gate_violations(judged: GateResult, fresh: list[ScoredRow], dirty: set[str]
     place = {id(row): n for n, row in enumerate(fresh)}
     breaches = sorted((*judged.over_ceiling, *judged.marked_rise, *judged.unproven),
                       key=lambda breach: place[id(breach.function.record)])
-    gate = [_violation(breach, dirty) for breach in breaches]
+    gate = [_violation(breach, dirty, unmeasured_scopes) for breach in breaches]
     gate.sort(key=_worst_first)
     return gate
 
 
-def _violation(breach, dirty: set[str]) -> GateViolation:
+def _violation(breach, dirty: set[str],
+               unmeasured_scopes: Collection[str] = ()) -> GateViolation:
     r = breach.function.record
-    return GateViolation(r.path, r.long_name, r.start, r.ccn, r.cov, r.crap, r.remedy,
+    pub = published_coverage(r, unmeasured_scopes)
+    return GateViolation(r.path, r.long_name, r.start, r.ccn, pub.cov, r.crap, pub.remedy,
                          r.path in dirty, breach.key_name, breach.mark_ambiguity)
 
 
@@ -1349,6 +1353,7 @@ def evaluate(
     allow_carry: bool = True,
     baseline_rows: Sequence[ScoredRow] = (),
     lane_drops: Mapping[str, tuple[str, int | None]] | None = None,
+    unmeasured_scopes: Collection[str] = (),
 ) -> Verdict:
     """`unread` is {path: why} for each file no reader could read; the gate
     refuses the ones the change or an uncommitted edit touched.
@@ -1365,7 +1370,7 @@ def evaluate(
 
     return settle_verdict(Verdict(
         ok=True,
-        gate_violations=_gate_violations(judged, fresh, dirty),
+        gate_violations=_gate_violations(judged, fresh, dirty, unmeasured_scopes),
         ratchet_regressions=regressions,
         new_failures=new_failures,
         dirty_failures=dirty_failure_ids(new_failures, dirty, test_files),

@@ -8,7 +8,7 @@ looks like", never read from action.yml or comment.py:
 
 - R90: a full clone scores the fork point first, so verify judges the diff
   from A: exit 6, "**verify failed, exit 6: complexity gate.**", and a gate
-  bullet for late( v ) with ccn 7, cov 0%, crap 7.0 (a cc-only scope's CRAP is
+  bullet for late( v ) with ccn 7, cov -, crap 7.0 (a cc-only scope's CRAP is
   its ccn). gate "true" exits 6.
 - R91: a depth-1 clone does not hold A, so the base run is not made; the
   comment says "verify judged no changed function" and quotes the shallow-clone
@@ -119,7 +119,7 @@ def test_the_verdict_names_the_readme_rule_and_the_function(full):
     comment = full.comment
 
     assert _verdict_line(comment) == "**verify failed, exit 6: complexity gate.**"
-    assert "- gate: `src/late.py:1` `late( v )` ccn 7, cov 0%, crap 7.0 -> decompose" in comment
+    assert "- gate: `src/late.py:1` `late( v )` ccn 7, cov -, crap 7.0 -> decompose" in comment
 
 
 def test_shallow_clone_matches_full_depth(full, tmp_path):

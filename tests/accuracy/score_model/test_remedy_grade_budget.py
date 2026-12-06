@@ -185,18 +185,19 @@ def test_a_function_under_its_ceiling_never_worsens_the_letter(pair):
 
 # --- budget -------------------------------------------------------------------------------------
 
-def crapkit_budget(ccn: int, covered: int, total: int, ceiling: int) -> dict:
+def crapkit_budget(ccn: int, covered: int, total: int, ceiling: int, flag: str = "measured") -> dict:
     row = production.scored_row("src", "src/a.py", "f( )", 1, 9, ccn, covered / total,
-                                "measured", crapkit_crap(ccn, covered, total), "ok")
+                                flag, crapkit_crap(ccn, covered, total), "ok")
     return production.load("packet:budget")(row, ceiling)
 
 
 @pytest.mark.parametrize("given_,expected", [row[1:] for row in BUDGET_ROWS],
                          ids=[row[0] for row in BUDGET_ROWS])
 def test_budget_hand_rows(given_, expected):
-    got = crapkit_budget(*_ints(given_, "ccn", "covered", "total", "ceiling"))
+    got = crapkit_budget(*_ints(given_, "ccn", "covered", "total", "ceiling"),
+                         flag=given_.get("flag", "measured"))
 
-    assert {key: str(value) for key, value in got.items()} == expected
+    assert {key: "null" if value is None else str(value) for key, value in got.items()} == expected
 
 
 @given(st.integers(1, 5000), ceilings())

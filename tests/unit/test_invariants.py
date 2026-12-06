@@ -451,6 +451,25 @@ def test_each_budget_bound_stops_its_wrong_estimate(ccn, cov, target, splits, pa
     assert check in text and inv.PRINTED in text
 
 
+@pytest.mark.parametrize("flag, unmeasured", [
+    ("no-lane", None),
+    ("cc-only", None),
+    ("untested", True),
+])
+def test_unmeasured_budget_requires_null_est_uncovered_paths(flag, unmeasured):
+    row = scored(ccn=8, cov=0.0, flag=flag, crap=8.0 if flag == "cc-only" else 72.0, remedy="decompose")
+    inv.check_budget(row, 6, {"est_splits": 2, "est_uncovered_paths": None}, unmeasured=unmeasured)
+    text = stopped(inv.check_budget, row, 6, {"est_splits": 2, "est_uncovered_paths": 8},
+                   unmeasured=unmeasured)
+    assert "est_uncovered_paths is null when nothing measured the row" in text and inv.PRINTED in text
+
+
+def test_measured_budget_stops_null_est_uncovered_paths():
+    text = stopped(inv.check_budget, scored(ccn=8, cov=0.0, flag="measured"), 6,
+                   {"est_splits": 2, "est_uncovered_paths": None})
+    assert "est_uncovered_paths is (1 - cov) * ccn rounded" in text and inv.PRINTED in text
+
+
 def test_a_rejudged_row_follows_today_s_ceiling():
     inv.check_rejudged(scored(ccn=5, cov=1.0, crap=5.0, remedy="decompose"), 4)
     text = stopped(inv.check_rejudged, scored(ccn=5, cov=1.0, crap=5.0, remedy="ok"), 4)

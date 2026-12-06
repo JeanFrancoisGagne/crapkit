@@ -122,10 +122,11 @@ def test_worklist_json_rows_carry_no_unmeasured_key_and_the_guide_says_which_do(
     brief = _json(["brief", "src/app.ts", "knotty", "--json"], repo, capsys)
     gate = _json(["rescore", "src/app.ts", "--gate", "--json"], repo, capsys)["functions"]
 
-    assert "unmeasured" not in row and row["cov"] == 0.0
-    assert (item["flag"], item["unmeasured"]) == ("cc-only", True)
-    assert brief["unmeasured"] is True
-    assert {f["unmeasured"] for f in gate} == {True}
+    assert "unmeasured" not in row and row["cov"] is None
+    assert (item["flag"], item["unmeasured"], item["cov"], item["est_uncovered_paths"]) == (
+        "cc-only", True, None, None)
+    assert brief["unmeasured"] is True and brief["scored"]["cov"] is None and brief["est_uncovered_paths"] is None
+    assert {(f["unmeasured"], f["cov"]) for f in gate} == {(True, None)}
 
     values = _section(GUIDE, "## Values that move without an exit code")
     assert "The JSON keeps `cov` and adds `unmeasured: true`" not in values
