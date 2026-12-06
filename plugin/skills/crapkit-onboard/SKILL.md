@@ -149,11 +149,14 @@ says so, still at exit 2: `PATH could not be read` when no reader could parse th
 with the reader's reason on an `UNREAD` line, and `git could not report what changed in PATH` when git fails, with
 git's error.
 
-Fallback for a runtime with no plugin marketplace: copy `plugin/skills/*` from a clone,
-each skill's whole directory, into the one that runtime reads: `~/.claude/skills` for
-Claude Code, `$CODEX_HOME/skills` (`~/.codex/skills` by default) for Codex,
-`~/.gemini/skills` for Gemini CLI. A copy gets the skills alone, never the hook or the MCP
-server, and carries no version to compare against the CLI. Each runtime lists all three
+For hosts without Claude Code's plugin manager (Codex, Cursor, pi, or any runtime with a
+skills directory), run `crapkit init --skills` to install the three packaged skills
+(`plugin/skills/*`) into `.agents/skills`, or pass a target directory with
+`crapkit init --skills DIR`: `~/.claude/skills` for Claude Code, `$CODEX_HOME/skills`
+(`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for Gemini CLI. The installer
+records each file's sha256 in `.crapkit-skills.json` and refuses to overwrite a skill you
+edited unless you pass `--overwrite-skills`. Installing skills alone carries no hook or MCP
+server and no plugin manifest to compare against the CLI. Each runtime lists all three
 skills to its model. Once the repo is adopted,
 `gemini skills disable crapkit-onboard --scope user` takes the onboarding skill out of
 Gemini CLI's list. That runtime

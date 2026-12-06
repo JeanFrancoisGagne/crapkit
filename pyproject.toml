@@ -169,6 +169,9 @@ accuracy = [
 [project.scripts]
 crapkit = "crapkit.cli:main"
 
+[tool.setuptools]
+include-package-data = true
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
