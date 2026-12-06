@@ -21,7 +21,7 @@ import pytest
 
 from crapkit import universe, verify
 from crapkit.cli import verifying
-from crapkit.verify import FINDING_KINDS, Carried, Crossing, GateViolation, UnreadableName, Verdict
+from crapkit.verify import FINDING_KINDS, Carried, Crossing, GateViolation, Suppression, UnreadableName, Verdict
 
 BUILDER = Path(__file__).resolve().parents[2] / "tools" / "action" / "comment.py"
 BASELINE = {"id": 1, "commit": "a" * 40}
@@ -181,3 +181,16 @@ def test_a_kind_the_comment_never_heard_of_still_reads_its_rule():
                            "dirty": False, "rule": "crossing gate", "path": "src/m.py"}]}
 
     assert builder().verdict_line(later, 10).startswith("**verify failed, exit 10: crossing gate.**")
+
+
+def test_a_setting_suppression_with_none_line_renders_bare_path():
+    """Setting-edit Suppression carries line=None and must render `pyproject.toml`, not `pyproject.toml:None`."""
+    item = Suppression("pyproject.toml", None, "added", "app/generated.py",
+                       "pyproject.toml [tool.coverage.run] omit")
+
+    bullets = [line for line in rendered(holding("suppressions", [item])) if line.startswith("- ")]
+
+    assert bullets == [
+        "- coverage suppressions: `pyproject.toml`: marker `added`, "
+        "text `app/generated.py`, setting `pyproject.toml [tool.coverage.run] omit`"
+    ]
