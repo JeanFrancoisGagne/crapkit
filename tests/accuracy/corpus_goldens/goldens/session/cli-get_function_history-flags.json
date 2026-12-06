@@ -18,6 +18,7 @@
      "cov": null,
      "crap": null,
      "created_at": "<created_at>",
+     "criterion": null,
      "flag": null,
      "kind": "inventory",
      "run_id": 1
@@ -28,6 +29,7 @@
      "cov": 0.6666666666666666,
      "crap": 10.37037037037037,
      "created_at": "<created_at>",
+     "criterion": "branch",
      "flag": "measured",
      "kind": "coverage",
      "run_id": 2

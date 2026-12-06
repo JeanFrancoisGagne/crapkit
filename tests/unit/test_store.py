@@ -356,8 +356,8 @@ def test_read_marks_carries_the_score_and_the_coverage_beside_the_verdict(tmp_pa
     marks = store.read_marks(run_id)
 
     assert marks.verdicts[("src/b.ts", "dark( x )", 1, 0)] == ("untested", "add-tests")
-    assert marks.scores[("src/b.ts", "dark( x )", 1, 0)] == (20.0, 0.0)
-    assert marks.scores[("src/c.ts", "fine( x )", 1, 0)] == (5.0, 0.0)
+    assert marks.scores[("src/b.ts", "dark( x )", 1, 0)] == (20.0, 0.0, None)
+    assert marks.scores[("src/c.ts", "fine( x )", 1, 0)] == (5.0, 0.0, None)
 
 
 def test_read_marks_keeps_each_twins_own_score(tmp_path):
@@ -376,8 +376,8 @@ def test_read_marks_keeps_each_twins_own_score(tmp_path):
 
     scores = store.read_marks(run_id).scores
 
-    assert scores[("src/t.ts", "twin( x )", 1, 0)] == (56.0, 0.0)
-    assert scores[("src/t.ts", "twin( x )", 20, 0)] == (5.0, 0.0)
+    assert scores[("src/t.ts", "twin( x )", 1, 0)] == (56.0, 0.0, None)
+    assert scores[("src/t.ts", "twin( x )", 20, 0)] == (5.0, 0.0, None)
 
 
 # --- the twin keys a cut read cannot count ------------------------------------

@@ -18,3 +18,4 @@ K16	2026-12-05	none					doctor --json FAIL findings stamp status fail at exit 1 
 K17	2026-12-06	none					doctor --json names analysis version 15, the raise the TypeScript and JavaScript shorthand decision and regex fix makes; no seed function or score moved		
 K18	2026-12-05	none					doctor --json reports 118784 store bytes after functions gains cov_reason and cov_floor with the cov_reasons and cov_floors code tables; no seed function or score moved		
 K19	2026-12-05	feature	coverage criterion			0.9.0	criterion column added, no score moved		
+K20	2026-12-06	feature	coverage criterion				criterion field added, no score moved		

@@ -30,7 +30,7 @@ from .keys import (claim_holds, claim_in_run, claim_key, expression_group, expre
                    expression_reader_current, key_names, position,
                    refuse_ambiguous, split_ordinal)
 from .dup import SHINGLE_FORMAT
-from .score import AT_CEILING, COV_FLOORS, REASONS, crap_load
+from .score import AT_CEILING, COV_FLOORS, REASONS, crap_load, criterion_of
 from .snapshot import InventoryRow
 from .worklist import Marks
 from .errors import CrapkitError, ToolError
@@ -1083,15 +1083,17 @@ class SnapshotStore:
         self._require_identity(run_id=run_id)
         clause, names = _scope_clause(scopes)
         cur = self._conn.execute(
-            f"SELECT i.path, i.long_name, f.start, f.occurrence, f.flag, f.remedy, f.crap, f.cov {_JOINED} "
+            f"SELECT i.path, i.long_name, f.start, f.occurrence, f.flag, f.remedy, "
+            f"f.crap, f.cov, f.cov_reason {_JOINED} "
             f"WHERE f.run_id = ? AND f.remedy IS NOT NULL AND f.ccn >= ? {clause} "
             "ORDER BY f.crap",
             (run_id, min_ccn, *names))
         flags, remedies = self._codes["flags"].names, self._codes["remedies"].names
+        reasons = self._codes["cov_reasons"].names
         verdicts, scores = {}, {}
-        for path, name, start, occurrence, flag, remedy, crap, cov in cur:
+        for path, name, start, occurrence, flag, remedy, crap, cov, reason in cur:
             verdicts[(path, name, start, occurrence)] = (_name(flags, flag), _name(remedies, remedy))
-            scores[(path, name, start, occurrence)] = (crap, cov)
+            scores[(path, name, start, occurrence)] = (crap, cov, criterion_of(_name(reasons, reason)))
         return Marks(verdicts, scores)
 
     def twin_key_names(self, run_id: int) -> dict[tuple[str, str, int, int], str]:
@@ -1618,19 +1620,20 @@ class SnapshotStore:
         cur = self._conn.execute(
             f"""WITH history AS (
                 SELECT f.run_id, r.commit_sha, r.kind, r.created_at,
-                       f.ccn, f.cov, f.flag, f.crap,
+                       f.ccn, f.cov, f.flag, f.crap, f.cov_reason,
                        DENSE_RANK() OVER (PARTITION BY f.run_id ORDER BY f.start, f.occurrence) AS twin,
                        ROW_NUMBER() OVER (PARTITION BY f.run_id, f.start, f.occurrence
                                           ORDER BY f.crap DESC, i.scope) AS copy
                 {_BY_PATH} JOIN runs r ON r.id = f.run_id
                 WHERE i.path = ? AND i.long_name = ? AND {_AGENT_RUN})
-                SELECT run_id, commit_sha, kind, created_at, ccn, cov, flag, crap
+                SELECT run_id, commit_sha, kind, created_at, ccn, cov, flag, crap, cov_reason
                 FROM history WHERE twin = ? AND copy = 1 ORDER BY run_id""",
             (path, name, ordinal))
-        flags = self._codes["flags"].names
+        flags, reasons = self._codes["flags"].names, self._codes["cov_reasons"].names
         return [{"run_id": rid, "commit": sha, "kind": kind, "created_at": ts,
-                 "ccn": ccn, "cov": cov, "flag": _name(flags, flag), "crap": crap}
-                for rid, sha, kind, ts, ccn, cov, flag, crap in cur if rid not in unplaced]
+                 "ccn": ccn, "cov": cov, "criterion": criterion_of(_name(reasons, reason)),
+                 "flag": _name(flags, flag), "crap": crap}
+                for rid, sha, kind, ts, ccn, cov, flag, crap, reason in cur if rid not in unplaced]
 
     def override_run_ids(self) -> set[int]:
         """Runs an override record names. Deleting one deletes an audit row."""
