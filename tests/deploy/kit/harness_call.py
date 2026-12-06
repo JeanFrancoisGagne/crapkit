@@ -9,6 +9,7 @@ Four paths cover the 17 pinned harnesses:
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -207,9 +208,24 @@ def _clear_claude_local(box, repo: Path) -> None:
         box.run(["claude", "mcp", "remove", "-s", "local", "crapkit"], cwd=repo)
 
 
+def _clear_copilot_mcp_cache(box) -> None:
+    """Disable Copilot CLI's MCP tool snapshot cache and drop any cached snapshot before a session.
+
+    After `uv tool upgrade` changes crapkit's tools/list output, a cached snapshot from the
+    pre-upgrade session makes Copilot reject tool calls with 'MCP snapshot changed while
+    verifying cached tools'. Keep COPILOT_CACHE_HOME/pkg intact.
+    """
+    box.env["COPILOT_MCP_TOOL_CACHE"] = "false"
+    cache_home = box.env.get("COPILOT_CACHE_HOME")
+    if cache_home:
+        shutil.rmtree(Path(cache_home) / "mcp-tools", ignore_errors=True)
+
+
 def _call_model(box, harness: str, route: Route, repo: Path, calls: list[tuple[str, dict]]) -> list[Answer]:
     if harness == "claude-code":
         _clear_claude_local(box, repo)
+    elif harness == "copilot-cli":
+        _clear_copilot_mcp_cache(box)
     prepared = [(tool, {**arguments, **CLIENT_ARGS.get(harness, {})}) for tool, arguments in calls]
     kind = profiles.SESSIONS[route.profile][0]
     script, bodies, _ = profiles.stub_session(box, repo, route.profile, prepared)
@@ -266,6 +282,45 @@ def call_tools(box, harness: str, repo: Path, calls: list[tuple[str, dict]]) -> 
     """Run `calls` of (tool, arguments) through `harness` wired to `repo`."""
     route = PATHS[harness]
     return _DRIVERS[route.path](box, harness, route, repo, calls)
+
+
+def _transitive_deps(packages: dict[str, dict], root_key: str) -> set[str]:
+    """Every dependency reachable from `root_key` in a package-lock.json packages map."""
+    found: set[str] = set()
+    queue = list(packages.get(root_key, {}).get("dependencies", ()))
+    while queue:
+        name = queue.pop()
+        if name not in found:
+            found.add(name)
+            queue.extend(packages.get(f"node_modules/{name}", {}).get("dependencies", ()))
+    return found
+
+
+def install_mismatched_provider(box, templates, repo: Path, alias: str = "coverage-v8-4") -> str:
+    """Install the pre-locked `alias` (@vitest/coverage-v8 from another major) into `repo` offline.
+
+    `npm i -D --offline @vitest/coverage-v8@4.1.0` asks the cache for transitive packuments
+    like @vitest/utils that only `npm ci` (tarballs only) cached in the image. Copy the
+    already-installed package and its missing transitive deps from npm-fixtures instead, and
+    record the version in package.json so doctor, coverage, and the printed `npm i -D` fix
+    all see a real installed provider.
+    """
+    fixtures = profiles.sdk_fixtures(box, templates)
+    lock = json.loads((fixtures / "package-lock.json").read_text(encoding="utf-8"))
+    source = fixtures / "node_modules" / alias
+    provider = json.loads((source / "package.json").read_text(encoding="utf-8"))["version"]
+    node_modules = repo / "node_modules"
+    shutil.copytree(source, node_modules / "@vitest" / "coverage-v8", dirs_exist_ok=True)
+    for dep in sorted(_transitive_deps(lock["packages"], f"node_modules/{alias}")):
+        src = fixtures / "node_modules" / Path(*dep.split("/"))
+        dst = node_modules / Path(*dep.split("/"))
+        if src.is_dir() and not dst.exists():
+            shutil.copytree(src, dst)
+    pkg_path = repo / "package.json"
+    pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+    pkg.setdefault("devDependencies", {})["@vitest/coverage-v8"] = provider
+    pkg_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
+    return provider
 
 
 def upgrading_provider_paragraphs(base: Path | None = None) -> list[str]:
