@@ -294,12 +294,123 @@ def contradiction(recorded: dict, before: Outcome, fix: Outcome) -> str:
 _RAISED: dict[tuple[str, str], dict] = {}  # (nodeid, phase): the record, until pytest reports it
 
 
+# Parametrized append cases in test_metamorphic_source.py whose probes require a
+# newer TypeScript reader than older commits (such as R45) shipped:
+# - ts-generic-arrow/* was added when _refuse_type_comma was removed;
+# - ts/regex.ts (D1c) was a declared xfail until mask_regexes landed (R202).
+_GENERIC_ARROW_APPENDS = (
+    "test_metamorphic_source.py::test_appended_function_is_listed[ts-generic-arrow/generic_arrow.ts]",
+    "test_metamorphic_source.py::test_appended_function_is_listed[ts-generic-arrow/generic_arrow.tsx]",
+)
+_REGEX_APPEND = (
+    "test_metamorphic_source.py::test_appended_function_is_listed[ts/regex.ts]",
+)
+
+
+def _set_commit_languages() -> None:
+    """Narrow CRAPKIT_ACCURACY_LANGUAGES to what the replayed commit's crapkit
+    supports, unless the row's env cell already set it."""
+    if os.environ.get("CRAPKIT_ACCURACY_LANGUAGES"):
+        return
+    try:
+        from crapkit.config import SUPPORTED_LANGUAGES
+    except Exception:
+        return
+    if SUPPORTED_LANGUAGES:
+        os.environ["CRAPKIT_ACCURACY_LANGUAGES"] = ",".join(sorted(SUPPORTED_LANGUAGES))
+
+
+_SCHEMA1_VERDICT_EXITS = (
+    (("verify",), frozenset({6, 7, 8, 9})),
+    (("rescore", "--gate"), frozenset({6, 7})),
+    (("doctor",), frozenset({1})),
+    (("ratchet", "report", "--enforce"), frozenset({1})),
+)
+
+
+def _schema1_is_verdict(argv: tuple[str, ...], code: int) -> bool:
+    words = set(argv[:argv.index("--")] if "--" in argv else argv)
+    return any(code in codes and words.issuperset(required)
+               for required, codes in _SCHEMA1_VERDICT_EXITS)
+
+
+def _schema1_status(argv: tuple[str, ...], code: int, data: dict) -> str:
+    """Schema-2 status for a pre-0.9.0 schema-1 JSON payload."""
+    if "error" in data:
+        return "error"
+    if code == 0:
+        return "ok"
+    return "fail" if _schema1_is_verdict(argv, code) else "error"
+
+
+def _needs_schema2_envelope(data: object) -> bool:
+    return (isinstance(data, dict) and data.get("schema") == 1
+            and "status" not in data and "exit" not in data)
+
+
+def _wrap_schema1_json() -> None:
+    """Project a pre-0.9.0 schema-1 JSON object onto schema 2's envelope keys
+    (schema, status, exit) while preserving every field and exit code."""
+    try:
+        from accuracy.kit import drive
+    except Exception:
+        return
+    original = drive.Result.json
+    if getattr(original, "_retro_schema1_wrapped", False):
+        return
+
+    def json_with_envelope(self):
+        data = original(self)
+        if _needs_schema2_envelope(data):
+            return {**data, "schema": 2,
+                    "status": _schema1_status(self.argv, self.code, data),
+                    "exit": self.code}
+        return data
+
+    json_with_envelope._retro_schema1_wrapped = True
+    drive.Result.json = json_with_envelope
+
+
+def pytest_configure(config):
+    """Loaded with `-p retro`: adapt today's check suite to an older commit's
+    supported language set and pre-0.9.0 schema-1 JSON envelope."""
+    if not os.environ.get(OUTCOMES_ENV):
+        return
+    _set_commit_languages()
+    _wrap_schema1_json()
+
+
+def _skipped_ts_appends() -> tuple[str, ...]:
+    try:
+        import crapkit.lizardtypescript as ts
+    except Exception:
+        return ()
+    generic = (_GENERIC_ARROW_APPENDS
+               if hasattr(getattr(ts, "ExpressionStates", None), "_refuse_type_comma") else ())
+    regex = () if hasattr(ts, "mask_regexes") else _REGEX_APPEND
+    return generic + regex
+
+
+def _older_ts_cases(items: list) -> list:
+    """Unparametrized metamorphic append items that depend on later TypeScript
+    reader fixes, dropped when replaying an older commit that lacks them."""
+    if len(items) <= 1:
+        return []
+    skip = _skipped_ts_appends()
+    return [item for item in items if getattr(item, "nodeid", "").endswith(skip)] if skip else []
+
+
+def _deselected(items: list) -> list:
+    dropped = {id(item) for item in _too_new(items) + _older_ts_cases(items)}
+    return [item for item in items if id(item) in dropped]
+
+
 def pytest_collection_modifyitems(config, items):
     """Loaded with `-p retro`: COLLECT_ALL_ENV keeps every item, python markers
     included, so an item marked for a newer Python than the one running would run
     and fail on a grammar this Python lacks. The replay drops it: it cannot run
     here, so its failure says nothing about the commit."""
-    dropped = _too_new(items) if os.environ.get(OUTCOMES_ENV) else []
+    dropped = _deselected(items) if os.environ.get(OUTCOMES_ENV) else []
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = [item for item in items if item not in dropped]
