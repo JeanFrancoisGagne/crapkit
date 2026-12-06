@@ -1,6 +1,6 @@
 """The README's 60-second start, run verbatim on a repo with no coverage parser.
 
-Ten of the fifteen languages score cc-only, and a repo made only of them was
+Scopes whose languages have no live lane init writes score cc-only, and a repo made only of them was
 the one shape the printed start could not survive: `init` wrote a bare scope and
 said "declare a [[lane]]", `coverage` exited 3 on the empty lane list, and every
 command that needs a scored run then reported there was none. The README
@@ -610,3 +610,232 @@ def test_next_item_reads_the_hand_counted_ruby_method(ruby_repo: Path):
     assert item["function"].startswith("status")
     assert {key: item[key] for key in STATUS_COUNTS} == STATUS_COUNTS
     assert item["flag"] == "cc-only"
+
+
+# --- 0.8.1 -> 0.9.0 language-map upgrade walkthrough and payloads (mission-2-14) ---
+
+UPGRADE_HEADING = "New languages and file extensions"
+UPGRADE_CONFIG = """[crapkit]
+target = 6
+
+[[scope]]
+name = "web"
+paths = ["web"]
+languages = ["typescript"]
+coverage_optional = true
+
+[[scope]]
+name = "native"
+paths = ["native"]
+languages = ["cpp"]
+coverage_optional = true
+"""
+UPGRADE_TS = """export function routeTs(a: number, b: number, c: number, d: number, e: number): number {
+  if (a > 0) { return 1; }
+  if (b > 0) { return 2; }
+  if (c > 0) { return 3; }
+  if (d > 0) { return 4; }
+  if (e > 0) { return 5; }
+  if (a + b > 10) { return 6; }
+  return 0;
+}
+"""
+UPGRADE_MTS = UPGRADE_TS.replace("routeTs", "routeMts")
+UPGRADE_CPP = """int routeCpp(int a, int b, int c, int d, int e) {
+    if (a > 0) { return 1; }
+    if (b > 0) { return 2; }
+    if (c > 0) { return 3; }
+    if (d > 0) { return 4; }
+    if (e > 0) { return 5; }
+    if (a + b > 10) { return 6; }
+    return 0;
+}
+"""
+UPGRADE_HH = "inline " + UPGRADE_CPP.replace("routeCpp", "routeHeader")
+UPGRADE_PHP = """<?php
+function routePhp($a, $b, $c, $d, $e) {
+    if ($a > 0) { return 1; }
+    if ($b > 0) { return 2; }
+    if ($c > 0) { return 3; }
+    if ($d > 0) { return 4; }
+    if ($e > 0) { return 5; }
+    if ($a + $b > 10) { return 6; }
+    return 0;
+}
+"""
+MARKS_0_8_1 = (
+    "# crapkit-analysis=13 lizard=1.24.0\n"
+    "# crapkit-keys=1\n"
+    "path\tlong_name\tcrap\n"
+    "native/core.cpp\trouteCpp( int a , int b , int c , int d , int e)\t7.0000\n"
+    "web/base.ts\trouteTs ( a , b , c , d , e )\t7.0000\n"
+)
+INVOICE_OVER_CS = """public class Invoice
+{
+    public int RouteInvoice(int code, bool force)
+    {
+        if (code == 1) { return 1; }
+        if (code == 2) { return 2; }
+        if (code == 3) { return 3; }
+        if (code == 4 && force) { return 4; }
+        if (code == 5 || force) { return 5; }
+        if (code == 6) { return 6; }
+        return 0;
+    }
+}
+"""
+
+
+def _upgrading_walkthrough_commands() -> list[str]:
+    """The `sh` fence under `### New languages and file extensions` in docs/upgrading.md."""
+    text = (ROOT / "docs" / "upgrading.md").read_text(encoding="utf-8")
+    match = re.search(rf"^### {re.escape(UPGRADE_HEADING)}\n(.*?)(?=^### |\Z)", text, re.M | re.S)
+    assert match, f"docs/upgrading.md has no `### {UPGRADE_HEADING}` heading"
+    fence = re.search(r"```sh\n(.*?)\n```", match.group(1), re.S)
+    assert fence, f"docs/upgrading.md > {UPGRADE_HEADING} has no ```sh walkthrough fence"
+    return [line.strip() for line in fence.group(1).splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+
+
+def _upgrade_repo_0_8_1(tmp_path: Path) -> Path:
+    """A repo shaped as 0.8.1 seeded it: .ts and .cpp marked; .mts, .hh and .php
+    already committed over the ceiling but unscored under 0.8.1."""
+    repo = tmp_path / "upgrade_langs"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "crapkit.toml", UPGRADE_CONFIG)
+    write(repo, "web/base.ts", UPGRADE_TS)
+    write(repo, "web/esm.mts", UPGRADE_MTS)
+    write(repo, "native/core.cpp", UPGRADE_CPP)
+    write(repo, "native/bounds.hh", UPGRADE_HH)
+    write(repo, "web/route.php", UPGRADE_PHP)
+    write(repo, "crapkit-ratchet.tsv", MARKS_0_8_1)
+    commit_all(repo, "seeded under 0.8.1")
+    return repo
+
+
+def test_the_language_map_upgrade_walkthrough_runs_verbatim_and_php_opt_in_has_no_stamp_conflict(
+    tmp_path: Path,
+):
+    """docs/upgrading.md's mission-2 walkthrough runs verbatim, signs .mts and .hh
+    without --reason as held at baseline, leaves .php opt-in with doctor WARN,
+    and opts php into web with no stamp conflict."""
+    repo = _upgrade_repo_0_8_1(tmp_path)
+    page_commands = _upgrading_walkthrough_commands()
+    ran: list[str] = []
+    outputs: list[tuple[str, subprocess.CompletedProcess]] = []
+    for line in page_commands:
+        argv = line.split()
+        assert argv[0] == "crapkit", f"unexpected command in walkthrough: {line!r}"
+        res = run_cli(repo, *argv[1:])
+        assert res.returncode == 0, f"`{line}` exited {res.returncode}:\n{res.stdout}\n{res.stderr}"
+        ran.append(line)
+        outputs.append((line, res))
+
+    assert ran == page_commands
+    doctor_out = outputs[0][1].stdout + outputs[0][1].stderr
+    assert "WARN" in doctor_out and "web/route.php" in doctor_out and "php" in doctor_out
+
+    verifies = [res for line, res in outputs if line == "crapkit verify"]
+    assert len(verifies) == 2
+    first_warn = verifies[0].stderr
+    assert "carry no ratchet mark" in first_warn
+    assert "web/esm.mts" in first_warn and "native/bounds.hh" in first_warn
+    assert "web/route.php" not in first_warn
+
+    assert not (repo / "crapkit-reasons.tsv").exists()
+    second_out = verifies[1].stdout + verifies[1].stderr
+    assert "carry no ratchet mark" not in verifies[1].stderr
+    assert "MARKED ON THIS BRANCH" in second_out and "(held at the baseline commit)" in second_out
+
+    verify_json = run_cli(repo, "verify", "--json", "--no-tighten")
+    assert verify_json.returncode == 0, verify_json.stdout + verify_json.stderr
+    payload = json.loads(verify_json.stdout)
+    assert payload["ok"] is True and payload["unmarked_over_target"] == 0
+    added = {(item["path"], item["held_at_baseline"], item["reason"])
+             for item in payload["findings"] if item["kind"] == "added_mark"}
+    assert added == {("web/esm.mts", True, None), ("native/bounds.hh", True, None)}
+
+    marks_after = (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
+    assert "web/base.ts\trouteTs ( a , b , c , d , e )\t7.0000\n" in marks_after
+    assert "native/core.cpp\trouteCpp( int a , int b , int c , int d , int e)\t7.0000\n" in marks_after
+    assert "web/esm.mts\trouteMts ( a , b , c , d , e )\t7.0000\n" in marks_after
+    assert "native/bounds.hh\trouteHeader( int a , int b , int c , int d , int e)\t7.0000\n" in marks_after
+    assert "web/route.php" not in marks_after
+
+    # Commit the restamped marks, then opt php into the existing `web` scope: no stamp conflict.
+    commit_all(repo, "seed new extensions")
+    assert run_cli(repo, "coverage").returncode == 0
+    assert run_cli(repo, "verify").returncode == 0
+
+    write(repo, "crapkit.toml", UPGRADE_CONFIG.replace('["typescript"]', '["typescript", "php"]'))
+    commit_all(repo, "opt php into web")
+    doc_after = run_cli(repo, "doctor")
+    assert doc_after.returncode == 0 and "web/route.php" not in (doc_after.stdout + doc_after.stderr)
+    assert run_cli(repo, "coverage").returncode == 0
+    after_php = run_cli(repo, "verify")
+    assert after_php.returncode == 0, after_php.stdout + after_php.stderr
+    assert "carry no ratchet mark" in after_php.stderr and "web/route.php" in after_php.stderr
+
+
+def test_agent_payloads_name_kotlin_csharp_and_mts_files(tmp_path: Path):
+    """worklist, next-item and check_config (doctor --visible-only --json) name the
+    new Kotlin, C# and .mts files after the 60-second start."""
+    kt_cs = tmp_path / "kt_cs"
+    kt_cs.mkdir()
+    run_git(kt_cs, "init", "-q", "-b", "main")
+    write(kt_cs, "app/src/main/kotlin/Router.kt", ROUTER_KT)
+    write(kt_cs, "svc/Billing/Invoice.cs", INVOICE_OVER_CS)
+    commit_all(kt_cs, "init")
+    _printed_start(kt_cs, start_commands())
+    commit_all(kt_cs, "adopt")
+    assert run_cli(kt_cs, "verify").returncode == 0
+
+    wl = json.loads(run_cli(kt_cs, "worklist", "--json").stdout)
+    ni = json.loads(run_cli(kt_cs, "next-item").stdout)
+    cfg_check = json.loads(run_cli(kt_cs, "doctor", "--visible-only", "--json").stdout)
+    shown = run_cli(kt_cs, "doctor", "--show-files").stdout
+    assert {item["path"] for item in wl["active"]} == {
+        "app/src/main/kotlin/Router.kt", "svc/Billing/Invoice.cs"}
+    assert ni["item"]["path"] in {"app/src/main/kotlin/Router.kt", "svc/Billing/Invoice.cs"}
+    assert cfg_check["problems"] == [] and cfg_check["warnings"] == []
+    assert "app/src/main/kotlin/Router.kt" in shown and "svc/Billing/Invoice.cs" in shown
+
+    ts_mts = tmp_path / "ts_mts"
+    ts_mts.mkdir()
+    run_git(ts_mts, "init", "-q", "-b", "main")
+    write(ts_mts, "package.json", PACKAGE_JSON)
+    write(ts_mts, "src/a.ts", UPGRADE_TS)
+    write(ts_mts, "src/b.mts", UPGRADE_MTS)
+    commit_all(ts_mts, "init")
+    write(ts_mts, "make_cov.py", MAKE_TS_COV)
+    init, *rest = start_commands()
+    _printed_start(ts_mts, [init])
+    toml = ts_mts / "crapkit.toml"
+    swapped = re.sub(r'^command = "npm run test .*"$', 'command = "python make_cov.py"',
+                     toml.read_text(encoding="utf-8"), count=1, flags=re.M)
+    toml.write_text(re.sub(r'^results_artifact = .*\n', "", swapped, count=1, flags=re.M),
+                    encoding="utf-8", newline="\n")
+    _printed_start(ts_mts, rest)
+    commit_all(ts_mts, "adopt")
+    assert run_cli(ts_mts, "verify").returncode == 0
+
+    ts_wl = json.loads(run_cli(ts_mts, "worklist", "--json").stdout)
+    ts_ni = json.loads(run_cli(ts_mts, "next-item").stdout)
+    ts_cfg = json.loads(run_cli(ts_mts, "doctor", "--visible-only", "--json").stdout)
+    ts_shown = run_cli(ts_mts, "doctor", "--show-files").stdout
+    assert {item["path"] for item in ts_wl["active"]} == {"src/a.ts", "src/b.mts"}
+    assert ts_ni["item"]["path"] in {"src/a.ts", "src/b.mts"}
+    assert ts_cfg["problems"] == []
+    assert "src/a.ts" in ts_shown and "src/b.mts" in ts_shown
+
+
+def test_no_stale_hand_typed_language_counts_remain():
+    """The last hand-typed counts are gone from scoring.py and the cc-only tests."""
+    pattern = re.compile(r"\b(?:fourteen|14|fifteen|15)\s+languages\b", re.I)
+    for rel in ("src/crapkit/cli/scoring.py", "tests/e2e/test_cc_only_start_e2e.py",
+                "tests/unit/test_cc_only_scaffold.py"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert not pattern.search(text), f"{rel} still names a hand-typed language count"
+

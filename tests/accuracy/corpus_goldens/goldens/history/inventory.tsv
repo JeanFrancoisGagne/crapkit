@@ -21,6 +21,8 @@ native	src/native/Pricing.cs	Shop.Billing::Pricing::Count( List<int> items)	35	4
 native	src/native/Router.scala	route path : String	4	12	4	2	2	8	1	1	1	1
 native	src/native/Router.scala	codes xs : List [ Int ]	12	19	3	2	2	7	1	1	1	1
 native	src/native/Router.scala	load name : String	19	27	4	3	3	9	1	1	1	1
+native	src/native/accum.ipp	sum_positive( const T * items , int count)	3	12	3	3	3	10	2	2	3	1
+native	src/native/bounds.hh	step_toward( int current , int target , int limit)	4	14	3	3	3	11	3	1	2	1
 native	src/native/engine.cpp	Engine::load( std :: string && name , bool warm)	7	14	4	4	4	8	2	1	3	1
 native	src/native/engine.cpp	Engine::clampTo( T value , T low , T high) const	17	23	3	3	3	7	3	1	2	1
 native	src/native/ifdef.c	open_log( const char * path , int append)	6	15	3	3	3	10	2	1	2	1
@@ -36,6 +38,7 @@ native	src/native/router.go	(r Route)Matches method , path string	9	14	4	4	4	6	2
 native	src/native/router.go	Describe v interface { }	16	28	4	3	3	13	1	2	3	1
 native	src/native/shapes.cc	area_sum( const std :: vector<int> & widths , const std :: vector<int> & heights)	4	11	4	4	4	8	2	2	4	1
 native	src/native/shapes.cc	count_if_positive( const std :: vector<int> & values)	13	23	3	3	3	11	1	2	3	1
+native	src/native/span.hxx	SpanRange::contains( T value) const	9	12	2	2	2	4	1	0	1	1
 native	src/native/util.h	clamp_int( int value , int low , int high)	5	14	3	3	3	10	3	1	2	1
 native	src/native/vec.hpp	Vec2::dominant() const	9	15	2	2	2	7	0	1	1	1
 py	src/py/Upper.PY	shout( text )	4	7	2	2	2	4	1	1	1	1
@@ -420,8 +423,10 @@ web	src/web/common.cjs	pad ( text , width , fill )	2	7	3	3	3	6	3	1	2	1
 web	src/web/common.cjs	table ( rows )	9	11	1	1	1	3	1	0	0	1
 web	src/web/common.cjs	(anonymous)	10	10	1	1	1	1	0	0	0	1
 web	src/web/common.cjs	(anonymous)	10	10	1	1	1	1	0	0	0	2
+web	src/web/common.cts	formatEntry ( key , value undefined )	2	6	1	1	1	4	2	0	0	1
 web	src/web/esm.mjs	parseFlags ( argv )	2	12	4	4	4	11	1	2	5	1
 web	src/web/esm.mjs	retry ( fn , times )	14	24	3	3	3	11	2	2	3	1
+web	src/web/esm.mts	wrapItem ( value T , tag )	2	2	1	1	1	2	2	0	0	1
 web	src/web/generic.ts	(anonymous)	11	11	1	1	1	1	0	0	0	1
 web	src/web/generic.ts	label ( user name )	22	26	3	3	3	4	1	0	0	1
 web	src/web/generic.ts	naïveSum ( values )	26	34	3	3	3	9	1	2	3	1

@@ -143,6 +143,7 @@ def uvx_repo(box, templates) -> Path:
     repo = repos.checkout(box, "go-rust-shell", cache=templates)
     (repo / "scripts" / "release.sh").write_text(RELEASE_SH, encoding="utf-8", newline="\n")
     box.run(["git", "add", "-A"], cwd=repo, expect=0)
+    box.run(["git", "commit", "-q", "-m", "add release script"], cwd=repo, env=box.commit_env(), expect=0)
     for args in (["init"], ["coverage"], ["ratchet", "seed"]):
         uvx(box, repo, *args)
     box.run(["git", "add", "-A"], cwd=repo, expect=0)

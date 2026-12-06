@@ -1,13 +1,17 @@
 {
  "isError": false,
  "structuredContent": {
+  "exit": 0,
   "pairs": [],
-  "schema": 1,
+  "schema": 2,
+  "status": "ok",
   "window_months": 12
  },
  "text": {
+  "exit": 0,
   "pairs": [],
-  "schema": 1,
+  "schema": 2,
+  "status": "ok",
   "window_months": 12
  }
 }

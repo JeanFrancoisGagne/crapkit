@@ -70,7 +70,9 @@ def test_a_prefixed_lane_fed_another_checkouts_report_fails(tmp_path, prefix, ke
     assert "lane 'py' FAILED" in res.stderr
     assert "describes a different tree" in res.stderr
     assert key in res.stderr, "the path is quoted as the runner wrote it"
-    assert json.loads(res.stdout)["error"]["exit"] == 5
+    doc = json.loads(res.stdout)
+    assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 5)
+    assert "exit" not in doc["error"]
 
 
 @pytest.mark.parametrize("prefix", PREFIXES)

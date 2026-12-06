@@ -20,7 +20,7 @@ from cli_inproc_repo import (KNOTTY, add_knotty, commit_all, git, repo,  # noqa:
 
 from crapkit import mcp_server
 from crapkit.agent_fields import (ADDED, ERROR_OBJECT, FIELDS, MCP_TOOLS, PAYLOADS, VERSION,
-                                  AgentField, added_field)
+                                  AgentField, added_field, output_schema)
 from crapkit.cli import main
 from crapkit.lane_freshness import _SAY, LineVerdict
 from crapkit.ratchet import KEY_VERSION, RatchetEntry
@@ -95,8 +95,11 @@ def _child(key: str, name: str, maps: set[str]) -> str:
 
 
 def run_json(repo: Path, capsys, *argv: str) -> dict:
-    main([*argv, "--repo", str(repo)])
-    return json.loads(capsys.readouterr().out)
+    code = main([*argv, "--repo", str(repo)])
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["schema"] == 2 and doc["status"] in ("ok", "fail", "error") and doc["exit"] == code, (
+        argv, code, doc)
+    return doc
 
 
 def _print(out: dict, repo: Path, capsys, name: str, *argv: str) -> None:
@@ -191,8 +194,10 @@ def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
     printed = []
     for package in (checkout / "src" / "crapkit", installed, released):
         monkeypatch.setattr(parser, "_package_dir", lambda package=package: package)
-        main(["--version", "--json"])
-        printed.append(json.loads(capsys.readouterr().out))
+        code = main(["--version", "--json"])
+        doc = json.loads(capsys.readouterr().out)
+        assert (code, doc["schema"], doc["status"], doc["exit"]) == (0, 2, "ok", 0)
+        printed.append(doc)
     return printed
 
 
@@ -425,6 +430,15 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
 @NOT_UTF8_NAMES
 def test_every_declared_payload_is_printed_here(payloads):
     assert set(PAYLOADS) == set(payloads)
+
+
+@NOT_UTF8_NAMES
+def test_every_declared_payload_carries_schema_2_status_and_exit(payloads):
+    for name, samples in payloads.items():
+        for sample in samples:
+            assert sample["schema"] == 2, (name, sample)
+            assert sample["status"] in ("ok", "fail", "error"), (name, sample)
+            assert type(sample["exit"]) is int, (name, sample)
 
 
 def _maps(payload: str) -> set[str]:
@@ -742,7 +756,7 @@ def test_each_mcp_tool_serves_its_payloads_declaration(payload: str):
     properties = dict(_served(payload)["properties"])
     del properties["truncated"]
 
-    assert properties == PAYLOADS[payload]
+    assert properties == output_schema(payload)
 
 
 @pytest.mark.parametrize("field", [f for f in ADDED if f.payload in MCP_TOOLS],

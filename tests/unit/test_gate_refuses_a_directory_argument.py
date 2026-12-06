@@ -70,8 +70,11 @@ def test_a_directory_named_like_a_source_file_is_refused_not_crashed(breached, c
 def test_the_json_refusal_is_the_error_object(breached, capsys):
     code, out, _ = run(breached, capsys, "rescore", "--gate", "src", "--json")
 
-    error = json.loads(out)["error"]
-    assert (code, error["exit"], error["kind"]) == (3, 3, "config"), out
+    doc = json.loads(out)
+    error = doc["error"]
+    assert (code, doc["schema"], doc["status"], doc["exit"], error["kind"]) == (
+        3, 2, "error", 3, "config"), out
+    assert "exit" not in error
     assert error["message"] == f"src {REFUSAL}"
 
 

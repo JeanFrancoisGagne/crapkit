@@ -115,8 +115,8 @@ def test_version_json_is_one_object_naming_the_commit_a_checkout_is_at(monkeypat
     _runs_from(monkeypatch, tmp_path / "src" / "crapkit")
 
     assert _version_json(capsys, *argv) == {
-        "analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": False, "released": None,
-        "schema": 1, "version": _version_line().split()[1]}
+        "analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": False, "exit": 0,
+        "released": None, "schema": 2, "status": "ok", "version": _version_line().split()[1]}
 
 
 @pytest.mark.parametrize("change", ["edited", "staged", "untracked"])

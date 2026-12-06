@@ -240,19 +240,21 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 090/integration met at 4,713.
 # Catching init file write OSErrors in cli/admin.py (lanes-visible-10) added 1,
 # and the landing into 090/integration met at 4,714.
+# Validating crapkit-reasons.tsv before marks publish via ReasonsFile.follow_text
+# (m5-comment-fixture-09 repair) added 1, for 4,715.
+# JSON schema 2 (schema-2-05..07) added 9, and the landing into 090/integration met at 4,724.
 # On 090/protocol-2-step gitio's bounded path-list reads (protocol-2-step-22)
 # added 3, the read-only store open (protocol-2-step-02) added 6, doctor's
 # lizard requirement read (protocol-2-step-23) added 2, gitio answering
 # claude-hook's git questions (protocol-2-step-01) added 4, doctor's scan for a
 # test that replaces the trace function (protocol-2-step-24) added 8, the
-# store's fault translation (protocol-2-step-26) added 10, and rescore
-# --coverage and lanes.read_artifact (protocol-2-step-25) added 10, with the
-# artifact overlay its first sync added, 44 over 090/integration, and the
-# slot's sync with 090/integration at 4,714 met at 4,758.
-# Release-date stamp parsing and doctor's release-age INFO line
-# (protocol-2-step-21) added 4, for 4,762; init --skills in
-# cli/admin.py (protocol-2-step-14) added 16, for 4,778.
-SRC_DEFS = 4778
+# store's fault translation (protocol-2-step-26) added 10, rescore --coverage
+# and lanes.read_artifact (protocol-2-step-25) added 10 with the artifact
+# overlay (+44 over 090/integration), release-date stamp parsing and doctor's
+# release-age INFO line (protocol-2-step-21) added 4, and init --skills in
+# cli/admin.py (protocol-2-step-14) added 16 (+64 total); the slot's sync with
+# 090/integration at 4,724 met at 4,788.
+SRC_DEFS = 4788
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

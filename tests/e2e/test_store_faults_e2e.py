@@ -103,8 +103,10 @@ def test_a_cut_short_store_stops_the_command_at_exit_5_naming_it(cut_short, argv
 def test_verify_json_prints_the_store_fault_as_the_error_object(cut_short):
     proc = run_cli(cut_short, "verify", "--json")
 
-    error = json.loads(proc.stdout)["error"]
-    assert (proc.returncode, error["exit"], error["kind"]) == (5, 5, "tool"), proc.stdout
+    payload = json.loads(proc.stdout)
+    error = payload["error"]
+    assert (proc.returncode, payload["exit"], payload["status"],
+            error["kind"]) == (5, 5, "error", "tool"), proc.stdout
     assert STORE in error["message"] and "damaged" in error["message"], error
 
 

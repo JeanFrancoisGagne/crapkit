@@ -261,7 +261,7 @@ def coverage_line(coverage: Outcome) -> str:
     names the fix; when it printed no object at all, the line says so."""
     if coverage.kind == "error":
         error = coverage.error
-        return f"`crapkit coverage` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+        return f"`crapkit coverage` exited {coverage.exit_code}: {_first_line(error.get('message'))}."
     if coverage.kind != "payload":
         return "`crapkit coverage` wrote no run summary."
     return scored_line(coverage.payload)
@@ -521,9 +521,9 @@ def _generic_bullet(item: dict) -> str:
 def _place(item: dict) -> str:
     """The item's file with its function, or with its line."""
     path = _cell_text(item.get("path"))
-    if "long_name" in item:
+    if item.get("long_name") is not None:
         return f"`{path}` `{_cell_text(item['long_name'])}`"
-    if "line" in item:
+    if item.get("line") is not None:
         return f"`{path}:{item['line']}`"
     return f"`{path}`"
 
@@ -596,18 +596,20 @@ def verdict_line(verify: dict, exit_code: int, base_reason: str | None = None) -
                    + _generic_bullets(verify, fails=False))
 
 
-def _in_diff(active: list[dict], changed: list[str]) -> list[dict]:
-    """Join worklist and Git records by their exact root-relative paths."""
-    return [row for row in active if row.get("path") in changed]
+def _in_diff(active: list[dict], changed: list[str], named=frozenset()) -> list[dict]:
+    """Join worklist and Git records by their exact root-relative paths,
+    keeping rows named by a failing finding even outside the diff."""
+    return [row for row in active
+            if row.get("path") in changed or (row.get("path"), row.get("function")) in named]
 
 
 def named_by_findings(verify: dict | None) -> set[tuple[str, str]]:
-    """The (path, function) pairs verify's findings name: every item that
-    carries a path and a long_name (gate violations, ratchet regressions and
-    overridden functions). These are the only function identities the comment
-    holds: verify's `changed_paths` names files, not functions."""
+    """The (path, function) pairs verify's failing findings name: every failing
+    item that carries a path and a long_name (gate violations, ratchet
+    regressions and ceiling crossings). Report-only items (`fails` false) do
+    not crowd failing rows out of the capped table."""
     return {(item["path"], item["long_name"]) for item in _items(verify)
-            if "path" in item and "long_name" in item}
+            if item.get("fails") and "path" in item and "long_name" in item}
 
 
 def _named_first(active: list[dict], named) -> list[dict]:
@@ -618,16 +620,18 @@ def _named_first(active: list[dict], named) -> list[dict]:
 
 def rows(worklist: dict | None, changed: list[str], top: int, named=frozenset()) -> list[dict]:
     """The ranked rows for the changed files, worst first, capped at `top`,
-    the rows a finding names ahead of the rest.
+    the rows a failing finding names ahead of the rest even outside the diff.
 
     `crapkit worklist` ranks the whole repository by ccn times churn; the rows
-    a reviewer can act on are the ones in the diff in front of them. With no
-    changed-file list (a push, a shallow clone) every row is a candidate. The
-    cap comes last, so the function the gate stopped is never the row it drops.
+    a reviewer can act on are the ones in the diff in front of them, plus any
+    untouched function a failing finding (such as a ceiling crossing or ratchet
+    regression) names. With no changed-file list (a push, a shallow clone)
+    every row is a candidate. The cap comes last, so a function the verdict
+    stopped is never the row it drops.
     """
     active = (worklist or {}).get("active") or []
     if changed:
-        active = _in_diff(active, changed)
+        active = _in_diff(active, changed, named)
     return _named_first(active, named)[:top]
 
 
@@ -704,7 +708,7 @@ def worklist_gap(worklist: dict | None) -> str | None:
     """
     if worklist.kind == "error":
         error = worklist.error
-        return f"`crapkit worklist` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+        return f"`crapkit worklist` exited {worklist.exit_code}: {_first_line(error.get('message'))}."
     if worklist.kind != "payload":
         return "`crapkit worklist` printed no ranking; its error is in the job log."
     if worklist.failed:

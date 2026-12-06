@@ -1,10 +1,11 @@
 {
  "analysis_version": 14,
+ "exit": 1,
  "lanes": [
   {
    "artifact": ".crapkit/cov/py.json",
    "artifact_present": true,
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+   "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
    "name": "py",
    "refusal": null,
    "seconds": "<seconds>",
@@ -16,7 +17,7 @@
   {
    "artifact": ".crapkit/cov/js.json",
    "artifact_present": true,
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+   "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
    "name": "js",
    "refusal": null,
    "seconds": "<seconds>",
@@ -35,7 +36,8 @@
   "scope 'legacy' is in no lane's scopes list - its functions can only score no-lane (declare a lane, or coverage_optional = true)"
  ],
  "resources": "<resources>",
- "schema": 1,
+ "schema": 2,
+ "status": "fail",
  "store": {
   "path": ".crapkit/crap.sqlite",
   "present": true,

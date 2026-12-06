@@ -88,7 +88,7 @@ def test_a_run_from_below_the_root_lists_the_survivor_and_the_test_file(tree, ru
     code, out, err = _main(capsys, "mutate", "--files", "a.py", "big.py", "../tests/test_a.py", "--json")
     assert code == 0, err
     assert json.loads(out) == {
-        "schema": 1, "mutants": 2, "killed": 1, "survived": 1, "timed_out": 0, "no_verdict": 0,
+        "schema": 2, "status": "ok", "exit": 0, "mutants": 2, "killed": 1, "survived": 1, "timed_out": 0, "no_verdict": 0,
         "survivors": [{"path": "src/a.py", "line": 2, "op": "< -> >=",
                        "original": "    return a < b", "mutated": "    return a >= b"}],
         "outside_corpus": ["src/big.py", "tests/test_a.py"]}

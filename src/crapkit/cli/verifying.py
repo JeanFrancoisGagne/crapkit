@@ -623,15 +623,18 @@ def _write_marks_if_changed(saved, prior: list[RatchetEntry], updated: list[Ratc
     """
     from ..keys import MarkIndex, carried_keys, rows_by_key
     from ..ratchet import ratchet_delta, running_stamp
-    from ..ratchetfile import ReasonsFile, reasons_path
+    from ..ratchetfile import ReasonsFile, _lf, reasons_path
 
     if saved.blank:
         return None
     text = saved.measured(updated, running_stamp(cfg), marked_scopes(prior, cfg), keys=key_version)
-    if not saved.publish(text):
+    if _lf(text) == _lf(saved.text):
         return None
-    ReasonsFile.read(reasons_path(saved.path)).follow(
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    reasons_text = sidecar.follow_text(
         prior, updated, carried_keys(rows_by_key(scored), MarkIndex(prior).keys()))
+    saved.publish(text)
+    sidecar.publish(reasons_text)
     return ratchet_delta(prior, updated, scored)
 
 

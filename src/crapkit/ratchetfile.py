@@ -389,13 +389,17 @@ class ReasonsFile:
         written = set(MarkIndex(written_entries).keys())
         return _follow_rows(self.entries, written, _follow_moves(prior, written, moves))
 
+    def follow_text(self, prior_entries: Iterable[RatchetEntry],
+                    written_entries: Iterable[RatchetEntry], moves=()) -> str | None:
+        """Followed sidecar text validated before marks publish; None when the sidecar is absent."""
+        if self.text is None:
+            return None
+        return self.follow_merged(prior_entries, written_entries, (), "", "", moves)
+
     def follow(self, prior_entries: Iterable[RatchetEntry],
                written_entries: Iterable[RatchetEntry], moves=()) -> bool:
         """Keep existing sidecar rows in step after a marks publish; never creates the sidecar."""
-        if self.text is None:
-            return False
-        rows = self._followed_rows(prior_entries, written_entries, moves)
-        return self.publish(dump_reasons(rows.values()))
+        return self.publish(self.follow_text(prior_entries, written_entries, moves))
 
     def follow_merged(self, prior_entries: Iterable[RatchetEntry],
                       written_entries: Iterable[RatchetEntry],
@@ -412,8 +416,10 @@ class ReasonsFile:
             _refuse_replaced((self,))
         return text
 
-    def publish(self, text: str) -> bool:
-        """Replace the sidecar as UTF-8 LF, or refuse a concurrent edit."""
+    def publish(self, text: str | None) -> bool:
+        """Replace the sidecar as UTF-8 LF, or refuse a concurrent edit. None is a no-op."""
+        if text is None:
+            return False
         lock = self.path.parent / ".crapkit" / (self.path.name + ".lock")
         try:
             with exclusive_lock(lock, label="reasons publication"):

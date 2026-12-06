@@ -39,7 +39,9 @@ def test_explain_checks_legacy_identity_before_displaying_an_ordinal_mark(tmp_pa
     output = capsys.readouterr()
     if expected:
         assert 'legacy ratchet key identity is ambiguous' in output.err
-        assert json.loads(output.out)['error']['exit'] == 3
+        doc = json.loads(output.out)
+        assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 3)
+        assert "exit" not in doc["error"]
     else:
         assert json.loads(output.out)['functions'][0]['ratchet_mark'] == 99
 

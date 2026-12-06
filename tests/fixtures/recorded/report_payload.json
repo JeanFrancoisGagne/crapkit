@@ -13,6 +13,7 @@
  "repo": "mini-consumer",
  "target": 6,
  "trend": {
+  "exit": 0,
   "runs": [
    {
     "avg": 17.5063,
@@ -107,7 +108,8 @@
     "run_id": 4
    }
   ],
-  "schema": 1,
+  "schema": 2,
+  "status": "ok",
   "target": 6
  },
  "worklist": {
@@ -198,9 +200,11 @@
     "weight": 0.0
    }
   ],
+  "exit": 0,
   "floor": 5,
   "run_id": 4,
-  "schema": 1,
-  "stale": false
+  "schema": 2,
+  "stale": false,
+  "status": "ok"
  }
 }

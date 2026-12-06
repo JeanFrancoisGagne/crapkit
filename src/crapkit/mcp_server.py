@@ -17,12 +17,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ._package import upgraded_to
-from .agent_fields import PAYLOADS
-from .cli._shared import SCHEMA_VERSION, _load_repo_config, _on_its_drive
+from .agent_fields import output_schema
+from .cli._shared import _load_repo_config, _on_its_drive
 from .errors import CrapkitError
 from .gitpaths import readable
 from .invocation import _self
-from .payload import Outcome, read_outcome
+from .payload import Outcome, read_outcome, stamp
 from .repotext import repo_text
 from .plaintext import strip_escapes
 from .repopath import typed, typed_path
@@ -92,7 +92,7 @@ TOOLS: tuple[dict, ...] = (
                 "items": {
                     "type": "string"}},
             "scope": _SCOPE},
-        "output": PAYLOADS["next-item"],
+        "output": output_schema("next-item"),
     },
     {
         "name": "list_worklist",
@@ -116,7 +116,7 @@ TOOLS: tuple[dict, ...] = (
                 "type": "integer",
                 "description": "cap the active list (default: the config's worklist_top, 50)"},
             "scope": _SCOPE},
-        "output": PAYLOADS["worklist --json"],
+        "output": output_schema("worklist --json"),
     },
     {
         "name": "list_runs",
@@ -134,7 +134,7 @@ TOOLS: tuple[dict, ...] = (
         "directory. With no crapkit.toml above it, or no snapshot store yet, it answers "
         "isError true with the command to run."),
         "properties": {},
-        "output": PAYLOADS["runs --json"],
+        "output": output_schema("runs --json"),
     },
     {
         "name": "get_trend",
@@ -151,7 +151,7 @@ TOOLS: tuple[dict, ...] = (
         "directory under a checkout where crapkit init and crapkit coverage have run. "
         "One with no snapshot store yet answers isError true with the setup pointer."),
         "properties": {},
-        "output": PAYLOADS["trend --json"],
+        "output": output_schema("trend --json"),
     },
     {
         "name": "get_function_brief",
@@ -174,7 +174,7 @@ TOOLS: tuple[dict, ...] = (
             "name": {
                 "type": "string",
                 "description": _NAME_DESCRIPTION}},
-        "output": PAYLOADS["brief --json"],
+        "output": output_schema("brief --json"),
     },
     {
         "name": "get_function_history",
@@ -208,7 +208,7 @@ TOOLS: tuple[dict, ...] = (
                 "type": "boolean",
                 "description": ("also list the tests covering this function (coverage.py contexts), "
                 "as tests")}},
-        "output": PAYLOADS["explain --json"],
+        "output": output_schema("explain --json"),
     },
     {
         "name": "check_config",
@@ -219,14 +219,13 @@ TOOLS: tuple[dict, ...] = (
         "flags": {},
         "description": ("Checks that crapkit.toml agrees with the repo and visible lanes can run: "
         "typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane "
-        "missing its coverage provider. Run it first when any tool answers strangely "
-        "or the ranking misses a file, and list_runs for run history. It needs no "
-        "run, probes each runner once per lane directory and env, runs no lane, and "
-        "any problem arrives with isError true. repo can be any directory under the "
-        "checkout, and one with no crapkit.toml above it answers a pointer, never a "
-        "parent's config."),
+        "missing its coverage provider. Run it first when a tool answers strangely or "
+        "misses a file, and list_runs for run history. It needs no run, probes each "
+        "runner once per lane dir and env, and runs no lane. isError true means the "
+        "check could not run; a FAIL finding answers isError false with status fail. "
+        "repo can be any directory under the checkout; none above it answers a pointer."),
         "properties": {},
-        "output": PAYLOADS["doctor --json"],
+        "output": output_schema("doctor --json"),
     },
     {
         "name": "list_coupled_files",
@@ -252,7 +251,7 @@ TOOLS: tuple[dict, ...] = (
             "min_confidence": {
                 "type": "number",
                 "description": "minimum P(pair changes together), 0 to 1 (default 0.5)"}},
-        "output": PAYLOADS["coupling --json"],
+        "output": output_schema("coupling --json"),
     },
     {
         "name": "list_duplicate_functions",
@@ -274,7 +273,7 @@ TOOLS: tuple[dict, ...] = (
             "similarity": {
                 "type": "number",
                 "description": "containment threshold, shared over smaller, 0 to 1 (default 0.8)"}},
-        "output": PAYLOADS["duplication --json"],
+        "output": output_schema("duplication --json"),
     },
     {
         "name": "get_ratchet_report",
@@ -292,7 +291,7 @@ TOOLS: tuple[dict, ...] = (
         "none repaid, and no file with no history reports zeros. repo may be any "
         "directory under the checkout."),
         "properties": {},
-        "output": PAYLOADS["ratchet report --json"],
+        "output": output_schema("ratchet report --json"),
     },
     {
         "name": "check_gate",
@@ -319,7 +318,7 @@ TOOLS: tuple[dict, ...] = (
                 "is not UTF-8 answers gate.ok false with the name in gate.unread_files. repo may "
                 "be any directory under the checkout, and path stays relative to the root it "
                 "walks up to.")}},
-        "output": PAYLOADS["rescore --gate --json"],
+        "output": output_schema("rescore --gate --json"),
     },
     {
         "name": "list_claims",
@@ -337,7 +336,7 @@ TOOLS: tuple[dict, ...] = (
         "init pointer, and one with no snapshot store yet a coverage pointer, both as "
         "isError true."),
         "properties": {},
-        "output": PAYLOADS["claims --json"],
+        "output": output_schema("claims --json"),
     },
 )
 
@@ -619,7 +618,7 @@ def _unread_name_answer(tool: dict, root: Path, rel: str) -> dict:
 
     if tool.get("unread_verdict"):
         return _unread_name_result(tool["argv"], root, rel)
-    return _result(_error_text(_name_refusal(rel, root)), is_error=True)
+    return _error_result(_name_refusal(rel, root))
 
 
 def _unread_name_result(argv, root: Path, rel: str) -> dict:
@@ -636,8 +635,8 @@ def _unread_name_result(argv, root: Path, rel: str) -> dict:
     try:
         payload, code = _unread_name_verdict(root, rel)
     except CrapkitError as exc:
-        return _result(_error_text(exc), is_error=True)
-    text = json.dumps(payload, sort_keys=True)
+        return _error_result(exc)
+    text = json.dumps({**payload, **stamp(argv, code, False)}, sort_keys=True)
     return _answer(read_outcome(argv, text, code), text)
 
 
@@ -661,14 +660,15 @@ def _unread_name_verdict(root: Path, rel: str) -> tuple[dict, int]:
     changes = [] if scope is None else [ChangedFile(rel, WHOLE, UnreadableName(rel, scope, True))]
     result = judge(changes, cfg.ceiling_of, lambda: MarkIndex(()))
     payload = {"baseline_run": latest["id"], "baseline_commit": latest["commit"], "functions": [],
-               "note": RESCORE_NOTE, "schema": SCHEMA_VERSION, "gate": gate_block(result, {})}
+               "note": RESCORE_NOTE, "gate": gate_block(result, {})}
     return payload, gate_exit(result)
 
 
-def _error_text(exc: CrapkitError) -> str:
-    """The CLI's `--json` error object for a refusal the server met in process."""
-    return json.dumps({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
-                                 **exc.json_fields()}, "schema": SCHEMA_VERSION}, sort_keys=True)
+def _error_result(exc: CrapkitError) -> dict:
+    """The CLI's `--json` error envelope as a tool result for a refusal met in process."""
+    text = json.dumps({"error": {"kind": exc.kind, "message": str(exc), **exc.json_fields()},
+                       **stamp((), exc.exit_code, True)}, sort_keys=True)
+    return _answer(read_outcome((), text, exc.exit_code), text)
 
 
 # JSON Schema type names to the Python shapes json.loads produces for them. A
@@ -1131,12 +1131,9 @@ def _answer(outcome: Outcome, text: str, full=lambda: "") -> dict:
     """The tool result for one outcome: isError is `failed`, and the object
     stdout printed is cut to ANSWER_CHARS when longer.
 
-    The --json commands print for machines; a client on the 2025-06-18 revision
-    reads structuredContent directly, so a payload that did not fail goes there
-    too. Prose, JSON arrays and error text stay text-only rather than getting
-    wrapped into shapes the tools never promised. A failure whose text is a JSON
-    object, such as a failing doctor's report, stays text-only and is cut the
-    same way.
+    Every JSON object `read_outcome` returns (payloads, verdicts and error
+    envelopes alike) rides in `structuredContent` alongside the text. Prose,
+    JSON arrays and blank-stdout error text stay text-only.
     """
     result, document = _result(text, is_error=outcome.failed), outcome.payload
     if document is None:
@@ -1144,7 +1141,7 @@ def _answer(outcome: Outcome, text: str, full=lambda: "") -> dict:
     if _text_chars(document) > ANSWER_CHARS:
         document = _budgeted(document, full)
         result = _json_result(document, is_error=outcome.failed)
-    return result if outcome.failed else {**result, "structuredContent": document}
+    return {**result, "structuredContent": document}
 
 
 def _json_result(payload: dict, *, is_error: bool) -> dict:

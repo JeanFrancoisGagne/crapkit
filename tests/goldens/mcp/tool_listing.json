@@ -41,7 +41,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "run_id": {
           "type": "integer",
@@ -417,6 +430,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -482,7 +538,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "run_id": {
           "type": "integer",
@@ -814,6 +883,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -868,7 +980,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "runs": {
           "type": "array",
@@ -931,6 +1056,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -985,7 +1153,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "target": {
           "type": "integer",
@@ -1063,6 +1244,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -1129,7 +1353,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "run_id": {
           "type": "integer",
@@ -1714,6 +1951,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -1788,7 +2068,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "path": {
           "type": "string",
@@ -1958,6 +2251,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -1990,7 +2326,7 @@
   },
   {
     "name": "check_config",
-    "description": "Checks that crapkit.toml agrees with the repo and visible lanes can run: typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane missing its coverage provider. Run it first when any tool answers strangely or the ranking misses a file, and list_runs for run history. It needs no run, probes each runner once per lane directory and env, runs no lane, and any problem arrives with isError true. repo can be any directory under the checkout, and one with no crapkit.toml above it answers a pointer, never a parent's config.",
+    "description": "Checks that crapkit.toml agrees with the repo and visible lanes can run: typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane missing its coverage provider. Run it first when a tool answers strangely or misses a file, and list_runs for run history. It needs no run, probes each runner once per lane dir and env, and runs no lane. isError true means the check could not run; a FAIL finding answers isError false with status fail. repo can be any directory under the checkout; none above it answers a pointer.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -2012,11 +2348,24 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "problems": {
           "type": "array",
-          "description": "FAIL findings as sentences naming the fix, among them a vitest lane whose node_modules holds no coverage provider or no vitest, with the install line; non-empty is exit 1 and the result carries isError true",
+          "description": "FAIL findings as sentences naming the fix, among them a vitest lane whose node_modules holds no coverage provider or no vitest, with the install line; non-empty is exit 1 with status fail",
           "items": {
             "type": "string"
           }
@@ -2253,6 +2602,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -2315,7 +2707,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "window_months": {
           "type": "integer",
@@ -2342,6 +2747,49 @@
               "confidence": {
                 "type": "number",
                 "description": "the larger of support / commits(a) and support / commits(b), 0 to 1, four decimals"
+              }
+            }
+          }
+        },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
               }
             }
           }
@@ -2404,7 +2852,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "run_id": {
           "type": "integer",
@@ -2452,6 +2913,49 @@
                       "type": "integer",
                       "description": "non-comment lines"
                     }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
                   }
                 }
               }
@@ -2512,7 +3016,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "open": {
           "type": "integer",
@@ -2573,6 +3090,49 @@
         "shallow": {
           "type": "boolean",
           "description": "true when this checkout is a shallow clone: ages and repayments count only the commits the clone holds; set fetch-depth: 0 on the checkout or run git fetch --unshallow for the real counts, and crapkit ratchet report --enforce refuses to judge the debt policy there (exit 4)"
+        },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
         },
         "truncated": {
           "type": "object",
@@ -2635,7 +3195,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "baseline_run": {
           "type": "integer",
@@ -2868,6 +3441,49 @@
             }
           }
         },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
+              }
+            }
+          }
+        },
         "truncated": {
           "type": "object",
           "description": "present only when the whole answer was longer than one tool result the server sends (7,500 characters): each list, string or object field it cut, at any depth, keeps its start, and full is the CLI command that prints the whole answer",
@@ -2922,7 +3538,20 @@
       "properties": {
         "schema": {
           "type": "integer",
-          "description": "payload schema version, 1"
+          "description": "payload schema version, 2"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "fail",
+            "error"
+          ],
+          "description": "outcome of the command: ok (exit 0), fail (nonzero verdict exit carrying its payload), or error (the command raised or returned an error exit)"
+        },
+        "exit": {
+          "type": "integer",
+          "description": "process exit code of the command"
         },
         "open": {
           "type": "integer",
@@ -2961,6 +3590,49 @@
               "created_at": {
                 "type": "string",
                 "description": "UTC timestamp, ISO 8601"
+              }
+            }
+          }
+        },
+        "error": {
+          "type": "object",
+          "description": "why the command died; present only when the command raised",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "state",
+                "config",
+                "git",
+                "tool",
+                "internal"
+              ],
+              "description": "state (1), config (3), git (4), tool (5) or internal (5)"
+            },
+            "message": {
+              "type": "string",
+              "description": "the stderr line without its `crapkit: ` prefix"
+            },
+            "unread_files": {
+              "type": "array",
+              "description": "every file the command refused because its name is not UTF-8 (exit 3), where the message names the first and counts the rest",
+              "items": {
+                "type": "object",
+                "description": "one file refused for its name",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "repo-relative path of the file, each byte that is not UTF-8 spelled \\xNN"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "the reader's refusal, naming the line and what to change"
+                  },
+                  "dirty": {
+                    "type": "boolean",
+                    "description": "true when the file has uncommitted edits or is untracked"
+                  }
+                }
               }
             }
           }

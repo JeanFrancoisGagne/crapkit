@@ -2,8 +2,9 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
  "empty": false,
+ "exit": 0,
  "items": [
   {
    "authors": 1,
@@ -86,9 +87,10 @@
   }
  },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
  "skipped_no_lane": 0,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

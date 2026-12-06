@@ -99,6 +99,8 @@
 - ruby: endless methods (def f(x) = expr) are scored, through crapkit's own correction of lizard's Ruby reader. The same correction counts `unless` and each `in` arm of a `case ... in` in `ccn`, leaves `ensure` out, and keeps a method open through a `case` or `until` block. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C168)
 - scala joins as a cc-only language; a match or a partial function counts once, as a switch does. List `scala` in a scope's `languages` and its `.scala` methods score on complexity alone. A `match` with three cases gates at `ccn` 2, where lizard's modified count read 1, and a `try` with three catch cases gates at 4, as Java's three `catch` clauses do. A `?`, the `do` of `while c do`, an end marker's word and the `case` of a `for` generator decide nothing, and a Scala 3 body with no braces holds every line indented inside it, so a structure there nests as it does in braces. `crapkit mutate` refuses `.scala` files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C170)
 - lua: colon methods (function M:foo()) keep their own names, through crapkit's own correction of lizard's Lua reader. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C177)
+- C++ headers .hh, .hxx and .ipp now score under cpp, on by default with no config change; run `crapkit coverage` then `crapkit ratchet seed` to sign baseline header functions over target. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C203)
+- ESM TypeScript .mts and .cts files now score under typescript. (accuracy change C204)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
@@ -111,6 +113,9 @@
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
+- Breaking: JSON payloads move to `schema: 2`; every payload carries `status` (`ok`, `fail` or `error`) and `exit` (the process exit code), and a failed command prints an error envelope with `exit` at the top level instead of inside `error` (accuracy change C206); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
+- `crapkit.payload.read_outcome` reads the schema 2 stamp (`status` and `exit`), gains `Outcome.status`, and refuses a schema 1 payload (`crapkit before 0.9.0`) or an exit-code mismatch by name. [Public Python API](docs/public-api.md)
+- Breaking: `doctor --json` stamps a FAIL finding `status: "fail"` (exit 1), and every MCP tool sets `isError` only when the command could not answer (`status: "error"` or no JSON); `check_config` FAIL findings answer `isError: false` with `structuredContent`, and an `isError` result from a `--json` tool carries the error envelope in `structuredContent` (accuracy change C207); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->

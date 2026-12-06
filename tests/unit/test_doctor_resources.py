@@ -25,7 +25,8 @@ def test_doctor_reports_configured_limits_without_starting_work(tmp_path, monkey
     assert main(["doctor", "--repo", str(tmp_path), "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
     policy = report["resources"]
-    assert report["schema"] == 1
+    assert report["schema"] == 2
+    assert (report["status"], report["exit"]) == ("ok", 0)
     assert policy["pool_worker_limit"] == 1
     assert policy["shared_pool_limit"] == min(2, policy["available_cpus"])
     assert policy["memory_budget_mb"] == 70

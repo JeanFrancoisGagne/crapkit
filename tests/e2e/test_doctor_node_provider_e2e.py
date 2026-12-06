@@ -125,7 +125,7 @@ def test_plug_n_play_gets_a_note_and_doctor_exits_0(ts_repo, npm_on_path):
     assert [line for line in report["problems"] + report["warnings"] if "node_modules" in line] == []
 
 
-def test_check_config_answers_the_provider_fail_with_is_error(ts_repo, npm_on_path):
+def test_check_config_answers_the_provider_fail(ts_repo, npm_on_path):
     """The MCP side, over the stdio server a client spawns."""
     run = cli_runner(env_extra=npm_on_path)
     _install(ts_repo, "vitest")
@@ -133,8 +133,9 @@ def test_check_config_answers_the_provider_fail_with_is_error(ts_repo, npm_on_pa
 
     reply = _check_config(ts_repo, npm_on_path)
 
-    assert reply["isError"] is True, reply
-    problems = json.loads(reply["content"][0]["text"])["problems"]
+    assert reply["isError"] is False, reply
+    assert reply["structuredContent"]["status"] == "fail", reply
+    problems = reply["structuredContent"]["problems"]
     assert [line for line in problems if PROVIDER.fullmatch(line)], problems
 
 
@@ -207,14 +208,15 @@ def test_a_jest_repo_fails_doctor_naming_npm_ci_until_jest_is_installed(jest_rep
 
 
 def test_check_config_returns_the_jest_install_step_in_problems(jest_repo, npm_on_path):
-    """The text payload carries `problems` on both sides of schema-2-07's
-    isError flip, so no isError value is asserted here."""
+    """A doctor FAIL answers isError false with status fail and structuredContent."""
     run = cli_runner(env_extra=npm_on_path)
     assert run(jest_repo, "init").returncode == 0
 
     reply = _check_config(jest_repo, npm_on_path)
 
-    problems = json.loads(reply["content"][0]["text"])["problems"]
+    assert reply["isError"] is False, reply
+    assert reply["structuredContent"]["status"] == "fail", reply
+    problems = reply["structuredContent"]["problems"]
     assert [line for line in problems if JEST_INSTALL.fullmatch(line)], problems
 
 

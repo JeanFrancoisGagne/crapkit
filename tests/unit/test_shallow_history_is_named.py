@@ -219,8 +219,11 @@ def test_the_refusal_is_the_json_error_object_under_json(checkouts, capsys):
 
     code, out, _ = run(checkouts["shallow"], capsys, "ratchet", "report", "--enforce", "--json")
 
-    error = json.loads(out)["error"]
-    assert (code, error["exit"], error["kind"]) == (4, 4, "git")
+    doc = json.loads(out)
+    error = doc["error"]
+    assert (code, doc["schema"], doc["status"], doc["exit"], error["kind"]) == (
+        4, 2, "error", 4, "git")
+    assert "exit" not in error
     assert "fetch-depth: 0" in error["message"]
 
 

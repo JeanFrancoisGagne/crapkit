@@ -205,3 +205,24 @@ def test_unreadable_record_non_finite_mark_committed_and_publish_oserror(tmp_pat
     monkeypatch.setattr(rf_mod, "exclusive_lock", _boom)
     with pytest.raises(ToolError, match="cannot publish reasons"):
         ReasonsFile.read(tmp_path / REASONS_FILE).publish(dump_reasons([row]))
+
+
+def test_follow_text_validates_before_publish_and_none_publish_is_noop(tmp_path):
+    path = tmp_path / REASONS_FILE
+    absent = ReasonsFile.read(path)
+    assert absent.follow_text([RatchetEntry("a.py", "f( x )", 10.0)], []) is None
+    assert absent.publish(None) is False
+    assert not path.exists()
+
+    # Malformed row refuses in follow_text before any publish runs.
+    path.write_text("path\tlong_name\tcrap\treason\tdate\nbad\trow\n", encoding="utf-8", newline="\n")
+    with pytest.raises(ConfigError, match="unreadable reasons file"):
+        ReasonsFile.read(path).follow_text([RatchetEntry("a.py", "f( x )", 10.0)], [])
+
+    # Unreadable non-UTF-8 byte refuses in follow_text when rows change.
+    bad = b"path\tlong_name\tcrap\treason\tdate\na.py\tf( x )\t10.0000\tcaf\xe9\t2026-12-04\n"
+    path.write_bytes(bad)
+    with pytest.raises(ConfigError, match="U\\+FFFD"):
+        ReasonsFile.read(path).follow_text([RatchetEntry("a.py", "f( x )", 10.0)], [])
+    assert path.read_bytes() == bad
+

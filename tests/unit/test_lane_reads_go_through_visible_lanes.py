@@ -32,9 +32,6 @@ FUNCTIONS = frozenset({
     # score's flags build a Config of one lane with no role.
     ("one_shot.py", "_refuse_wrong_tree"),
     ("one_shot.py", "scored_rows"),
-    # The scope stamp names the parsers the config declares, so setting the
-    # role on a lane moves no stamp.
-    ("ratchet.py", "_coverage_mode"),
 })
 
 

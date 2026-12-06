@@ -19,7 +19,9 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     import lizard
     from lizard_languages import get_reader_for as _lizard_reader_for
     from lizard_languages.python import PythonReader as _PythonReader
+    from lizard_languages.typescript import TypeScriptReader as _TypeScriptReader
 
+    from .lizardclike import CLikeReader as _CLikeReader
     from .lizardclike import register as _register_clike
     from .lizardgolike import register as _register_golike
     from .lizardjava import register as _register_java
@@ -1062,7 +1064,13 @@ def _install_decoder() -> None:
 # test_reader_registration holds every claimed suffix to a declared reader. The
 # reader also keys the analysis cache (`_analysis_key`), so an entry that moves
 # an admitted suffix to another reader misses the records the old one wrote.
-_SUFFIX_READERS: dict[str, type] = {}
+_SUFFIX_READERS: dict[str, type] = {
+    ".hh": _CLikeReader,
+    ".hxx": _CLikeReader,
+    ".ipp": _CLikeReader,
+    ".mts": _TypeScriptReader,
+    ".cts": _TypeScriptReader,
+}
 
 
 def _reader_for(path: str):
