@@ -18,6 +18,7 @@ import pytest
 
 from crapkit import invocation
 from crapkit.cli import claude_hook
+from crapkit.step import StepFile, StepFunction
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -147,7 +148,7 @@ ADVISORY_PAGES = ("AGENTS.md", "docs/agent-json.md", "docs/handbook.html")
 
 _VALUES = re.compile(r"(\d+) function\(s\) over ceiling (\d+) in (\S+)")
 
-_BREACH = SimpleNamespace(ccn=9, start=41, long_name="refreshToken ( req , store )")
+_BREACH_FN = StepFunction("calc/grade.py", 41, "refreshToken ( req , store )", 9, "over_ceiling")
 
 
 def advisory_samples(text: str) -> list[str]:
@@ -160,12 +161,16 @@ def advisory_samples(text: str) -> list[str]:
 _UNREAD = re.compile(r"crapkit advisory: (\S+) could not be read")
 
 # The marked blocks, by the words their head line says the functions did.
-MARKED_BLOCKS = {"rose past their ratchet mark": claude_hook._past_mark_lines,
-                 "rose in ccn and may pass their ratchet mark": claude_hook._rise_lines}
+MARKED_BLOCKS = {
+    "rose past their ratchet mark": lambda rel, fns: claude_hook._render_marked(
+        rel, fns, claude_hook._PAST_MARK, claude_hook._render_ccn),
+    "rose in ccn and may pass their ratchet mark": lambda rel, fns: claude_hook._render_marked(
+        rel, fns, claude_hook._ROSE, claude_hook._render_ccn_rise),
+}
 _MARKED = re.compile(r"crapkit advisory: (\d+) marked function\(s\) (" + "|".join(map(re.escape, MARKED_BLOCKS))
                      + r") in (\S+) \(")
-_MARKED_BREACH = SimpleNamespace(function=SimpleNamespace(record=_BREACH), key_name=_BREACH.long_name,
-                                 mark=72.0, base_ccn=7)
+_MARKED_BREACH = StepFunction("calc/grade.py", 41, "refreshToken ( req , store )", 9, "marked_rise",
+                              mark=72.0, base_ccn=7)
 
 
 def _marked_lines(sample: str) -> list[str] | None:
@@ -184,14 +189,14 @@ def rendered_head(sample: str) -> str:
     for a sample about marked functions, else the breach head."""
     unread = _UNREAD.match(sample)
     if unread:
-        return claude_hook._unread_advisory(unread.group(1), "why")[0]
+        return claude_hook._render_unread(StepFile(unread.group(1), None, None, "unread", "why"))[0]
     marked = _marked_lines(sample)
     if marked:
         return marked[0]
     values = _VALUES.search(sample)
     assert values, f"no count, ceiling and path to read out of {sample!r}"
     count, ceiling, rel = int(values.group(1)), int(values.group(2)), values.group(3)
-    return claude_hook._advisory_lines(rel, [_BREACH] * count, ceiling)[0]
+    return claude_hook._render_over(rel, ceiling, [_BREACH_FN] * count)[0]
 
 
 @pytest.mark.parametrize("page", ADVISORY_PAGES)
@@ -207,7 +212,7 @@ def test_the_page_prints_the_head_line_the_hook_builds(page):
 def test_the_page_prints_the_closing_line_the_hook_builds(page):
     """The third line is the other half a reader acts on: it says where the
     breach is enforced. It comes out of the same function and drifts the same way."""
-    closing = claude_hook._advisory_lines("calc/grade.py", [_BREACH], 6)[-1]
+    closing = claude_hook._render_over("calc/grade.py", 6, [_BREACH_FN])[-1]
 
     assert closing in _prose(page), f"{page} does not carry {closing!r}"
 
@@ -244,7 +249,7 @@ def test_the_agent_page_prints_the_unread_advisory_the_hook_builds():
     """The unread block's closing line says what the commit gate does and the
     fix; the page that shows the block carries it word for word."""
     text = _prose("docs/agent-json.md")
-    head, _, closing = claude_hook._unread_advisory("src/a.ts", "why")
+    head, _, closing = claude_hook._render_unread(StepFile("src/a.ts", None, None, "unread", "why"))
 
     assert head in advisory_samples(text)
     assert closing in text

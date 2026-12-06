@@ -15,15 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from crapkit import gitio, invocation
+from crapkit import gitio, invocation, step
 from crapkit.cli.parser import build_parser
 from crapkit.cli import main
 from crapkit.cli import claude_hook
-from crapkit.cli.claude_hook import (_advise, _advisory_lines, _command_event,
-                                     _edited_files, _edited_path, _fresh, _fresh_python,
-                                     _judgeable, _marks_for, _measured, _repo_root,
-                                     _sequencing, cmd_claude_hook)
+from crapkit.cli.claude_hook import (_advise, _command_event, _edited_files, _edited_path, _fresh,
+                                     _fresh_python, _judgeable, _measured, cmd_claude_hook)
 from crapkit.merge import FunctionRecord
+from crapkit.rootfind import find_root
+from crapkit.step import StepFile, StepFunction
 import claude_hook_repo as repo_kit
 from name_bytes import NOT_UTF8_NAMES
 
@@ -277,7 +277,7 @@ def test_a_command_run_outside_any_git_repo_is_silent(tmp_path):
     the module's silence contract is built around."""
     payload = dict(BASH_EVENT, cwd=str(tmp_path))
 
-    assert claude_hook._advise_command(payload, claude_hook._Memory(None)) == []
+    assert claude_hook._command_paths(payload, claude_hook._Memory(None)) == []
 
 
 def test_a_cwd_that_is_not_a_directory_names_no_top(tmp_path):
@@ -287,8 +287,8 @@ def test_a_cwd_that_is_not_a_directory_names_no_top(tmp_path):
 
 
 def test_a_non_command_event_takes_no_fallback_judgement():
-    assert claude_hook._advise_command({"hook_event_name": "PostToolUse",
-                                        "tool_input": {}}, claude_hook._Memory(None)) == []
+    assert claude_hook._command_paths({"hook_event_name": "PostToolUse",
+                                       "tool_input": {}}, claude_hook._Memory(None)) == []
 
 
 @pytest.mark.parametrize("tool", ["Bash", "Shell"])
@@ -320,7 +320,7 @@ def test_the_root_is_the_first_directory_above_the_edit_holding_a_toml(tmp_path)
     (tmp_path / "crapkit.toml").write_text("", encoding="utf-8")
     (tmp_path / "calc").mkdir()
 
-    assert _repo_root(tmp_path / "calc") == tmp_path
+    assert find_root(tmp_path / "calc") == tmp_path
 
 
 def test_a_git_directory_with_no_toml_stops_the_walk(tmp_path):
@@ -329,7 +329,7 @@ def test_a_git_directory_with_no_toml_stops_the_walk(tmp_path):
     (tmp_path / "repo" / ".git").mkdir(parents=True)
     (tmp_path / "crapkit.toml").write_text("", encoding="utf-8")
 
-    assert _repo_root(tmp_path / "repo") is None
+    assert find_root(tmp_path / "repo") is None
 
 
 def test_a_git_file_stops_the_walk_the_same_way(tmp_path):
@@ -340,7 +340,7 @@ def test_a_git_file_stops_the_walk_the_same_way(tmp_path):
     (tmp_path / "wt").mkdir()
     (tmp_path / "wt" / ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
 
-    assert _repo_root(tmp_path / "wt") is None
+    assert find_root(tmp_path / "wt") is None
 
 
 def test_a_toml_beside_a_git_entry_still_wins(tmp_path):
@@ -349,13 +349,13 @@ def test_a_toml_beside_a_git_entry_still_wins(tmp_path):
     (tmp_path / ".git").mkdir()
     (tmp_path / "crapkit.toml").write_text("", encoding="utf-8")
 
-    assert _repo_root(tmp_path) == tmp_path
+    assert find_root(tmp_path) == tmp_path
 
 
 def test_a_path_under_no_repo_at_all_resolves_to_nothing(tmp_path):
     (tmp_path / "loose").mkdir()
 
-    assert _repo_root(tmp_path / "loose") is None
+    assert find_root(tmp_path / "loose") is None
 
 
 # --- rung 4: the sequencing guard -------------------------------------------
@@ -369,13 +369,13 @@ def test_every_sequencing_marker_silences_the_hook(marker: str, tmp_path):
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / marker).write_text("", encoding="utf-8")
 
-    assert _sequencing(tmp_path) is True
+    assert step._sequencing(tmp_path) is True
 
 
 def test_a_settled_checkout_carries_no_marker(tmp_path):
     (tmp_path / ".git").mkdir()
 
-    assert _sequencing(tmp_path) is False
+    assert step._sequencing(tmp_path) is False
 
 
 # --- rung 8: the gate's case rows for claude-hook ------------------------------
@@ -397,7 +397,20 @@ def _cfg(root: Path):
 
 
 def _answered(root: Path, records, ranges) -> list[str]:
-    return claude_hook._answer(root, _cfg(root), IN_SCOPE, "calc/grade.py", records, ranges)
+    from crapkit.gate import judge
+
+    cfg = _cfg(root)
+    change = step._change(cfg, "calc", "calc/grade.py", records, ranges)
+    result = judge([change], cfg.ceiling_of,
+                   lambda: step._marks_for(root / cfg.ratchet_file, "calc/grade.py", records),
+                   step._base_ccn(root, ranges))
+    step_file, fns = step._file_outcome("calc/grade.py", "calc", cfg.ceiling_of("calc"), result)
+    return claude_hook._render_file(step_file, fns)
+
+
+def _rendered(result) -> list[str]:
+    step_file, fns = step._file_outcome("calc/grade.py", "calc", 6, result)
+    return claude_hook._render_file(step_file, fns)
 
 
 def _named(lines: list[str]) -> list[str]:
@@ -411,7 +424,7 @@ def test_an_untracked_file_is_handed_to_the_gate_whole(tmp_path):
     from crapkit.gate import WHOLE
 
     records = [record("sprawl( n )", 8), record("wide( n )", 7, start=20, end=30)]
-    change = claude_hook._change(_cfg(tmp_path), "calc", "calc/grade.py", records, None)
+    change = step._change(_cfg(tmp_path), "calc", "calc/grade.py", records, None)
 
     assert change.spans == WHOLE
     assert [f.long_name for f in change.content] == ["sprawl( n )", "wide( n )"]
@@ -422,8 +435,8 @@ def test_each_function_carries_the_commit_gates_bound(tmp_path):
     """No coverage stands behind a working-tree file: CRAP at least ccn, at
     most what an untested function scores, the bound hook-precommit gives a
     staged one."""
-    change = claude_hook._change(_cfg(tmp_path), "calc", "calc/grade.py", [record("sprawl( n )", 8)],
-                                 [(1, 3)])
+    change = step._change(_cfg(tmp_path), "calc", "calc/grade.py", [record("sprawl( n )", 8)],
+                          [(1, 3)])
 
     assert [(f.bound.low, f.bound.high, f.scope) for f in change.content] == [(8, 72.0, "calc")]
 
@@ -452,9 +465,10 @@ def test_a_claimed_name_is_refused_before_any_function_is_judged(tmp_path, monke
     UnreadableName: the advisory names it and the rename, and the file is
     never read, so no function in it is judged."""
     (tmp_path / "crapkit.toml").write_text(GATE_TOML, encoding="utf-8")
-    monkeypatch.setattr(claude_hook, "_read", lambda root, rel: pytest.fail("the file was read"))
+    monkeypatch.setattr(step, "_read", lambda root, rel: pytest.fail("the file was read"))
 
-    lines = claude_hook._judge(tmp_path, "calc/caf\udce9.py", claude_hook._Memory(None))
+    step_file, fns = step._judge_file(tmp_path, _cfg(tmp_path), "calc/caf\udce9.py")
+    lines = claude_hook._render_file(step_file, fns)
 
     assert lines == [UNREAD, RENAME]
 
@@ -462,7 +476,8 @@ def test_a_claimed_name_is_refused_before_any_function_is_judged(tmp_path, monke
 def test_a_name_no_scope_takes_stays_silent_whatever_its_bytes(tmp_path):
     (tmp_path / "crapkit.toml").write_text(GATE_TOML, encoding="utf-8")
 
-    assert claude_hook._judge(tmp_path, "docs/caf\udce9.md", claude_hook._Memory(None)) == []
+    step_file, fns = step._judge_file(tmp_path, _cfg(tmp_path), "docs/caf\udce9.md")
+    assert claude_hook._render_file(step_file, fns) == []
 
 
 # --- rung 8: the ratchet exemption ------------------------------------------
@@ -477,18 +492,18 @@ def test_a_mark_is_found_by_path_and_function_name(tmp_path):
     marks = tmp_path / "crapkit-ratchet.tsv"
     marks.write_text(RATCHET, encoding="utf-8")
 
-    assert _marks_for(marks, "calc/grade.py").mark(("calc/grade.py", "sprawl( n )")) == 72.0
+    assert step._marks_for(marks, "calc/grade.py").mark(("calc/grade.py", "sprawl( n )")) == 72.0
 
 
 def test_another_files_mark_never_covers_this_one(tmp_path):
     marks = tmp_path / "crapkit-ratchet.tsv"
     marks.write_text(RATCHET, encoding="utf-8")
 
-    assert list(_marks_for(marks, "calc/grade.py").keys()) == [("calc/grade.py", "sprawl( n )")]
+    assert list(step._marks_for(marks, "calc/grade.py").keys()) == [("calc/grade.py", "sprawl( n )")]
 
 
 def test_a_repo_with_no_marks_file_carries_no_marks(tmp_path):
-    assert list(_marks_for(tmp_path / "crapkit-ratchet.tsv", "calc/grade.py").keys()) == []
+    assert list(step._marks_for(tmp_path / "crapkit-ratchet.tsv", "calc/grade.py").keys()) == []
 
 
 @pytest.mark.parametrize(("stamp", "expected"), [("", False), ("# crapkit-keys=1\n", True)],
@@ -498,7 +513,7 @@ def test_marks_for_carries_only_when_key_identity_is_proved(tmp_path, stamp, exp
     marks.write_text(f"# crapkit-analysis=13 lizard=1.24.0\n{stamp}path\tlong_name\tcrap\n"
                      "calc/grade.py\tclassify( a , b )\t7.0000\n", encoding="utf-8")
 
-    loaded = _marks_for(marks, "calc/grade.py", [record("classify( a , b , c = None )", 7)])
+    loaded = step._marks_for(marks, "calc/grade.py", [record("classify( a , b , c = None )", 7)])
 
     assert (loaded.carry, loaded.mark(("calc/grade.py", "classify( a , b )"))) == (expected, 7.0)
 
@@ -563,7 +578,7 @@ def test_each_finding_kind_maps_to_its_own_block_or_to_silence(kind):
 
     breach, lines = MAPPING[kind]
 
-    assert claude_hook._worded("calc/grade.py", GateResult(**{kind: (breach,)}), 6) == lines
+    assert _rendered(GateResult(**{kind: (breach,)})) == lines
 
 
 def test_the_unmarked_block_comes_first_then_the_marked_then_the_warn():
@@ -574,7 +589,7 @@ def test_the_unmarked_block_comes_first_then_the_marked_then_the_warn():
     result = GateResult(over_ceiling=(_breach(8),), marked_rise=(_breach(8, mark=3.0),),
                         unproven_rise=(_breach(8, mark=40.0),))
 
-    assert claude_hook._worded("calc/grade.py", result, 6) == [*UNMARKED, *PAST_MARK, *NEW_RISE]
+    assert _rendered(result) == [*UNMARKED, *PAST_MARK, *NEW_RISE]
 
 
 def test_a_marked_block_lists_its_functions_worst_ccn_first_under_their_handles():
@@ -584,7 +599,7 @@ def test_a_marked_block_lists_its_functions_worst_ccn_first_under_their_handles(
 
     rises = (_breach(7, mark=6.5, start=1), _breach(9, mark=6.5, name="sprawl( n )#2", start=20))
 
-    rows = claude_hook._worded("calc/grade.py", GateResult(marked_rise=rises), 6)[1:3]
+    rows = _rendered(GateResult(marked_rise=rises))[1:3]
 
     assert rows == ["  ccn 9  calc/grade.py:20  sprawl( n )#2  mark 6.5000",
                     "  ccn 7  calc/grade.py:1  sprawl( n )  mark 6.5000"]
@@ -595,7 +610,7 @@ def test_a_warn_row_names_the_ccn_head_held():
 
     result = GateResult(unproven_rise=(_breach(9, mark=40.0, base_ccn=7),))
 
-    assert claude_hook._worded("calc/grade.py", result, 6)[1] == "  ccn 7 -> 9  calc/grade.py:1  sprawl( n )  mark 40.0000"
+    assert _rendered(result)[1] == "  ccn 7 -> 9  calc/grade.py:1  sprawl( n )  mark 40.0000"
 
 
 # A signature edit renamed sprawl( m ) to sprawl( n ); its mark carried.
@@ -624,7 +639,7 @@ def test_a_carried_or_ambiguous_finding_maps_to_silence_or_to_mission_3_s_blocks
 
     breach, lines = CARRIED_MAPPING[kind]
 
-    assert claude_hook._worded("calc/grade.py", GateResult(**{kind: (breach,)}), 6) == lines
+    assert _rendered(GateResult(**{kind: (breach,)})) == lines
 
 
 # --- one bound builder for both hooks ------------------------------------------
@@ -640,7 +655,7 @@ def test_the_advisory_and_the_commit_gate_build_one_bound(tmp_path, optional):
     cfg = load_config_text(GATE_TOML + ("coverage_optional = true\n" if optional else ""), root=tmp_path)
     rows = [record("sprawl( n )", 8)]
 
-    advised = claude_hook._change(cfg, "calc", "calc/grade.py", rows, [(1, 3)]).content
+    advised = step._change(cfg, "calc", "calc/grade.py", rows, [(1, 3)]).content
     staged = _changed_file("calc/grade.py", rows, [(1, 3)], "calc", cfg, {}).content
 
     assert [f.bound for f in advised] == [f.bound for f in staged] == [(8, 8 if optional else 72)]
@@ -648,8 +663,12 @@ def test_the_advisory_and_the_commit_gate_build_one_bound(tmp_path, optional):
 
 # --- rung 9: the advisory ----------------------------------------------------
 
+def _over_fn(name: str = "sprawl( n )", ccn: int = 8, line: int = 1) -> StepFunction:
+    return StepFunction("calc/grade.py", line, name, ccn, "over_ceiling")
+
+
 def test_the_advisory_says_the_edit_landed_and_points_at_the_commit_gate():
-    lines = _advisory_lines("calc/grade.py", [record("sprawl( n )", 8)], 6)
+    lines = claude_hook._render_over("calc/grade.py", 6, [_over_fn()])
 
     assert lines == [
         "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py "
@@ -666,7 +685,7 @@ def test_the_advisory_spells_ratchet_seed_through_invocation_self(on_path, monke
     monkeypatch.setattr(invocation, "runs_from_cache", lambda: False)
     monkeypatch.setattr(invocation, "_runs_here", lambda found: on_path)
 
-    closing = _advisory_lines("calc/grade.py", [record("sprawl( n )", 8)], 6)[-1]
+    closing = claude_hook._render_over("calc/grade.py", 6, [_over_fn()])[-1]
     expected_cmd = "crapkit" if on_path else invocation._module_form()
 
     assert closing == (f"the commit gate enforces this; decompose it, or sign it as new debt with "
@@ -678,7 +697,7 @@ def test_the_advisory_spells_ratchet_seed_through_invocation_self(on_path, monke
 def test_the_advisory_never_borrows_the_commit_gates_wording(banned: str):
     """PostToolUse cannot block, and the edit is already on disk. The commit
     gate's own text would tell the agent its landed edit was rejected."""
-    text = "\n".join(_advisory_lines("calc/grade.py", [record("sprawl( n )", 8)], 6))
+    text = "\n".join(claude_hook._render_over("calc/grade.py", 6, [_over_fn()]))
 
     assert banned not in text
 
@@ -686,7 +705,7 @@ def test_the_advisory_never_borrows_the_commit_gates_wording(banned: str):
 def test_the_advisory_says_outright_that_nothing_was_blocked():
     """The reader is a model that has just been handed a nonzero exit. Without
     this clause it reads the advisory as a refusal and reverts its own edit."""
-    head = _advisory_lines("calc/grade.py", [record("sprawl( n )", 8)], 6)[0]
+    head = claude_hook._render_over("calc/grade.py", 6, [_over_fn()])[0]
 
     assert "the edit landed; nothing was blocked" in head
 
@@ -867,7 +886,7 @@ def test_an_edit_that_leaves_a_file_no_reader_can_read_draws_the_advisory(
 
 
 def test_the_unread_advisory_keeps_the_advisorys_own_voice():
-    text = "\n".join(claude_hook._unread_advisory("src/a.ts", "why"))
+    text = "\n".join(claude_hook._render_unread(StepFile("src/a.ts", "src", 6, "unread", "why")))
 
     assert "the edit landed; nothing was blocked" in text
     for banned in ("crapkit gate", "gate:", "decompose before committing"):
@@ -885,8 +904,9 @@ def test_an_unread_file_is_advised_only_when_the_edit_changed_it(ranges, advised
     from crapkit.merge import UnanalyzableFile
 
     unread = _answered(Path("."), UnanalyzableFile("why"), ranges)
+    expected = claude_hook._render_unread(StepFile("calc/grade.py", "calc", 6, "unread", "why"))
 
-    assert unread == (claude_hook._unread_advisory("calc/grade.py", "why") if advised else [])
+    assert unread == (expected if advised else [])
     assert _answered(Path("."), [], ranges) == []
 # --- every shape of the PostToolUse payload, through the whole subcommand -----
 #
@@ -1214,31 +1234,3 @@ def test_an_unread_file_keeps_its_advisory_beside_a_marks_file(tmp_path, monkeyp
 
     assert (code, err[0], err[-1]) == (2, "crapkit advisory: calc/grade.py could not be read, so no function in "
                                           "it was judged (the edit landed; nothing was blocked)", UNREAD_TAIL)
-
-
-def test_legacy_ladder_entry_points_stay_covered_until_removal(tmp_path):
-    """Exercise `_judge_paths`, `_judge_path`, and `_changed` directly while
-    the legacy ladder remains defined ahead of protocol-2-step-03c's cleanup."""
-    from crapkit.errors import GitError
-
-    repo = repo_kit.measured(tmp_path)
-    edited = repo_kit.write(repo, "calc/grade.py", repo_kit.CLEAN + "\n\n" + repo_kit.BREACH)
-    loose = tmp_path / "loose" / "a.py"
-    loose.parent.mkdir()
-    loose.write_text(repo_kit.BREACH, encoding="utf-8")
-
-    lines = claude_hook._judge_paths([loose, edited], claude_hook._Memory(None))
-    assert lines[0].startswith("crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py")
-
-    class _Diff:
-        def __init__(self, answer):
-            self.answer = answer
-
-        def result(self):
-            if isinstance(self.answer, Exception):
-                raise self.answer
-            return self.answer
-
-    assert claude_hook._changed(repo, "calc/grade.py", _Diff("")) == []
-    failed = claude_hook._changed(repo, "calc/grade.py", _Diff(GitError("fatal: bad")))
-    assert isinstance(failed, claude_hook._Unknown) and "fatal: bad" in failed.reason

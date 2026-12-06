@@ -81,16 +81,15 @@ def test_head_line_builds_the_advisory_prefix():
     assert step.head_line(2, 6) == "crapkit advisory: 2 function(s) over ceiling 6"
 
 
-def test_function_over_ceiling_literal_lives_only_in_step_head_line_and_claude_hook():
-    """The literal `function(s) over ceiling` lives only in `step.head_line`
-    (with `claude_hook.py` allowed until protocol-2-step-03c deletes its ladder)."""
+def test_function_over_ceiling_literal_lives_only_in_step_head_line():
+    """The literal `function(s) over ceiling` lives only in `step.head_line`."""
     hits = []
     for path in sorted(SRC.rglob("*.py")):
         rel = path.relative_to(SRC).as_posix()
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if "function(s) over ceiling" in line:
                 hits.append((rel, lineno, line.strip()))
-    outside = [hit for hit in hits if hit[0] not in ("step.py", "cli/claude_hook.py")]
+    outside = [hit for hit in hits if hit[0] != "step.py"]
     step_hits = [hit for hit in hits if hit[0] == "step.py"]
 
     assert outside == [], f"unexpected literal sites: {outside}"

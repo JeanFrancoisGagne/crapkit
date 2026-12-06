@@ -256,8 +256,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 090/integration at 4,724 met at 4,788. The step module and neutral CLI
 # command (protocol-2-step-03a) added 50, for 4,838. Routing claude-hook
 # protocol 1 through step.run and adding its renderer (protocol-2-step-03b)
-# added 20, for 4,858.
-SRC_DEFS = 4858
+# added 20, for 4,858. Deleting claude-hook's judging ladder and adding
+# `_bare_name` (protocol-2-step-03c) removed 38, for 4,820.
+SRC_DEFS = 4820
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -16,7 +16,7 @@ import os
 
 import pytest
 
-from crapkit import gitio, invocation
+from crapkit import gitio, invocation, step
 from crapkit.cli import claude_hook, main
 from crapkit.errors import GitError
 from claude_hook_repo import (BREACH, CLEAN, HEAD_LINE, TOML, bash_event, edit_event, git, hook,
@@ -139,7 +139,7 @@ def test_a_failed_ls_files_is_named_rather_than_read_as_untracked(tmp_path, monk
 
     monkeypatch.setattr(gitio, "is_tracked", failed)
 
-    answer = claude_hook._empty_diff(tmp_path, "calc/grade.py")
+    answer = step._empty_diff(tmp_path, "calc/grade.py")
 
     assert answer.reason == "git ls-files -- calc/grade.py: fatal: index file corrupt"
 
@@ -169,7 +169,7 @@ def test_a_corrupt_index_behind_an_empty_diff_is_named(tmp_path, monkeypatch, ca
     ("git executable not found", "git executable not found"),
 ], ids=["git-spoke", "no-root-in-message"])
 def test_the_named_error_is_gits_own_words(message, said, tmp_path):
-    assert claude_hook._git_said(Exception(message.format(root=tmp_path)), tmp_path) == said
+    assert step._git_said(Exception(message.format(root=tmp_path)), tmp_path) == said
 
 
 @pytest.mark.parametrize("tracked,ranges", [(True, []), (False, None)],
@@ -178,7 +178,7 @@ def test_an_answered_ls_files_still_splits_tracked_from_untracked(tracked, range
                                                                   monkeypatch):
     monkeypatch.setattr(gitio, "is_tracked", lambda root, rel: tracked)
 
-    assert claude_hook._empty_diff(tmp_path, "calc/grade.py") == ranges
+    assert step._empty_diff(tmp_path, "calc/grade.py") == ranges
 
 
 def test_a_glob_character_in_the_name_is_read_literally(tmp_path, monkeypatch, capsys):

@@ -294,11 +294,10 @@ def test_no_page_says_the_hook_writes_nothing():
 def _unjudged_head(path: str, unread: bool) -> str:
     """The head line of the block the hook prints for an edit it could not
     judge: a file no reader could read, or a change set git could not give."""
-    hook = _hook()
-    if unread:
-        return hook._unread_advisory(path, "the reason")[0]
-    return hook._unjudged_lines(f"git could not report what changed in {path}", "the reason",
-                                hook._GIT_NEXT)[0]
+    from crapkit.step import StepFile
+
+    reason = "the reason" if unread else f"git diff HEAD -- {path}: the reason"
+    return _hook()._render_unread(StepFile(path, None, None, "unread", reason))[0]
 
 
 @pytest.mark.parametrize("unread", [True, False], ids=["unread", "git-failed"])
@@ -322,7 +321,9 @@ def test_the_pages_name_both_unjudged_advisories_as_the_hook_words_them(page):
 def test_the_unread_next_step_agents_gives_is_the_one_the_hook_prints():
     """AGENTS.md tells an agent to fix what the reason names or exclude the
     file; the hook's own closing line says the same two moves."""
-    closing = _hook()._unread_advisory("src/a.ts", "why")[-1]
+    from crapkit.step import StepFile
+
+    closing = _hook()._render_unread(StepFile("src/a.ts", None, None, "unread", "why"))[-1]
 
     assert "[exclude] globs" in closing and "`[exclude] globs`" in _page("AGENTS.md")
 
