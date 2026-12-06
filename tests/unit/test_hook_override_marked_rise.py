@@ -20,6 +20,7 @@ from cli_inproc_repo import add_knotty, commit_all, git, repo, seed_artifacts, t
 import pytest
 
 from crapkit import gate
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.cli import main, verifying
 from lizard import version as LIZARD_VERSION
 from crapkit.ratchetfile import RatchetFile
@@ -57,14 +58,16 @@ def run(argv, repo, capsys) -> tuple[int, str, str]:
 
 def marks_text(*rows: tuple[str, str, str]) -> str:
     """The marks file as crapkit writes it: stamp, key format, header, rows sorted."""
-    lines = [f"# crapkit-analysis=13 lizard={LIZARD_VERSION}", "# crapkit-keys=1", "path\tlong_name\tcrap"]
+    lines = [f"# crapkit-analysis={ANALYSIS_VERSIONS['typescript']} lizard={LIZARD_VERSION}",
+             "# crapkit-keys=1", "path\tlong_name\tcrap"]
     return "\n".join(lines + ["\t".join(row) for row in sorted(rows)]) + "\n"
 
 
 def legacy_marks_text(*rows: tuple[str, str, str]) -> str:
     """A marks file a release before 0.8.1 wrote, then edited by hand: no
     key-format line, and each mark as typed (7.5, not 7.5000)."""
-    lines = [f"# crapkit-analysis=13 lizard={LIZARD_VERSION}", "path\tlong_name\tcrap"]
+    lines = [f"# crapkit-analysis={ANALYSIS_VERSIONS['typescript']} lizard={LIZARD_VERSION}",
+             "path\tlong_name\tcrap"]
     return "\n".join(lines + ["\t".join(row) for row in rows]) + "\n"
 
 

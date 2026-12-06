@@ -436,6 +436,20 @@ and the second `crapkit verify` lists each added mark as held at the baseline co
 exits 0. Commit `crapkit-ratchet.tsv` once `verify` passes. When you later add a new
 language to a scope's `languages = [...]`, run `crapkit coverage`, then `crapkit ratchet
 seed`, and commit the updated config and marks file.
+
+### Analysis version 15
+
+In TypeScript, TSX and JavaScript, `??`, `??=` and each `?.` now count as one decision
+each in `ccn` (and `0` in `cognitive`), and a regular expression literal reads as one
+token so a `?` or `(?` group inside it adds nothing to `ccn` or `cognitive`. Because
+`??`, `?.` and a regex's `?` now count as the CRAP formula's decisions do, the
+`typescript`, `tsx` and `javascript` analysis numbers rise from `13` to `14` and the
+analysis version rises from `14` to `15`.
+
+For a repository with TypeScript, TSX or JavaScript scopes, reseed those scopes after
+upgrading: run `crapkit coverage`, then `crapkit ratchet seed --scope NAME` per TS, TSX or
+JS scope, and commit `crapkit-ratchet.tsv`. Scopes that read no TypeScript, TSX or
+JavaScript keep their marks and stamps.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
@@ -1104,8 +1118,9 @@ some of its paths as the text typed. 0.8.1 reads each one the way git spells a p
 ([the rules](configuration.md#file-paths-and-root-discovery)). Three of those changes
 can move what an existing config scores. None of them moves the analysis version or
 asks for a re-seed of its own: the re-seed for [analysis version
-13](#analysis-version-13) is the one 0.8.1 asks for, and [analysis version
-14](#analysis-version-14) the one 0.9.0 asks for in Python scopes. Before upgrading, run
+13](#analysis-version-13) is the one 0.8.1 asks for, [analysis version
+14](#analysis-version-14) the one 0.9.0 asks for in Python scopes, and [analysis version
+15](#analysis-version-15) the one 0.9.0 asks for in TypeScript, TSX and JavaScript scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.

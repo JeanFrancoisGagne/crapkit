@@ -172,3 +172,33 @@ corpus-function-type	corpus_function_type.ts	wrap	end	9	ECMA-262 (2025) sec. 15.
 corpus-ternary-call	corpus_ternary_call.ts	darken	rows	0	ECMA-262 (2025) sec. 13.14 Conditional Operator: darken(c, 1) is a call in the true branch, no function definition	AO-JS-TERNARY-CALL-ROW
 corpus-arrow-below	corpus_arrow_below.ts	outer	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; the arrow passed to map is a function of its own (ECMA-262 sec. 15.3 ArrowFunction), so its conditional is not outer's	AO-JS-ARROW-BODY-BELOW
 corpus-paren-type	corpus_paren_type.ts	norm	rows	1	ECMA-262 (2025) sec. 15 Functions and TypeScript handbook: each function definition is one function; (string & {}) is a parenthesized type	AO-TS-PAREN-TYPE-PARAM
+nullish-fallback	decisions.ts	nullishFallback	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; ?? is one short-circuit decision (ECMA-262 sec. 13.13)	
+nullish-fallback	decisions.ts	nullishFallback	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: null-coalescing operators are ignored	
+nullish-assign-probe	decisions.ts	nullishAssign	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; ??= is one short-circuit decision (ECMA-262 sec. 13.15)	
+nullish-assign-probe	decisions.ts	nullishAssign	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: null-coalescing operators are ignored	
+opt-prop	decisions.ts	optProp	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; each ?. is one short-circuit decision (ECMA-262 sec. 13.3.9)	
+opt-prop	decisions.ts	optProp	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: optional chaining is ignored	
+opt-call	decisions.ts	optCall	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; each ?. is one short-circuit decision (ECMA-262 sec. 13.3.9)	
+opt-call	decisions.ts	optCall	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: optional chaining is ignored	
+opt-elem	decisions.ts	optElem	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; each ?. is one short-circuit decision (ECMA-262 sec. 13.3.9)	
+opt-elem	decisions.ts	optElem	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: optional chaining is ignored	
+opt-chain	decisions.ts	optChain	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; two ?. operators add 2 (ECMA-262 sec. 13.3.9)	
+opt-chain	decisions.ts	optChain	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: optional chaining is ignored	
+opt-after-call	decisions.ts	optAfterCall	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; ?. after a call adds 1 (ECMA-262 sec. 13.3.9)	
+opt-after-call	decisions.ts	optAfterCall	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: optional chaining is ignored	
+opt-after-index	decisions.ts	optAfterIndex	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; ?. after an index adds 1 (ECMA-262 sec. 13.3.9)	
+opt-after-index	decisions.ts	optAfterIndex	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) Ignore shorthand: optional chaining is ignored	
+regex-lookahead	decisions.ts	regexLookahead	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
+regex-lookahead	decisions.ts	regexLookahead	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	AO-JS-REGEX-AS-CODE-COG
+regex-named	decisions.ts	regexNamed	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
+regex-named	decisions.ts	regexNamed	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	
+regex-noncap	decisions.ts	regexNoncap	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
+regex-noncap	decisions.ts	regexNoncap	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	
+regex-neg-lookahead	decisions.ts	regexNegLookahead	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
+regex-neg-lookahead	decisions.ts	regexNegLookahead	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	
+regex-lookbehind	decisions.ts	regexLookbehind	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
+regex-lookbehind	decisions.ts	regexLookbehind	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	
+regex-neg-lookbehind	decisions.ts	regexNegLookbehind	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
+regex-neg-lookbehind	decisions.ts	regexNegLookbehind	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	
+regex-quantifier	decisions.ts	regexQuantifier	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
+regex-quantifier	decisions.ts	regexQuantifier	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	

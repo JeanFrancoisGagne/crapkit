@@ -84,6 +84,38 @@ _REGEX_LITERAL = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/")
 _BEFORE_REGEX = frozenset("(,=:[!&|?{};")
 _MISLEADING = re.compile(r"[`{}]")
 
+# Regular expression literal masking (ECMA-262 sec. 12.9.5). A regex literal is
+# replaced by an equal-length double-quoted string before lizard tokenizes so
+# `?`, `(?`, backticks, quotes, `//` and `/*` inside it never split as code.
+_REGEX_KEYWORDS = frozenset({
+    "return", "throw", "case", "delete", "void", "typeof", "yield", "await",
+    "in", "instanceof", "of", "new", "else", "do", "default", "export", "extends",
+})
+_HEADER_KEYWORDS = frozenset({"if", "while", "for", "with"})
+_REGEX_BEFORE_PUNCT = frozenset({
+    "(", "[", "{", ",", ";", ":", "?", "=", "=>", "...",
+    "&&", "||", "??", "??=", "|", "^", "&",
+    "==", "!=", "===", "!==", "<=", ">=", "<<", ">>", ">>>",
+    "+", "-", "*", "/", "%", "**", "!", "~",
+    "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=",
+    "&=", "^=", "|=", "&&=", "||=",
+})
+_REGEX_SCAN = re.compile(
+    r"(?P<comment>/\*.*?\*/|//[^\n]*)"
+    r"|(?P<lit>\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\d+(?:\.\d+)?)"
+    r"|(?P<tick>`)"
+    r"|(?P<word>[A-Za-z_$#]\w*)"
+    r"|(?P<punct>\+\+|--|\?\?=|\?\?|\?\.|=>|\.\.\.|&&=|\|\|=|&&|\|\||===|!==|==|!=|<=|>=|>>>=|<<=|>>=|>>>|<<|>>|\*\*=|\*\*|[+\-*/%&|^!<>=]=|[^\s\w/])"
+    r"|(?P<slash>/)",
+    re.S,
+)
+_REGEX_BODY_FLAGS = re.compile(
+    r"/(?:\\[^\n\r]|\[(?:\\[^\n\r]|[^\]\\\n\r])*\]|[^/\\\n\r\[])+/[a-zA-Z]*"
+)
+_TPL_SKIP = re.compile(r"\\.|(?P<close>`)|(?P<open>\$\{)", re.S)
+_DECISION_OPERATORS = frozenset({"??", "??=", "?."})
+_WORD_QUESTION = re.compile(r"\w+\?")
+
 
 def reads_templates(reader) -> bool:
     """True for a reader class whose tokenizer `mask_templates` mirrors."""
@@ -198,6 +230,114 @@ def _regex_may_start(code: str, slash: int) -> bool:
     return code[i] in _BEFORE_REGEX
 
 
+def _can_start_regex(prev: str | None, code: str, start: int) -> bool:
+    """True when `/` at START follows a token that permits a regex literal."""
+    if prev is None:
+        return True
+    if prev == "}":
+        return code[start + 1:start + 2] != ">"
+    return prev in _REGEX_KEYWORDS or prev in _REGEX_BEFORE_PUNCT
+
+
+class _RegexMask:
+    def __init__(self, code: str):
+        self.code = code
+        self.spans: list[tuple[int, int]] = []
+        self.paren_headers: list[bool] = []
+        self.prev: str | None = None
+
+    def scan(self, pos: int, in_expr: bool) -> int:
+        depth = int(in_expr)
+        while hit := _REGEX_SCAN.search(self.code, pos):
+            pos, depth = self._step(hit, depth)
+            if in_expr and depth == 0:
+                return pos
+        return len(self.code)
+
+    def _step(self, hit, depth: int) -> tuple[int, int]:
+        kind = hit.lastgroup
+        if kind == "comment":
+            return hit.end(), depth
+        if kind == "lit":
+            self.prev = "val"
+            return hit.end(), depth
+        if kind == "tick":
+            return self._template(hit.end()), depth
+        if kind == "word":
+            self._word(hit.group())
+            return hit.end(), depth
+        if kind == "slash":
+            return self._slash(hit.start()), depth
+        return hit.end(), self._punct(hit.group(), depth)
+
+    def _word(self, word: str) -> None:
+        self.prev = "val" if self.prev in (".", "?.") else word
+
+    def _punct(self, tok: str, depth: int) -> int:
+        if tok in ("(", ")"):
+            self._paren(tok)
+            return depth
+        self.prev = tok
+        if tok == "{":
+            return depth + 1
+        return depth - 1 if tok == "}" and depth > 0 else depth
+
+    def _paren(self, tok: str) -> None:
+        if tok == "(":
+            self.paren_headers.append(self.prev in _HEADER_KEYWORDS)
+            self.prev = "("
+            return
+        header = self.paren_headers.pop() if self.paren_headers else False
+        self.prev = ";" if header else ")"
+
+    def _template(self, pos: int) -> int:
+        while hit := _TPL_SKIP.search(self.code, pos):
+            pos = hit.end()
+            if hit.lastgroup == "close":
+                self.prev = "val"
+                return pos
+            if hit.lastgroup == "open":
+                self.prev = "{"
+                pos = self.scan(pos, True)
+        self.prev = "val"
+        return len(self.code)
+
+    def _slash(self, start: int) -> int:
+        if _can_start_regex(self.prev, self.code, start):
+            match = _REGEX_BODY_FLAGS.match(self.code, start)
+            if match is not None:
+                self.spans.append((start, match.end()))
+                self.prev = "val"
+                return match.end()
+        self.prev = "/"
+        return start + 1
+
+    def applied(self) -> str:
+        if not self.spans:
+            return self.code
+        parts: list[str] = []
+        cursor = 0
+        for start, end in self.spans:
+            parts.append(self.code[cursor:start])
+            parts.append('"' + "x" * (end - start - 2) + '"')
+            cursor = end
+        parts.append(self.code[cursor:])
+        return "".join(parts)
+
+
+def mask_regexes(code: str) -> str:
+    """Replace each JS/TS regex literal with an equal-length string literal.
+
+    Keeps every line and column intact so lizard reads regexes as one token
+    without splitting on `?`, `(?`, backticks, quotes, `//`, or `/*`.
+    """
+    if "/" not in code:
+        return code
+    mask = _RegexMask(code)
+    mask.scan(0, False)
+    return mask.applied()
+
+
 def uses_type_syntax(filename: str) -> bool:
     """The reader mode used by parsing and by analysis-cache identity."""
     return filename.lower().endswith((".ts", ".tsx", ".mts", ".cts"))
@@ -210,13 +350,15 @@ class _TokenBuffer:
         self._source = iter(tokens)
         self._buf: deque[str] = deque()
 
+    def pop(self) -> str:
+        if self._buf:
+            return self._buf.popleft()
+        return next(self._source)
+
     def __iter__(self):
         while True:
-            if self._buf:
-                yield self._buf.popleft()
-                continue
             try:
-                yield next(self._source)
+                yield self.pop()
             except StopIteration:
                 return
 
@@ -228,6 +370,47 @@ class _TokenBuffer:
             except StopIteration:
                 return None
         return self._buf[index]
+
+
+def _starts_digit(token: str | None) -> bool:
+    return bool(token) and token[0].isdigit()
+
+
+def _take_nullish(buf: _TokenBuffer) -> str:
+    buf.pop()
+    if buf.peek(0) == "=":
+        buf.pop()
+        return "??="
+    return "??"
+
+
+def _with_prefix(prefix: str | None, op: str) -> tuple[str, ...]:
+    return (prefix, op) if prefix else (op,)
+
+
+def _normalize_question(buf: _TokenBuffer, prefix: str | None) -> tuple[str, ...]:
+    """Combine `??`, `??=` and `?.` into single operator tokens ahead of lizard."""
+    nxt = buf.peek(0)
+    if nxt == "?":
+        return _with_prefix(prefix, _take_nullish(buf))
+    if nxt == ".":
+        if not _starts_digit(buf.peek(1)):
+            buf.pop()
+            return _with_prefix(prefix, "?.")
+        return _with_prefix(prefix, "?")
+    return (prefix + "?",) if prefix else ("?",)
+
+
+def _normalize_decisions(tokens):
+    """Yield TOKENS with `??`, `??=` and `?.` normalized across TS/JS/TSX readers."""
+    buf = _TokenBuffer(tokens)
+    for token in buf:
+        if token == "?":
+            yield from _normalize_question(buf, None)
+        elif token.endswith("?") and _WORD_QUESTION.fullmatch(token):
+            yield from _normalize_question(buf, token[:-1])
+        else:
+            yield token
 
 
 def _is_trivia(token: str) -> bool:
@@ -358,12 +541,22 @@ class ExpressionStates(TypeScriptStates):
     def _global_token(self, token):
         if self._type_arg_token(token):
             return
+        if token == "?.":
+            self._optional_chain_token()
+            return
         self._separate_comma(token)
         if self._end_nested_expression(token):
             return
         if self._ternary_token(token) or self._square_token(token):
             return
         super()._state_global(token)
+
+    def _optional_chain_token(self) -> None:
+        self.last_tokens += "?."
+        self._prev_token = "."
+        nxt, _, _ = _next_code(self.stream, 0)
+        if nxt not in ("(", "["):
+            self._state = self._field
 
     def _in_typed_expression(self) -> bool:
         return self.typed and (self.expression_body or self.in_arrow_expr)
@@ -435,7 +628,8 @@ class LizardExtension:
         if not any(type(state) is TypeScriptStates for state in reader.parallel_states):
             yield from tokens
             return
-        stream = _TokenBuffer(tokens)
+        reader.conditions.update(_DECISION_OPERATORS)
+        stream = _TokenBuffer(_normalize_decisions(tokens))
         reader.parallel_states = [ExpressionStates(reader.context, stream)
                                   if type(state) is TypeScriptStates else state
                                   for state in reader.parallel_states]

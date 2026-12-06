@@ -218,7 +218,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": 15,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -667,7 +667,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/cjson/cJSON_Utils.c; parser = \"cobertura\" reads cpp: declare its lane (docs/lanes.md#cobertura) and delete coverage_optional to measure it",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": 15,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -825,7 +825,7 @@
    ],
    "unmeasured": false,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": 15,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"

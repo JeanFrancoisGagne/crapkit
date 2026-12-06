@@ -36,7 +36,7 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     from .lizardshell import register as _register_shell
     from .lizardswift import register as _register_swift
     from .lizardtypescript import LizardExtension as _TypeScriptExpressions
-    from .lizardtypescript import mask_templates, reads_templates, uses_type_syntax
+    from .lizardtypescript import mask_regexes, mask_templates, reads_templates, uses_type_syntax
 
 from .cache import partition_by_cache, updated_cache
 from .errors import InternalCheckError, ToolError
@@ -114,7 +114,9 @@ _POOL_THRESHOLD = 16
 # a coverage.py function region starts at the start_line the report writes.
 # Version 14 raises python to 14: the Python reader ends an f-string where PEP 701
 # ends it, so a same-quote nested f-string no longer hides the defs after it.
-ANALYSIS_VERSION = 14
+# Version 15 raises typescript, tsx and javascript to 14: `??`, `??=` and `?.`
+# each count once in ccn and 0 in cognitive, and regex literals read as one token.
+ANALYSIS_VERSION = 15
 # 13: 0.8.1's one bump from 11; 12 was an unreleased step. The
 #                       nesting column reads crapkit's cognitive pass in every
 #                       language, and that pass charges each language's own structures,
@@ -192,9 +194,9 @@ FIRST_ANALYSIS_VERSION = 13
 # One number per key of languages.LANGUAGE_EXTENSIONS (tests/unit/test_analysis_versions.py
 # holds the two equal and pins the values).
 ANALYSIS_VERSIONS = {
-    "typescript": 13,
-    "tsx": 13,
-    "javascript": 13,
+    "typescript": 14,
+    "tsx": 14,
+    "javascript": 14,
     "python": 14,
     "swift": 13,
     "go": 13,
@@ -1109,7 +1111,7 @@ class _Analyzer(lizard.FileAnalyzer):
         if order:
             return _unread_utf16(filename, order)
         if reads_templates(lizard.get_reader_for(filename)):
-            code = mask_templates(code)
+            code = mask_templates(mask_regexes(code))
         return super().analyze_source_code(filename, code)
 
 

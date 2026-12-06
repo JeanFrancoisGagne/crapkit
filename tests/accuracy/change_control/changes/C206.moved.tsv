@@ -1,0 +1,103 @@
+golden	path	handle	column	old	new	oracle	oracle_value	ruling
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/nullish.ts	firstSet	ccn	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/nullish.ts	firstSet	ccn_mod	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/nullish.ts	firstSet	ccn_std	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/nullish.ts	withDefaults	ccn	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/nullish.ts	withDefaults	ccn_mod	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/nullish.ts	withDefaults	ccn_std	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	listing	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	stripTicks	end	28	19			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	anchor	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	datetime	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	emoji	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	fixedBase64	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	fixedBase64url	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	mac	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	string	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	time	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	vendor/zod/regexes.ts	timeSource	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	firstSet	ccn	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	firstSet	ccn_mod	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	firstSet	ccn_std	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	firstSet	crap	13.125	6.0	kit.exact	6.0	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	firstSet	remedy	decompose	ok			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	withDefaults	ccn	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	withDefaults	ccn_mod	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	withDefaults	ccn_std	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	withDefaults	crap	8.125	4.125	kit.exact	4.125	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	withDefaults	remedy	add-tests	ok			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	listing	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	stripTicks	end	28	19			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	h	crap	4.125	2.5	kit.exact	2.5	
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	anchor	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	datetime	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	emoji	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	fixedBase64	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	fixedBase64url	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	mac	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	string	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	time	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	timeSource	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/nullish.ts	firstSet	ccn	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/nullish.ts	firstSet	ccn_mod	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/nullish.ts	firstSet	ccn_std	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/nullish.ts	withDefaults	ccn	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/nullish.ts	withDefaults	ccn_mod	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/nullish.ts	withDefaults	ccn_std	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	listing	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	stripTicks	end	28	19			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	anchor	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	datetime	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	emoji	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	fixedBase64	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	fixedBase64url	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	mac	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	string	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	time	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	vendor/zod/regexes.ts	timeSource	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	firstSet	ccn	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	firstSet	ccn_mod	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	firstSet	ccn_std	7	4	eslint	4	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	firstSet	crap	13.125	6.0	kit.exact	6.0	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	firstSet	remedy	decompose	ok			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDefaults	ccn	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDefaults	ccn_mod	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDefaults	ccn_std	5	3	eslint	3	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDefaults	crap	8.125	4.125	kit.exact	4.125	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDefaults	remedy	add-tests	ok			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	listing	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	stripTicks	end	28	19			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	h	crap	4.125	2.5	kit.exact	2.5	
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	anchor	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	datetime	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	emoji	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	fixedBase64	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	fixedBase64url	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	mac	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	string	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	time	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	timeSource	row	absent	present			
