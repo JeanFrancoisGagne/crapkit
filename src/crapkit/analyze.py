@@ -231,7 +231,10 @@ _SWITCH_TOKENS = frozenset({"switch", "match", "case", "select", "=>"})
 # block: `def pick(switch): return switch` scored ccn_mod 3. Exact class names,
 # the discriminator lizardcognitive uses for the same reason.
 _NO_SWITCH_READERS = frozenset({"PythonReader", "PythonSignatureReader", "RustReader",
-                                "CorrectedRustReader", "ShellReader"})
+                                "CorrectedRustReader", "ShellReader",
+                                "RubyReader", "CorrectedRubyReader",
+                                "LuaReader", "CorrectedLuaReader",
+                                "KotlinReader", "CorrectedKotlinReader"})
 
 
 def _switch_delta(token: str, reader, previous) -> int:

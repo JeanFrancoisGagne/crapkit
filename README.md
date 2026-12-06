@@ -1839,7 +1839,7 @@ table of cases pushed into parametrized tests. Commit the fix, then:
 $ crapkit verify
 verify OK @ 8d10c13303d vs baseline fae4db93108 (6 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: calc/grade.py, .gitattributes, .gitignore and 3 more
-  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.config.cts, **/*.gradle.kts (added; a suppression is not a fix)
   SUPPRESSION  crapkit.toml scope calc paths  calc (added; a suppression is not a fix)
   SUPPRESSION  crapkit.toml lane py --cov  --cov --cov-branch --cov-report=json:.crapkit/cov/py.json (added; a suppression is not a fix)
   MARKED ON THIS BRANCH  calc/grade.py  grade( score , attempts , late , bonus ) 38.5 (held at the baseline commit)
@@ -2134,7 +2134,7 @@ Commit the fix and its tests, then:
 $ crapkit verify
 verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (8 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
   changed files: src/grade.ts, .gitattributes, .gitignore and 5 more
-  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.config.cts, **/*.gradle.kts (added; a suppression is not a fix)
   SUPPRESSION  crapkit.toml scope src paths  src (added; a suppression is not a fix)
   MARKED ON THIS BRANCH  src/grade.ts  grade ( score , attempts , late , bonus ) 52.4344 (held at the baseline commit)
   CHANGED  new      crap - -> 5.0  src/grade.ts:22  band ( score )

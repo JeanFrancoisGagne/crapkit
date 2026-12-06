@@ -19,6 +19,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import tomllib
 from types import SimpleNamespace
 import zipfile
 
@@ -949,3 +950,172 @@ def test_an_export_note_without_text_is_not_an_export():
     noted = {"exports": {"a": {"sha256": "x"}, "b": {"sha256": "y", "text": "t"}, "c": "text"}}
 
     assert wheel_diff._exports(noted) == {"b": "t"}
+
+
+# --- older-wheel language filtering -------------------------------------------------------
+
+def _wheel_without_csharp(dest: Path) -> Path:
+    """This checkout's wheel with csharp removed, matching a pre-0.9.0 wheel's refusal."""
+    full = _wheel(dest.with_name(dest.stem + "-full.whl"), planted=False)
+    with zipfile.ZipFile(full) as src, zipfile.ZipFile(dest, "w") as out:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            if info.filename == "crapkit/config_contract.py":
+                text = data.decode("utf-8")
+                assert "'csharp'," in text
+                data = text.replace("'csharp',", "").encode("utf-8")
+            elif info.filename == "crapkit/languages.py":
+                text = data.decode("utf-8")
+                assert '"csharp": (".cs",),\n' in text
+                data = text.replace('"csharp": (".cs",),\n', "").encode("utf-8")
+            out.writestr(info, data)
+    full.unlink()
+    return dest
+
+
+@pytest.mark.process
+def test_supported_languages_reads_old_and_new_wheel_layouts(tmp_path):
+    """0.8.1+/0.9.x expose crapkit.languages + crapkit.config; 0.7.x/0.8.0 expose
+    crapkit.config + crapkit.universe without crapkit.languages."""
+    modern = tmp_path / "modern-site"
+    (modern / "crapkit").mkdir(parents=True)
+    (modern / "crapkit" / "__init__.py").write_text("", encoding="utf-8")
+    (modern / "crapkit" / "config.py").write_text(
+        "SUPPORTED_LANGUAGES = frozenset({'python', 'go', 'csharp'})\n", encoding="utf-8")
+    (modern / "crapkit" / "languages.py").write_text(
+        "LANGUAGE_EXTENSIONS = {'python': ('.py',), 'go': ('.go',), 'csharp': ('.cs',)}\n",
+        encoding="utf-8")
+
+    legacy = tmp_path / "legacy-site"
+    (legacy / "crapkit").mkdir(parents=True)
+    (legacy / "crapkit" / "__init__.py").write_text("", encoding="utf-8")
+    (legacy / "crapkit" / "config.py").write_text(
+        "SUPPORTED_LANGUAGES = frozenset({'python', 'go'})\n", encoding="utf-8")
+    (legacy / "crapkit" / "universe.py").write_text(
+        "LANGUAGE_EXTENSIONS = {'python': ('.py',), 'go': ('.go',)}\n", encoding="utf-8")
+
+    broken = tmp_path / "broken-site"
+    (broken / "crapkit").mkdir(parents=True)
+    (broken / "crapkit" / "__init__.py").write_text("", encoding="utf-8")
+
+    assert wheel_diff.supported_languages(modern) == frozenset({"python", "go", "csharp"})
+    assert wheel_diff.supported_languages(legacy) == frozenset({"python", "go"})
+    with pytest.raises(wheel_diff.WheelDiffError, match="could not read supported languages"):
+        wheel_diff.supported_languages(broken)
+
+
+def test_filter_config_toml_leaves_full_support_untouched_and_drops_unsupported():
+    small_toml = (wheel_diff.corpus_run.SMALL / "crapkit.toml").read_bytes()
+    parsed = tomllib.loads(small_toml.decode("utf-8"))
+    all_langs = frozenset(lang for scope in parsed["scope"] for lang in scope["languages"])
+    added_090 = frozenset({"csharp", "php", "kotlin", "ruby", "lua", "scala"})
+    pre_090 = all_langs - added_090
+
+    # Full-support wheel gets the exact original bytes, comments and formatting untouched.
+    assert wheel_diff.filter_config_toml(small_toml, all_langs) == small_toml
+
+    # Older wheel drops only the unsupported languages while keeping every other key intact.
+    filtered = tomllib.loads(wheel_diff.filter_config_toml(small_toml, pre_090).decode("utf-8"))
+    by_name = {scope["name"]: scope for scope in filtered["scope"]}
+    assert by_name["native"]["languages"] == ["cpp", "objectivec", "swift", "go", "rust", "java", "zig"]
+    assert by_name["scripts"]["languages"] == ["shell", "powershell"]
+    assert by_name["py"]["languages"] == ["python"]
+    assert filtered["crapkit"] == parsed["crapkit"]
+    assert filtered["exclude"] == parsed["exclude"]
+    assert filtered["lane"] == parsed["lane"]
+
+
+def test_filter_config_toml_drops_empty_scopes_and_orphaned_lanes():
+    raw = (
+        '[crapkit]\n'
+        'target = 6\n'
+        'tighten_max_jump = 2.5\n\n'
+        '[crapkit.scoped_tests]\n\n'
+        '[[scope]]\n'
+        'name = "py"\n'
+        'paths = ["src/py"]\n'
+        'languages = ["python", "csharp"]\n\n'
+        '[[scope]]\n'
+        'name = "new_only"\n'
+        'paths = ["src/cs"]\n'
+        'languages = ["csharp", "kotlin"]\n'
+        'coverage_optional = true\n\n'
+        '[[lane]]\n'
+        'name = "py"\n'
+        'command = "echo ok"\n'
+        'artifact = ".crapkit/cov/py.json"\n'
+        'parser = "coveragepy"\n'
+        'scopes = ["py", "new_only"]\n'
+        'env = { "A.B" = "1" }\n\n'
+        '[[lane]]\n'
+        'name = "cs"\n'
+        'command = "echo cs"\n'
+        'artifact = ".crapkit/cov/cs.json"\n'
+        'parser = "cobertura"\n'
+        'scopes = ["new_only"]\n'
+        'env = {}\n'
+    ).encode("utf-8")
+
+    filtered = tomllib.loads(wheel_diff.filter_config_toml(raw, frozenset({"python"})).decode("utf-8"))
+
+    assert [scope["name"] for scope in filtered["scope"]] == ["py"]
+    assert filtered["scope"][0]["languages"] == ["python"]
+    assert [(lane["name"], lane["scopes"]) for lane in filtered["lane"]] == [("py", ["py"])]
+    assert filtered["lane"][0]["env"] == {"A.B": "1"}
+    assert filtered["crapkit"] == {"target": 6, "tighten_max_jump": 2.5, "scoped_tests": {}}
+
+    # When the only lane belongs to a dropped scope, the lane array is dropped cleanly.
+    only_dropped_lane = (
+        '[crapkit]\ntarget = 6\n\n'
+        '[[scope]]\nname = "py"\npaths = ["src/py"]\nlanguages = ["python"]\n\n'
+        '[[scope]]\nname = "cs"\npaths = ["src/cs"]\nlanguages = ["csharp"]\n\n'
+        '[[lane]]\nname = "cs"\ncommand = "echo"\nartifact = "a.xml"\nparser = "cobertura"\n'
+        'scopes = ["cs"]\n'
+    ).encode("utf-8")
+    pruned = tomllib.loads(
+        wheel_diff.filter_config_toml(only_dropped_lane, frozenset({"python"})).decode("utf-8"))
+    assert "lane" not in pruned and [s["name"] for s in pruned["scope"]] == ["py"]
+
+
+@pytest.mark.process
+def test_older_wheel_filters_unsupported_languages_and_diff_reports_new_rows(tmp_path):
+    """An older wheel drops unsupported languages from its temporary repo copy while
+    a full-support wheel leaves crapkit.toml untouched, and diff reports the new
+    language's functions as added rows under Function discovery and spans."""
+    tree = tmp_path / "tree"
+    config = (
+        '[crapkit]\ntarget = 6\n\n'
+        '[[scope]]\nname = "mix"\npaths = ["src"]\nlanguages = ["python", "csharp"]\n'
+        'coverage_optional = true\n\n'
+        '[[scope]]\nname = "cs_only"\npaths = ["cs"]\nlanguages = ["csharp"]\n'
+        'coverage_optional = true\n'
+    )
+    files = {
+        "crapkit.toml": config,
+        "src/a.py": "def f(x):\n    return x\n",
+        "src/b.cs": "class Calc {\n    int Add(int a, int b) {\n        return a + b;\n    }\n}\n",
+        "cs/c.cs": "class Extra {\n    int Mul(int a, int b) {\n        return a * b;\n    }\n}\n",
+    }
+    for rel, text in files.items():
+        (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tree / rel).write_bytes(text.encode("utf-8"))
+
+    old_site = wheel_diff.unpack(_wheel_without_csharp(tmp_path / "old.whl"), tmp_path / "old-site")
+    new_site = wheel_diff.unpack(_wheel(tmp_path / "new.whl", planted=False), tmp_path / "new-site")
+    old_exports = wheel_diff.measure_tree(tree, old_site, tmp_path / "old-run",
+                                          wheel_diff.SMALL_COMMANDS, repos.EPOCH + 86_400)
+    new_exports = wheel_diff.measure_tree(tree, new_site, tmp_path / "new-run",
+                                          wheel_diff.SMALL_COMMANDS, repos.EPOCH + 86_400)
+
+    # Full-support wheel left crapkit.toml byte-for-byte untouched; older wheel filtered it.
+    assert (tmp_path / "new-run" / "repo" / "crapkit.toml").read_bytes() == config.encode("utf-8")
+    old_cfg = tomllib.loads((tmp_path / "old-run" / "repo" / "crapkit.toml").read_text(encoding="utf-8"))
+    assert [(s["name"], s["languages"]) for s in old_cfg["scope"]] == [("mix", ["python"])]
+
+    moves = wheel_diff.diff_exports(old_exports, new_exports)
+    assert moves and wheel_diff.moved_calcs(moves) == {wheel_diff.DISCOVERY: len(moves)}
+    assert {(m.export, m.path, m.column, m.old, m.new, m.calc) for m in moves} == {
+        (export, path, "row", "absent", "present", "Function discovery and spans")
+        for export in ("inventory.tsv", "scored.tsv")
+        for path in ("src/b.cs", "cs/c.cs")
+    }

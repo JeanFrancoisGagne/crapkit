@@ -262,6 +262,69 @@ def test_a_getter_takes_its_propertys_name_when_the_type_holds_a_comma_or_a_rece
                              "Int.isPositive": (5, 5, 2, 2), "List.second": (6, 6, 2, 2)}
 
 
+def test_subjectless_when_expression_body_ends_at_its_own_closing_brace():
+    """A subjectless `when { ... }` has no `(...)` header, so its closing `}`
+    completes the expression body rather than swallowing the next declaration."""
+    source = ("fun Int.sign() = when {\n"
+              "    this > 0 -> 1\n"
+              "    this < 0 -> -1\n"
+              "    else -> 0\n"
+              "}\n"
+              "\n"
+              "fun next(): Int = 1\n")
+
+    assert _rows(source) == {"Int.sign": (1, 5, 3, 3), "next": (7, 7, 1, 1)}
+
+
+def test_subjectless_when_with_nested_braces_and_getter_and_subject_bearing_when():
+    """Nested braces in a subjectless `when`, a getter with a subjectless `when`,
+    and a subject-bearing `when (x)` whose `{` sits on the next line all end cleanly."""
+    source = ("fun grade(score: Int, bonus: Boolean) = when {\n"
+              "    score >= 90 -> {\n"
+              "        if (bonus) \"A+\" else \"A\"\n"
+              "    }\n"
+              "    score >= 80 -> \"B\"\n"
+              "    else -> \"C\"\n"
+              "}\n"
+              "\n"
+              "fun passed(score: Int) = score >= 60\n"
+              "\n"
+              "fun label(x: Int) = when (x)\n"
+              "{\n"
+              "    1 -> \"one\"\n"
+              "    else -> \"other\"\n"
+              "}\n"
+              "\n"
+              "val Int.tag: String\n"
+              "    get() = when {\n"
+              "        this > 0 -> \"pos\"\n"
+              "        else -> \"nonpos\"\n"
+              "    }\n"
+              "\n"
+              "fun tail(): Int = 0\n")
+
+    assert _rows(source) == {
+        "grade": (1, 7, 4, 4),
+        "passed": (9, 9, 1, 1),
+        "label": (11, 15, 2, 2),
+        "Int.tag": (18, 21, 2, 2),
+        "tail": (23, 23, 1, 1),
+    }
+
+
+@pytest.mark.parametrize(("path", "source"), [
+    ("app/pick.rb", "def pick(switch)\n  switch\nend\n"),
+    ("app/pick.lua", "function pick(switch)\n  return switch\nend\n"),
+    ("app/Pick.kt", "fun pick(switch: Int): Int {\n  return switch\n}\n"),
+])
+def test_a_parameter_named_switch_does_not_inflate_ccn_mod(path, source):
+    """Ruby, Lua and Kotlin have no `switch` statement: an identifier spelled
+    `switch` must leave ccn_mod equal to ccn_std (1, not 3)."""
+    (record,) = analyze_source(path, source, note=False)
+
+    assert (record.ccn_std, record.ccn_mod, record.ccn) == (1, 1, 1)
+
+
 # --- stock lizard 1.24.0 on the corrected shapes ---------------------------------------
 
 RETIRE = "stock lizard reads this shape now: if lizard #493 is fixed, retire lizardkotlin"

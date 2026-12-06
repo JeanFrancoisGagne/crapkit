@@ -43,12 +43,14 @@ after an upgrade from N-1, verify --json's findings payload on a breach.
 """
 from __future__ import annotations
 
+import ast
 import csv
 import io
 import json
 import os
 import re
 import shutil
+import tomllib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -606,11 +608,15 @@ def upgrade_to(box, repo: Path, candidate, line: str) -> None:
 
 def refused_until_reseed(box, repo: Path, candidate) -> None:
     """Not a guide step: a verify before the reseed names each marked scope's old and new number."""
-    old, new = analysis_of(stamp_of(repo)), analysis_version(candidate)
-    if old == new:
+    old = analysis_of(stamp_of(repo))
+    versions = analysis_versions(candidate)
+    moved = [(language, versions[language]) for language in scope_languages(repo) if old != versions[language]]
+    if not moved:
         return
     refusal = box.run(["crapkit", "verify"], cwd=repo, expect=3, note="not a guide step: verify before the reseed")
-    assert stamp_refusal(old, new) in output(refusal), box.transcript.text()
+    printed = output(refusal)
+    for language, new in moved:
+        assert f"{language} {stamp_refusal(old, new)}" in printed, box.transcript.text()
 
 
 def reseed_and_verify(box, repo: Path, candidate, reconcile=None, lizard: str | None = None) -> Reseed:
@@ -837,7 +843,43 @@ def server_info(box, repo: Path, argv: list[str] | None = None) -> dict:
         return client.initialize()["serverInfo"]
 
 
-def analysis_version(candidate) -> int:
-    """The candidate's analysis version, read from its stamped source."""
+def analysis_versions(candidate) -> dict[str, int]:
+    """The candidate's per-language analysis versions, read from its stamped source."""
     source = (Path(candidate.staged) / "src" / "crapkit" / "analyze.py").read_text(encoding="utf-8")
-    return int(re.search(r"^ANALYSIS_VERSION = (\d+)", source, re.M)[1])
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "ANALYSIS_VERSIONS" for target in node.targets
+        ):
+            return dict(ast.literal_eval(node.value))
+    raise AssertionError("ANALYSIS_VERSIONS not found in candidate src/crapkit/analyze.py")
+
+
+def analysis_version(candidate, language: str = "python") -> int:
+    """The candidate's analysis version for `language`, read from its stamped source."""
+    return analysis_versions(candidate)[language]
+
+
+def scope_languages(repo: Path) -> list[str]:
+    """Distinct languages declared by marked scopes in `repo/crapkit.toml`
+    (or all scopes when no marks exist), defaulting to `["python"]`."""
+    config_path = repo / "crapkit.toml"
+    if not config_path.exists():
+        return ["python"]
+    scopes = tomllib.loads(config_path.read_text(encoding="utf-8")).get("scope", ())
+    marked_paths = (
+        {row.split("\t", 1)[0] for row in mark_rows(repo)}
+        if (repo / "crapkit-ratchet.tsv").exists()
+        else set()
+    )
+    languages: list[str] = []
+    for scope in scopes:
+        prefixes = tuple(path.rstrip("/") for path in scope.get("paths", ()))
+        if marked_paths and prefixes and not any(
+            path == prefix or path.startswith(prefix + "/") or prefix == "."
+            for path in marked_paths for prefix in prefixes
+        ):
+            continue
+        for language in scope.get("languages", ()):
+            if language not in languages:
+                languages.append(language)
+    return languages or ["python"]

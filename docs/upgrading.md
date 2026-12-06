@@ -404,7 +404,8 @@ function moves.
   - `cpp` now scores `.hh`, `.hxx` and `.ipp` headers
     ([`cpp` gotchas](configuration.md#per-language-gotchas)).
   - If your repo already holds functions over the ceiling in those extensions, `crapkit
-    verify` prints the unmarked-over-ceiling warning for them until the next seed.
+    verify` prints the unmarked-over-ceiling warning for them until the next seed (once
+    any scope whose analysis number moved in 0.9.0 is reseeded).
 - **Six new cc-only languages are opt-in per scope**: `csharp` (`.cs`), `php` (`.php`),
   `kotlin` (`.kt`, `.kts`, with `**/*.gradle.kts` excluded by `init`), `ruby` (`.rb`),
   `lua` (`.lua`) and `scala` (`.scala`). Existing scopes do not score them until you add
@@ -425,17 +426,20 @@ After upgrading from 0.8.1 in a repo whose `typescript` or `cpp` scopes already 
 ```sh
 crapkit doctor
 crapkit coverage
-crapkit verify
 crapkit ratchet seed
 crapkit verify
 ```
 
-`crapkit doctor` names any tracked files in unlisted languages. `crapkit ratchet seed`
-signs functions that were already in the repo at the baseline commit with no `--reason`,
-and the second `crapkit verify` lists each added mark as held at the baseline commit and
-exits 0. Commit `crapkit-ratchet.tsv` once `verify` passes. When you later add a new
-language to a scope's `languages = [...]`, run `crapkit coverage`, then `crapkit ratchet
-seed`, and commit the updated config and marks file.
+`crapkit doctor` names any tracked files in unlisted languages and warns on any scope
+whose analysis number moved in 0.9.0 (`typescript` rises from `13` to `15` under
+[Analysis version 15](#analysis-version-15) and [Analysis version 16](#analysis-version-16),
+so `crapkit verify` exits 3 on a `typescript` scope until it is reseeded). Reseed before
+verifying: `crapkit ratchet seed` restamps any moved scope and signs functions that were
+already in the repo at the baseline commit with no `--reason`, and `crapkit verify` lists
+each added mark as held at the baseline commit and exits 0. Commit `crapkit-ratchet.tsv`
+once `verify` passes. When you later add a new language to a scope's `languages = [...]`,
+run `crapkit coverage`, then `crapkit ratchet seed`, and commit the updated config and
+marks file.
 
 ### Analysis version 16
 

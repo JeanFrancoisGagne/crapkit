@@ -282,6 +282,18 @@ jobs:
       - name: install the accuracy push tier's pinned tools
         if: ${{ !cancelled() }}
         run: python -m pip install --require-hashes --no-deps -r tools/accuracy/requirements-push.txt
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
+        with:
+          node-version: "22"
+      - id: node
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v4
+        with:
+          path: tools/accuracy/node/push/node_modules
+          key: node-push-${{ runner.os }}-${{ hashFiles('tools/accuracy/node/push/package-lock.json') }}
+      - if: ${{ !cancelled() && steps.node.outputs.cache-hit != 'true' }}
+        run: npm ci --prefix tools/accuracy/node/push --ignore-scripts --no-audit --no-fund
       - name: change control against the last green main commit
         if: ${{ !cancelled() }}
         shell: bash

@@ -18,7 +18,7 @@
 // the named rule's messages are kept. A file the parser rejects is listed
 // under "fatal" with its first fatal message and gets no messages.
 //
-// .ts and .tsx parse with @typescript-eslint/parser 8.70.1, .vue with
+// .ts, .tsx, .mts and .cts parse with @typescript-eslint/parser 8.70.1, .vue with
 // vue-eslint-parser 10.4.1 (its <script> through the TypeScript parser), the
 // rest with ESLint's own parser, JSX on. No crapkit: this file only reads ESLint.
 import path from "node:path";
@@ -49,7 +49,7 @@ function config(ruleId, setting) {
   return [
     { files: ["**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"],
       languageOptions: { ecmaVersion: "latest", sourceType: "module", parserOptions: jsx } },
-    { files: ["**/*.ts", "**/*.tsx"],
+    { files: ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
       languageOptions: { parser: tsParser, parserOptions: jsx } },
     { files: ["**/*.vue"],
       languageOptions: { parser: vueParser,
