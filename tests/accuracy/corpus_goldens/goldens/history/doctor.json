@@ -37,7 +37,7 @@
  ],
  "resources": "<resources>",
  "schema": 2,
- "status": "error",
+ "status": "fail",
  "store": {
   "path": ".crapkit/crap.sqlite",
   "present": true,

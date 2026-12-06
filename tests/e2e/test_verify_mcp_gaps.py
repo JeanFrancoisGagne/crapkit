@@ -449,7 +449,7 @@ def test_mcp_tools_call_with_an_unknown_tool_name_is_an_error_result(solo_repo: 
     assert replies[1]["result"]["serverInfo"]["name"] == "crapkit"
 
     call = replies[2]["result"]
-    assert call["isError"] is True, call
+    assert call["isError"] is True and "structuredContent" not in call, call
     text = call["content"][0]["text"]
     assert "unknown tool" in text and "no_such_tool" in text
     assert replies[3]["error"]["code"] == -32601

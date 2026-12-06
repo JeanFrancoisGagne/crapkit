@@ -52,9 +52,9 @@ def _gate_exits() -> frozenset[int]:
     return frozenset(scoring.GATE_VERDICT_EXITS)
 
 
-def _enforce_exits() -> frozenset[int]:
-    """The one hand-written row: `ratchet report --enforce` exits 1 on a breached
-    debt policy, which is no finding kind (README, Exit 1 means one of three things)."""
+def _exit_one() -> frozenset[int]:
+    """The two hand-written exit-1 verdict rows: `doctor` FAIL findings and
+    `ratchet report --enforce` breached debt policy (README, Exit 1 means one of three things)."""
     return frozenset({1})
 
 
@@ -70,9 +70,9 @@ _NO_ROW = ((), _no_exits)
 # table that decides them, so a new finding kind needs no edit here.
 _VERDICT_EXITS: dict[str, tuple[tuple[str, ...], Callable[[], frozenset[int]]]] = {
     "brief": _NO_ROW, "claims": _NO_ROW, "clean": _NO_ROW, "coupling": _NO_ROW,
-    "coverage": _NO_ROW, "doctor": _NO_ROW, "duplication": _NO_ROW, "explain": _NO_ROW,
+    "coverage": _NO_ROW, "doctor": ((), _exit_one), "duplication": _NO_ROW, "explain": _NO_ROW,
     "inventory": _NO_ROW, "mutate": _NO_ROW, "next-item": _NO_ROW, "overrides": _NO_ROW,
-    "ratchet": (("report", "--enforce"), _enforce_exits),
+    "ratchet": (("report", "--enforce"), _exit_one),
     "rescore": (("--gate",), _gate_exits),
     "runs": _NO_ROW, "trend": _NO_ROW,
     "verify": ((), _verify_exits),

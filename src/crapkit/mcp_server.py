@@ -219,12 +219,11 @@ TOOLS: tuple[dict, ...] = (
         "flags": {},
         "description": ("Checks that crapkit.toml agrees with the repo and visible lanes can run: "
         "typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane "
-        "missing its coverage provider. Run it first when any tool answers strangely "
-        "or the ranking misses a file, and list_runs for run history. It needs no "
-        "run, probes each runner once per lane directory and env, runs no lane, and "
-        "any problem arrives with isError true. repo can be any directory under the "
-        "checkout, and one with no crapkit.toml above it answers a pointer, never a "
-        "parent's config."),
+        "missing its coverage provider. Run it first when a tool answers strangely or "
+        "misses a file, and list_runs for run history. It needs no run, probes each "
+        "runner once per lane dir and env, and runs no lane. isError true means the "
+        "check could not run; a FAIL finding answers isError false with status fail. "
+        "repo can be any directory under the checkout; none above it answers a pointer."),
         "properties": {},
         "output": output_schema("doctor --json"),
     },
@@ -619,7 +618,7 @@ def _unread_name_answer(tool: dict, root: Path, rel: str) -> dict:
 
     if tool.get("unread_verdict"):
         return _unread_name_result(tool["argv"], root, rel)
-    return _result(_error_text(_name_refusal(rel, root)), is_error=True)
+    return _error_result(_name_refusal(rel, root))
 
 
 def _unread_name_result(argv, root: Path, rel: str) -> dict:
@@ -636,7 +635,7 @@ def _unread_name_result(argv, root: Path, rel: str) -> dict:
     try:
         payload, code = _unread_name_verdict(root, rel)
     except CrapkitError as exc:
-        return _result(_error_text(exc), is_error=True)
+        return _error_result(exc)
     text = json.dumps({**payload, **stamp(argv, code, False)}, sort_keys=True)
     return _answer(read_outcome(argv, text, code), text)
 
@@ -665,10 +664,11 @@ def _unread_name_verdict(root: Path, rel: str) -> tuple[dict, int]:
     return payload, gate_exit(result)
 
 
-def _error_text(exc: CrapkitError) -> str:
-    """The CLI's `--json` error object for a refusal the server met in process."""
-    return json.dumps({"error": {"kind": exc.kind, "message": str(exc), **exc.json_fields()},
+def _error_result(exc: CrapkitError) -> dict:
+    """The CLI's `--json` error envelope as a tool result for a refusal met in process."""
+    text = json.dumps({"error": {"kind": exc.kind, "message": str(exc), **exc.json_fields()},
                        **stamp((), exc.exit_code, True)}, sort_keys=True)
+    return _answer(read_outcome((), text, exc.exit_code), text)
 
 
 # JSON Schema type names to the Python shapes json.loads produces for them. A
@@ -1131,12 +1131,9 @@ def _answer(outcome: Outcome, text: str, full=lambda: "") -> dict:
     """The tool result for one outcome: isError is `failed`, and the object
     stdout printed is cut to ANSWER_CHARS when longer.
 
-    The --json commands print for machines; a client on the 2025-06-18 revision
-    reads structuredContent directly, so a payload that did not fail goes there
-    too. Prose, JSON arrays and error text stay text-only rather than getting
-    wrapped into shapes the tools never promised. A failure whose text is a JSON
-    object, such as a failing doctor's report, stays text-only and is cut the
-    same way.
+    Every JSON object `read_outcome` returns (payloads, verdicts and error
+    envelopes alike) rides in `structuredContent` alongside the text. Prose,
+    JSON arrays and blank-stdout error text stay text-only.
     """
     result, document = _result(text, is_error=outcome.failed), outcome.payload
     if document is None:
@@ -1144,7 +1141,7 @@ def _answer(outcome: Outcome, text: str, full=lambda: "") -> dict:
     if _text_chars(document) > ANSWER_CHARS:
         document = _budgeted(document, full)
         result = _json_result(document, is_error=outcome.failed)
-    return result if outcome.failed else {**result, "structuredContent": document}
+    return {**result, "structuredContent": document}
 
 
 def _json_result(payload: dict, *, is_error: bool) -> dict:

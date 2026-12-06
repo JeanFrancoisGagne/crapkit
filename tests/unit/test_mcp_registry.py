@@ -155,19 +155,31 @@ def test_a_json_answer_reaches_the_client_parsed_as_well_as_printed():
     assert result["content"][0]["text"] == text
 
 
-def test_prose_and_errors_stay_text_only():
+def test_prose_stays_text_only_and_json_errors_carry_structured_content():
+    import json
     from crapkit.mcp_server import _answer
     from crapkit.payload import read_outcome
 
     prose = _answer(read_outcome(("doctor",), "doctor: no problems found", 0),
                     "doctor: no problems found")
-    err = _answer(
-        read_outcome(("doctor", "--json"), '{"a": 1, "exit": 1, "schema": 2, "status": "error"}', 1),
-        '{"a": 1, "exit": 1, "schema": 2, "status": "error"}',
-    )
+    err_doc = {"error": {"kind": "config", "message": "bad config"},
+               "exit": 3, "schema": 2, "status": "error"}
+    err_text = json.dumps(err_doc, sort_keys=True)
+    err = _answer(read_outcome(("doctor", "--json"), err_text, 3), err_text)
 
-    assert "structuredContent" not in prose
-    assert "structuredContent" not in err
+    assert prose["isError"] is False and "structuredContent" not in prose
+    assert err["isError"] is True and err["structuredContent"] == err_doc
+
+
+def test_check_config_description_states_the_one_is_error_rule():
+    (entry,) = [t for t in tool_listing() if t["name"] == "check_config"]
+    desc = entry["description"]
+    problems_desc = entry["outputSchema"]["properties"]["problems"]["description"]
+
+    assert "any problem arrives with isError true" not in desc
+    assert "isError true means the check could not run; a FAIL finding answers isError false with status fail." in desc
+    assert "the result carries isError true" not in problems_desc
+    assert "exit 1 with status fail" in problems_desc
 
 
 

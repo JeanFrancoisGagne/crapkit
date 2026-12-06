@@ -89,6 +89,7 @@ def test_check_config_returns_the_unlisted_language_warning(repo: Path):
     assert "language no scope lists" in schema["properties"]["warnings"]["description"]
     call = replies[3]["result"]
     assert call["isError"] is False, call
+    assert call["structuredContent"]["status"] == "ok"
     assert ("1 tracked file(s) are in a language no scope lists, so nothing scores them: .go 1 "
             "(tools/g.go); add go to a scope's languages = [...] (docs/configuration.md#scope)"
             in call["structuredContent"]["warnings"])
@@ -208,6 +209,7 @@ def test_gate_answers_the_post_edit_question(scored_repo: Path):
 
     assert clean["isError"] is False and clean["structuredContent"]["gate"]["ok"] is True, clean
     assert breached["isError"] is False, breached
+    assert breached["structuredContent"]["status"] == "fail"
     gate = breached["structuredContent"]["gate"]
     assert gate["ok"] is False and [b["function"] for b in gate["breaches"]] == ["tangled( n )"]
     assert gate["breaches"][0]["ceiling"] == 6 and gate["ceilings"] == {"pylib/mod.py": 6}
@@ -216,23 +218,85 @@ def test_gate_answers_the_post_edit_question(scored_repo: Path):
 def test_gate_without_a_scored_run_is_still_a_tool_error(inventoried_repo: Path):
     reply = _serve(inventoried_repo, [_call(1, "check_gate", {"path": "pylib/mod.py"})])[1]["result"]
 
-    assert reply["isError"] is True and "structuredContent" not in reply, reply
+    assert reply["isError"] is True, reply
     doc = json.loads(reply["content"][0]["text"])
+    assert reply["structuredContent"] == doc
     error = doc["error"]
     assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (2, "error", 1, "state")
     assert "exit" not in error
-    assert error["message"].startswith("no scored run"),         "the CLI's --json error object is the text: exit 1 is a refusal, not a verdict"
+    assert error["message"].startswith("no scored run"), \
+        "the CLI's --json error object is the text and structuredContent: exit 1 is a refusal, not a verdict"
 
 
 def test_gate_on_a_missing_file_is_still_a_tool_error(scored_repo: Path):
     """check_gate answers exit 3 as a verdict only with the gate payload; the
-    error object of an argument refusal stays a tool error."""
+    error object of an argument refusal stays a tool error with structuredContent."""
     reply = _serve(scored_repo, [_call(1, "check_gate", {"path": "pylib/gone.py"})])[1]["result"]
 
-    assert reply["isError"] is True and "structuredContent" not in reply, reply
+    assert reply["isError"] is True, reply
     doc = json.loads(reply["content"][0]["text"])
+    assert reply["structuredContent"] == doc
     assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 3)
     assert "exit" not in doc["error"]
+
+
+def test_check_config_fail_and_error_envelopes_follow_one_is_error_rule(repo: Path, tmp_path: Path):
+    """Over the real stdio server: doctor FAIL answers isError false with
+    status fail; unparseable crapkit.toml and unscored list_worklist answer
+    isError true with their error envelope in structuredContent; argument
+    refusals and no-config pointers stay text-only isError true; every
+    structuredContent validates against its tool's outputSchema."""
+    jsonschema = pytest.importorskip("jsonschema")
+
+    # Add an unscoped tracked file to trigger a real doctor FAIL finding (exit 1).
+    (repo / "stray.py").write_text("def stray():\n    return 1\n", encoding="utf-8")
+    git_commit_all(repo, "stray file")
+
+    empty_dir = tmp_path / "no-config"
+    empty_dir.mkdir()
+    broken = tmp_path / "broken-toml"
+    broken.mkdir()
+    (broken / "crapkit.toml").write_text("[crapkit\nbroken\n", encoding="utf-8")
+
+    replies = _serve(repo, [
+        _rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}),
+        _rpc(2, "tools/list"),
+        _call(3, "check_config"),
+        _call(4, "check_config", {"repo": str(broken)}),
+        _call(5, "list_worklist"),
+        _call(6, "list_worklist", {"bogus": 1}),
+        _rpc(7, "tools/call", {"name": "list_worklist", "arguments": [1]}),
+        _call(8, "check_config", {"repo": str(empty_dir)}),
+    ])
+    schemas = {t["name"]: t["outputSchema"] for t in replies[2]["result"]["tools"]}
+
+    # 3: check_config with FAIL finding (exit 1) -> isError false, status fail, problems populated.
+    fail_cfg = replies[3]["result"]
+    assert fail_cfg["isError"] is False, fail_cfg
+    assert (fail_cfg["structuredContent"]["status"], fail_cfg["structuredContent"]["exit"]) == ("fail", 1)
+    assert any("stray.py" in line for line in fail_cfg["structuredContent"]["problems"])
+    jsonschema.Draft202012Validator(schemas["check_config"]).validate(fail_cfg["structuredContent"])
+
+    # 4: check_config on unparseable crapkit.toml (exit 3) -> isError true, config error envelope.
+    bad_cfg = replies[4]["result"]
+    assert bad_cfg["isError"] is True, bad_cfg
+    assert bad_cfg["structuredContent"] == json.loads(bad_cfg["content"][0]["text"])
+    assert (bad_cfg["structuredContent"]["status"], bad_cfg["structuredContent"]["exit"],
+            bad_cfg["structuredContent"]["error"]["kind"]) == ("error", 3, "config")
+    jsonschema.Draft202012Validator(schemas["check_config"]).validate(bad_cfg["structuredContent"])
+
+    # 5: list_worklist on an unscored store (exit 1) -> isError true, state error envelope.
+    no_store = replies[5]["result"]
+    assert no_store["isError"] is True, no_store
+    assert no_store["structuredContent"] == json.loads(no_store["content"][0]["text"])
+    assert (no_store["structuredContent"]["status"], no_store["structuredContent"]["exit"],
+            no_store["structuredContent"]["error"]["kind"]) == ("error", 1, "state")
+    jsonschema.Draft202012Validator(schemas["list_worklist"]).validate(no_store["structuredContent"])
+
+    # 6-8: unknown key, non-object arguments, and no-config pointer stay text-only isError true.
+    for msg_id in (6, 7, 8):
+        refusal = replies[msg_id]["result"]
+        assert refusal["isError"] is True and "structuredContent" not in refusal, (msg_id, refusal)
 
 
 POSIX_NAME = pytest.mark.skipif(

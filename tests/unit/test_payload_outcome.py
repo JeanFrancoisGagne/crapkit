@@ -50,7 +50,7 @@ COVERAGE_PARTIAL = {"crap_load": 12.0, "exit": 5, "files": 1, "functions": 4, "g
                     "lane_failures": {"ui": "lane failed"}, "over_target": 1,
                     "schema": 2, "status": "error"}
 DOCTOR_FAIL = {"exit": 1, "problems": ["lane 'py' names no command"], "schema": 2,
-               "status": "error", "warnings": []}
+               "status": "fail", "warnings": []}
 ERROR_ENVELOPE = {"error": ERROR, "exit": 3, "schema": 2, "status": "error"}
 SCHEMA1_PAYLOAD = {"ok": True, "findings": [], "schema": 1}
 GATE_PROSE = ("rescore", "--gate", "--repo=/home/user/repo", "--", "src/a.py")
@@ -76,7 +76,8 @@ def _text(payload) -> str:
     (GATE, _text(GATE_PAYLOAD), 6, "payload", "fail", False),
     (VERIFY, _text(VERIFY_CLAIMED), 3, "payload", "fail", False),
     (GATE, _text(CLAIMED_GATE), 3, "payload", "fail", False),
-    (DOCTOR, _text(DOCTOR_FAIL), 1, "payload", "error", True),
+    (DOCTOR, _text(DOCTOR_FAIL), 1, "payload", "fail", False),
+    (("doctor",), "FAIL lane 'py'\n", 1, "prose", None, False),
     (VERIFY, _text(SCHEMA1_PAYLOAD), 0, "error", "error", True),
     (VERIFY, _text(VERIFY_OK), 6, "error", "error", True),
     (("worklist", "--repo=/home/user/repo"), "", 1, "nothing", None, True),
@@ -84,7 +85,7 @@ def _text(payload) -> str:
     "ok-0", "verify-fail-6", "coverage-partial-5", "error-envelope-3",
     "blank-0", "blank-1", "blank-3", "next-item-prose", "gate-prose-6",
     "gate-prose-5", "runs-list-prose", "gate-6", "verify-claimed-3",
-    "gate-claimed-3", "doctor-fail-1", "schema-1-refused", "exit-mismatch-refused",
+    "gate-claimed-3", "doctor-fail-1", "doctor-prose-1", "schema-1-refused", "exit-mismatch-refused",
     "worklist-text-blank-1",
 ])
 def test_the_reader_maps_argv_stdout_and_exit_to_kind_status_and_failed(
@@ -188,6 +189,7 @@ def test_verify_and_rescore_gate_read_their_rows_from_the_tables_that_decide_the
     assert _verdict_codes(VERIFY) == kinds == {3, 6, 7, 8, 9}
     assert _verdict_codes(GATE) == set(scoring.GATE_VERDICT_EXITS) == {3, 6}
     assert _verdict_codes(("ratchet", "report", "--enforce", "--json")) == {1}
+    assert _verdict_codes(DOCTOR) == {1}
 
 
 @pytest.mark.parametrize("argv", [
@@ -196,11 +198,10 @@ def test_verify_and_rescore_gate_read_their_rows_from_the_tables_that_decide_the
     ("ratchet", "report", "--json"),
     ("ratchet", "seed", "--enforce"),
     ("worklist", "--json"),
-    ("doctor", "--json"),
     ("a-command-no-table-knows", "--json"),
     (),
 ], ids=["rescore-without-gate", "gate-as-a-path", "report-without-enforce", "enforce-on-seed",
-        "worklist", "doctor", "unknown", "empty"])
+        "worklist", "unknown", "empty"])
 def test_every_other_command_has_no_verdict_exit(argv):
     assert _verdict_codes(argv) == frozenset()
 
@@ -234,10 +235,10 @@ def test_every_command_that_takes_json_has_a_row():
     assert commands - set(_VERDICT_EXITS) == set()
 
 
-def test_only_three_rows_answer_a_nonzero_exit():
+def test_only_four_rows_answer_a_nonzero_exit():
     rows = {command for command, (_needs, exits) in _VERDICT_EXITS.items() if exits()}
 
-    assert rows == {"verify", "rescore", "ratchet"}
+    assert rows == {"verify", "rescore", "ratchet", "doctor"}
 
 
 # --- the README pins the three rows ------------------------------------------
@@ -263,6 +264,7 @@ def test_the_readme_exit_tables_name_each_verdict_row():
     assert "a scoped file whose name is not UTF-8" in codes["3"]
     assert "`rescore --gate`" in codes["6"]
     assert "Also a verdict" in exit_1["`ratchet report --enforce`"]
+    assert "verdict" in exit_1["`doctor`"]
     assert {str(code) for code in _verdict_codes(VERIFY) | _verdict_codes(GATE)} <= set(codes)
 
 
@@ -295,22 +297,61 @@ def test_check_gate_at_exit_3_with_a_claimed_name_answers_its_verdict(monkeypatc
     assert result["structuredContent"] == CLAIMED_GATE
 
 
-def test_check_config_at_exit_1_with_problems_stays_an_error(monkeypatch, tmp_path):
+def test_check_config_at_exit_1_with_problems_answers_its_payload(monkeypatch, tmp_path):
     result = _call(monkeypatch, tmp_path, "check_config", {}, 1, _text(DOCTOR_FAIL))
 
-    assert result == {"content": [{"type": "text", "text": _text(DOCTOR_FAIL)}], "isError": True}
+    assert result["isError"] is False
+    assert result["structuredContent"] == DOCTOR_FAIL
+
+
+def test_check_config_with_warn_at_exit_0_answers_ok(monkeypatch, tmp_path):
+    warn = {"exit": 0, "problems": [], "schema": 2, "status": "ok",
+            "warnings": ["1 tracked file(s) are in a language no scope lists"]}
+
+    result = _call(monkeypatch, tmp_path, "check_config", {}, 0, _text(warn))
+
+    assert result["isError"] is False
+    assert result["structuredContent"] == warn
 
 
 @pytest.mark.parametrize(("name", "arguments", "code"), [
     ("check_gate", {"path": "src/a.py"}, 3), ("list_worklist", {}, 1),
     ("get_trend", {}, 0), ("check_config", {}, 3),
 ])
-def test_an_error_object_from_any_tool_is_an_error(monkeypatch, tmp_path, name, arguments, code):
-    stdout = _text({"error": ERROR, "exit": code, "schema": 2, "status": "error"})
+def test_an_error_object_from_any_tool_is_an_error_with_structured_content(
+    monkeypatch, tmp_path, name, arguments, code,
+):
+    doc = {"error": ERROR, "exit": code, "schema": 2, "status": "error"}
+    stdout = _text(doc)
 
     result = _call(monkeypatch, tmp_path, name, arguments, code, stdout)
 
-    assert result == {"content": [{"type": "text", "text": stdout}], "isError": True}
+    assert result == {"content": [{"type": "text", "text": stdout}], "isError": True,
+                      "structuredContent": doc}
+
+
+def test_every_structured_content_validates_against_its_output_schema(monkeypatch, tmp_path):
+    """Payloads, verdicts (check_gate breach, check_config FAIL) and error envelopes
+    all validate against the serving tool's outputSchema."""
+    jsonschema = pytest.importorskip("jsonschema")
+
+    schemas = {entry["name"]: json.loads(json.dumps(entry["outputSchema"]))
+               for entry in mcp_server.tool_listing()}
+    cases = [
+        ("check_gate", {"path": "src/a.py"}, 6, GATE_PAYLOAD, False),
+        ("check_config", {}, 1, DOCTOR_FAIL, False),
+        ("check_config", {}, 3, {"error": {"kind": "config", "message": "bad toml"},
+                                 "exit": 3, "schema": 2, "status": "error"}, True),
+        ("list_worklist", {}, 1, {"error": {"kind": "state", "message": "no scored run"},
+                                  "exit": 1, "schema": 2, "status": "error"}, True),
+    ]
+    for i, (name, arguments, code, payload, is_error) in enumerate(cases):
+        case_dir = tmp_path / f"case-{i}"
+        case_dir.mkdir()
+        result = _call(monkeypatch, case_dir, name, arguments, code, _text(payload))
+        assert result["isError"] is is_error, (name, result)
+        assert result["structuredContent"] == payload, (name, result)
+        jsonschema.Draft202012Validator(schemas[name]).validate(result["structuredContent"])
 
 
 def test_get_next_item_prose_at_exit_0_is_text_only(monkeypatch, tmp_path):
@@ -445,7 +486,7 @@ def _raising(exc: CrapkitError):
         (["ratchet", "report", "--enforce", "--json"], {"open_marks": 0}, None, 0, "ok", None),
         (["ratchet", "report", "--enforce", "--json"], {"open_marks": 2}, None, 1, "fail", None),
         (["doctor", "--json"], {"problems": [], "warnings": []}, None, 0, "ok", None),
-        (["doctor", "--json"], {"problems": ["broken lane"], "warnings": []}, None, 1, "error", None),
+        (["doctor", "--json"], {"problems": ["broken lane"], "warnings": []}, None, 1, "fail", None),
         (["doctor", "--json"], None, ConfigError("no crapkit.toml"), 3, "error", "config"),
     ],
     ids=[

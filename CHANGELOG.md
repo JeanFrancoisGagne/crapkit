@@ -113,6 +113,7 @@
 <!-- 0.9.0:schema-2 -->
 - Breaking: JSON payloads move to `schema: 2`; every payload carries `status` (`ok`, `fail` or `error`) and `exit` (the process exit code), and a failed command prints an error envelope with `exit` at the top level instead of inside `error` (accuracy change C201); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 - `crapkit.payload.read_outcome` reads the schema 2 stamp (`status` and `exit`), gains `Outcome.status`, and refuses a schema 1 payload (`crapkit before 0.9.0`) or an exit-code mismatch by name. [Public Python API](docs/public-api.md)
+- Breaking: `doctor --json` stamps a FAIL finding `status: "fail"` (exit 1), and every MCP tool sets `isError` only when the command could not answer (`status: "error"` or no JSON); `check_config` FAIL findings answer `isError: false` with `structuredContent`, and an `isError` result from a `--json` tool carries the error envelope in `structuredContent` (accuracy change C202); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
