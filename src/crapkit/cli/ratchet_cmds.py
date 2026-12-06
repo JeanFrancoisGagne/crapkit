@@ -323,9 +323,11 @@ def _ratchet_move(root: Path, cfg, files: list, cwd: Path | None, function: list
     if not moved:
         raise ConfigError(f"ratchet move: no mark under {old} in {cfg.ratchet_file} "
                           "(a directory must end in '/')")
-    saved.publish(saved.kept(entries))  # values never change, so both stamps stay
-    ReasonsFile.read(reasons_path(saved.path)).follow(
-        saved.entries, entries, _path_moves(saved.entries, old, new))
+    text = saved.kept(entries)
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    reasons_text = sidecar.follow_text(saved.entries, entries, _path_moves(saved.entries, old, new))
+    saved.publish(text)  # values never change, so both stamps stay
+    sidecar.publish(reasons_text)
     print(f"{cfg.ratchet_file}: moved {moved} mark(s) from {old} to {new}")
     return 0
 
@@ -350,8 +352,11 @@ def _ratchet_move_function(root: Path, cfg, files: list, function: list, cwd: Pa
     old = _marked_key(path, old_name, saved.entries)
     new = _function_key(path, new_name, _parsed(root, path))
     written = _rekeyed(saved.entries, old, new)
-    saved.publish(saved.kept(written))  # the value moves as written
-    ReasonsFile.read(reasons_path(saved.path)).follow(saved.entries, written, [(old, new)])
+    text = saved.kept(written)
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    reasons_text = sidecar.follow_text(saved.entries, written, [(old, new)])
+    saved.publish(text)  # the value moves as written
+    sidecar.publish(reasons_text)
     print(f"{cfg.ratchet_file}: re-keyed 1 mark in {path} from {old[1]} to {new[1]}")
     return 0
 
@@ -948,11 +953,11 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
         entries, note, moves = _pruned(root, store, marks, fresh, carry)
         text = saved.kept(entries, keys=key_version, new_file_stamp=running_stamp(cfg))
         exclude = None
+    if sidecar_write is None:
+        sidecar = ReasonsFile.read(reasons_path(saved.path))
+        sidecar_write = (sidecar, sidecar.follow_text(marks, entries, moves))
     _publish_checked(saved, text, entries, fresh, latest["tool_versions"])
-    if sidecar_write is not None:
-        wrote_reasons = sidecar_write[0].publish(sidecar_write[1])
-    else:
-        wrote_reasons = ReasonsFile.read(reasons_path(saved.path)).follow(marks, entries, moves)
+    wrote_reasons = sidecar_write[0].publish(sidecar_write[1])
     # A scoped seed refused a run that measured its scope under other rules.
     metric_note = "" if scope else _metric_note(work, action, cfg, created=saved.text is None)
     print(f"{cfg.ratchet_file}: {note} - {len(entries)} mark(s) vs run {latest['id']} "
