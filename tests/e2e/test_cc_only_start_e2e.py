@@ -21,7 +21,7 @@ import pytest
 
 from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.config import load_config_text
-from crapkit.ratchet import RatchetEntry, ScopeStamp, ScopeStamps, dump_ratchet
+from crapkit.ratchet import MetricStamp, RatchetEntry, dump_ratchet
 from lizard import version as LIZARD_VERSION
 
 from conftest import cli_runner
@@ -682,14 +682,7 @@ MARKS_0_8_1 = dump_ratchet(
         RatchetEntry("native/core.cpp", "routeCpp( int a , int b , int c , int d , int e)", 7.0),
         RatchetEntry("web/base.ts", "routeTs ( a , b , c , d , e )", 7.0),
     ],
-    stamp=ScopeStamps(
-        LIZARD_VERSION,
-        {
-            "native": ScopeStamp({"cpp": ANALYSIS_VERSIONS["cpp"]}, "cc-only"),
-            "web": ScopeStamp({"typescript": ANALYSIS_VERSIONS["typescript"]}, "cc-only"),
-        },
-        file_name="crapkit-ratchet.tsv",
-    ),
+    stamp=MetricStamp.parse(f"crapkit-analysis=13 lizard={LIZARD_VERSION}"),
     key_version=1,
 )
 INVOICE_OVER_CS = """public class Invoice
@@ -758,18 +751,16 @@ def test_the_language_map_upgrade_walkthrough_runs_verbatim_and_php_opt_in_has_n
     assert ran == page_commands
     doctor_out = outputs[0][1].stdout + outputs[0][1].stderr
     assert "WARN" in doctor_out and "web/route.php" in doctor_out and "php" in doctor_out
+    assert f"typescript analysis 13 to {ANALYSIS_VERSIONS['typescript']}" in doctor_out
 
     verifies = [res for line, res in outputs if line == "crapkit verify"]
-    assert len(verifies) == 2
-    first_warn = verifies[0].stderr
-    assert "carry no ratchet mark" in first_warn
-    assert "web/esm.mts" in first_warn and "native/bounds.hh" in first_warn
-    assert "web/route.php" not in first_warn
-
+    assert len(verifies) == 1
     assert not (repo / "crapkit-reasons.tsv").exists()
-    second_out = verifies[1].stdout + verifies[1].stderr
-    assert "carry no ratchet mark" not in verifies[1].stderr
-    assert "MARKED ON THIS BRANCH" in second_out and "(held at the baseline commit)" in second_out
+    verify_out = verifies[0].stdout + verifies[0].stderr
+    assert "carry no ratchet mark" not in verifies[0].stderr
+    assert "MARKED ON THIS BRANCH" in verify_out and "(held at the baseline commit)" in verify_out
+    assert "web/esm.mts" in verify_out and "native/bounds.hh" in verify_out
+    assert "web/route.php" not in verify_out
 
     verify_json = run_cli(repo, "verify", "--json", "--no-tighten")
     assert verify_json.returncode == 0, verify_json.stdout + verify_json.stderr

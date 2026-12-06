@@ -40,7 +40,7 @@ def test_lin_up_lizard_only(box, templates, candidate):
     box.run(["python", "-m", "pip", "install", "-q", "--upgrade", "--find-links", str(links), "lizard"], expect=0)
     assert f"lizard {fake}" in output(box.run(["crapkit", "doctor"], cwd=repo, expect=0))
     refusal = box.run(["crapkit", "verify"], cwd=repo, expect=3)
-    analysis = state.analysis_version(candidate)
+    analysis = state.analysis_version(candidate, state.scope_languages(repo)[0])
     assert state.stamp_refusal(analysis, analysis, old_lizard=lizard, new_lizard=fake) in output(refusal), \
         box.transcript.text()
 
