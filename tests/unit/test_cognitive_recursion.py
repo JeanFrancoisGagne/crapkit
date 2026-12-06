@@ -484,3 +484,24 @@ ARROWS = [  # an arrow's body can be an expression, which starts after its `=>`
 @pytest.mark.parametrize("path,source,name,want", ARROWS)
 def test_an_arrow_with_an_expression_body_calls_itself(path, source, name, want):
     assert _cognitive(path, source, name) == want
+
+
+def test_php_this_arrow_call_counts_as_direct_recursion():
+    self_call = ("<?php\nclass C {\n"
+                 "  function fact($n) { if ($n <= 1) return 1; return $n * $this->fact($n - 1); }\n"
+                 "}\n")
+    other_call = ("<?php\nclass C {\n"
+                  "  function fact($n, $other) { if ($n <= 1) return 1; return $n * $other->fact($n - 1); }\n"
+                  "}\n")
+
+    assert _cognitive("a.php", self_call, "C::fact") == 2
+    assert _cognitive("a.php", other_call, "C::fact") == 1
+
+
+def test_scala_equals_expression_body_counts_direct_recursion_like_block_twin():
+    expr_body = "object M {\n  def fact(n: Int): Int = if (n <= 1) 1 else n * fact(n - 1)\n}\n"
+    block_body = ("object M {\n  def fact(n: Int): Int = {\n"
+                  "    if (n <= 1) 1 else n * fact(n - 1)\n  }\n}\n")
+
+    assert _cognitive("a.scala", expr_body, "fact") == 3
+    assert _cognitive("a.scala", block_body, "fact") == 3
