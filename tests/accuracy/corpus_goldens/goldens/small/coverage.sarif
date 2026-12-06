@@ -591,6 +591,25 @@
       "text": "retry ( fn , times ): CRAP 12.0 over ceiling 6 (ccn 3, cov 0%) -> add-tests"
      },
      "ruleId": "crapkit/over-target"
+    },
+    {
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/web/generic.ts"
+        },
+        "region": {
+         "startLine": 11
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "mapKeep ( items T , fn ): CRAP 12.0 over ceiling 6 (ccn 3, cov 0%) -> add-tests"
+     },
+     "ruleId": "crapkit/over-target"
     }
    ],
    "tool": {

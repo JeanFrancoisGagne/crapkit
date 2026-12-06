@@ -202,3 +202,12 @@ regex-neg-lookbehind	decisions.ts	regexNegLookbehind	ccn_std	1	NIST SP 500-235 (
 regex-neg-lookbehind	decisions.ts	regexNegLookbehind	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	
 regex-quantifier	decisions.ts	regexQuantifier	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a regular expression literal (ECMA-262 sec. 12.9.5) is one token, no decision	
 regex-quantifier	decisions.ts	regexQuantifier	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a regular expression literal is no increment	
+cond-check-fn	structure.ts	(anonymous)@3	rows	0	TypeScript handbook, Conditional Types and Function Type Expressions: a function type inside a conditional type check is a type, no function	AO-TS-COND-CHECK-FN-TYPE
+cond-branch-fn	structure.ts	(anonymous)@8	rows	0	TypeScript handbook, Conditional Types and Function Type Expressions: a function type inside a conditional type branch is a type, no function	AO-TS-COND-BRANCH-FN-TYPE
+ctor-type-alias	structure.ts	(anonymous)@13	rows	0	TypeScript handbook, Construct Signatures: a constructor type alias is a type, no function	AO-TS-CTOR-TYPE-ALIAS
+cond-fn-return	structure.ts	condFnReturn	end	17	ECMA-262 (2025) sec. 15 Functions and TypeScript handbook: a function whose return type is a conditional type holding a function type ends at its closing brace	AO-TS-RET-COND-FN-TYPE
+cond-fn-return	structure.ts	condFnReturn	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a conditional type in a return type is a type, no decision	
+cond-fn-return	structure.ts	condFnReturn	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a type is no structure	
+cond-method-return	structure.ts	implement	end	24	ECMA-262 (2025) sec. 15 Functions and TypeScript handbook: a method whose return type is a multi-line conditional type holding a function type ends at its closing brace	AO-TS-METHOD-RET-COND-FN-TYPE
+cond-method-return	structure.ts	implement	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: a conditional type in a return type is a type, no decision	
+cond-method-return	structure.ts	implement	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1: a type is no structure	
