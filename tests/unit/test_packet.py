@@ -372,11 +372,39 @@ def test_a_row_in_no_declared_scope_still_reports_the_repo_note():
         {"repo": "repo rule", "scope": None}
 
 
-def test_the_versions_block_adds_the_analysis_version_to_doctors():
-    out = packet.versions_block({"crapkit": "0.1.0", "lizard": "1.24.0", "python": "3.13.0"}, 4)
+def test_the_versions_block_adds_the_narrowed_analysis_version_to_doctors():
+    from crapkit.analyze import ANALYSIS_VERSIONS
+    from crapkit.coverage_format import READER_VERSIONS
 
-    assert out == {"crapkit": "0.1.0", "lizard": "1.24.0", "python": "3.13.0",
-                   "analysis_version": 4}
+    tools = {"crapkit": "0.1.0", "lizard": "1.24.0", "python": "3.13.0"}
+    py_out = packet.versions_block(tools, "core/alpha.py", "coveragepy")
+    ts_out = packet.versions_block(tools, "src/app.ts", "istanbul")
+    no_lane = packet.versions_block(tools, "core/alpha.py", None)
+
+    assert py_out == {**tools, "analysis_version": {
+        "languages": {"python": ANALYSIS_VERSIONS["python"]},
+        "readers": {"coveragepy": READER_VERSIONS["coveragepy"]}}}
+    assert ts_out == {**tools, "analysis_version": {
+        "languages": {"typescript": ANALYSIS_VERSIONS["typescript"]},
+        "readers": {"istanbul": READER_VERSIONS["istanbul"]}}}
+    assert no_lane == {**tools, "analysis_version": {
+        "languages": {"python": ANALYSIS_VERSIONS["python"]},
+        "readers": {}}}
+
+
+def test_the_versions_block_lists_both_languages_for_a_shared_header_suffix(monkeypatch):
+    import crapkit.analyze as analyze
+    from crapkit.languages import LANGUAGE_EXTENSIONS
+
+    monkeypatch.setitem(LANGUAGE_EXTENSIONS, "objectivec", (".m", ".mm", ".h"))
+    tools = {"crapkit": "0.1.0", "lizard": "1.24.0", "python": "3.13.0"}
+
+    out = packet.versions_block(tools, "include/api.h", None)
+
+    assert out["analysis_version"] == {
+        "languages": dict(analyze.analysis_version_of("include/api.h")),
+        "readers": {}}
+    assert set(out["analysis_version"]["languages"]) == {"cpp", "objectivec"}
 
 
 # --- source: the function's own text ------------------------------------------

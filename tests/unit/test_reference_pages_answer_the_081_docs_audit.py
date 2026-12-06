@@ -18,7 +18,8 @@ from types import SimpleNamespace
 import pytest
 
 from crapkit import config_contract, invocation, keys
-from crapkit.analyze import ANALYSIS_VERSION
+from crapkit.analyze import ANALYSIS_VERSION, ANALYSIS_VERSIONS
+from crapkit.coverage_format import READER_VERSIONS
 from crapkit.ratchet import merge_stamps, stamp_conflict
 from stamps import lane, running, scope, shifted, single_number
 
@@ -79,7 +80,8 @@ def _doctor_example() -> dict:
 def test_the_doctor_example_is_a_current_capture():
     example = _doctor_example()
 
-    assert example["analysis_version"] == ANALYSIS_VERSION
+    assert example["analysis_version"] == {
+        "languages": dict(ANALYSIS_VERSIONS), "readers": dict(READER_VERSIONS)}
     assert len(example["resources"]) == 18 and example["lanes"][0]["refusal"] is None
     assert "The captured example below uses analysis version" not in _doc(AGENT)
 

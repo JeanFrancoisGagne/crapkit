@@ -973,3 +973,34 @@ def test_stale_schema_declares_boolean_or_null_and_registers_changed_in_2():
     for name in payloads:
         assert PAYLOADS[name]["stale"]["type"] == ("boolean", "null"), name
         assert (name, "stale") in keys, name
+
+
+@NOT_UTF8_NAMES
+def test_analysis_version_table_declarations_and_payloads(payloads):
+    from crapkit.agent_fields import CHANGED_IN_2
+    from crapkit.analyze import ANALYSIS_VERSIONS
+    from crapkit.coverage_format import READER_VERSIONS
+
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    for name in ("doctor --json", "brief --json", "brief --batch", VERSION):
+        assert (name, "analysis_version") in keys, name
+    for schema in (PAYLOADS["doctor --json"]["analysis_version"],
+                   PAYLOADS[VERSION]["analysis_version"],
+                   PAYLOADS["brief --json"]["versions"]["properties"]["analysis_version"]):
+        assert schema["type"] == "object"
+        assert set(schema["properties"]) == {"languages", "readers"}
+        for part in ("languages", "readers"):
+            assert schema["properties"][part]["additionalProperties"]["type"] == "integer"
+
+    full = {"languages": dict(ANALYSIS_VERSIONS), "readers": dict(READER_VERSIONS)}
+    for name in ("doctor --json", VERSION):
+        for sample in payloads[name]:
+            assert sample["analysis_version"] == full
+            assert "analysis_versions" not in sample and "reader_versions" not in sample
+
+    brief = payloads["brief --json"][0]
+    assert brief["versions"]["analysis_version"] == {
+        "languages": {"typescript": ANALYSIS_VERSIONS["typescript"]},
+        "readers": {"istanbul": READER_VERSIONS["istanbul"]}}
+    assert "analysis_versions" not in brief["versions"]
+    assert "reader_versions" not in brief["versions"]

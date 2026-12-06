@@ -111,6 +111,35 @@ _CARRIED_DESCRIPTIONS = {
     "mark": "carried: the recorded mark that pardons the function, its CRAP at or under it"}
 
 
+_ANALYSIS_VERSION_FULL = {
+    "type": "object",
+    "description": ("per-language analysis numbers and per-reader coverage versions: "
+                    "{languages: {language: number}, readers: {parser: number}}"),
+    "properties": {
+        "languages": {
+            "type": "object",
+            "description": "each language's analysis number",
+            "additionalProperties": {"type": "integer", "description": "analysis number"}},
+        "readers": {
+            "type": "object",
+            "description": "each coverage reader's version",
+            "additionalProperties": {"type": "integer", "description": "reader version"}}}}
+_ANALYSIS_VERSION_ROW = {
+    "type": "object",
+    "description": ("this row's language analysis numbers and its lane's coverage reader "
+                    "version: {languages: {language: number}, readers: {parser: number}}; "
+                    "readers is {} when no lane measures the row"),
+    "properties": {
+        "languages": {
+            "type": "object",
+            "description": "analysis number of each language that claims this row's file",
+            "additionalProperties": {"type": "integer", "description": "analysis number"}},
+        "readers": {
+            "type": "object",
+            "description": ("version of the coverage reader of the lane that measures this "
+                            "row's scope, or {} when no lane measures it"),
+            "additionalProperties": {"type": "integer", "description": "reader version"}}}}
+
 # The key brief and explain read a carried mark under, said once for both.
 _CARRIED_FROM = ("the key the mark was recorded under when a signature edit carried it to this "
                  "function, the one marked key of its bare name that left the file; a passing "
@@ -246,9 +275,8 @@ _ADDED = (
                "true when that checkout holds changes the commit does not (for an installed "
                "wheel, held them when it was built): staged or unstaged edits, or a file git "
                "neither tracks nor ignores; null when commit is null"),
-    AgentField(VERSION, "analysis_version", ("integer",),
-               "the revision of the analysis tables, raised whenever a language or reader "
-               "number rises"),
+    AgentField(VERSION, "analysis_version", ("object",),
+               _ANALYSIS_VERSION_FULL["description"]),
     AgentField("doctor --json", "lanes[].refusal", ("string", "null"),
                "why --reuse-artifacts will not score the lane's artifact on disk: the lane's "
                "last attempt wrote no artifact and the file predates it, or "
@@ -998,10 +1026,7 @@ _BRIEF = {
             "python": {
                 "type": "string",
                 "description": "interpreter version"},
-            "analysis_version": {
-                "type": "integer",
-                "description": ("the revision of the analysis tables, raised whenever a "
-                "language or reader number rises")}}},
+            "analysis_version": _ANALYSIS_VERSION_ROW}},
     "notes": {
         "type": "object",
         "description": "prose the config carries for whoever edits here",
@@ -1263,10 +1288,7 @@ _DOCTOR = {
             "python": {
                 "type": "string",
                 "description": "interpreter version"}}},
-    "analysis_version": {
-        "type": "integer",
-        "description": ("the revision of the analysis tables, raised whenever a language or "
-        "reader number rises")},
+    "analysis_version": _ANALYSIS_VERSION_FULL,
     "resources": {
         "type": "object",
         "description": "effective resource policy; limits and estimates, not sampled utilization",
@@ -1882,8 +1904,8 @@ _MUTATE = {
                                "sorted; they grew no mutants")}
 
 _VERSION = {
-    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty",
-                                                "analysis_version")}}
+    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty")},
+    "analysis_version": _ANALYSIS_VERSION_FULL}
 
 _ERROR = {
     "error": {
@@ -2063,6 +2085,14 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
     SchemaChange("worklist --batches --json", "stale",
                  "true when a scored file's content differs from the run's, false when none does, "
                  "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("doctor --json", "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}}, where schema 1 printed one integer"),
+    SchemaChange("brief --json", "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}} narrowed to the row's language(s) and lane reader, where schema 1 printed one integer"),
+    SchemaChange("brief --batch", "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}} narrowed to each row's language(s) and lane reader, where schema 1 printed one integer"),
+    SchemaChange(VERSION, "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}}, where schema 1 printed one integer"),
 )
 
 

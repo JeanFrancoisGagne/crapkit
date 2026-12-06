@@ -2194,9 +2194,11 @@ def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMa
                    held_out: bool = True) -> dict:
     """Everything a wrapper needs to tell lane rot from a stale artifact without
     parsing prose: versions, store, newest run, per-lane stamps, findings."""
-    from ..analyze import ANALYSIS_VERSION
+    from ..analyze import ANALYSIS_VERSIONS
+    from ..coverage_format import READER_VERSIONS
 
-    return {"analysis_version": ANALYSIS_VERSION,
+    return {"analysis_version": {"languages": dict(ANALYSIS_VERSIONS),
+                                 "readers": dict(READER_VERSIONS)},
             "lanes": _lane_reports(root, cfg, packages),
             "newest_run": _newest_run_report(_store_if_any(root), held_out),
             "problems": _at_level(findings, "FAIL"),
