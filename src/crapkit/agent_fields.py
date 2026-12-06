@@ -153,6 +153,8 @@ _ADDED = (
     AgentField("ratchet report --json", "shallow", ("boolean",),
                _SHALLOW.format(counts="ages and repayments") + ", and crapkit ratchet report "
                "--enforce refuses to judge the debt policy there (exit 4)"),
+    AgentField("rescore --gate --json", "functions[].criterion", ("string", "null"),
+               _CRITERION_DESCRIPTION),
     AgentField("rescore --gate --json", "functions[].unmeasured", ("boolean",),
                "true when no measurement stands behind cov: the baseline run holds no row this "
                "function joins by name (it was added or renamed since), its scope has no lane "
@@ -349,7 +351,8 @@ ADDED = (
     *_copied("worklist --json", ("commands.refresh",), "brief --batch"),
     *_copied("brief --json", ("shallow", "scored_changes", "unmeasured", "scored.criterion"),
              "brief --batch", "packets[]."),
-    *_copied("rescore --gate --json", ("functions[].unmeasured",), "rescore --json"),
+    *_copied("rescore --gate --json", ("functions[].criterion", "functions[].unmeasured"),
+             "rescore --json"),
 )
 
 
@@ -1527,6 +1530,7 @@ _RESCORE_GATE = {
                 "cov": {
                     "type": ("number", "null"),
                     "description": "from the baseline run: " + _COV_DESCRIPTION},
+                "criterion": _CRITERION_SCHEMA,
                 "flag": {
                     "type": "string",
                     "description": ("measured, untested, excluded, no-lane or cc-only: whether a "

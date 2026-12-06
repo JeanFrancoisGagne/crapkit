@@ -140,6 +140,7 @@ _READS = (
     ("explain --json", ("explain", "src/app.ts", "knotty", "--json")),
     ("explain --json", ("explain", "src/app.ts", "knotty", "--history", "--json")),
     ("explain --json", ("explain", "src/app.ts", "knotty", "--tests", "--json")),
+    ("rescore --json", ("rescore", "src/app.ts", "--json")),
     ("coupling --json", ("coupling", "--min-support", "1", "--min-confidence", "0.1", "--json")))
 
 # A claim taken, seen from the queue, the claim list and the brief, then handed back.
@@ -960,11 +961,14 @@ def test_criterion_declaration_and_cov_description():
         _schema_at(_served("worklist --json"), "active[].criterion"),
         _schema_at(_served("worklist --json"), "dormant_top[].criterion"),
         _schema_at(_served("explain --json"), "functions[].history[].criterion"),
+        _schema_at(_served("rescore --gate --json"), "functions[].criterion"),
         PAYLOADS["next-item"]["item"]["properties"]["criterion"],
         PAYLOADS["brief --json"]["scored"]["properties"]["criterion"],
         PAYLOADS["worklist --json"]["active"]["items"]["properties"]["criterion"],
         PAYLOADS["worklist --batches --json"]["batches"]["items"]["properties"]["entries"]["items"]["properties"]["criterion"],
         PAYLOADS["explain --json"]["functions"]["items"]["properties"]["history"]["items"]["properties"]["criterion"],
+        PAYLOADS["rescore --gate --json"]["functions"]["items"]["properties"]["criterion"],
+        PAYLOADS["rescore --json"]["functions"]["items"]["properties"]["criterion"],
     ]
     for schema in schemas:
         assert _declared_types(schema) == ("string", "null")
@@ -974,9 +978,11 @@ def test_criterion_declaration_and_cov_description():
 
     for payload, key in (("next-item", "item.cov"), ("brief --json", "scored.cov"),
                          ("worklist --json", "active[].cov"),
-                         ("explain --json", "functions[].history[].cov")):
+                         ("explain --json", "functions[].history[].cov"),
+                         ("rescore --gate --json", "functions[].cov")):
         desc = _schema_at(_served(payload), key)["description"]
         assert "branch coverage inside the span" not in desc
+        assert "branch coverage from the baseline run" not in desc
         assert "criterion" in desc
 
 
@@ -1106,3 +1112,54 @@ def test_mcp_list_worklist_and_get_function_history_carry_criterion_and_validate
             cli_hist = run_json(dest, capsys, "explain", rel, fn_name, "--json")
             assert [h["criterion"] for h in hist_body["functions"][0]["history"]] == [
                 h["criterion"] for h in cli_hist["functions"][0]["history"]] == [want]
+
+
+def test_mcp_check_gate_carries_criterion_and_matches_rescore_gate_json(tmp_path, capsys):
+    """check_gate validates against its output schema and its functions[] equal
+    rescore --gate --json's across untouched and edited working-tree files."""
+    import shutil
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    gate_validator = jsonschema.Draft202012Validator(
+        json.loads(json.dumps(_served("rescore --gate --json"))))
+    files = {
+        "py-branch": ["src/py/branch.py", "src/py/silent.py", "src/cc_only/mod.py", "src/unlaned/mod.py"],
+        "py-statement": ["src/stmt.py"],
+        "istanbul": ["src/sample.js"],
+    }
+
+    for name, rels in files.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        for rel in rels:
+            mcp_res = mcp_server._call_tool(dest, "check_gate", {"path": rel})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            gate_validator.validate(body)
+            cli_body = run_json(dest, capsys, "rescore", rel, "--gate", "--json")
+            assert body["functions"] == cli_body["functions"]
+            assert all("criterion" in row for row in body["functions"])
+
+        if name == "py-branch":
+            branch_py = dest / "src" / "py" / "branch.py"
+            branch_py.write_text(
+                branch_py.read_text(encoding="utf-8") + "\ndef extra(v):\n    return v + 1\n",
+                encoding="utf-8", newline="\n",
+            )
+            mcp_res = mcp_server._call_tool(dest, "check_gate", {"path": "src/py/branch.py"})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            gate_validator.validate(body)
+            cli_body = run_json(dest, capsys, "rescore", "src/py/branch.py", "--gate", "--json")
+            assert body["functions"] == cli_body["functions"]
+            by_name = {r["function"].split("(")[0].strip(): r for r in body["functions"]}
+            assert by_name["decide"]["criterion"] == "branch"
+            assert by_name["linear"]["criterion"] == "statement"
+            assert (by_name["extra"]["criterion"], by_name["extra"]["unmeasured"]) == (None, True)
+
