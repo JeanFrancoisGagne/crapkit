@@ -25,11 +25,11 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
-from cli_inproc_repo import repo, template_repo  # noqa: F401
+from cli_inproc_repo import commit_all, repo, template_repo  # noqa: F401
 from path_spellings import link_directory
 from raw_git import checkout, commit, repository
 
-from crapkit import procs
+from crapkit import lane_command, procs
 from crapkit.cli import admin, main
 from crapkit.config import Lane
 from crapkit.doctor import (NO_LOCKFILE, PACKAGE_MANAGERS, VITEST_PACKAGES, VITEST_PROVIDERS, Finding,
@@ -1049,3 +1049,117 @@ def test_doctor_warns_cleanly_on_a_readonly_zero_byte_store(repo, capsys, health
     assert f"WARN {store_warns[0]}" in text.splitlines()
     assert payload["newest_run"] is None
     assert payload["store"] == {"path": ".crapkit/crap.sqlite", "present": True, "size_bytes": 0}
+
+
+@pytest.mark.parametrize("blocked_rel, expected", [
+    ("node_modules", "no node_modules at or above . holds it"),
+    ("node_modules/@vitest", "no coverage provider is installed"),
+], ids=["unsearchable-node-modules", "unsearchable-at-vitest"])
+def test_permission_error_from_is_file_on_node_modules_does_not_crash(repo, capsys, healthy_lanes,
+                                                                      monkeypatch, blocked_rel,
+                                                                      expected):
+    _vitest_repo(repo, "npx vitest run --coverage")
+    _write_package(repo, "vitest", "5.0.1")
+    _write_package(repo, V8, "5.0.1")
+    blocked = (repo / blocked_rel).resolve()
+    real_is_file = Path.is_file
+
+    def deny(self):
+        resolved = self.resolve()
+        if resolved != blocked and blocked in resolved.parents:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", deny)
+
+    admin._warn_first_run(repo, (_lane(),))
+    assert expected in capsys.readouterr().err
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert (code, json_code) == (1, 1), text
+    assert any(expected in line for line in payload["problems"])
+    assert any(line.startswith("FAIL ") and expected in line for line in text.splitlines())
+
+
+def test_permission_error_in_node_install_helpers_does_not_crash(tmp_path, monkeypatch):
+    web = tmp_path / "packages" / "web"
+    web.mkdir(parents=True)
+    blocked = tmp_path.resolve()
+    real_is_file = Path.is_file
+    real_is_dir = Path.is_dir
+    real_exists = Path.exists
+
+    def deny_file(self):
+        if self.parent.resolve() == blocked and self.name in (".pnp.cjs", "package-lock.json",
+                                                              "pnpm-lock.yaml", "package.json"):
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_is_file(self)
+
+    def deny_dir(self):
+        if self.parent.resolve() == blocked and self.name == "node_modules":
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_is_dir(self)
+
+    def deny_exists(self):
+        if self.parent.resolve() == blocked and self.name == ".git":
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_exists(self)
+
+    monkeypatch.setattr(Path, "is_file", deny_file)
+    monkeypatch.setattr(Path, "is_dir", deny_dir)
+    monkeypatch.setattr(Path, "exists", deny_exists)
+
+    install = admin._node_install(web, VITEST_PACKAGES, web)
+
+    assert install.pnp is False
+    assert install.packages == {}
+
+
+def test_permission_error_on_root_package_json_does_not_crash_doctor_or_lane_lint(
+        repo, capsys, healthy_lanes, monkeypatch):
+    _vitest_repo(repo, "npm run test -- --coverage")
+    pkg = repo / "package.json"
+    pkg.write_text(json.dumps({"name": "demo", "scripts": {"test": "vitest run"}}), encoding="utf-8")
+    commit_all(repo, "add package.json")
+    _write_package(repo, "vitest", "5.0.1")
+    _write_package(repo, V8, "5.0.1")
+    blocked = pkg.resolve()
+    real_read_bytes = Path.read_bytes
+
+    def deny(self):
+        if self.resolve() == blocked:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+
+    assert lane_command._package_at(repo) is None
+    assert lane_command.lint(_lane(command="npm run test -- --coverage"), repo) == ()
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert (code, json_code) == (0, 0), text
+    warns = [line for line in payload["warnings"]
+             if "package.json: it cannot be read (Permission denied)" in line]
+    assert len(warns) == 1
+    assert f"WARN {warns[0]}" in text.splitlines()
+
+
+def test_permission_error_from_is_file_in_lane_command_returns_none(tmp_path, monkeypatch):
+    real_is_file = Path.is_file
+
+    def deny(self):
+        if self.name == "package.json":
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", deny)
+
+    assert lane_command._is_file(tmp_path / "package.json") is False
+    assert lane_command._nearest_package_dir(tmp_path, "") is None
+    assert lane_command._package_at(tmp_path) is None
