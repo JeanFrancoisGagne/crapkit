@@ -132,6 +132,7 @@
 - `crapkit worklist --json` (`active[]`, `dormant_top[]`, `--batches` `entries[]`), `crapkit explain --json` (`history[]`) and the MCP tools `list_worklist` and `get_function_history` carry `criterion` (`branch`, `statement`, `invoked`, or `null`); both MCP tools' output schemas changed (confirm with the release Glama Sync Server step) (accuracy change C222). [worklist](docs/agent-json.md#worklist)
 - Rows measured through lcov, Cobertura, JaCoCo and Go coverprofile report `criterion` (`branch` when the artifact carries branch counters inside the function, `statement` when it carries only line hits, and `statement` always for Go; lcov `FN`/`FNDA`-only functions read `untested` with `criterion` `null`). [lcov](docs/lanes.md#lcov)
 - `crapkit rescore --json`, `crapkit rescore --gate --json` and the MCP tool `check_gate` carry the baseline row's `criterion` (`branch`, `statement`, `invoked`, or `null`) on each `functions[]` row; `check_gate`'s output schema changed (confirm with the release Glama Sync Server step) (accuracy change C223). [Other payloads](docs/agent-json.md#other-payloads)
+- The snapshot store gains two tables (`field_names` and `row_fields`) for extender-registered record fields computed at `inventory`, `coverage` and `verify` writes; crapkit 0.8.x still opens a store that has them. (accuracy change C224)
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->

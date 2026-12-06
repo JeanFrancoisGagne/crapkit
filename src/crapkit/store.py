@@ -107,6 +107,25 @@ CREATE TABLE IF NOT EXISTS twin_postings (
     PRIMARY KEY (run_id, digest)
 ) WITHOUT ROWID;"""
 
+# Side table for extender-registered record fields (record_fields.py): names and
+# declared kinds live once in `field_names`, and per-row values key by run and
+# function identity/position so readers need only stored kinds, never extender code.
+_FIELDS_TABLES = ("field_names", "row_fields")
+_FIELDS_DDL = """CREATE TABLE IF NOT EXISTS field_names (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS row_fields (
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    identity_id INTEGER NOT NULL REFERENCES identities(id),
+    start INTEGER NOT NULL,
+    occurrence INTEGER NOT NULL DEFAULT 0,
+    field_id INTEGER NOT NULL REFERENCES field_names(id),
+    value TEXT,
+    PRIMARY KEY (run_id, identity_id, start, occurrence, field_id)
+) WITHOUT ROWID;"""
+
 _SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -166,6 +185,7 @@ CREATE TABLE IF NOT EXISTS lane_refusals (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) WITHOUT ROWID;
 {_TWIN_DDL}
+{_FIELDS_DDL}
 """
 
 # Indexes run after the migration, never before it: on a store still in the
@@ -195,7 +215,7 @@ _CURRENT_OBJECTS = frozenset(("runs", "identities", "flags", "remedies",
                               "run_sources",
                               "idx_functions_run",
                               "idx_functions_identity", "idx_attempts_open", "idx_attempts_identity",
-                              *_TWIN_TABLES))
+                              *_TWIN_TABLES, *_FIELDS_TABLES))
 _ADDED_COLUMNS = {"functions": {"cov", "flag", "crap", "remedy", "cognitive", "identity_id", "occurrence",
                                 "inline_body", "cov_reason", "cov_floor"},
                   "runs": {"lanes", "kind", "verdict_ok", "findings", "dirty"},
@@ -604,6 +624,64 @@ def _owner_cell(owners) -> int | str:
     return owners if type(owners) is int else ",".join(map(str, owners))
 
 
+_KIND_OF = {bool: "bool", int: "int", float: "float", str: "str"}
+_SCALAR_DECODERS = {"int": int, "float": float, "str": str}
+
+
+def _value_kind(val) -> str:
+    kind = _KIND_OF.get(type(val))
+    if kind is None:
+        raise ValueError(f"unsupported record field value type: {type(val).__name__}")
+    return kind
+
+
+def _encode_field_value(val) -> str | None:
+    """Encode one typed field value into TEXT (or SQL NULL for None)."""
+    if val is None:
+        return None
+    if type(val) is bool:
+        return "1" if val else "0"
+    if type(val) is float:
+        return repr(val)
+    return str(val)
+
+
+def _decode_field_value(kind: str, raw: str | None):
+    """Decode one stored row_fields cell using its field_names.kind."""
+    if raw is None or kind == "null":
+        return None
+    if kind == "bool":
+        return raw == "1"
+    return _SCALAR_DECODERS[kind](raw)
+
+
+def _inferred_kinds(values) -> dict[str, str]:
+    inferred: dict[str, str] = {}
+    for per_row in values.values():
+        for name, val in per_row.items():
+            if val is not None:
+                inferred[name] = _value_kind(val)
+            else:
+                inferred.setdefault(name, "null")
+    return inferred
+
+
+def _field_kinds(values, kinds) -> dict[str, str]:
+    found = _inferred_kinds(values)
+    if kinds:
+        for name, kind in kinds.items():
+            found[name] = kind.__name__ if isinstance(kind, type) else kind
+    return found
+
+
+def _field_rows(run_id: int, values, identities: dict, field_ids: dict) -> list[tuple]:
+    return [
+        (run_id, identities[key], key[2], key[3], field_ids[name], _encode_field_value(val))
+        for key, per_row in values.items() if key in identities
+        for name, val in per_row.items()
+    ]
+
+
 class _StoredTwins:
     """One run's shingle index as the store holds it, read a query at a time.
 
@@ -990,6 +1068,64 @@ class SnapshotStore:
         if sources is not None:
             self._conn.execute("INSERT INTO run_sources (run_id, blobs) VALUES (?, ?)",
                                (run_id, _deflate(json.dumps(sources, sort_keys=True))))
+
+    def _insert_new_fields(self, kinds: dict[str, str], existing: dict[str, str]) -> None:
+        fresh = [(name, kind) for name, kind in sorted(kinds.items()) if name not in existing]
+        if fresh:
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO field_names (name, kind) VALUES (?, ?)", fresh)
+
+    def _upgrade_null_fields(self, kinds: dict[str, str], existing: dict[str, str]) -> None:
+        upgrades = [(kind, name) for name, kind in sorted(kinds.items())
+                    if existing.get(name) == "null" and kind != "null"]
+        if upgrades:
+            self._conn.executemany(
+                "UPDATE field_names SET kind = ? WHERE name = ? AND kind = 'null'", upgrades)
+
+    def _field_ids(self, kinds: dict[str, str]) -> dict[str, int]:
+        """Register each field name with its kind, upgrading 'null' once typed."""
+        existing = dict(self._conn.execute("SELECT name, kind FROM field_names"))
+        self._insert_new_fields(kinds, existing)
+        self._upgrade_null_fields(kinds, existing)
+        return dict(self._conn.execute("SELECT name, id FROM field_names"))
+
+    def _run_row_identities(self, run_id: int) -> dict[tuple[str, str, int, int], int]:
+        """Map each row's lookup key in `run_id` to its identities.id."""
+        cur = self._conn.execute(
+            "SELECT i.path, i.long_name, f.start, f.occurrence, f.identity_id "
+            f"{_JOINED} WHERE f.run_id = ?", (run_id,))
+        return {(path, name, start, occ): ident_id for path, name, start, occ, ident_id in cur}
+
+    def write_fields(self, run_id: int, values, kinds=None) -> None:
+        """Store per-row extender field values beside `run_id` in one transaction."""
+        if not values:
+            return
+        resolved_kinds = _field_kinds(values, kinds)
+        if not resolved_kinds:
+            return
+        with self._conn:
+            field_ids = self._field_ids(resolved_kinds)
+            identities = self._run_row_identities(run_id)
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO row_fields "
+                "(run_id, identity_id, start, occurrence, field_id, value) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                _field_rows(run_id, values, identities, field_ids))
+
+    def read_fields(self, run_id: int) -> dict[tuple[str, str, int, int], dict[str, object]]:
+        """Stored extender fields for `run_id`, keyed by keys.lookup(row) and decoded by kind."""
+        cur = self._conn.execute(
+            "SELECT i.path, i.long_name, rf.start, rf.occurrence, fn.name, fn.kind, rf.value "
+            "FROM row_fields rf "
+            "JOIN identities i ON i.id = rf.identity_id "
+            "JOIN field_names fn ON fn.id = rf.field_id "
+            "WHERE rf.run_id = ? "
+            "ORDER BY i.scope, i.path, rf.start, rf.occurrence, i.long_name, fn.name",
+            (run_id,))
+        out: dict[tuple[str, str, int, int], dict[str, object]] = {}
+        for path, name, start, occ, field_name, kind, raw in cur:
+            out.setdefault((path, name, start, occ), {})[field_name] = _decode_field_value(kind, raw)
+        return out
 
     def run_sources(self, run_id: int) -> dict[str, str] | None:
         """path -> the git blob id each scored file held when the run read it,
@@ -1669,8 +1805,11 @@ class SnapshotStore:
             self._conn.executemany("DELETE FROM run_rollup WHERE run_id = ?", doomed)
             self._conn.executemany("DELETE FROM run_collisions WHERE run_id = ?", doomed)
             self._conn.executemany("DELETE FROM run_sources WHERE run_id = ?", doomed)
+            self._conn.executemany("DELETE FROM row_fields WHERE run_id = ?", doomed)
             self._drop_twins("run_id = ?", doomed)
             self._conn.executemany("DELETE FROM runs WHERE id = ?", doomed)
+            # Also sweep orphan row_fields left by an older 0.8.x prune that never knew this table.
+            self._conn.execute("DELETE FROM row_fields WHERE run_id NOT IN (SELECT id FROM runs)")
         return len(doomed)
 
     def twin_index(self, run_id: int, build):

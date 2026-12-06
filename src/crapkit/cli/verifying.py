@@ -25,7 +25,7 @@ from ._shared import (_analysis_tools, _command_root, _emit_findings,
                       _ratchet_key_version, _refuse_unwritable_outputs, _repo_out_path,
                       _repo_relative, _say_left_out, _stand, _unreadable_json, _write_tsv,
                       behind_head, no_config, repo_text)
-from .scoring import _measured_uncommitted, _scored_run, refusal_head
+from .scoring import _measured_uncommitted, _scored_run, _store_record_fields, refusal_head
 
 if TYPE_CHECKING:
     from ..ratchet import RatchetDelta, RatchetEntry
@@ -1264,6 +1264,7 @@ def _refuse_failed_lanes(run) -> None:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
+    from .. import record_fields
     from ..diffparse import worktree_ranges
     from ..gitio import GitFacts, diff_since
     from ..uncovered import missing_by_path
@@ -1278,6 +1279,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     _refuse_lane_less_verify(cfg)
     refuse_lint(root, cfg.visible_lanes)
     _refuse_unwritable_outputs(root, {"--sarif": args.sarif, "--emit-baseline": args.emit_baseline})
+    record_fields.registered()
     store = _verify_store(root, args.baseline_tsv)
     saved = RatchetFile.read(root / cfg.ratchet_file)
     # One context for the whole command: the ancestry checks, the lane runner and
@@ -1353,6 +1355,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                              lanes=_stored_lanes(provenance, verdict.retried_passes), kind="verify",
                              sources=run.sources,
                              dirty=_measured_uncommitted(root, commit, run.sources))
+    _store_record_fields(root, store, run_id, scored)
     verdict = _apply_verify_override(store, run_id, root, cfg, verdict, args.override,
                                      key_version=key_version, identity_rows=scored,
                                      ratchet_input=saved)
