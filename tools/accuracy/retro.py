@@ -371,13 +371,35 @@ def _wrap_schema1_json() -> None:
     drive.Result.json = json_with_envelope
 
 
+def _wrap_older_ts_push_files() -> None:
+    """Drop ts-generic-arrow/ probes from analysis_js.push_files when replaying
+    a commit whose TypeScriptReader still refuses generic arrow type commas."""
+    try:
+        import crapkit.lizardtypescript as ts
+        from accuracy.analysis_oracles import analysis_js
+    except Exception:
+        return
+    if not hasattr(getattr(ts, "ExpressionStates", None), "_refuse_type_comma"):
+        return
+    original = analysis_js.push_files
+    if getattr(original, "_retro_ts_wrapped", False):
+        return
+
+    def filtered_push_files() -> dict:
+        return {k: v for k, v in original().items() if not k.startswith("ts-generic-arrow/")}
+
+    filtered_push_files._retro_ts_wrapped = True
+    analysis_js.push_files = filtered_push_files
+
+
 def pytest_configure(config):
     """Loaded with `-p retro`: adapt today's check suite to an older commit's
-    supported language set and pre-0.9.0 schema-1 JSON envelope."""
+    supported language set, pre-0.9.0 schema-1 JSON envelope, and TS probes."""
     if not os.environ.get(OUTCOMES_ENV):
         return
     _set_commit_languages()
     _wrap_schema1_json()
+    _wrap_older_ts_push_files()
 
 
 def _skipped_ts_appends() -> tuple[str, ...]:
