@@ -1,0 +1,2 @@
+crapkit advisory: src/app.ts could not be judged: lizard failed on src/app.ts: src/app.ts:1: expression-arrow body has '<' before a comma; lizard cannot distinguish type arguments from an expression separator here; wrap that arrow body in parentheses or a block
+packet: 302 bytes (0 left out, cap 2000)

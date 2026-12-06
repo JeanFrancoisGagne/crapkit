@@ -10,6 +10,8 @@
     ]
   },
   "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
     "event": "end",
     "exit": 0,
     "outcome": "silent",
@@ -31,7 +33,8 @@
     "schema": 2,
     "session": "sess-1",
     "status": "ok",
-    "step": 1
+    "step": 1,
+    "store": null
   },
   "claude_hook_golden": "11_comment_only_edit.json"
 }

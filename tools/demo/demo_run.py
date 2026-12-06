@@ -61,9 +61,8 @@ def steps() -> tuple[dict, ...]:
          "argv": _crapkit("worklist", "--top", "5"), "hold": 18.0},
         {"shown": tuple(heredoc().rstrip("\n").split("\n")),
          "argv": ("bash", "-c", heredoc()), "hold": 5.0},
-        {"shown": (f"{_shown('claude-hook', '--protocol', '1')} < {PAYLOAD}",),
-         "argv": _crapkit("claude-hook", "--protocol", "1"), "stdin": PAYLOAD,
-         "hold": 13.0},
+        {"shown": (_shown("step", "--path", "calc/grade.py"),),
+         "argv": _crapkit("step", "--path", "calc/grade.py"), "hold": 13.0},
         {"shown": ("git add calc/grade.py",),
          "argv": ("git", "add", "calc/grade.py"), "hold": 2.5},
         {"shown": (_shown("hook-precommit"),), "argv": _crapkit("hook-precommit"),
@@ -151,7 +150,6 @@ def _split(text: str) -> list[str]:
 
 def record(repo: Path) -> dict:
     """Run every step against `repo` and return the transcript."""
-    write_payload(repo)
     entries = []
     for step in steps():
         output, code = _capture(repo, step)

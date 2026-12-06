@@ -10,6 +10,8 @@
     ]
   },
   "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
     "event": "end",
     "exit": 0,
     "outcome": "silent",
@@ -29,6 +31,12 @@
             "base_ccn": null,
             "carried_from": "classify( a , b )",
             "ccn": 7,
+            "cov": null,
+            "crap": null,
+            "crap_bounds": {
+              "high": 7.0,
+              "low": 7.0
+            },
             "finding": "carried",
             "handle": "classify( a , b , c = None )",
             "history": {
@@ -47,7 +55,8 @@
     "schema": 2,
     "session": "sess-1",
     "status": "ok",
-    "step": 1
+    "step": 1,
+    "store": "missing"
   },
   "claude_hook_golden": "29_carried_mark.json"
 }

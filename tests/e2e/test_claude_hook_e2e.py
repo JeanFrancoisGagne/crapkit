@@ -428,20 +428,58 @@ def test_importing_the_hook_module_loads_no_gate_and_no_analysis(tmp_path):
                        "lizard"} == set()
 
 
+_STORE_PROBE = (
+    "import json, sys\n"
+    "import crapkit.store as _st\n"
+    "counts = {'rw': 0, 'ro': 0}\n"
+    "orig_init = _st.SnapshotStore.__init__\n"
+    "orig_ro = _st.SnapshotStore.read_only.__func__\n"
+    "def spy_init(self, *a, **kw):\n"
+    "    counts['rw'] += 1\n"
+    "    return orig_init(self, *a, **kw)\n"
+    "def spy_ro(cls, *a, **kw):\n"
+    "    counts['ro'] += 1\n"
+    "    return orig_ro(cls, *a, **kw)\n"
+    "_st.SnapshotStore.__init__ = spy_init\n"
+    "_st.SnapshotStore.read_only = classmethod(spy_ro)\n"
+    "from crapkit.cli import main\n"
+    "code = main(['claude-hook', '--protocol', '1'])\n"
+    "print(json.dumps({'code': code, 'rw': counts['rw'], 'ro': counts['ro'],\n"
+    "                  'lizard': 'lizard' in sys.modules}))\n"
+)
+
+
 @pytest.mark.parametrize("fixture", [fx_measured_breach, fx_marked_past_mark, fx_marked_rise],
                          ids=["breach", "marked_past_mark", "marked_rise"])
-def test_even_a_breach_run_never_reaches_the_store(fixture, tmp_path):
-    """The analysis path runs in full (lizard imported, verdict rendered, exit 2)
-    and the store still never appears, the marks file and the HEAD blob a
-    marked run reads included. Coverage, and the crap score that needs it,
-    stay `verify`'s job."""
+def test_a_breach_run_opens_the_store_read_only_at_most_once_and_never_migrates_it(fixture, tmp_path):
+    """A breach run opens the store read-only at most once and never migrates
+    it: `SnapshotStore.__init__` is never called, and a legacy store's bytes
+    stay identical."""
+    import sqlite3
+
     repo = tmp_path / "repo"
     fixture(repo)
+    db = repo / ".crapkit" / "crap.sqlite"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE runs (id INTEGER PRIMARY KEY, commit_sha TEXT)")
+    conn.commit()
+    conn.close()
+    before_bytes = db.read_bytes()
 
-    probed = _probe(repo, "calc/grade.py", tmp_path)
+    payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                          "cwd": str(repo), "tool_input": {"file_path": str(repo / "calc/grade.py")}})
+    done = subprocess.run([PY, "-c", _STORE_PROBE], input=payload, cwd=tmp_path,
+                          capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=300,
+                          env=child_env(_child_overrides()))
+    probed = json.loads(done.stdout.splitlines()[-1])
 
-    assert (probed["code"], probed["store"]) == (2, False)
+    assert probed["code"] == 2
     assert probed["lizard"] is True, "the analysis path did not actually run"
+    assert probed["rw"] == 0, f"read-write SnapshotStore.__init__ was called: {probed}"
+    assert probed["ro"] <= 1, f"SnapshotStore.read_only called more than once: {probed}"
+    assert db.read_bytes() == before_bytes, "breach run modified a needs-migration store"
 
 
 def _tree(repo: Path) -> dict:

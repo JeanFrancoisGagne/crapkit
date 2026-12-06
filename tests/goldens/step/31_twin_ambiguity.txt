@@ -1,0 +1,12 @@
+crapkit advisory: 2 function(s) over ceiling 6 in calc/grade.py
+  ccn 7  crap 7.0..7.0  calc/grade.py:1  classify( a , b , c = None )  new
+    calc/grade.py: no mark carries to "classify( a , b , c = None )", "classify( a , b , c = None )#2" under the name classify: twins never carry a mark; the marks that left the file are "classify( a , b )"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )" or crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )#2"
+  ccn 7  crap 7.0..7.0  calc/grade.py:17  classify( a , b , c = None )#2  new
+    calc/grade.py: no mark carries to "classify( a , b , c = None )", "classify( a , b , c = None )#2" under the name classify: twins never carry a mark; the marks that left the file are "classify( a , b )"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )" or crapkit ratchet move --function calc/grade.py "classify( a , b )" "classify( a , b , c = None )#2"
+coverage: none (run `crapkit coverage` for CRAP with coverage)
+recipe:
+  - Make failing tests pass first.
+  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).
+  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.
+  - Add no assertion-free tests, one-line wrappers, or weakened tests.
+packet: 1530 bytes (0 left out, cap 2000)
