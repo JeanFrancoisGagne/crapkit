@@ -647,3 +647,61 @@ def test_a_run_from_before_the_role_stays_readable_until_a_bare_coverage_and_a_p
     assert after_coverage == (0.0, {old, new})
     assert pruned.returncode == 0, pruned.stderr
     assert _history_runs(repo) == {new}
+
+
+# --- held-out lanes do not move scope coverage-mode stamps -----------------------------
+
+def _lcov_lane(name: str, *, role: bool = False, scopes: str = '["src"]') -> str:
+    return (f'\n[[lane]]\nname = "{name}"\ncommand = "python make_cov.py {name}"\n'
+            f'artifact = "cov-{name}.info"\nparser = "lcov"\n'
+            f'scopes = {scopes}\nfull_suite = false\n'
+            + ('role = "held_out"\n' if role else ""))
+
+
+def _doctor_visible_json(repo: Path) -> dict:
+    return json.loads(run_cli(repo, "doctor", "--visible-only", "--json").stdout)
+
+
+def test_a_held_out_lane_with_another_parser_moves_no_ratchet_stamp(tmp_path: Path):
+    """Adding a held-out lcov lane beside a visible coveragepy lane must not move
+    the scope's coverage mode stamp: verify stays exit 0 and doctor --visible-only
+    reports no stamp refusal or lcov leak."""
+    repo = build(tmp_path / "repo", SCOPE + lane("unit"))
+    # Give src an uncovered ccn=3 function so ratchet seed marks scope src.
+    (repo / "src" / "side.py").write_text(SIDE, encoding="utf-8")
+    git_commit_all(repo, "add over-ceiling function in src")
+    coverage(repo)
+    seeded = run_cli(repo, "ratchet", "seed")
+    assert seeded.returncode == 0, seeded.stdout + seeded.stderr
+    doc_before = _doctor_visible_json(repo)
+
+    write_config(repo, SCOPE + lane("unit") + _lcov_lane("hidden", role=True), "add held-out lcov")
+    verified = run_cli(repo, "verify", "--json")
+    doc_after = _doctor_visible_json(repo)
+
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert "lcov" not in verified.stdout + verified.stderr
+    assert doc_after["problems"] == doc_before["problems"]
+    assert doc_after["warnings"] == doc_before["warnings"]
+    assert "lcov" not in json.dumps(doc_after)
+
+
+def test_a_held_out_lane_on_a_no_lane_scope_moves_no_ratchet_stamp(tmp_path: Path):
+    """Adding a held-out lane covering a scope with no visible lane must keep that
+    scope's stamp at no-lane so verify and doctor --visible-only stay clean."""
+    repo = build(tmp_path / "repo", SCOPE + EXTRA_SCOPE + lane("unit"))
+    coverage(repo)
+    seeded = run_cli(repo, "ratchet", "seed")
+    assert seeded.returncode == 0, seeded.stdout + seeded.stderr
+    doc_before = _doctor_visible_json(repo)
+
+    write_config(repo, SCOPE + EXTRA_SCOPE + lane("unit")
+                 + lane("hidden", role=True, scopes='["src", "extra"]'), "add held-out on extra")
+    verified = run_cli(repo, "verify", "--json")
+    doc_after = _doctor_visible_json(repo)
+
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert doc_after["warnings"] == doc_before["warnings"]
+    assert not any("crapkit-ratchet.tsv" in line
+                   for line in doc_after["problems"] + doc_after["warnings"]), doc_after
+    assert "hidden" not in json.dumps(doc_after)

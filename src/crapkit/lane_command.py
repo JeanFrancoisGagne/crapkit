@@ -977,8 +977,8 @@ def _looks_like_a_test_path(tok: str) -> bool:
 
 def _consumes_next(flag: str, following: str) -> bool:
     """Does `flag` read `following` as its value rather than leave it positional?"""
-    if "=" in flag:
-        return False  # --cov-report=json:x.json already holds its value
+    if flag == "--" or "=" in flag:
+        return False  # `--` ends options (or separates npm script args); `=val` holds its own
     if flag in _PYTEST_VALUE_FLAGS:
         return True
     # An unknown plugin flag takes its value the same way, so a bare word after
