@@ -39,6 +39,12 @@ baseline that recorded no test results, and says so.
 
 ## Scored export shapes
 
+`coverage --export` and `verify --emit-baseline` write 18 columns: the 17 base columns
+(`scope` through `occurrence`, in the same positions as 0.8.x) followed by an 18th column,
+`criterion`, naming the counter behind each row's coverage (`branch`, `statement`, or
+`invoked`) or empty when nothing measured the row (`untested`, `no-lane`, `cc-only`,
+`excluded`, or a coverage floor). `inventory --export` is unchanged.
+
 `verify --baseline-tsv`, `score.parse_scored_export`, `score.parse_scored_tsv` and
 `verify.parse_baseline_tsv` accept these scored-export shapes:
 

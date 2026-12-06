@@ -105,8 +105,9 @@ def test_the_exports_keep_their_columns():
     scored_lines = [line.split("\t") for line in "".join(scored_tsv_lines(scored)).splitlines()]
     inventory_lines = [line.split("\t") for line in "".join(tsv_lines([INLINE])).splitlines()]
 
-    assert scored_lines[0][-2:] == inventory_lines[0][-2:] == ["cognitive", "occurrence"]
-    assert [len(fields) for fields in scored_lines] == [17, 17]
+    assert scored_lines[0][-3:] == ["cognitive", "occurrence", "criterion"]
+    assert inventory_lines[0][-2:] == ["cognitive", "occurrence"]
+    assert [len(fields) for fields in scored_lines] == [18, 18]
     assert [len(fields) for fields in inventory_lines] == [13, 13]
 
 

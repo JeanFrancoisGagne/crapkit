@@ -117,6 +117,7 @@
 - docs/lanes.md shows how to combine two coverage.py runs into one artifact when several lanes measure one file.
 - The snapshot store records which coverage scored each function (`cov_reason` and `cov_floor`); runs stored before 0.9.0 report it as not recorded. (accuracy change C201)
 - crapkit reads scored exports and portable baselines that carry an 18th `criterion` column and header-named `namespace.name` extension columns, refusing malformed files with exit 3 naming the file, line, column, found value and fix. [Scored export shapes](docs/portable-records.md#scored-export-shapes)
+- `coverage --export` and `verify --emit-baseline` write an 18th column, `criterion` (`branch`, `statement`, `invoked`, or empty when unmeasured or floored); upgrade 0.8.x readers before sharing 0.9.0 exports or portable baselines (accuracy change C204). [Scored export shapes](docs/portable-records.md#scored-export-shapes)
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->
