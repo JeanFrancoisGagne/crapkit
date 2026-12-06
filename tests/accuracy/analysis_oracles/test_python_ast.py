@@ -252,7 +252,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (schema-2-08, schema-2-09) added 6, and the landing into 090/integration met at 4,798.
 # TypeScript and JavaScript function structure corrections (mission-2-21) added 50,
 # and the landing into 090/integration met at 4,848.
-SRC_DEFS = 4848
+SRC_DEFS = 4852
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
