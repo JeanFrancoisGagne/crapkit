@@ -7,8 +7,8 @@
    "over_target": 1
   },
   "native": {
-   "crap_load": 115.0,
-   "functions": 37,
+   "crap_load": 123.0,
+   "functions": 40,
    "grade": "B",
    "over_target": 1
   },
@@ -31,27 +31,27 @@
    "over_target": 12
   },
   "web": {
-   "crap_load": 142.48,
-   "functions": 29,
+   "crap_load": 146.48,
+   "functions": 31,
    "grade": "F",
    "over_target": 7
   }
  },
- "cache_hits": 72,
- "cc_only": 355,
+ "cache_hits": 77,
+ "cc_only": 358,
  "ceilings": {
   "default": 6,
   "scripts": 8,
   "vendor": 15
  },
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
- "crap_load": 1768.21,
+ "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+ "crap_load": 1780.21,
  "db": "<root>/repo/.crapkit/crap.sqlite",
  "dirty": false,
  "empty_scopes": {},
  "excluded": 1,
- "files": 72,
- "functions": 435,
+ "files": 77,
+ "functions": 440,
  "grade": "C",
  "kind": "coverage",
  "lane_failures": {},
@@ -97,5 +97,5 @@
  "skipped_max_bytes": 0,
  "unmeasured_scopes": [],
  "unreadable_names": [],
- "untested": 10
+ "untested": 12
 }

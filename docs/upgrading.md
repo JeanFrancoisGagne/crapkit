@@ -391,6 +391,51 @@ provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+### New languages and file extensions
+
+0.9.0 grows the language map to 20 languages and 37 file extensions. Neither the new
+extensions nor the six new languages raise any analysis number, and no already-scored
+function moves.
+
+- **New extensions of existing languages are on by default** with no `crapkit.toml` change:
+  - `typescript` now scores `.mts` and `.cts` through `TypeScriptReader` with template
+    masking and typed expression-arrow parsing enabled, joining istanbul coverage like
+    `.ts`. `crapkit init` also excludes `**/*.config.cts` by default.
+  - `cpp` now scores `.hh`, `.hxx` and `.ipp` headers
+    ([`cpp` gotchas](configuration.md#per-language-gotchas)).
+  - If your repo already holds functions over the ceiling in those extensions, `crapkit
+    verify` prints the unmarked-over-ceiling warning for them until the next seed.
+- **Six new cc-only languages are opt-in per scope**: `csharp` (`.cs`), `php` (`.php`),
+  `kotlin` (`.kt`, `.kts`, with `**/*.gradle.kts` excluded by `init`), `ruby` (`.rb`),
+  `lua` (`.lua`) and `scala` (`.scala`). Existing scopes do not score them until you add
+  the language to a scope's `languages = [...]`. `crapkit doctor` prints a `WARN` naming
+  tracked files in unlisted languages by extension and the languages to add. Adding a
+  language to an existing scope causes no metric-stamp conflict; its functions over the
+  ceiling print as unmarked until seeded. Read each language's reader limits before opting
+  a scope in: [`csharp`](configuration.md#per-language-gotchas),
+  [`php`](configuration.md#per-language-gotchas),
+  [`kotlin`](configuration.md#per-language-gotchas),
+  [`ruby`](configuration.md#per-language-gotchas),
+  [`lua`](configuration.md#per-language-gotchas) and
+  [`scala`](configuration.md#per-language-gotchas).
+
+After upgrading from 0.8.1 in a repo whose `typescript` or `cpp` scopes already hold
+`.mts`, `.cts`, `.hh`, `.hxx` or `.ipp` files over the ceiling, run:
+
+```sh
+crapkit doctor
+crapkit coverage
+crapkit verify
+crapkit ratchet seed
+crapkit verify
+```
+
+`crapkit doctor` names any tracked files in unlisted languages. `crapkit ratchet seed`
+signs functions that were already in the repo at the baseline commit with no `--reason`,
+and the second `crapkit verify` lists each added mark as held at the baseline commit and
+exits 0. Commit `crapkit-ratchet.tsv` once `verify` passes. When you later add a new
+language to a scope's `languages = [...]`, run `crapkit coverage`, then `crapkit ratchet
+seed`, and commit the updated config and marks file.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

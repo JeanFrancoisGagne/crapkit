@@ -596,7 +596,7 @@ them; everything else scores on complexity alone.
 | Language | Files | Coverage |
 |---|---|---|
 | Python | `.py` | coverage.py |
-| TypeScript | `.ts` | istanbul |
+| TypeScript | `.ts` `.mts` `.cts` | istanbul |
 | TSX | `.tsx` | istanbul |
 | JavaScript | `.js` `.jsx` `.mjs` `.cjs` | istanbul |
 | Vue | `.vue` | istanbul, when your vitest run reports on `.vue` files |
@@ -605,7 +605,7 @@ them; everything else scores on complexity alone.
 | Rust | `.rs` | lcov, once a lane is declared; cc-only until then |
 | shell | `.sh` `.bash` | none: cc-only |
 | PowerShell | `.ps1` `.psm1` | none: cc-only |
-| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` | lcov or Cobertura, once a lane is declared; cc-only until then |
+| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` `.hh` `.hxx` `.ipp` | lcov or Cobertura, once a lane is declared; cc-only until then |
 | Objective-C | `.m` `.mm` | lcov, once a lane is declared; cc-only until then |
 | Java | `.java` | jacoco, once a lane is declared; cc-only until then |
 | Zig | `.zig` | none: cc-only |
@@ -1703,6 +1703,7 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
   "**/*.gradle.kts",
 ]
 

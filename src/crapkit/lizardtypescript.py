@@ -181,7 +181,7 @@ def _regex_may_start(code: str, slash: int) -> bool:
 
 def uses_type_syntax(filename: str) -> bool:
     """The reader mode used by parsing and by analysis-cache identity."""
-    return filename.lower().endswith((".ts", ".tsx"))
+    return filename.lower().endswith((".ts", ".tsx", ".mts", ".cts"))
 
 
 class ExpressionStates(TypeScriptStates):

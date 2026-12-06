@@ -307,7 +307,7 @@ Extensions per language:
 
 | Language | Extensions |
 |---|---|
-| `typescript` | `.ts` |
+| `typescript` | `.ts`, `.mts`, `.cts` |
 | `tsx` | `.tsx` |
 | `javascript` | `.js`, `.jsx`, `.mjs`, `.cjs` |
 | `python` | `.py` |
@@ -316,7 +316,7 @@ Extensions per language:
 | `rust` | `.rs` |
 | `shell` | `.sh`, `.bash` |
 | `powershell` | `.ps1`, `.psm1` |
-| `cpp` | `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp` |
+| `cpp` | `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp` |
 | `objectivec` | `.m`, `.mm` |
 | `vue` | `.vue` |
 | `java` | `.java` |
@@ -372,11 +372,11 @@ One form is enough: a leading `**/` [matches zero or more directories](#exclude)
 glob reaches a repo-root `Deploy.Tests.ps1` as well as `scripts/Deploy.Tests.ps1`.
 PowerShell repos keep scripts at the root more often than most, which is why that matters.
 
-**`cpp` is the whole C family, C included.** There is no separate `c` label. lizard resolves
-all six suffixes to one reader, so two labels could never measure differently, and `.h` is
-the header both dialects share. `.hh`, `.hxx` and `.ipp` are not claimed: no lizard reader
-declares them, and lizard serves an undeclared suffix from a silent fallback rather than from
-a mapping.
+**`cpp` is the whole C family, C included.** There is no separate `c` label. crapkit routes
+all nine suffixes (lizard's six plus `.hh`, `.hxx` and `.ipp`) to one reader, so two labels
+could never measure differently, and `.h` is the header both dialects share. Existing `cpp`
+scopes score `.hh`, `.hxx` and `.ipp` by default with no config change; run `crapkit coverage`
+then `crapkit ratchet seed` after upgrading to sign any baseline header functions over target.
 
 Two more things before you point a scope at C code:
 
@@ -805,13 +805,14 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
   "**/*.gradle.kts",
 ]
 ```
 
 The three `generated` entries keep generated clients and schemas out of the queue: a
 generated tree scores like anyone else's debt, and on one monorepo a generated client at
-CRAP 90 was the first `next-item`. The three `*.config.*` entries keep runner config files
+CRAP 90 was the first `next-item`. The four `*.config.*` entries keep runner config files
 (`vitest.config.ts` and friends) out of the unclaimed-file doctor check, and `**/*.gradle.kts` keeps Gradle build scripts
 out of a kotlin scope: `app/build.gradle.kts` is build configuration. `hook-precommit`
 and `claude-hook` apply the same globs the scored corpus does, so a file the list excludes

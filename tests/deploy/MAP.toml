@@ -520,7 +520,24 @@ win-criterion-fresh = { packet = "criterion-13", cadence = "push", os = "windows
 win-criterion-upgrade = { packet = "criterion-13", cadence = "push", os = "windows" }
 # mission-2-14
 "lin-up-languages-0.8.1" = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "core" }
-"win-up-languages-0.8.1" = { packet = "mission-2-14", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+"win-up-languages-0.8.1" = { packet = "mission-2-14", cadence = "nightly", os = "windows" }
+lin-languages-fresh-aider = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-amp = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-claude-agent-sdk = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-claude-agent-sdk-py = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-claude-code = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "core", row = "mission-2-14" }
+lin-languages-fresh-cline = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-codex = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "core", row = "mission-2-14" }
+lin-languages-fresh-continue = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-copilot-cli = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-crush = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-cursor-agent = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "core", row = "mission-2-14" }
+lin-languages-fresh-gemini-cli = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-goose = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-junie = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-omp = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "core", row = "mission-2-14" }
+lin-languages-fresh-opencode = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
+lin-languages-fresh-vscode-test-electron = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "full", row = "mission-2-14" }
 # mission-3-09
 lin-marked-rise-route1 = { packet = "mission-3", cadence = "nightly", os = "linux", image = "cells" }
 lin-marked-rise-precommit = { packet = "mission-3", cadence = "nightly", os = "linux", image = "cells" }
@@ -1585,7 +1602,8 @@ runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4
         "--native --os windows --cadence {cadence} --packet deploy-fixes -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet mission-3 -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet m1-readers-05 -n 4 {prebuilt}",
-        "--native --os windows --cadence {cadence} --packet release-bytes-07 -n 4 {prebuilt}"]
+        "--native --os windows --cadence {cadence} --packet release-bytes-07 -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet mission-2-14 -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
@@ -2218,6 +2236,11 @@ exclude = "reference: the signature-carry probe; tests/e2e/test_signature_carry_
 page = "docs/resources.md"
 headings = ["Logs and retained evidence"]
 cells = ["lin-pipx-agent-loop"]
+
+[[doc]]
+page = "docs/upgrading.md"
+headings = ["New languages and file extensions"]
+cells = ["lin-up-languages-0.8.1", "win-up-languages-0.8.1"]
 
 [[doc]]
 page = "docs/upgrading.md"
