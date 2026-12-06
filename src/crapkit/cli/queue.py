@@ -1148,15 +1148,15 @@ def _freshness_warnings(fresh: RunFreshness, latest: dict) -> list[str]:
 def _entry_json(e, unmeasured_scopes: Collection[str] = ()) -> dict:
     """One ranked row. `flag` and `remedy` are the run's verdict on it, so a
     caller can tell a wiring gap and a finished row from real work without a
-    second call; `crap` and `cov` are the numbers behind that verdict. All four
-    are null on an inventory-only run."""
+    second call; `crap`, `cov` and `criterion` are the numbers behind that
+    verdict. All five are null on an inventory-only run."""
     pub = published_coverage(e, unmeasured_scopes)
     return {"scope": e.scope, "path": e.path, "function": e.long_name,
             "start": e.start, "end": e.end, "ccn": e.ccn, "ccn_std": e.ccn_std,
             "nloc": e.nloc, "commits": e.commits, "authors": e.authors,
             "weight": e.weight, "risk": e.risk, "flag": e.flag, "remedy": pub.remedy,
-            "crap": e.crap, "cov": pub.cov, "ratchet_mark": e.ratchet_mark,
-            "occurrence": e.occurrence, "handle": e.handle}
+            "crap": e.crap, "cov": pub.cov, "criterion": e.criterion,
+            "ratchet_mark": e.ratchet_mark, "occurrence": e.occurrence, "handle": e.handle}
 
 
 def _row_marker(e) -> str:

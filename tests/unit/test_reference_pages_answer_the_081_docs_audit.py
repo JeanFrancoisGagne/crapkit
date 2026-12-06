@@ -99,7 +99,7 @@ def test_explain_json_lists_its_keys_and_ratchet_mark_note():
     row = _row(AGENT, "`explain`")
 
     for key in ("`ratchet_mark_note`", "`uncovered_lines_note`", "`commits_note`", "`tests_note`",
-                "`get_function_history`", "{run_id, kind, commit, created_at, ccn, cov, crap, flag}"):
+                "`get_function_history`", "{run_id, kind, commit, created_at, ccn, cov, criterion, crap, flag}"):
         assert key in row, key
 
 

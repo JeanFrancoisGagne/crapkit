@@ -74,7 +74,7 @@ def test_worklist_marks_keep_each_twins_verdict_with_its_score(tmp_path):
     marks = store.read_marks(run)
     assert marks.verdict(bad) == ("measured", "add-tests")
     assert marks.verdict(good) == ("measured", "ok")
-    assert marks.score(good) == (4, 0.0)
+    assert marks.score(good) == (4, 0.0, None)
 
 
 def test_digest_uses_the_worst_scope_for_one_span():

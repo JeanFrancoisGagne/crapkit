@@ -137,6 +137,7 @@ _CRITERION_DESCRIPTION = (
 _ADDED = (
     AgentField("worklist --json", "shallow", ("boolean",),
                _SHALLOW.format(counts="commits, authors and the churn the ranking reads")),
+    AgentField("worklist --json", "active[].criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("next-item", "shallow", ("boolean",),
                _SHALLOW.format(counts="commits, authors and the churn the ranking reads")),
     AgentField("next-item", "item.criterion", ("string", "null"), _CRITERION_DESCRIPTION),
@@ -227,6 +228,7 @@ _ADDED = (
                _AMBIGUITY),
     AgentField("brief --json", "carried_from", ("string", "null"), _CARRIED_FROM),
     AgentField("explain --json", "functions[].carried_from", ("string", "null"), _CARRIED_FROM),
+    AgentField("explain --json", "functions[].history[].criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("verify --json", "counts", ("object",),
                "the numbers beside findings, which its items do not carry"),
     AgentField("verify --json", "counts.diff_uncovered_count", ("integer",),
@@ -340,7 +342,9 @@ ADDED = (
     *_lane_verdict_fields("brief --batch", "packets[].lane."),
     AgentField("next-item", "items[].criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("next-item", "items[].unmeasured", ("boolean",), _UNMEASURED),
-    *_copied("worklist --json", _RANKED, "worklist --batches --json"),
+    *_copied("worklist --json", (*_RANKED, "active[].criterion"), "worklist --batches --json"),
+    AgentField("worklist --batches --json", "batches[].entries[].criterion",
+               ("string", "null"), _CRITERION_DESCRIPTION),
     *_copied("brief --json", ("shallow", "scored_changes"), "brief --batch"),
     *_copied("worklist --json", ("commands.refresh",), "brief --batch"),
     *_copied("brief --json", ("shallow", "scored_changes", "unmeasured", "scored.criterion"),
@@ -526,6 +530,7 @@ _WORKLIST_ITEM = {'type': 'object',
                                          + '; null on an inventory-only run')},
                 'cov': {'type': ('number', 'null'),
                         'description': _COV_DESCRIPTION + '; null on an inventory-only run'},
+                'criterion': _CRITERION_SCHEMA,
                 'ratchet_mark': {'type': ('number', 'null'),
                                  'description': 'the committed ratchet mark on this function, read '
                                                 'under its own ratchet key or carried to it by a '
@@ -1183,6 +1188,7 @@ _EXPLAIN = {
                                 "type": ("number", "null"),
                                 "description": (_COV_DESCRIPTION
                                                 + "; null on an inventory run")},
+                            "criterion": _CRITERION_SCHEMA,
                             "crap": {
                                 "type": ("number", "null"),
                                 "description": ("score: " + _CRAP_DESCRIPTION

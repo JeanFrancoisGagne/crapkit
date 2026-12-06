@@ -957,8 +957,14 @@ def test_criterion_declaration_and_cov_description():
         _schema_at(_served("next-item"), "item.criterion"),
         _schema_at(_served("next-item"), "items[].criterion"),
         _schema_at(_served("brief --json"), "scored.criterion"),
+        _schema_at(_served("worklist --json"), "active[].criterion"),
+        _schema_at(_served("worklist --json"), "dormant_top[].criterion"),
+        _schema_at(_served("explain --json"), "functions[].history[].criterion"),
         PAYLOADS["next-item"]["item"]["properties"]["criterion"],
         PAYLOADS["brief --json"]["scored"]["properties"]["criterion"],
+        PAYLOADS["worklist --json"]["active"]["items"]["properties"]["criterion"],
+        PAYLOADS["worklist --batches --json"]["batches"]["items"]["properties"]["entries"]["items"]["properties"]["criterion"],
+        PAYLOADS["explain --json"]["functions"]["items"]["properties"]["history"]["items"]["properties"]["criterion"],
     ]
     for schema in schemas:
         assert _declared_types(schema) == ("string", "null")
@@ -966,7 +972,9 @@ def test_criterion_declaration_and_cov_description():
         for word in ("0.9.0", "measured", "untested", "excluded", "no-lane", "cc-only"):
             assert word in schema["description"], (word, schema["description"])
 
-    for payload, key in (("next-item", "item.cov"), ("brief --json", "scored.cov")):
+    for payload, key in (("next-item", "item.cov"), ("brief --json", "scored.cov"),
+                         ("worklist --json", "active[].cov"),
+                         ("explain --json", "functions[].history[].cov")):
         desc = _schema_at(_served(payload), key)["description"]
         assert "branch coverage inside the span" not in desc
         assert "criterion" in desc
@@ -1035,3 +1043,66 @@ def test_mcp_next_item_and_brief_carry_criterion_and_validate_against_schema(tmp
             brief_validator.validate(body)
             cli_body = run_json(dest, capsys, "brief", rel, fn_name, "--json")
             assert body["scored"]["criterion"] == cli_body["scored"]["criterion"] == want
+
+
+def test_mcp_list_worklist_and_get_function_history_carry_criterion_and_validate(tmp_path, capsys):
+    import shutil
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    cases = {
+        "py-branch": [
+            ("src/py/branch.py", "decide", "branch"),
+            ("src/py/branch.py", "linear", "statement"),
+            ("src/py/branch.py", "inline_fn", None),
+            ("src/py/silent.py", "silent_fn", None),
+            ("src/cc_only/mod.py", "optional_fn", None),
+            ("src/unlaned/mod.py", "unlaned_fn", None),
+        ],
+        "py-statement": [
+            ("src/stmt.py", "choose", "statement"),
+            ("src/stmt.py", "plain", "statement"),
+        ],
+        "istanbul": [
+            ("src/sample.js", "branching", "branch"),
+            ("src/sample.js", "straight", "statement"),
+            ("src/sample.js", "empty", "invoked"),
+            ("src/sample.js", "pairA", None),
+            ("src/sample.js", "pairB", None),
+        ],
+    }
+    wl_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("worklist --json"))))
+    hist_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("explain --json"))))
+
+    for name, rows in cases.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        toml = dest / "crapkit.toml"
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+            encoding="utf-8", newline="\n",
+        )
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        mcp_wl = mcp_server._call_tool(dest, "list_worklist", {})
+        assert mcp_wl["isError"] is False, mcp_wl["content"][0]["text"][-400:]
+        wl_body = mcp_wl["structuredContent"]
+        wl_validator.validate(wl_body)
+        cli_wl = run_json(dest, capsys, "worklist", "--json")
+        assert [(e["path"], e["function"], e["criterion"]) for e in wl_body["active"]] == [
+            (e["path"], e["function"], e["criterion"]) for e in cli_wl["active"]]
+        by_fn = {(e["path"], e["function"].split("(")[0].strip()): e["criterion"] for e in wl_body["active"]}
+        for rel, fn_name, want in rows:
+            assert by_fn[(rel, fn_name)] == want, (name, fn_name)
+
+        for rel, fn_name, want in rows:
+            mcp_hist = mcp_server._call_tool(dest, "get_function_history", {"path": rel, "name": fn_name})
+            assert mcp_hist["isError"] is False, mcp_hist["content"][0]["text"][-400:]
+            hist_body = mcp_hist["structuredContent"]
+            hist_validator.validate(hist_body)
+            cli_hist = run_json(dest, capsys, "explain", rel, fn_name, "--json")
+            assert [h["criterion"] for h in hist_body["functions"][0]["history"]] == [
+                h["criterion"] for h in cli_hist["functions"][0]["history"]] == [want]

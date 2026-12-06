@@ -85,5 +85,8 @@ def test_list_worklist_on_an_inventory_only_store_fits_its_output_schema(repo, c
     assert result["isError"] is False, result["content"][0]["text"]
     answer = result["structuredContent"]
     rows = answer["active"] + answer["dormant_top"]
-    assert rows and all(r["remedy"] is None for r in rows), rows
+    assert rows and all(
+        (r["flag"], r["remedy"], r["crap"], r["cov"], r["criterion"]) == (None, None, None, None, None)
+        for r in rows
+    ), rows
     assert schema_errors(answer, output_schema("list_worklist")) == []

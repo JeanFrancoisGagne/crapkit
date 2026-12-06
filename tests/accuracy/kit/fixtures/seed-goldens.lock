@@ -11,5 +11,5 @@ tests/accuracy/kit/fixtures/seed-goldens/report.txt	9e2cc81b41fb522d6f49e527567e
 tests/accuracy/kit/fixtures/seed-goldens/runs.json	0c9eb42e75d73ae49b0c202a15d35000ec6c5e9ed7af30658e4b50321bace2e5	K15
 tests/accuracy/kit/fixtures/seed-goldens/scored.tsv	d5069df02d87c8dd990cfa36191e35cc5bee39b5fc1c9e839c591e2b7211f1b1	K19
 tests/accuracy/kit/fixtures/seed-goldens/trend.json	52170ce38f9aa3c3e0768e068d6b36f99105b55a6696a5af5f8f494521b61aa2	K15
-tests/accuracy/kit/fixtures/seed-goldens/worklist.json	5bace15a8eec6d9e9ea0b9ea7485e7c5e761ba2a68da32f0e0f5a0b00eeb5101	K15
+tests/accuracy/kit/fixtures/seed-goldens/worklist.json	b4180e2813c70703941ea623f82914d3dbd9a769f5769d559e3c089343472542	K20
 tests/accuracy/kit/fixtures/seed-goldens/worklist.txt	3c3bf58746347e2f5c4dc134bf4f631b902393a619818cf64c49ea58f75642d5	K6

@@ -10,11 +10,13 @@ import json
 import shutil
 import sqlite3
 from contextlib import closing
+import os
 from pathlib import Path
+import subprocess
 
 from cli_inproc_repo import commit_all, git
 from crapkit.cli import main
-from crapkit.score import EXPORT_COLUMNS
+from crapkit.score import EXPORT_COLUMNS, ScoredRow
 from crapkit.store import SnapshotStore
 
 CRITERION_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "criterion"
@@ -282,3 +284,139 @@ def test_08x_insert_into_upgraded_store_shows_null_criterion_and_not_recorded_no
     want_note = (f"cov 50% (criterion not recorded: an older crapkit stored run {legacy_run}; "
                  "run crapkit coverage)")
     assert want_note in text.splitlines()[1], text
+
+
+def _commit_at(repo: Path, message: str, iso_date: str) -> None:
+    env = {**os.environ, "GIT_AUTHOR_DATE": iso_date, "GIT_COMMITTER_DATE": iso_date,
+           "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", message], check=True, env=env)
+
+
+def test_worklist_batches_and_explain_carry_criterion_matching_export(tmp_path, capsys):
+    for name, rows in EXPECTED.items():
+        repo = _fixture_repo(tmp_path, name)
+        code, _, err = _run_cli(repo, capsys, "coverage", "--reuse-artifacts", "--export", "scored.tsv")
+        assert code == 0, (name, err)
+        exported = _export_criteria(repo / "scored.tsv")
+
+        wl = _run_json(repo, capsys, "worklist", "--json")
+        assert wl["active"], name
+        by_fn = {(e["path"], e["function"].split("(")[0].strip()): e for e in wl["active"]}
+        for rel, fn_name, want in rows:
+            entry = by_fn[(rel, fn_name)]
+            key = _item_key(entry)
+            assert entry["criterion"] == want == exported[key], (name, fn_name, entry)
+
+        batched = _run_json(repo, capsys, "worklist", "--batches", "2", "--json")
+        batch_entries = [e for b in batched["batches"] for e in b["entries"]]
+        assert len(batch_entries) == len(wl["active"]), name
+        for entry in batch_entries:
+            key = _item_key(entry)
+            assert entry["criterion"] == exported[key], (name, entry)
+
+        for rel, fn_name, want in rows:
+            exp = _run_json(repo, capsys, "explain", rel, fn_name, "--json")
+            assert len(exp["functions"]) == 1, (name, fn_name)
+            hist = exp["functions"][0]["history"]
+            assert hist, (name, fn_name)
+            assert hist[-1]["criterion"] == want, (name, fn_name, hist[-1])
+            entry = by_fn[(rel, fn_name)]
+            assert hist[-1]["criterion"] == entry["criterion"] == exported[_item_key(entry)]
+
+
+def test_worklist_dormant_top_carries_criterion(tmp_path, capsys):
+    dest = tmp_path / "dormant-py"
+    shutil.copytree(CRITERION_FIXTURES / "py-branch", dest)
+    toml = dest / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+        encoding="utf-8", newline="\n",
+    )
+    git(dest, "init", "-q", "-b", "main")
+    _commit_at(dest, "old fixture", "2020-01-01T00:00:00Z")
+    (dest / "NOTE.txt").write_text("bump head date\n", encoding="utf-8", newline="\n")
+    _commit_at(dest, "recent unrelated", "2026-01-01T00:00:00Z")
+
+    assert _run_cli(dest, capsys, "coverage", "--reuse-artifacts", "--export", "scored.tsv")[0] == 0
+    exported = _export_criteria(dest / "scored.tsv")
+    wl = _run_json(dest, capsys, "worklist", "--json")
+    assert wl["active"] == [] and wl["dormant_top"], wl
+    by_fn = {(e["path"], e["function"].split("(")[0].strip()): e for e in wl["dormant_top"]}
+    for rel, fn_name, want in EXPECTED["py-branch"]:
+        entry = by_fn[(rel, fn_name)]
+        assert entry["criterion"] == want == exported[_item_key(entry)], (fn_name, entry)
+
+
+def test_pre_upgrade_store_worklist_and_explain_show_null_criterion_until_rerun(tmp_path, capsys):
+    repo = _fixture_repo(tmp_path, "py-branch")
+    assert _run_cli(repo, capsys, "coverage", "--reuse-artifacts")[0] == 0
+
+    db = repo / ".crapkit" / "crap.sqlite"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("ALTER TABLE functions DROP COLUMN cov_reason")
+        conn.execute("ALTER TABLE functions DROP COLUMN cov_floor")
+        conn.execute("DROP TABLE cov_reasons")
+        conn.execute("DROP TABLE cov_floors")
+
+    wl_before = _run_json(repo, capsys, "worklist", "--json")
+    assert wl_before["active"] and all(e["criterion"] is None for e in wl_before["active"])
+
+    exp_before = _run_json(repo, capsys, "explain", "src/py/branch.py", "decide", "--json")
+    assert [h["criterion"] for h in exp_before["functions"][0]["history"]] == [None]
+
+    assert _run_cli(repo, capsys, "coverage", "--reuse-artifacts")[0] == 0
+    wl_after = _run_json(repo, capsys, "worklist", "--json")
+    by_fn = {(e["path"], e["function"].split("(")[0].strip()): e["criterion"] for e in wl_after["active"]}
+    for rel, fn_name, want in EXPECTED["py-branch"]:
+        assert by_fn[(rel, fn_name)] == want
+
+    exp_after = _run_json(repo, capsys, "explain", "src/py/branch.py", "decide", "--json")
+    assert [h["criterion"] for h in exp_after["functions"][0]["history"]] == [None, "branch"]
+
+
+def test_same_line_twins_with_different_criteria_stay_separate_on_worklist_and_explain(tmp_path, capsys):
+    repo = tmp_path / "same-line-twins"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "a.js").write_text("const x = [() => 1, () => 2];\n", encoding="utf-8", newline="\n")
+    (repo / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\nworklist_floor = 1\n\n'
+        '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["javascript"]\n',
+        encoding="utf-8", newline="\n",
+    )
+    git(repo, "init", "-q", "-b", "main")
+    commit_all(repo, "seed")
+    (repo / ".crapkit").mkdir()
+    store = SnapshotStore(repo / ".crapkit" / "crap.sqlite")
+    try:
+        commit = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        rows = [
+            ScoredRow("src", "src/a.js", "(anonymous)", 1, 1, 7, 7, 7, 1, 0, 0,
+                      0.5, "measured", 13.125, "decompose", 0, 1, False, "branch", None),
+            ScoredRow("src", "src/a.js", "(anonymous)", 1, 1, 7, 7, 7, 1, 0, 0,
+                      0.5, "measured", 13.125, "decompose", 0, 2, False, "statement", None),
+        ]
+        run_id = store.write_run(commit=commit, tool_versions={}, rows=rows, lanes={"js": {}}, kind="coverage")
+        marks = store.read_marks(run_id)
+        assert marks.scores[("src/a.js", "(anonymous)", 1, 1)] == (13.125, 0.5, "branch")
+        assert marks.scores[("src/a.js", "(anonymous)", 1, 2)] == (13.125, 0.5, "statement")
+    finally:
+        store.close()
+
+    wl = _run_json(repo, capsys, "worklist", "--json")
+    by_occ = {e["occurrence"]: e["criterion"] for e in wl["active"]}
+    assert by_occ == {1: "branch", 2: "statement"}
+
+    exp1 = _run_json(repo, capsys, "explain", "src/a.js", "(anonymous)#1", "--json")
+    exp2 = _run_json(repo, capsys, "explain", "src/a.js", "(anonymous)#2", "--json")
+    assert exp1["functions"][0]["history"][-1]["criterion"] == "branch"
+    assert exp2["functions"][0]["history"][-1]["criterion"] == "statement"
+
+
+def test_brief_regrowth_ignores_criterion_key(tmp_path, capsys):
+    repo = _fixture_repo(tmp_path, "py-branch")
+    assert _run_cli(repo, capsys, "coverage", "--reuse-artifacts")[0] == 0
+    brief = _run_json(repo, capsys, "brief", "src/py/branch.py", "decide", "--json")
+    assert set(brief["regrowth"]) == {"regrown", "history"}
+    assert all(len(pair) == 2 for pair in brief["regrowth"]["history"])
