@@ -16,7 +16,9 @@ commands run.
 """
 from __future__ import annotations
 
+import errno
 import json
+import sqlite3
 import subprocess
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
@@ -25,6 +27,7 @@ import pytest
 
 from cli_inproc_repo import repo, template_repo  # noqa: F401
 from path_spellings import link_directory
+from raw_git import checkout, commit, repository
 
 from crapkit import procs
 from crapkit.cli import admin, main
@@ -889,3 +892,160 @@ def test_doctor_is_clean_once_jest_is_installed(repo, capsys, healthy_lanes):
 
     assert code == 0, text
     assert "node_modules" not in text
+
+
+# --- monorepo lockfile resolution at git top ---------------------------------------------
+
+@pytest.mark.parametrize("lockfile, add, install", [
+    ("pnpm-lock.yaml", "pnpm add -D", "pnpm install"),
+    ("yarn.lock", "yarn add -D", "yarn install"),
+    ("bun.lock", "bun add --dev", "bun install"),
+    ("package-lock.json", "npm i -D", "npm ci"),
+])
+def test_a_monorepo_subdir_finds_the_lockfile_at_git_top(tmp_path, lockfile, add, install):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / lockfile).write_text("", encoding="utf-8")
+    _write_package(tmp_path, "vitest")
+    web = tmp_path / "packages" / "web"
+    api = tmp_path / "packages" / "api"
+    web.mkdir(parents=True)
+    api.mkdir(parents=True)
+    (web / "package.json").write_text("{}", encoding="utf-8")
+    (api / "package.json").write_text("{}", encoding="utf-8")
+
+    web_install = admin._node_install(web, VITEST_PACKAGES, web)
+    api_install = admin._node_install(api, ("jest",), api)
+    (web_finding,) = provider_findings(_lane(), "vitest", web_install, False)
+    (api_finding,) = provider_findings(_jest_lane(), "jest", api_install, False)
+
+    assert web_install.lockfile == lockfile and web_install.package_dir == "."
+    assert api_install.lockfile == lockfile and api_install.package_dir == "."
+    assert f'run {add} "@vitest/coverage-v8@5" in .' in web_finding.text
+    assert f"run {install} in ." in api_finding.text
+
+
+def test_the_lockfile_walk_stops_at_a_git_file_and_prefers_a_nearer_lockfile(tmp_path):
+    (tmp_path / "yarn.lock").write_text("", encoding="utf-8")
+    worktree = tmp_path / "wt"
+    web = worktree / "packages" / "web"
+    web.mkdir(parents=True)
+    (worktree / ".git").write_text("gitdir: ../.git/worktrees/wt\n", encoding="utf-8")
+    (worktree / "pnpm-lock.yaml").write_text("", encoding="utf-8")
+
+    assert admin._node_install(web, VITEST_PACKAGES, web).lockfile == "pnpm-lock.yaml"
+
+    (web / "bun.lock").write_text("", encoding="utf-8")
+    assert admin._node_install(web, VITEST_PACKAGES, web).lockfile == "bun.lock"
+
+    (web / "bun.lock").unlink()
+    (worktree / "pnpm-lock.yaml").unlink()
+    assert admin._node_install(web, VITEST_PACKAGES, web).lockfile is None
+
+
+def test_init_and_doctor_in_a_pnpm_monorepo_subdir_name_pnpm_commands(tmp_path, capsys,
+                                                                     healthy_lanes):
+    root = repository(tmp_path / "mono")
+    js = b"export function f(x) {\n  if (x) { return 1; }\n  return 2;\n}\n"
+    web_pkg = b'{"name": "web", "scripts": {"test": "vitest run"}}\n'
+    api_pkg = b'{"name": "api", "scripts": {"test": "jest"}}\n'
+    commit(root, files={
+        b"pnpm-lock.yaml": b"lockfileVersion: '9.0'\n",
+        b"packages/web/package.json": web_pkg,
+        b"packages/web/src/app.js": js,
+        b"packages/api/package.json": api_pkg,
+        b"packages/api/src/app.js": js,
+    })
+    checkout(root)
+    _write_package(root, "vitest", "5.0.1")
+
+    web, api = root / "packages" / "web", root / "packages" / "api"
+    assert main(["init", "--repo", str(web)]) == 0
+    web_init_err = capsys.readouterr().err
+    assert 'run pnpm add -D "@vitest/coverage-v8@5" in .' in web_init_err
+
+    code, web_report = _doctor(web, capsys, "--json")
+    assert code == 1
+    assert any('run pnpm add -D "@vitest/coverage-v8@5" in .' in line
+               for line in json.loads(web_report)["problems"])
+
+    assert main(["init", "--repo", str(api)]) == 0
+    api_init_err = capsys.readouterr().err
+    assert "run pnpm install in ." in api_init_err
+
+    code, api_report = _doctor(api, capsys, "--json")
+    assert code == 1
+    assert any("run pnpm install in ." in line for line in json.loads(api_report)["problems"])
+
+
+# --- degraded inputs: unreadable package.json and broken sqlite store --------------------
+
+def test_permission_error_on_provider_package_json_warns_without_crashing(repo, capsys,
+                                                                          healthy_lanes,
+                                                                          monkeypatch):
+    _vitest_repo(repo, "npx vitest run --coverage")
+    _write_package(repo, "vitest", "5.0.1")
+    blocked = _write_package(repo, V8, "5.0.1")
+    real_read_bytes = Path.read_bytes
+
+    def deny(self):
+        if self == blocked:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+
+    admin._warn_first_run(repo, (_lane(),))
+    init_err = capsys.readouterr().err
+    assert "node_modules/@vitest/coverage-v8/package.json: it cannot be read (Permission denied)" in init_err
+    assert "no coverage provider is installed" in init_err
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert (code, json_code) == (1, 1), text
+    assert any("node_modules/@vitest/coverage-v8/package.json: it cannot be read (Permission denied)"
+               in line for line in payload["warnings"])
+    assert any("no coverage provider is installed" in line for line in payload["problems"])
+
+
+def test_doctor_warns_cleanly_on_a_corrupt_store(repo, capsys, healthy_lanes):
+    store = repo / ".crapkit" / "crap.sqlite"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_bytes(b"not a sqlite database\n")
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert (code, json_code) == (0, 0), text
+    store_warns = [line for line in payload["warnings"] if ".crapkit/crap.sqlite cannot be opened" in line]
+    assert len(store_warns) == 1
+    assert f"WARN {store_warns[0]}" in text.splitlines()
+    assert payload["newest_run"] is None
+    assert payload["store"]["present"] is True
+    assert payload["store"]["size_bytes"] > 0
+
+
+def test_doctor_warns_cleanly_on_a_readonly_zero_byte_store(repo, capsys, healthy_lanes,
+                                                            monkeypatch):
+    store = repo / ".crapkit" / "crap.sqlite"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_bytes(b"")
+
+    def readonly(_path):
+        raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    monkeypatch.setattr(admin, "SnapshotStore", readonly)
+
+    code, text = _doctor(repo, capsys)
+    json_code, report = _doctor(repo, capsys, "--json")
+    payload = json.loads(report)
+
+    assert (code, json_code) == (0, 0), text
+    store_warns = [line for line in payload["warnings"]
+                   if ".crapkit/crap.sqlite cannot be opened (attempt to write a readonly database)" in line]
+    assert len(store_warns) == 1
+    assert f"WARN {store_warns[0]}" in text.splitlines()
+    assert payload["newest_run"] is None
+    assert payload["store"] == {"path": ".crapkit/crap.sqlite", "present": True, "size_bytes": 0}
