@@ -1214,3 +1214,53 @@ def test_init_stops_with_tool_error_on_read_only_repo(bare_repo: Path, case: str
     assert f"cannot write {expected_file}:" in res.stderr, res.stderr
     assert not (bare_repo / "crapkit.toml").exists()
 
+
+def test_doctor_tune_visible_only_hides_held_out_lanes_conflicts_stamps_and_durations(tmp_path: Path):
+    """doctor --tune --visible-only must omit held-out lanes from lane counts,
+    shared coverage-data warnings, unmeasured names, durations, and mangled stamp
+    warnings, while plain doctor --tune still includes them."""
+    scope = '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n'
+    unit = ('\n[[lane]]\nname = "unit"\ncommand = "python -m pytest --cov=src"\n'
+            'artifact = ".crapkit/cov/unit.json"\nparser = "coveragepy"\nscopes = ["src"]\n')
+    hidden = ('\n[[lane]]\nname = "hidden"\ncommand = "python -m pytest --cov=src"\n'
+              'artifact = ".crapkit/cov/hidden.json"\nparser = "coveragepy"\n'
+              'scopes = ["src"]\nrole = "held_out"\n')
+    hidden_timed = ('\n[[lane]]\nname = "hidden_timed"\ncommand = "python -m pytest --cov=src"\n'
+                    'artifact = ".crapkit/cov/hidden_timed.json"\nparser = "coveragepy"\n'
+                    'scopes = ["src"]\nenv = { COVERAGE_FILE = ".coverage.ht" }\n'
+                    'role = "held_out"\n')
+    stamps_with = json.dumps({
+        ".crapkit/cov/unit.json": {"commit": "a" * 40, "lane": "unit", "seconds": 4.0},
+        ".crapkit/cov/hidden.json": "mangled-not-a-dict",
+        ".crapkit/cov/hidden_timed.json": {"commit": "a" * 40, "lane": "hidden_timed", "seconds": 99.0},
+    })
+    stamps_without = json.dumps({
+        ".crapkit/cov/unit.json": {"commit": "a" * 40, "lane": "unit", "seconds": 4.0},
+    })
+
+    def _make(name: str, config: str, stamps_json: str) -> Path:
+        repo = _bare_git_repo(tmp_path, name)
+        (repo / "src").mkdir()
+        (repo / "src" / "app.py").write_text("def f(x):\n    return x or 0\n", encoding="utf-8")
+        (repo / "crapkit.toml").write_text(config, encoding="utf-8")
+        (repo / ".gitignore").write_text(".crapkit/\n", encoding="utf-8")
+        _git_commit_all(repo, "init")
+        (repo / ".crapkit").mkdir()
+        (repo / ".crapkit" / "artifacts.json").write_text(stamps_json, encoding="utf-8")
+        return repo
+
+    with_hidden = _make("with_hidden", scope + unit + hidden + hidden_timed, stamps_with)
+    without = _make("without", scope + unit, stamps_without)
+
+    visible_only = run_cli(with_hidden, "doctor", "--tune", "--visible-only")
+    plain_without = run_cli(without, "doctor", "--tune")
+    plain_with = run_cli(with_hidden, "doctor", "--tune")
+
+    assert visible_only.returncode == 0, visible_only.stderr
+    assert visible_only.stdout == plain_without.stdout
+    assert visible_only.stderr == plain_without.stderr == ""
+    assert "hidden" not in visible_only.stdout + visible_only.stderr
+    assert "4.0s" in visible_only.stdout and "103.0s" not in visible_only.stdout
+    assert "hidden" in plain_with.stdout and "hidden" in plain_with.stderr
+    assert "103.0s" in plain_with.stdout
+

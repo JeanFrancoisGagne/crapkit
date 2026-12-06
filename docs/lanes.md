@@ -2397,6 +2397,7 @@ the held-out lane after the agent's session ends, or in a checkout the agent can
    artifact = ".crapkit/cov/unit.json"
    parser = "coveragepy"
    scopes = ["src"]
+   full_suite = false
 
    [[lane]]
    name = "hidden"
@@ -2404,6 +2405,7 @@ the held-out lane after the agent's session ends, or in a checkout the agent can
    artifact = ".crapkit/cov/hidden.json"
    parser = "coveragepy"
    scopes = ["src"]
+   full_suite = false
    role = "held_out"
    ```
 

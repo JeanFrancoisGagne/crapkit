@@ -2262,13 +2262,13 @@ def _lane_durations(root: Path, cfg) -> tuple[tuple[float, ...], tuple[str, ...]
     return tuple(known), tuple(unknown)
 
 
-def _doctor_tune(root: Path, cfg) -> int:
+def _doctor_tune(root: Path, cfg, declared=()) -> int:
     """Advisory only: knob lines from this machine's cpu count and whatever lane
     durations are already on disk. Nothing is written and nothing is executed."""
     from ..doctor import shared_coverage_data, suggest_knobs, tune_lines
     from ..resources import available_cpus
 
-    for finding in _doctor_stamps(root, cfg.lanes):
+    for finding in _doctor_stamps(root, cfg.lanes, declared):
         print(f"{finding.level} {finding.text}", file=sys.stderr)
     cpus, _ = available_cpus()
     knobs = suggest_knobs(cpus=cpus, lanes=len(cfg.lanes), shared=shared_coverage_data(cfg.lanes))
@@ -2962,13 +2962,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return _doctor_plugin(args.plugin_root)
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)  # a config that does not parse already exits 3 here
-    if args.tune:
-        return _doctor_tune(root, cfg)
-    raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
-    packages = _doctor_packages(root)  # read once, for the text lines and --json alike
     # --visible-only lints and lists what agents read (check_config sends it);
     # plain doctor keeps every lane and run, held-out ones included.
     shown = cfg._replace(lanes=cfg.visible_lanes) if args.visible_only else cfg
+    if args.tune:
+        return _doctor_tune(root, shown, cfg.lanes)
+    raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
+    packages = _doctor_packages(root)  # read once, for the text lines and --json alike
     findings = _doctor_findings(root, cfg, raw, ls_files(root), args.show_files, packages, shown)
     _emit_doctor(root, shown, findings, args.json, packages, held_out=not args.visible_only)
     return 1 if _at_level(findings, "FAIL") else 0
