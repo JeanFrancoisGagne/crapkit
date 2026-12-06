@@ -53,7 +53,8 @@ SUFFIX_LANGUAGE = {
     ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".vue": "vue",
     ".swift": "swift", ".go": "go", ".rs": "rust", ".sh": "shell", ".bash": "shell",
     ".ps1": "powershell", ".psm1": "powershell", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp",
-    ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".m": "objectivec", ".mm": "objectivec",
+    ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp", ".ipp": "cpp",
+    ".m": "objectivec", ".mm": "objectivec",
     ".java": "java", ".zig": "zig", ".cs": "csharp", ".php": "php", ".kt": "kotlin",
     ".kts": "kotlin", ".rb": "ruby", ".lua": "lua", ".scala": "scala",
 }

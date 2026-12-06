@@ -391,6 +391,16 @@ provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+### C++ headers `.hh`, `.hxx` and `.ipp` score under `cpp`
+
+Existing `cpp` scopes now score `.hh`, `.hxx` and `.ipp` headers by default with no
+`crapkit.toml` change. No already-scored function moves. If your repo tracks functions
+over the ceiling in those headers, `crapkit verify` warns that they are unmarked once they
+are scored:
+
+1. Run `crapkit coverage` to score the newly claimed headers.
+2. Run `crapkit ratchet seed` (no `--reason` needed for functions already at the baseline commit) and commit the updated marks file.
+3. Run `crapkit verify` to confirm exit 0.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
