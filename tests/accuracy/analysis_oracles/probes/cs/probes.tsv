@@ -97,6 +97,27 @@ cs-kinds-catches	Kinds.cs	Catches	ccn_mod	3	lizard 1.24.0 README option -m: a sw
 cs-kinds-catches	Kinds.cs	Catches	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
 cs-kinds-catches	Kinds.cs	Catches	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
 cs-kinds-catches	Kinds.cs	Catches	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	start	7	C# language specification, Methods and Properties: a function starts on the line holding its name	
+cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	end	12	C# language specification, Methods and Properties: a function ends on the last line of its body	
+cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	start	14	C# language specification, Methods and Properties: a function starts on the line holding its name	
+cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	end	17	C# language specification, Methods and Properties: a function ends on the last line of its body	
+cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	ccn_mod	1	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	ccn	1	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	nesting	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+cs-gapgetterif-sign	GapGetterIf.cs	Sign	start	8	C# language specification, Methods and Properties: a function starts on the line holding its name	
+cs-gapgetterif-sign	GapGetterIf.cs	Sign	end	18	C# language specification, Methods and Properties: a function ends on the last line of its body	
+cs-gapgetterif-sign	GapGetterIf.cs	Sign	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+cs-gapgetterif-sign	GapGetterIf.cs	Sign	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+cs-gapgetterif-sign	GapGetterIf.cs	Sign	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+cs-gapgetterif-sign	GapGetterIf.cs	Sign	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+cs-gapgetterif-sign	GapGetterIf.cs	Sign	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
 cs-gapswitchmember-sign	GapSwitchMember.cs	Sign	rows	1	C# language specification, Methods and Properties: the functions the file declares under this name	AO-CS-SWITCH-MEMBER
 cs-gapswitchmember-twice	GapSwitchMember.cs	Twice	rows	1	C# language specification, Methods and Properties: the functions the file declares under this name	AO-CS-SWITCH-MEMBER
 cs-gapgetterif-sign	GapGetterIf.cs	Sign	rows	1	C# language specification, Methods and Properties: the functions the file declares under this name	AO-CS-GETTER-IF

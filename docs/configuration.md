@@ -552,23 +552,16 @@ operator's `?`, which Swift writes with spaces on both sides, still counts. The
 expression in a string interpolation, `\( )`, is code and counts like any other; the text
 around it, a multi-line string's included, is not.
 
-**`csharp` runs on lizard's CSharpReader with no correction yet, and it loses branches in
-four shapes.** Methods, expression-bodied members (`int Sign(int x) => x > 0 ? 1 : 0;` is
-ccn 2), local functions (charged to the method that holds them), async methods, records,
-file-scoped and block namespaces and `switch` statements read right. These four do not;
-check for them before you point a scope at C# code:
+**`csharp` runs on crapkit's correction of lizard's CSharpReader.** Methods,
+expression-bodied members (`int Sign(int x) => x > 0 ? 1 : 0;` is ccn 2), switch
+expressions in both expression-bodied and block-bodied members (each non-discard arm
+adds 1 to `ccn_std` and `_` is free, while `ccn_mod` and gated `ccn` count the whole
+switch expression once), property and indexer accessors (`get`, `set` and `init` score
+under the member's name and span, while auto-properties `{ get; set; }` give no row),
+local functions (charged to the method that holds them), async methods, records,
+file-scoped and block namespaces and `switch` statements read right. One named limit
+remains:
 
-- An expression-bodied member whose body is a switch expression, `int Sign(int x) => x
-  switch { ... };`, makes lizard list its `*global*` pseudo-function among the functions.
-  crapkit refuses the whole file: zero rows, named on every run, and the commit gate
-  refuses every staged change to it (exit 6). Until crapkit corrects the reader, keep the
-  file out of the scope with an `[exclude]` glob naming it, such as
-  `globs = ["src/Shop/Pricing.cs"]`, or write the member with a block body.
-- A switch expression inside a block-bodied method counts no arm: `var name = n switch {
-  1 => "one", 2 => "two", 3 => "three", _ => "many" };` reads ccn 1. Write it as a
-  `switch` statement to have its arms counted.
-- A property getter's `if` comes back as a row named `C::if` at ccn 1, and the property
-  gets no row of its own. Move the decision into a method the getter calls.
 - A `foreach` is no decision: a method with a `for`, a `foreach`, a `while` and a `do`
   reads ccn 4 where the McCabe count is 5. A `for` over an index counts.
 

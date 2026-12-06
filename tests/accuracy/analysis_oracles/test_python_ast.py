@@ -239,8 +239,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # config_contract and config (thresholds-01) added 14, and the landing into
 # 090/integration met at 4,713.
 # Catching init file write OSErrors in cli/admin.py (lanes-visible-10) added 1,
-# and the landing into 090/integration met at 4,714.
-SRC_DEFS = 4714
+# and the landing into 090/integration met at 4,714. The C# reader correction,
+# lizardcsharp (mission-2-17), added 36.
+SRC_DEFS = 4750
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -609,7 +609,7 @@ them; everything else scores on complexity alone.
 | Objective-C | `.m` `.mm` | lcov, once a lane is declared; cc-only until then |
 | Java | `.java` | jacoco, once a lane is declared; cc-only until then |
 | Zig | `.zig` | none: cc-only |
-| csharp | `.cs` | none: cc-only, with four [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
+| csharp | `.cs` | none: cc-only, with one [named limit](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | PHP | `.php` | none: cc-only, with three [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | Kotlin | `.kt` `.kts` | none: cc-only |
 | Ruby | `.rb` | none: cc-only |
