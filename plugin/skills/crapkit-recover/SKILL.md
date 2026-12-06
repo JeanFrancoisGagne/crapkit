@@ -65,6 +65,14 @@ in this version.
 
 ## By exit code
 
+When reading a `--json` command or an MCP tool result, read `status` first (`"ok"`, `"fail"`
+or `"error"`), then top-level `exit`, and when `status` is `"error"` and an `error` object
+is present read `error.kind` (`state`, `config`, `git`, `tool` or `internal`) and
+`error.message`. Never infer failure from the presence of an `error` key: a partial
+`coverage --json` summary at exit 5 carries `status: "error"` with no `error` object, and
+verdict exits (`verify` 3/6/7/8/9, `rescore --gate` 3/6, `doctor --json` 1, `ratchet report
+--enforce` 1) carry `status: "fail"` with their normal payload.
+
 | Exit | What refused | Owner | First command |
 |---|---|---|---|
 | 3 | config: `crapkit.toml` unparseable, a lane command the guard refuses (`coverage` and `verify` only; reads answer with one stderr line pointing at `crapkit doctor`, which FAILs the lane), a metric-stamp mismatch, `ratchet seed` refusing a new function without `--reason TEXT` ("sit on functions commit ... did not hold": decompose the function or pass `crapkit ratchet seed --reason TEXT` with a single-line non-blank reason, which records it in `crapkit-reasons.tsv`), a `test-scoped` file under no templated scope, a scoped file whose name is not UTF-8 (`verify --json` lists it as an `unreadable_name` item in `findings`, with its `path`, `scope` and `reason`) or a path argument naming a file whose name is not UTF-8 (rename it with `git mv`), a root `package.json` that `init` cannot read (`init wrote no file`; save it as one UTF-8 JSON object), a root on a Windows network share (map it with the `net use` line it prints), a `ratchet move --function PATH OLD NEW` that left the marks file as it was: "no mark named OLD in PATH" lists PATH's marked key names, so run it again with one of them as OLD, and each of its other refusals names its own fix | [docs: configuration](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md) | `crapkit doctor` |

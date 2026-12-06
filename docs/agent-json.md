@@ -86,6 +86,7 @@ $ crapkit next-item
   "commands": {"refresh": "crapkit coverage --reuse-unchanged"},
   "commit": "8c14f3daa8e88230c5b702d8f452ee2616d4de30",
   "empty": false,
+  "exit": 0,
   "item": {
     "authors": 1,
     "ccn": 14,
@@ -113,11 +114,12 @@ $ crapkit next-item
   },
   "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}},
   "run_id": 1,
-  "schema": 1,
+  "schema": 2,
   "scored_changes": 0,
   "shallow": false,
   "skipped_no_lane": 0,
-  "stale": false
+  "stale": false,
+  "status": "ok"
 }
 ```
 
@@ -369,8 +371,10 @@ $ crapkit claims --json
       "path": "calc/grade.py"
     }
   ],
+  "exit": 0,
   "open": 1,
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
 }
 ```
 
@@ -389,13 +393,13 @@ saved:
 
 ```
 $ crapkit claims release calc/grade.py classify --json
-{"released": 1, "schema": 1}
+{"exit": 0, "released": 1, "schema": 2, "status": "ok"}
 
 $ crapkit claims release app/parse_csv.py "(anonymous)#2" --json
-{"released": 1, "schema": 1}
+{"exit": 0, "released": 1, "schema": 2, "status": "ok"}
 
 $ crapkit claims release --all --json
-{"released": 3, "schema": 1}
+{"exit": 0, "released": 3, "schema": 2, "status": "ok"}
 ```
 
 A release naming a claim that is not open is exit 1, and the message lists what is:
@@ -780,13 +784,15 @@ $ crapkit worklist --json
   "commit": "8c14f3daa8e88230c5b702d8f452ee2616d4de30",
   "dormant_count": 0,
   "dormant_top": [],
+  "exit": 0,
   "floor": 5,
   "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}},
   "run_id": 1,
-  "schema": 1,
+  "schema": 2,
   "scored_changes": 0,
   "shallow": false,
-  "stale": false
+  "stale": false,
+  "status": "ok"
 }
 ```
 
@@ -1211,6 +1217,7 @@ $ crapkit coverage --json
   "dirty": false,
   "empty_scopes": {},
   "excluded": 0,
+  "exit": 0,
   "files": 2,
   "functions": 3,
   "grade": "F",
@@ -1221,19 +1228,24 @@ $ crapkit coverage --json
       "artifact_sha256": "313ce0f1dcaa3d914622a28b3f9694df876bef194d27fc753176bef36c698cf1",
       "changed": [],
       "exit_code": 0,
+      "failures": null,
       "fresh": true,
       "git_error": null,
       "parser": "coveragepy",
+      "results_artifact_sha256": null,
       "scopes": ["calc"],
-      "state": "fresh"
+      "state": "fresh",
+      "tests_skipped": null,
+      "tests_total": null
     }
   },
   "measured": 2,
   "no_lane": 0,
   "over_target": 2,
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
   "skipped_max_bytes": 0,
+  "status": "ok",
   "unmeasured_scopes": [],
   "unreadable_names": [],
   "untested": 1
@@ -1295,7 +1307,7 @@ A lane in `no_artifact` or `refused` has failed this run, so neither payload lis
 
 `inventory --json` carries these keys of the summary and no others: `run_id`, `commit`,
 `files`, `functions`, `cache_hits`, `skipped_max_bytes`, `empty_scopes`,
-`unreadable_names`, `db` and `schema`.
+`unreadable_names`, `db` and `schema`, plus the schema 2 envelope keys `status` and `exit`.
 
 Coverage attribution uses line spans. When distinct functions share the same path,
 start line and end line, an artifact that overlaps that span cannot distinguish their
@@ -1339,6 +1351,7 @@ $ crapkit doctor --json
 ```json
 {
   "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 13, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 13, "typescript": 13, "vue": 13, "zig": 13}, "readers": {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1, "lcov": 1}},
+  "exit": 0,
   "lanes": [
     {
       "artifact": ".crapkit/cov/py.json",
@@ -1372,7 +1385,8 @@ $ crapkit doctor --json
     "test_retention_days": 0,
     "worker_memory_estimate_mb": 35
   },
-  "schema": 1,
+  "schema": 2,
+  "status": "ok",
   "store": {"path": ".crapkit/crap.sqlite", "present": true, "size_bytes": 102400},
   "versions": {"crapkit": "<version>", "lizard": "1.24.0", "python": "3.11.2"},
   "warnings": []
@@ -1647,14 +1661,16 @@ How much debt is open, how much was repaid, and whether the configured policy is
   "dropped_last_30d": 0,
   "dropped_last_90d": 0,
   "dropped_total": 0,
+  "exit": 0,
   "oldest": [
     {"age_days": 0, "long_name": "classify( score , attempts , late , bonus )", "path": "calc/grade.py"},
     {"age_days": 0, "long_name": "render( rows , wide , totals , header )", "path": "calc/report.py"}
   ],
   "open": 2,
   "policy_violations": null,
-  "schema": 1,
+  "schema": 2,
   "shallow": false,
+  "status": "ok",
   "uncommitted": 0
 }
 ```
@@ -1691,8 +1707,8 @@ name, so `anchor_ts`, every age and every repayment count across the rename, and
 | `claims --json` | Above. |
 | `digest` | **Never JSON.** Plain lines, and silent when nothing changed. |
 | `report` | No payload of its own. It writes one self-contained HTML page to `.crapkit/report.html` (or `--out PATH`, repo-relative, or an absolute path you name) and prints that path on stdout, rendering the `worklist` and `trend` payloads above at their defaults. Read those two instead of parsing the page. |
-| `explain` | Plain lines by default. `--json` emits the same content as one sorted-keys object with `schema` 1, which is also the `get_function_history` payload. Its keys: `path`, `name`, and `functions[]`, one per matching long name, each with `long_name`; `history[]` of `{run_id, kind, commit, created_at, ccn, cov, crap, flag}`, oldest first (`cov` is `null` on an inventory run and on any unmeasured row: `no-lane`, `cc-only`, or a scope whose lane failed or `--lane` left out); `ratchet_mark`, the mark `brief` reads for the function, carried to it by a signature edit since 0.9.0; `carried_from`, the key a carried mark was recorded under, as `brief` prints it, and `null` for a mark under the function's own key, for no mark and with no marks file; `ratchet_mark_note`, present only when the repo has no marks file, so a null mark there means no file rather than no mark; `uncovered_lines`, plus `uncovered_lines_note` when it is null; `commits` and `commits_note` under `--history`; `tests` and `tests_note` under `--tests`. That is the score per run, the ratchet mark, and under `--history` the newest 10 commits that touched the function, newest first, each a `{sha, date, subject, body}` object. `subject` and `body` are git's `%s` and `%b` as the commit stores them, control characters and `\r` included; `body` drops only the newlines at either end. `NAME` takes a start line as of 0.4.5, the same form `brief` takes. `--history` reads the span the newest run measured on the working tree, maps it through the uncommitted diff onto HEAD's lines, and asks `git log -L` about those. `commits` is `null` with a `commits_note` when the span holds only uncommitted lines (`pkg/m.py:9-10 holds only uncommitted lines, so no commit has touched it yet`) and when git cannot answer, quoting git's error and ending ``fix what git reports, then run `crapkit explain --history` again``. `--tests` withholds its test ids whenever the file's dark lines are withheld: `tests` is `null` and `tests_note` repeats `uncovered_lines_note`, because the contexts sit on the same stale line numbers. |
-| `--version --json` | `{"analysis_version", "commit", "dirty", "schema", "version"}` (since 0.8.1), with the two flags in either order. `version` is the number `crapkit --version` prints. `commit` is the full sha this crapkit was built from: git answers for a source checkout or an editable install, and an installed wheel reads the stamp its build wrote into `crapkit/_build.json` (every build made in a git checkout writes one, and a wheel built from an sdist carries the sdist's). `dirty` is true when that checkout held staged or unstaged edits or a file git neither tracks nor ignores. Both are `null` for a build made with no checkout at hand and for a checkout git cannot read. `analysis_version` is the `{languages, readers}` table `doctor --json` reports. The text form is `crapkit X.Y.Z` in a pipe; on a terminal a build that is not a release adds `(commit <sha>, clean)` or `(commit <sha>, dirty)`. |
+| `explain` | Plain lines by default. `--json` emits the same content as one sorted-keys object with `schema` 2, `status` and `exit`, which is also the `get_function_history` payload. Its keys: `path`, `name`, and `functions[]`, one per matching long name, each with `long_name`; `history[]` of `{run_id, kind, commit, created_at, ccn, cov, crap, flag}`, oldest first (`cov` is `null` on an inventory run and on any unmeasured row: `no-lane`, `cc-only`, or a scope whose lane failed or `--lane` left out); `ratchet_mark`, the mark `brief` reads for the function, carried to it by a signature edit since 0.9.0; `carried_from`, the key a carried mark was recorded under, as `brief` prints it, and `null` for a mark under the function's own key, for no mark and with no marks file; `ratchet_mark_note`, present only when the repo has no marks file, so a null mark there means no file rather than no mark; `uncovered_lines`, plus `uncovered_lines_note` when it is null; `commits` and `commits_note` under `--history`; `tests` and `tests_note` under `--tests`. That is the score per run, the ratchet mark, and under `--history` the newest 10 commits that touched the function, newest first, each a `{sha, date, subject, body}` object. `subject` and `body` are git's `%s` and `%b` as the commit stores them, control characters and `\r` included; `body` drops only the newlines at either end. `NAME` takes a start line as of 0.4.5, the same form `brief` takes. `--history` reads the span the newest run measured on the working tree, maps it through the uncommitted diff onto HEAD's lines, and asks `git log -L` about those. `commits` is `null` with a `commits_note` when the span holds only uncommitted lines (`pkg/m.py:9-10 holds only uncommitted lines, so no commit has touched it yet`) and when git cannot answer, quoting git's error and ending ``fix what git reports, then run `crapkit explain --history` again``. `--tests` withholds its test ids whenever the file's dark lines are withheld: `tests` is `null` and `tests_note` repeats `uncovered_lines_note`, because the contexts sit on the same stale line numbers. |
+| `--version --json` | `{"analysis_version", "commit", "dirty", "exit", "schema", "status", "version"}` (since 0.8.1), with the two flags in either order. `version` is the number `crapkit --version` prints. `commit` is the full sha this crapkit was built from: git answers for a source checkout or an editable install, and an installed wheel reads the stamp its build wrote into `crapkit/_build.json` (every build made in a git checkout writes one, and a wheel built from an sdist carries the sdist's). `dirty` is true when that checkout held staged or unstaged edits or a file git neither tracks nor ignores. Both are `null` for a build made with no checkout at hand and for a checkout git cannot read. `analysis_version` is the `{languages, readers}` table `doctor --json` reports. The text form is `crapkit X.Y.Z` in a pipe; on a terminal a build that is not a release adds `(commit <sha>, clean)` or `(commit <sha>, dirty)`. |
 
 ### Read commands that write
 
