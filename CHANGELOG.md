@@ -131,6 +131,7 @@
 - `crapkit next-item`, `crapkit brief --json`, `brief --batch` and the MCP tools `get_next_item` and `get_function_brief` carry `criterion` (`branch`, `statement`, `invoked`, or `null`) beside `cov`, and `brief`'s text line names it (`cov 50% (branch)`) or prints the not-recorded note when an older crapkit stored the run; both MCP tools' output schemas changed (confirm with the release Glama Sync Server step) (accuracy change C221). [next-item](docs/agent-json.md#next-item)
 - `crapkit worklist --json` (`active[]`, `dormant_top[]`, `--batches` `entries[]`), `crapkit explain --json` (`history[]`) and the MCP tools `list_worklist` and `get_function_history` carry `criterion` (`branch`, `statement`, `invoked`, or `null`); both MCP tools' output schemas changed (confirm with the release Glama Sync Server step) (accuracy change C222). [worklist](docs/agent-json.md#worklist)
 - `crapkit rescore --json`, `crapkit rescore --gate --json` and the MCP tool `check_gate` carry the baseline row's `criterion` (`branch`, `statement`, `invoked`, or `null`) on each `functions[]` row; `check_gate`'s output schema changed (confirm with the release Glama Sync Server step) (accuracy change C223). [Other payloads](docs/agent-json.md#other-payloads)
+- The snapshot store gains two tables (`field_names` and `row_fields`) for extender-registered record fields computed at `inventory`, `coverage` and `verify` writes; crapkit 0.8.x still opens a store that has them. (accuracy change C224)
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->

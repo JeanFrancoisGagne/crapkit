@@ -539,6 +539,8 @@ key; for `verify --json`'s replaced per-kind keys, see
 crapkit 0.8.x still opens a snapshot store 0.9.0 upgraded without migrating it. Any run 0.8.x writes into that store records no coverage criterion or floor, and 0.9.0 reads those runs as not recorded.
 
 `coverage --export` and `verify --emit-baseline` now write an 18th column, `criterion` (`branch`, `statement`, `invoked`, or empty). crapkit 0.8.x refuses an 18-column file: `verify --baseline FILE` (and `verify --baseline-tsv FILE`) exits 3 and says the scored row has 18 fields where it expects 16 or 17. Upgrade every reader, the Action's pinned crapkit included, before sharing an export or portable baseline 0.9.0 wrote ([Scored export shapes](portable-records.md#scored-export-shapes)).
+
+The snapshot store gains two tables (`field_names` and `row_fields`) for extender-registered record fields; crapkit 0.8.x still opens a store that has them without migrating it.
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->

@@ -1,0 +1,2 @@
+[crapkit.record_fields]
+span_lines = crapkit_test_fields:span_lines

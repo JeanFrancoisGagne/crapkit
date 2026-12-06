@@ -252,9 +252,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (schema-2-08, schema-2-09) added 6, and the landing into 090/integration met at 4,798.
 # Recording and reading stored coverage floor and reason (criterion-02, -03)
 # added 5, accepting 18-column criterion and named extension columns
-# (criterion-04) added 10, and writing the 18th criterion column (criterion-05)
-# added 1 on 090/criterion; the sync met at 4,814.
-SRC_DEFS = 4814
+# (criterion-04) added 10, writing the 18th criterion column (criterion-05)
+# added 1 on 090/criterion (sync at 4,814), and the record-field hook and
+# side table (criterion-09) added 27.
+SRC_DEFS = 4841
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

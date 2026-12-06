@@ -249,3 +249,7 @@ The command a refusal or note tells its reader to run next. It names `crapkit` w
 
 **Typed path**:
 A path a message quotes back the way the reader typed it, in single quotes with one backslash where they typed one. A lane or scope name keeps its repr.
+
+**Record field**:
+A namespaced per-row value an installed extender registers, stored beside the run and never a core column.
+_Avoid_: field alone, which names a JSON key
