@@ -76,7 +76,7 @@ class Oracle:
     only_without: frozenset = frozenset()
 
 
-CCN_ASIDE = {"nullish": "D2a", "optional": "AO-TS-OPTIONAL-CHAIN"}
+CCN_ASIDE: dict[str, str] = {}
 ORACLES = {
     "complexity-classic": Oracle("ccn_std", _defaults, CCN_ASIDE),
     "complexity-modified": Oracle("ccn_mod", _defaults, CCN_ASIDE),

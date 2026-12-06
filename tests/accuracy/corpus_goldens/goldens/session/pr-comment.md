@@ -2,7 +2,7 @@
 
 ## crapkit
 
-440 functions in 77 files, 33 over their ceilings (6; scripts 8, vendor 15), CRAP load 1780.21, grade C.
+450 functions in 77 files, 31 over their ceilings (6; scripts 8, vendor 15), CRAP load 1790.46, grade C.
 
 **verify failed, exit 6: complexity gate.**
 
@@ -27,9 +27,9 @@
 - marks added on this branch: `src/web/arrows.js` `down ( x )`: held_at_baseline true, key_name `down ( x )`, mark 12.0, reason null
 - marks added on this branch: `src/web/arrows.js` `up ( x )`: held_at_baseline true, key_name `up ( x )`, mark 12.0, reason null
 - marks added on this branch: `src/web/esm.mjs` `retry ( fn , times )`: held_at_baseline true, key_name `retry ( fn , times )`, mark 12.0, reason null
-- marks added on this branch: `src/web/nullish.ts` `firstSet ( a , b , c )`: held_at_baseline true, key_name `firstSet ( a , b , c )`, mark 13.125, reason null
-- marks added on this branch: `src/web/nullish.ts` `withDefaults ( options port host null )`: held_at_baseline true, key_name `withDefaults ( options port host null )`, mark 8.125, reason null
-- and 12 more marks added on this branch
+- marks added on this branch: `vendor/cjson/cJSON_Utils.c` `apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive)`: held_at_baseline true, key_name `apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive)`, mark 37.0, reason null
+- marks added on this branch: `vendor/cjson/cJSON_Utils.c` `compare_json( cJSON * a , cJSON * b , const cJSON_bool case_sensitive)`: held_at_baseline true, key_name `compare_json( cJSON * a , cJSON * b , const cJSON_bool case_sensitive)`, mark 19.0, reason null
+- and 10 more marks added on this branch
 - changed functions: `src/py/fresh.py` `route( a , b , c , d )`: baseline_crap null, fresh_crap 90.0, key_name `route( a , b , c , d )`, start 4, status `new`
 - changed functions: `src/py/grades.py` `letter( score )`: baseline_crap 6.0, fresh_crap 13.125, key_name `letter( score )`, start 8, status `worse`
 

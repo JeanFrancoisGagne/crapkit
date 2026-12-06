@@ -1,5 +1,5 @@
 {
- "analysis_version": 14,
+ "analysis_version": 15,
  "lanes": [
   {
    "artifact": ".crapkit/cov/py.json",

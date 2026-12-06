@@ -19,7 +19,10 @@ from pathlib import Path
 
 import pytest
 
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.config import load_config_text
+from crapkit.ratchet import RatchetEntry, ScopeStamp, ScopeStamps, dump_ratchet
+from lizard import version as LIZARD_VERSION
 
 from conftest import cli_runner
 
@@ -674,12 +677,20 @@ function routePhp($a, $b, $c, $d, $e) {
     return 0;
 }
 """
-MARKS_0_8_1 = (
-    "# crapkit-analysis=13 lizard=1.24.0\n"
-    "# crapkit-keys=1\n"
-    "path\tlong_name\tcrap\n"
-    "native/core.cpp\trouteCpp( int a , int b , int c , int d , int e)\t7.0000\n"
-    "web/base.ts\trouteTs ( a , b , c , d , e )\t7.0000\n"
+MARKS_0_8_1 = dump_ratchet(
+    [
+        RatchetEntry("native/core.cpp", "routeCpp( int a , int b , int c , int d , int e)", 7.0),
+        RatchetEntry("web/base.ts", "routeTs ( a , b , c , d , e )", 7.0),
+    ],
+    stamp=ScopeStamps(
+        LIZARD_VERSION,
+        {
+            "native": ScopeStamp({"cpp": ANALYSIS_VERSIONS["cpp"]}, "cc-only"),
+            "web": ScopeStamp({"typescript": ANALYSIS_VERSIONS["typescript"]}, "cc-only"),
+        },
+        file_name="crapkit-ratchet.tsv",
+    ),
+    key_version=1,
 )
 INVOICE_OVER_CS = """public class Invoice
 {

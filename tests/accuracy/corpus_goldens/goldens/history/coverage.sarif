@@ -591,44 +591,6 @@
       "text": "retry ( fn , times ): CRAP 12.0 over ceiling 6 (ccn 3, cov 0%) -> add-tests"
      },
      "ruleId": "crapkit/over-target"
-    },
-    {
-     "level": "warning",
-     "locations": [
-      {
-       "physicalLocation": {
-        "artifactLocation": {
-         "uri": "src/web/nullish.ts"
-        },
-        "region": {
-         "startLine": 2
-        }
-       }
-      }
-     ],
-     "message": {
-      "text": "withDefaults ( options port host null ): CRAP 8.1 over ceiling 6 (ccn 5, cov 50%) -> add-tests"
-     },
-     "ruleId": "crapkit/over-target"
-    },
-    {
-     "level": "warning",
-     "locations": [
-      {
-       "physicalLocation": {
-        "artifactLocation": {
-         "uri": "src/web/nullish.ts"
-        },
-        "region": {
-         "startLine": 8
-        }
-       }
-      }
-     ],
-     "message": {
-      "text": "firstSet ( a , b , c ): CRAP 13.1 over ceiling 6 (ccn 7, cov 50%) -> decompose"
-     },
-     "ruleId": "crapkit/over-target"
     }
    ],
    "tool": {

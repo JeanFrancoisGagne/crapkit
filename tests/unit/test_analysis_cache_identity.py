@@ -186,12 +186,14 @@ GOLDEN_CORPUS = {
 # column read 3, since the cognitive pass opens a level for the for's body and
 # the if's body and none for `&&`. Version 14 changed only where the Python
 # reader ends an f-string, and the corpus holds none, so no tuple moved under
-# CPython 3.11 and 3.12. A bump of ANALYSIS_VERSION re-measures
+# CPython 3.11 and 3.12. Version 15 changed only TypeScript/JavaScript `??`,
+# `??=`, `?.` and regex literals, none of which appear in GOLDEN_CORPUS. A bump
+# of ANALYSIS_VERSION re-measures
 # this table on every Python the CI runs and moves GOLDEN_ANALYSIS_VERSION with
 # it; until then the test below it fails, so a bump cannot leave the golden
 # skipped. A row that moves on one Python only means the fingerprint needs the
 # Python version.
-GOLDEN_ANALYSIS_VERSION = 14
+GOLDEN_ANALYSIS_VERSION = 15
 GOLDEN_LIZARD_VERSION = '1.24.0'
 GOLDEN_RECORDS = [
     ('app.py', 'pick( kind , n )', 1, 7, 5, 5, 5, 7, 2, 2, 5, 1, 0),
