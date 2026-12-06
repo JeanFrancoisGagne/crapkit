@@ -94,6 +94,12 @@ An `uncovered_lines` of `[]` means the artifact answered and nothing is dark. An
 function also reads `[]`: its artifact was told to leave it out, so `crap` is `ccn` and
 only decompose moves it.
 
+Read `criterion` beside `cov` on `next-item`, `brief --json`, `get_next_item` and
+`get_function_brief`. `criterion: statement` means the artifact measured no branch in the
+function, so 100% there says every line ran, not every path; `criterion: invoked` means it
+measured neither branches nor statements. `criterion: null` beside `flag: measured` means an
+older crapkit stored the run, so run `commands.refresh` to record it.
+
 ## Decompose: subtract first
 
 A dead branch deleted drops ccn for free and needs no new name. Then extract private

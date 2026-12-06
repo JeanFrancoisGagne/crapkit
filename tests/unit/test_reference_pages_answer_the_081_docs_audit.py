@@ -112,11 +112,11 @@ def test_brief_lane_command_names_the_expanded_launcher_token():
     assert "with a `{python}` or `{python:DIR}` token expanded for this OS" in _row(AGENT, "`lane`")
 
 
-def test_brief_scored_lists_its_17_keys():
+def test_brief_scored_lists_its_18_keys():
     row = _row(AGENT, "`scored`")
-    listed = re.search(r"17 keys: (.*?)\. `next-item`", row)[1]
+    listed = re.search(r"18 keys: (.*?)\. `next-item`", row)[1]
 
-    assert len(re.findall(r"`(\w+)`", listed)) == 17
+    assert len(re.findall(r"`(\w+)`", listed)) == 18
 
 
 def test_inventory_json_lists_the_keys_it_keeps():

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Iterator, NamedTuple
 
-from .score import FLAGS as _FLAGS
+from .score import CRITERIA as _CRITERIA, FLAGS as _FLAGS
 
 # The MCP tool that returns each payload, for the payloads a tool returns.
 MCP_TOOLS = {"worklist --json": "list_worklist", "next-item": "get_next_item",
@@ -125,14 +125,25 @@ def _carried_fields(payload: str, prefix: str, names: tuple[str, ...]) -> tuple[
                             _CARRIED_DESCRIPTIONS[name]) for name in names)
 
 
+_CRITERION_DESCRIPTION = (
+    "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; "
+    "null when no counter scored the row: beside flag measured an older crapkit stored "
+    "the run (run commands.refresh to record it), beside flag untested the artifact was "
+    "silent or a shared-span/def-line floor applied, beside flag excluded the artifact "
+    "left the function out, and beside flag no-lane or cc-only no lane measured the scope"
+)
+
+
 _ADDED = (
     AgentField("worklist --json", "shallow", ("boolean",),
                _SHALLOW.format(counts="commits, authors and the churn the ranking reads")),
     AgentField("next-item", "shallow", ("boolean",),
                _SHALLOW.format(counts="commits, authors and the churn the ranking reads")),
+    AgentField("next-item", "item.criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("next-item", "item.unmeasured", ("boolean",), _UNMEASURED),
     AgentField("brief --json", "shallow", ("boolean",),
                _SHALLOW.format(counts="churn and gate_rule.mark_age_days")),
+    AgentField("brief --json", "scored.criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("brief --json", "unmeasured", ("boolean",), _UNMEASURED),
     *(AgentField(payload, "scored_changes", ("integer", "null"), _SCORED_CHANGES)
       for payload in ("worklist --json", "next-item", "brief --json")),
@@ -327,12 +338,13 @@ ADDED = (
       for field in _ranked_lanes(payload)),
     *_lane_verdict_fields("brief --json", "lane."),
     *_lane_verdict_fields("brief --batch", "packets[].lane."),
+    AgentField("next-item", "items[].criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("next-item", "items[].unmeasured", ("boolean",), _UNMEASURED),
     *_copied("worklist --json", _RANKED, "worklist --batches --json"),
     *_copied("brief --json", ("shallow", "scored_changes"), "brief --batch"),
     *_copied("worklist --json", ("commands.refresh",), "brief --batch"),
-    *_copied("brief --json", ("shallow", "scored_changes", "unmeasured"), "brief --batch",
-             "packets[]."),
+    *_copied("brief --json", ("shallow", "scored_changes", "unmeasured", "scored.criterion"),
+             "brief --batch", "packets[]."),
     *_copied("rescore --gate --json", ("functions[].unmeasured",), "rescore --json"),
 )
 
@@ -382,12 +394,12 @@ _OCCURRENCE = {"type": "integer", "description": (
 
 # The field definitions every row schema shares, said once so no tool's schema
 # drifts from docs/agent-json.md (tests/accuracy/definitions reads both).
-_COV_DESCRIPTION = ("branch coverage inside the span, 0.0 to 1.0; statement coverage when the "
-                    "span has no branches, and invoked-or-not (1.0 or 0.0) when it has no "
-                    "statements; Python and/or add to ccn but coverage.py records no branch arc "
-                    "for them; 0.0 on an untested or excluded row; null when nothing measured "
-                    "the row (no-lane, cc-only, a failed or skipped lane, or a function added "
-                    "or renamed since the run)")
+_COV_DESCRIPTION = ("coverage inside the span, 0.0 to 1.0, under the counter criterion names "
+                    "(branch coverage, statement coverage when the span has no branches, or "
+                    "invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add "
+                    "to ccn but coverage.py records no branch arc for them; 0.0 on an untested "
+                    "or excluded row; null when nothing measured the row (no-lane, cc-only, a "
+                    "failed or skipped lane, or a function added or renamed since the run)")
 _CRAP_DESCRIPTION = "ccn^2 x (1 - cov)^3 + ccn, or ccn on a cc-only or excluded row"
 _CEILING_DESCRIPTION = "the highest CRAP a function may carry, and so also the highest ccn"
 _UNCOVERED_PATHS_DESCRIPTION = ("(1 - cov) x ccn rounded half to even, so 2.5 reads 2; "
@@ -405,6 +417,7 @@ def _unread_files_schema(payload: str, key: str) -> dict:
 # The fields 0.8.1 adds take their schema from the one declaration of them.
 _SHALLOW_CHURN = schema_of("worklist --json", "shallow")
 _UNMEASURED_SCHEMA = schema_of("next-item", "item.unmeasured")
+_CRITERION_SCHEMA = {**schema_of("next-item", "item.criterion"), "enum": (*_CRITERIA, None)}
 
 # Whether the ranked run still describes the files on disk, said once for every
 # payload that carries it. `stale` keeps its schema 1 meaning, the run's commit
@@ -446,6 +459,7 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
  'nloc': {'type': 'integer', 'description': 'non-comment lines of code'},
  'nesting': {'type': 'integer', 'description': 'maximum nesting depth'},
  'cov': {'type': ('number', 'null'), 'description': _COV_DESCRIPTION},
+ 'criterion': _CRITERION_SCHEMA,
  'flag': {'type': 'string',
           'description': 'measured, untested, excluded, no-lane or cc-only: whether a lane '
                          'artifact could measure this span',
@@ -822,6 +836,7 @@ _BRIEF = {
             "cov": {
                 "type": ("number", "null"),
                 "description": _COV_DESCRIPTION},
+            "criterion": _CRITERION_SCHEMA,
             "flag": {
                 "type": "string",
                 "description": ("measured, untested, excluded, no-lane or cc-only: whether a "
