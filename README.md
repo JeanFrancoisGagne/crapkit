@@ -1136,7 +1136,7 @@ their render, which needs crapkit installed and each file's exit code (`--workli
 - ceiling crossings: `app/tiers.py` `score_tier( a , b , c , d )`: baseline_crap 5.0, ccn 5, cov 0.0, crap 30.0, key_name `score_tier( a , b , c , d )`, start 4, tests_dropped 1
 - uncovered lines in `app/calc.py`: 36, 38, 40, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59
 - coverage suppressions: `app/calc.py:5`: marker `# pragma: no cover`, setting null, text `    if not tag:  # pragma: no cover`
-- coverage suppressions: `pyproject.toml:None`: marker `added`, setting `pyproject.toml [tool.coverage.run] omit`, text `app/generated.py`
+- coverage suppressions: `pyproject.toml`: marker `added`, setting `pyproject.toml [tool.coverage.run] omit`, text `app/generated.py`
 - marks added on this branch: `app/calc.py` `parse_rule( a , b , c , d , e )`: held_at_baseline false, key_name `parse_rule( a , b , c , d , e )`, mark 7.7656, reason `split rule parser in #42`
 - changed functions: `app/calc.py` `route( a , b , c , d )`: baseline_crap null, fresh_crap 72.0, key_name `route( a , b , c , d )`, start 44, status `new`
 - changed functions: `app/calc.py` `parse_rule( a , b , c , d , e )`: baseline_crap null, fresh_crap 7.7656, key_name `parse_rule( a , b , c , d , e )`, start 28, status `new`
@@ -1149,8 +1149,9 @@ Run 2 against baseline 1, 5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`,
 | File | Function | ccn | cov | crap | risk | remedy |
 |---|---|---:|---:|---:|---:|---|
 | `app/calc.py:44` | `route( a , b , c , d )` | 8 | 0% | 72.0 | 7.02 | decompose |
-| `app/calc.py:28` | `parse_rule( a , b , c , d , e )` | 7 | 75% | 7.8 | 6.1425 | decompose (marked on this branch) |
+| `app/tiers.py:4` | `score_tier( a , b , c , d )` | 5 | 0% | 30.0 | 0.0 | add-tests |
 | `app/calc.py:10` | `legacy_router( a , b , c , d , e )` | 8 | 100% | 8.0 | 7.02 | decompose (accepted debt) |
+| `app/calc.py:28` | `parse_rule( a , b , c , d , e )` | 7 | 75% | 7.8 | 6.1425 | decompose (marked on this branch) |
 ```
 
 The first line is the run `crapkit coverage` wrote: functions and files, how many sit over
