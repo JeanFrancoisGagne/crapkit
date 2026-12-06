@@ -47,12 +47,6 @@ def _row_params(state_name: str, scenario: str) -> list:
 
 # --- repo setup --------------------------------------------------------------------------
 
-def _fixture_pin(box, name: str) -> str:
-    """The exact version npm-fixtures pins `name` at (alias spec gives version after last @)."""
-    package = json.loads((Path(box.toolchain["npm_fixtures"]) / "package.json").read_text(encoding="utf-8"))
-    return package["devDependencies"][name].rsplit("@", 1)[-1]
-
-
 def _vitest_major(repo: Path) -> str:
     version = json.loads((repo / "package.json").read_text(encoding="utf-8"))["devDependencies"]["vitest"]
     return version.split(".")[0]
@@ -68,9 +62,7 @@ def _prepare_vitest(box, templates, name: str) -> Path:
 def _prepare_mismatch(box, templates) -> Path:
     repo = repos.checkout(box, "ts-vitest-only", cache=templates, repo_name="vitest-mismatch")
     box.run(list(OFFLINE_CI), cwd=repo, expect=0)
-    provider = _fixture_pin(box, "coverage-v8-4")
-    box.run(["npm", "i", "-D", "--offline", "--legacy-peer-deps", "--ignore-scripts",
-             "--no-audit", "--no-fund", f"@vitest/coverage-v8@{provider}"], cwd=repo, expect=0)
+    harness_call.install_mismatched_provider(box, templates, repo)
     box.run(["crapkit", "init"], cwd=repo, expect=0)
     return repo
 

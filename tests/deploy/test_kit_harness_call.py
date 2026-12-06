@@ -330,3 +330,68 @@ def test_provider_cell_assertions_catch_a_one_character_edit_and_cline_cut(tmp_p
     over_cut = harness_call.Answer(answers[0].payload, False, "model", "x" * 8001)
     with pytest.raises(AssertionError, match="8000"):
         provider_cells._check_cline_cut([over_cut], lambda k, v: None)
+
+
+def test_copilot_model_call_disables_and_clears_mcp_tool_cache_keeping_pkg(tmp_path, monkeypatch):
+    cache_home = tmp_path / "copilot-cache"
+    pkg_marker = cache_home / "pkg" / "binary"
+    pkg_marker.parent.mkdir(parents=True)
+    pkg_marker.write_text("keep", encoding="utf-8")
+    stale = cache_home / "mcp-tools" / "crapkit.json"
+    stale.parent.mkdir(parents=True)
+    stale.write_text('{"tools": []}', encoding="utf-8")
+
+    clean = json.dumps({"status": "ok", "exit": 0, "problems": [], "warnings": []})
+    seen_env = {}
+
+    def fake_session(box, repo, key, calls, watch=None):
+        seen_env.update(box.env)
+        assert not (cache_home / "mcp-tools").exists()
+        assert pkg_marker.is_file()
+        script = SimpleNamespace(called=["crapkit-check_config"], crapkit_tools=lambda: ["crapkit-check_config"])
+        bodies = [{"messages": [{"role": "tool", "tool_call_id": "call_0", "content": clean}]}]
+        return script, bodies, None
+
+    monkeypatch.setattr(profiles, "stub_session", fake_session)
+    box = SimpleNamespace(env={"COPILOT_CACHE_HOME": str(cache_home)}, transcript=Transcript("copilot"))
+
+    answers = harness_call.call_tools(box, "copilot-cli", tmp_path, [("check_config", {"repo": "a"})])
+
+    assert seen_env["COPILOT_MCP_TOOL_CACHE"] == "false"
+    assert len(answers) == 1 and answers[0].payload["status"] == "ok"
+
+
+def test_install_mismatched_provider_copies_alias_and_missing_transitive_deps(tmp_path, monkeypatch):
+    fixtures = tmp_path / "npm-fixtures"
+    _write_json(fixtures / "package-lock.json", {
+        "packages": {
+            "node_modules/coverage-v8-4": {"dependencies": {"@vitest/utils": "4.1.0", "tinyrainbow": "^3.0.3"}},
+            "node_modules/@vitest/utils": {"dependencies": {"@vitest/pretty-format": "4.1.0"}},
+            "node_modules/@vitest/pretty-format": {},
+            "node_modules/tinyrainbow": {},
+        }
+    })
+    _write_json(fixtures / "node_modules" / "coverage-v8-4" / "package.json",
+                {"name": "@vitest/coverage-v8", "version": "4.1.0"})
+    _write_json(fixtures / "node_modules" / "@vitest" / "utils" / "package.json",
+                {"name": "@vitest/utils", "version": "4.1.0"})
+    _write_json(fixtures / "node_modules" / "@vitest" / "pretty-format" / "package.json",
+                {"name": "@vitest/pretty-format", "version": "4.1.0"})
+    _write_json(fixtures / "node_modules" / "tinyrainbow" / "package.json",
+                {"name": "tinyrainbow", "version": "3.0.3"})
+
+    repo = tmp_path / "repo"
+    _write_json(repo / "package.json", {"name": "calc", "devDependencies": {"vitest": "5.0.2"}})
+    _write_json(repo / "node_modules" / "tinyrainbow" / "package.json",
+                {"name": "tinyrainbow", "version": "3.9.9"})
+
+    monkeypatch.setattr(profiles, "sdk_fixtures", lambda box, cache: fixtures)
+
+    version = harness_call.install_mismatched_provider(None, None, repo)
+
+    assert version == "4.1.0"
+    assert json.loads((repo / "node_modules" / "@vitest" / "coverage-v8" / "package.json").read_text(encoding="utf-8"))["version"] == "4.1.0"
+    assert (repo / "node_modules" / "@vitest" / "utils" / "package.json").is_file()
+    assert (repo / "node_modules" / "@vitest" / "pretty-format" / "package.json").is_file()
+    assert json.loads((repo / "node_modules" / "tinyrainbow" / "package.json").read_text(encoding="utf-8"))["version"] == "3.9.9"
+    assert json.loads((repo / "package.json").read_text(encoding="utf-8"))["devDependencies"]["@vitest/coverage-v8"] == "4.1.0"
