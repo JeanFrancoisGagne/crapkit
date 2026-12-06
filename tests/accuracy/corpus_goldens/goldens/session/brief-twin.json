@@ -1,5 +1,6 @@
 {
  "attempts": [],
+ "carried_from": null,
  "churn": {
   "authors": 1,
   "commits": 1,
@@ -12,11 +13,12 @@
   "scoped_tests": "crapkit test-scoped src/py/twins.py",
   "verify": "crapkit verify"
  },
- "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+ "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
  "coupling": [],
  "duplication_twins": [],
  "est_splits": 0,
  "est_uncovered_paths": 1,
+ "exit": 0,
  "file_functions": [
   {
    "ccn": 3,
@@ -71,14 +73,18 @@
  "handle": "helper#2",
  "lane": {
   "artifact": ".crapkit/cov/py.json",
+  "changed": [],
   "command": "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/py.json .crapkit/cov/py.json recorded/py-junit.xml .crapkit/cov/py-junit.xml",
   "cwd": "",
   "env": {
    "COVERAGE_PROCESS_CONFIG": "",
    "COV_CORE_DATAFILE": ""
   },
+  "fresh": true,
+  "git_error": null,
   "name": "py",
   "parser": "coveragepy",
+  "state": "fresh",
   "timeout_seconds": "<timeout_seconds>"
  },
  "notes": {
@@ -108,7 +114,7 @@
  },
  "remedy": "ok",
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored": {
   "ccn": 2,
   "ccn_mod": 2,
@@ -132,13 +138,14 @@
  "shallow": false,
  "source": "def helper(values):\n    if not values:\n        return []\n    return sorted(values)",
  "stale": false,
+ "status": "ok",
  "target": 6,
  "uncovered_lines": [
   29
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 13,
+  "analysis_version": 16,
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

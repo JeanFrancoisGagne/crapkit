@@ -100,7 +100,8 @@ def test_an_upgrade_during_a_call_still_names_the_command_for_the_whole_answer(m
     command runs. packet.py spells the `full` command a cut answer carries, and
     the server imported it after the run, so the next release's packet.py
     loaded into the old process and a long call answered JSON-RPC -32603."""
-    payload = {"runs": [{"id": n, "note": "x" * 200} for n in range(60)], "schema": 1}
+    payload = {"exit": 0, "runs": [{"id": n, "note": "x" * 200} for n in range(60)],
+               "schema": 2, "status": "ok"}
 
     def upgraded_while_running(argv, **_):
         monkeypatch.setitem(sys.modules, "crapkit.packet", None)
@@ -112,7 +113,7 @@ def test_an_upgrade_during_a_call_still_names_the_command_for_the_whole_answer(m
     result = mcp_server._call_tool(repo, "list_runs", {})
 
     full = json.loads(result["content"][0]["text"])["truncated"]["full"]
-    assert full.endswith(f'runs "--repo={repo.resolve()}" --json'), full
+    assert full.endswith(f'runs --visible-only "--repo={repo.resolve()}" --json'), full
 
 
 def test_the_server_reads_its_own_package_directory():

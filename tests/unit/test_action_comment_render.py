@@ -2,8 +2,8 @@
 
 tools/action/comment.py reads crapkit's JSON and nothing else, so an older
 crapkit's payload, a skipped step's empty file and a push with no changed-file
-list all render; a missing count reads 0, a missing score `-` and a missing
-grade `?`. The sentences are quoted whole, since a reviewer acts on them.
+list all render; a missing count reads 0, a missing score `-` and a missing or
+null grade `no grade (nothing scored)`. The sentences are quoted whole, since a reviewer acts on them.
 """
 import argparse
 import importlib.util
@@ -12,6 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import pytest
+
+from crapkit.payload import read_outcome, stamp
 
 BUILDER = Path(__file__).resolve().parents[2] / "tools" / "action" / "comment.py"
 
@@ -25,12 +27,21 @@ def builder():
     return module
 
 
-def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_a_question_mark():
+def read(command: str, payload, exit_code: int = 0):
+    """What a step's file holds as the comment reads it: None is an empty file."""
+    argv = [command, "--json"]
+    if payload is None:
+        return read_outcome(argv, "", exit_code)
+    doc = payload if "schema" in payload else {**payload, **stamp(argv, exit_code, False)}
+    return read_outcome(argv, json.dumps(doc), exit_code)
+
+
+def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_nothing_scored():
     c = builder()
 
     assert (c.scored_line({"ceilings": {"default": 6}}), c.scored_line({"grade": "B"}),
-            c.scored_line(None)) == (
-        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, grade ?.",
+            c.coverage_line(read("coverage", None))) == (
+        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, no grade (nothing scored).",
         "0 functions in 0 files, 0 over the ceiling, CRAP load 0, grade B.",
         "`crapkit coverage` wrote no run summary.")
 
@@ -48,27 +59,31 @@ _NO_SUMMARY = ("it printed no run summary, so it crashed or was killed before sc
                "its error is in the job log")
 
 
-@pytest.mark.parametrize("coverage, reason", [
-    (None, _NO_SUMMARY),
-    ({}, _NO_SUMMARY),
-    ({"functions": 3}, "the summary names no failed lane; read the job log"),
-])
-def test_a_failed_coverage_names_what_it_can(coverage, reason):
-    assert builder().coverage_failure(coverage) == reason
+@pytest.mark.parametrize("stdout, reason", [
+    ("", _NO_SUMMARY),
+    ('{"functions": 3, "lane_fail', _NO_SUMMARY),
+    ('{"exit": 5, "functions": 3, "schema": 2, "status": "error"}',
+     "the summary names no failed lane; read the job log"),
+], ids=["empty", "truncated", "no-lane-named"])
+def test_a_failed_coverage_names_what_it_can(stdout, reason):
+    assert builder().coverage_failure(read_outcome(["coverage", "--json"], stdout, 5)) == reason
 
 
 def test_a_failed_verify_with_no_findings_listed_reads_zero_of_each():
+    """No item fails with the exit, so the phrase has no label to name, and no
+    run_id means no run was measured."""
     assert builder().verdict_line({"ok": False}, 6) == (
-        "**verify failed, exit 6: complexity gate.** Run None against the baseline file at ?, "
-        "0 changed files: 0 gate violations, 0 ratchet regressions, 0 new test failures, "
-        "0 uncovered changed lines.")
+        "**verify failed, exit 6.** Nothing was measured against the baseline file at ?: "
+        "0 gate violations, 0 ratchet regressions, 0 new test failures, 0 uncovered changed lines.")
 
 
 def test_a_finding_s_missing_fields_read_as_dashes_and_the_cut_counts_what_it_hid():
     verify = {"ok": False, "run_id": 4, "baseline_run": 3, "changed_files": 1,
-              "gate_violations": [{"path": "a.py", "start": 2, "long_name": "f( )", "ccn": 9,
-                                   "cov": 0.8, "remedy": "decompose"}],
-              "diff_uncovered": [{"path": "a.py", "line": 3}], "diff_uncovered_count": 2}
+              "findings": [{"kind": "gate_violation", "exit_code": 6, "rule": "complexity gate",
+                            "path": "a.py", "start": 2, "long_name": "f( )", "ccn": 9, "cov": 0.8,
+                            "remedy": "decompose"},
+                           {"kind": "diff_uncovered", "path": "a.py", "line": 3}],
+              "counts": {"diff_uncovered_count": 2}}
 
     assert builder().verdict_line(verify, 6).splitlines() == [
         "**verify failed, exit 6: complexity gate.**", "",
@@ -92,23 +107,24 @@ WORKLIST = {"active": [
     {"path": "a.py", "start": 1, "function": "f( )", "ccn": 9, "risk": 3.0},
     {"path": "b.py", "start": 5, "function": "g( )", "ccn": 7, "risk": 2.0, "remedy": "add-tests"},
     {"path": "c.py", "start": 9, "function": "h( )", "ccn": 6, "risk": 1.0, "remedy": "ok"},
-]}
+], "exit": 0, "schema": 2, "status": "ok"}
 
 
 def test_the_comment_keeps_the_changed_files_rows_capped_at_top():
-    """Called without coverage_exit, coverage ran: verify's line follows."""
-    text = builder().body({"grade": "A"}, {"ok": True, "run_id": 2, "baseline_run": 1},
-                          0, WORKLIST, ["b.py", "c.py"], 1)
+    """Coverage exited 0, so verify's line follows."""
+    text = builder().body(read("coverage", {"grade": "A"}),
+                          read("verify", {"ok": True, "run_id": 2, "baseline_run": 1}),
+                          read("worklist", WORKLIST), ["b.py", "c.py"], 1)
 
     assert text.splitlines()[6:] == [
         "**verify passed.** Run 2 against baseline 1, 0 changed files.", "",
         "### Worklist: 2 changed files", "",
-        "| File | Function | ccn | risk | remedy |", "|---|---|---:|---:|---|",
-        "| `b.py:5` | `g( )` | 7 | 2.0 | add-tests |"]
+        "| File | Function | ccn | cov | crap | risk | remedy |", "|---|---|---:|---:|---:|---:|---|",
+        "| `b.py:5` | `g( )` | 7 | - | - | 2.0 | add-tests |"]
 
 
 def test_a_row_with_no_remedy_reads_a_dash():
-    assert builder().table(WORKLIST["active"][:1]).splitlines()[-1] == "| `a.py:1` | `f( )` | 9 | 3.0 | - |"
+    assert builder().table(WORKLIST["active"][:1]).splitlines()[-1] == "| `a.py:1` | `f( )` | 9 | - | - | 3.0 | - |"
 
 
 def test_no_ranked_row_says_so():
@@ -168,6 +184,8 @@ def test_the_options_say_what_each_file_holds(monkeypatch):
          "file holding the fork point the base run was made at; empty or missing when it was not"),
         ("--base-reason", None, None, False, "file holding why the base run was not made"),
         ("--worklist", None, None, False, "crapkit worklist --json output"),
+        ("--worklist-exit", 0, int, False,
+         "worklist's exit code (default 0); non-zero means its ranking is not shown"),
         ("--changed", None, None, False, "file holding one changed path per line"),
         ("--changed-z", None, None, False, "file holding NUL-separated Git paths"),
         ("--changed-error", None, None, False,

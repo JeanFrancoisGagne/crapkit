@@ -70,8 +70,11 @@ def test_json_carries_the_error_object(scored, capsys, command, flag):
 
     code, out, _ = run(scored, capsys, *command.split(), flag, target, "--json")
 
-    error = json.loads(out)["error"]
-    assert (code, error["exit"], error["kind"]) == (3, 3, "config"), out
+    doc = json.loads(out)
+    error = doc["error"]
+    assert (code, doc["schema"], doc["status"], doc["exit"], error["kind"]) == (
+        3, 2, "error", 3, "config"), out
+    assert "exit" not in error
     assert error["message"].startswith(f"{flag} '{target}' {REFUSAL}"), out
 
 

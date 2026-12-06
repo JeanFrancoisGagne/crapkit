@@ -144,24 +144,42 @@ def test_an_unknown_revision_gets_the_newest_this_server_implements():
 def test_a_json_answer_reaches_the_client_parsed_as_well_as_printed():
     """Every tool that emits JSON did so for machines; a client on the current
     revision reads structuredContent and skips re-parsing the text block."""
-    from crapkit.mcp_server import _structured
+    from crapkit.mcp_server import _answer
+    from crapkit.payload import read_outcome
 
-    result = _structured({"content": [{"type": "text", "text": '{"empty": false, "top": 1}'}],
-                          "isError": False})
+    text = '{"empty": false, "exit": 0, "schema": 2, "status": "ok", "top": 1}'
+    result = _answer(read_outcome(("worklist", "--json"), text, 0), text)
 
-    assert result["structuredContent"] == {"empty": False, "top": 1}
-    assert result["content"][0]["text"] == '{"empty": false, "top": 1}'
+    assert result["structuredContent"] == {
+        "empty": False, "exit": 0, "schema": 2, "status": "ok", "top": 1}
+    assert result["content"][0]["text"] == text
 
 
-def test_prose_and_errors_stay_text_only():
-    from crapkit.mcp_server import _structured
+def test_prose_stays_text_only_and_json_errors_carry_structured_content():
+    import json
+    from crapkit.mcp_server import _answer
+    from crapkit.payload import read_outcome
 
-    prose = _structured({"content": [{"type": "text", "text": "doctor: no problems found"}],
-                         "isError": False})
-    err = _structured({"content": [{"type": "text", "text": '{"a": 1}'}], "isError": True})
+    prose = _answer(read_outcome(("doctor",), "doctor: no problems found", 0),
+                    "doctor: no problems found")
+    err_doc = {"error": {"kind": "config", "message": "bad config"},
+               "exit": 3, "schema": 2, "status": "error"}
+    err_text = json.dumps(err_doc, sort_keys=True)
+    err = _answer(read_outcome(("doctor", "--json"), err_text, 3), err_text)
 
-    assert "structuredContent" not in prose
-    assert "structuredContent" not in err
+    assert prose["isError"] is False and "structuredContent" not in prose
+    assert err["isError"] is True and err["structuredContent"] == err_doc
+
+
+def test_check_config_description_states_the_one_is_error_rule():
+    (entry,) = [t for t in tool_listing() if t["name"] == "check_config"]
+    desc = entry["description"]
+    problems_desc = entry["outputSchema"]["properties"]["problems"]["description"]
+
+    assert "any problem arrives with isError true" not in desc
+    assert "isError true means the check could not run; a FAIL finding answers isError false with status fail." in desc
+    assert "the result carries isError true" not in problems_desc
+    assert "exit 1 with status fail" in problems_desc
 
 
 

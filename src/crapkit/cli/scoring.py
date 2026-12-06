@@ -7,25 +7,37 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Mapping
+from functools import cache, partial
 from pathlib import Path
-from typing import NamedTuple
+from types import MappingProxyType
+from typing import TYPE_CHECKING, NamedTuple
 
 from .. import __version__
 from ..cache import merged_cache
-from ..errors import ConfigError, CrapkitError, GitError, ToolError
+from ..config import HELD_OUT
+from ..errors import UNREAD_NAME_REASON, ConfigError, CrapkitError, GitError, ToolError
+from ..gate import WHOLE, ChangedFile, CrapBound, Function, GateResult, Unread, UnreadableName, judge
+from ..gitpaths import shown
 from ..invariants import check_rows
 from ..gitio import GitFacts, ls_files
+from ..keys import MarkIndex
 from ..invocation import _self
+from ..lane_command import refuse_lint
 from ..repopath import typed_path
 from ..snapshot import build_inventory_rows, tsv_lines
 from ..store import SnapshotStore
 from ..universe import assign_files
 from ..uncovered import DeadLineFold
 from ._shared import (_analysis_tools, _command_root, _emit_findings, _file_sizer, _gate_line,
-                      _latest_scored, _load_repo_config, _load_sources, _print_json,
-                      _print_unread, _ratchet_entries, _refuse_unwritable_outputs,
+                      _lane_lint_pointer, _latest_scored, _load_repo_config, _load_sources,
+                      _print_json, _print_unread, _ratchet_entries, _ratchet_key_version,
+                      _refuse_unwritable_outputs,
                       _repo_out_path, _say_left_out, _scan, _scored_arguments, _stand,
                       _unreadable_json, _write_tsv)
+
+if TYPE_CHECKING:
+    from ..verify import GateViolation
 
 
 def _tracked_files(files_by_scope: dict) -> list[str]:
@@ -120,19 +132,34 @@ def _warn_empty_scopes(cfg, empty: dict[str, int]) -> None:
             print(_empty_scope_line(scope, empty[scope.name]), file=sys.stderr)
 
 
+def _run_versions(cfg, lizard_version: str) -> dict:
+    """The tool_versions a run records: the three keys verify --json prints, and
+    the store-only analysis number per language, reader number per parser, and
+    each scope's stamp (`ratchet.running_stamp`)."""
+    from ..analyze import ANALYSIS_VERSION, ANALYSIS_VERSIONS
+    from ..coverage_format import READER_VERSIONS
+    from ..ratchet import running_stamp
+
+    return {"crapkit": __version__, "lizard": lizard_version,
+            "analysis_version": str(ANALYSIS_VERSION),
+            "analysis_versions": dict(ANALYSIS_VERSIONS), "reader_versions": dict(READER_VERSIONS),
+            "scope_stamps": {name: stamp._asdict()
+                             for name, stamp in running_stamp(cfg).scopes.items()}}
+
+
 def _build_inventory(root: Path, cfg, git=None) -> tuple[str, list, _Corpus, int, dict]:
     """Shared by inventory/coverage: returns (commit, rows, corpus, cache_hits, tool_versions)."""
     lizard, *_ = _analysis_tools()
-    from ..analyze import ANALYSIS_VERSION, unread_reasons
-    commit = (git or GitFacts(root)).head_commit()
-    universe = _scan(root, ls_files(root), cfg)
+    from ..analyze import unread_reasons
+    facts = git or GitFacts(root)
+    commit = facts.head_commit()
+    universe = _scan(root, list(facts.tracked_files()), cfg)
     _say_left_out(universe.unreadable)
     flat = _present_on_disk(root, _tracked_files(universe.by_scope))
     records_by_path, cache_hits = _analyzed_corpus(
         root, root / ".crapkit" / "cache.json", flat, _analysis_workers(cfg), cfg.analysis_worker_budget)
     rows = build_inventory_rows(_records_by_scope(universe.by_scope, records_by_path))
-    tool_versions = {"crapkit": __version__, "lizard": lizard.version,
-                     "analysis_version": str(ANALYSIS_VERSION)}
+    tool_versions = _run_versions(cfg, lizard.version)
     unread = unread_reasons(records_by_path)
     empty = _empty_scopes(cfg, universe.by_scope, unread)
     _warn_empty_scopes(cfg, empty)
@@ -156,6 +183,7 @@ def _record_twin_index(root: Path, store: SnapshotStore, run_id: int) -> None:
 def cmd_inventory(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     _refuse_unwritable_outputs(root, {"--export": args.export})
     commit, rows, corpus, cache_hits, tool_versions = _build_inventory(root, cfg)
     state_dir = root / ".crapkit"
@@ -279,7 +307,9 @@ def _execute_lanes(fresh, ordered, reuse: dict, max_parallel: int, dead_lines=No
 def _refuse_all_failed(lanes, lane_errors: dict, succeeded: list) -> None:
     # `lane_errors` and not `lanes`: a cc-only repo declares no lanes, so nothing
     # succeeded and nothing failed either, and that run is still a scored run.
-    if lane_errors and not succeeded:
+    # A held-out lane that failed still writes its run: no agent reader picks
+    # the kind, and the harness reads the failure from it.
+    if lane_errors and not succeeded and not _holds_held_out(lanes):
         failed = len(lane_errors)
         raise ToolError(f"every lane failed ({failed} of {len(lanes)}); the errors are above")
 
@@ -288,10 +318,13 @@ def _collect_lanes(root: Path, lanes, outcomes: dict):
     """Fold the outcomes back together in DECLARATION order, whatever order they
     finished in, and persist every stamp in one write: the fresh stamps of the
     lanes that succeeded, and the refusal each failed lane's error carries for
-    the artifact its attempt left unwritten."""
+    the artifact its attempt left unwritten. Each lane's FileEvidence joins
+    evidence_by_path as its own entry under the path: score_rows joins every
+    lane on its own and never unions their hits."""
     from ..lanes import refusal_stamp, write_stamps
 
     coverage_by_path: dict[str, list] = {}
+    evidence_by_path: dict[str, list] = {}
     provenance: dict[str, dict] = {}
     lane_errors: dict[str, str] = {}
     stamps: dict[str, dict] = {}
@@ -303,14 +336,22 @@ def _collect_lanes(root: Path, lanes, outcomes: dict):
             print(f"crapkit: lane {lane.name!r} FAILED: {error}", file=sys.stderr)
             stamps.update(refusal_stamp(root, lane, error))
             continue
-        for path, fns in outcome.coverage.items():
-            coverage_by_path.setdefault(path, []).extend(fns)
+        _gather(coverage_by_path, outcome, evidence_by_path)
         provenance[lane.name] = outcome.provenance
         stamps[lane.artifact] = outcome.stamp
         succeeded.append(lane)
     write_stamps(root, stamps)
     _refuse_all_failed(lanes, lane_errors, succeeded)
-    return coverage_by_path, provenance, lane_errors, succeeded
+    return coverage_by_path, provenance, lane_errors, succeeded, evidence_by_path
+
+
+def _gather(coverage_by_path: dict, outcome, evidence_by_path: dict) -> None:
+    """One lane's function records onto each path's list, and its evidence as
+    one more entry on each path's."""
+    for path, fns in outcome.coverage.items():
+        coverage_by_path.setdefault(path, []).extend(fns)
+    for path, evidence in outcome.evidence.items():
+        evidence_by_path.setdefault(path, []).append(evidence)
 
 
 def _run_lanes(root: Path, lanes, reuse_artifacts: bool, scope_paths: dict | None = None,
@@ -344,7 +385,15 @@ def _run_owned_lanes(root, lanes, reuse_artifacts, scope_paths, reuse_unchanged,
         owner.check()
     collected = _collect_lanes(root, lanes, outcomes)
     _record_rerun_reasons(collected[1], verdicts)
-    return collected
+    return (*collected, _line_verdicts(fresh, collected[3], reuse, outcomes))
+
+
+def _line_verdicts(fresh, succeeded, reuse: dict, outcomes: dict) -> dict:
+    """Each lane that ran or reused, by name, to its line verdict, taken once
+    the stamps are written: a lane that ran answers from its new stamp, and a
+    reused lane keeps the verdict its stderr warning printed."""
+    fresh.restamp({lane.artifact: outcomes[lane][0].stamp for lane in succeeded if not reuse[lane]})
+    return {lane.name: fresh.line_verdict(lane) for lane in succeeded}
 
 
 class _ScoredRun(NamedTuple):
@@ -357,7 +406,9 @@ class _ScoredRun(NamedTuple):
     failure; verify refuses to conclude on a lane error and weighs each test
     failure against its baseline. `corpus` and `cache_hits` are coverage's report
     line, which is why verify names neither. `sources` is the run's content
-    record for the store (store.write_run), None when git could not give it."""
+    record for the store (store.write_run), None when git could not give it.
+    `freshness` is each succeeded lane's LineVerdict by name, the one verdict
+    both payloads print and the reuse warning read."""
     commit: str
     scored: list
     provenance: dict
@@ -368,6 +419,7 @@ class _ScoredRun(NamedTuple):
     cache_hits: int
     dead_lines: DeadLineFold | None = None
     sources: dict | None = None
+    freshness: Mapping = MappingProxyType({})
 
 
 def _scored_run(root: Path, cfg, lanes, *, reuse_artifacts: bool, reuse_unchanged: bool = False,
@@ -385,7 +437,7 @@ def _scored_run(root: Path, cfg, lanes, *, reuse_artifacts: bool, reuse_unchange
     sources = _content_record(root, rows)
     dead_lines = DeadLineFold()
 
-    coverage_by_path, provenance, lane_errors, succeeded = _run_lanes(
+    coverage_by_path, provenance, lane_errors, succeeded, evidence_by_path, freshness = _run_lanes(
         root, lanes, reuse_artifacts, cfg.scope_paths, reuse_unchanged,
         cfg.max_parallel_lanes, git, dead_lines)
 
@@ -396,10 +448,10 @@ def _scored_run(root: Path, cfg, lanes, *, reuse_artifacts: bool, reuse_unchange
     scored = score_rows(rows, coverage_by_path, lane_scopes=lane_scopes, target=cfg.target,
                         scope_targets=cfg.scope_targets,
                         cc_only_scopes=cfg.coverage_optional_scopes,
-                        shared_spans=shared_spans)
+                        shared_spans=shared_spans, evidence_by_path=evidence_by_path)
     _note_shared_spans(shared_spans, cfg)
     return _ScoredRun(commit, scored, provenance, lane_errors, set(failure_ids(provenance)),
-                      tool_versions, corpus, cache_hits, dead_lines, sources)
+                      tool_versions, corpus, cache_hits, dead_lines, sources, freshness)
 
 
 def _content_record(root: Path, rows) -> dict | None:
@@ -411,6 +463,40 @@ def _content_record(root: Path, rows) -> dict | None:
         return record(root, {row.path for row in rows})
     except GitError:
         return None
+
+
+def _measured_uncommitted(root: Path, commit: str, sources: dict | None) -> bool:
+    """Whether a run read a scored file in bytes `commit` does not hold: a
+    recorded blob id its tree holds at no such path, or another id there.
+    coverage and verify store it as the run's `dirty` flag (store.write_run).
+
+    Blob ids, not `git status`: a touched file git reports modified holds its
+    commit's id, and a CRLF checkout under core.autocrlf hashes through git's
+    clean filter to the id it was committed under, so neither reads dirty. A
+    new file the index holds is scored at a path the tree does not hold, so it
+    does; a file git does not track is never scored. A run with no record (git
+    could not give one) reads clean, as every run before the flag does: the
+    flag only ever passes a run over."""
+    if not sources:
+        return False
+    try:
+        held = _tree_blobs(root, commit)
+    except GitError:
+        return False
+    return any(held.get(path) != blob for path, blob in sources.items())
+
+
+def _tree_blobs(root: Path, commit: str) -> dict[str, str]:
+    """path -> object id for every entry of `commit`'s tree under `root`, from
+    `mode type id<TAB>path` records; ls-tree names them from the cwd, as the
+    content record does, so a root below the checkout's top lines up."""
+    from ..gitio import _git_paths
+
+    blobs = {}
+    for entry in _git_paths(root, "ls-tree", "-r", "-z", commit):
+        meta, _, path = entry.partition("\t")
+        blobs[path] = meta.split(" ")[2]
+    return blobs
 
 
 _SPANS_NAMED = 3
@@ -451,11 +537,18 @@ def _note_shared_spans(fold, cfg) -> None:
         print(f"crapkit:   ... and {len(over) - _SPANS_NAMED} more", file=sys.stderr)
 
 
+def _holds_held_out(lanes) -> bool:
+    return any(lane.role == HELD_OUT for lane in lanes)
+
+
 def _run_kind(lanes, cfg, failures) -> str:
-    """A --lane subset or a run with failed lanes must never serve as the
-    verify baseline: its lane set differs from what verify runs, so every
+    """held_out when a held-out lane ran, failed or not: no agent reader picks
+    it. Otherwise a --lane subset or a run with failed lanes must never serve as
+    the verify baseline: its lane set differs from what verify runs, so every
     pre-existing failure in the missing lanes would read as NEW forever."""
-    full = not failures and {lane.name for lane in lanes} == {lane.name for lane in cfg.lanes}
+    if _holds_held_out(lanes):
+        return HELD_OUT
+    full = not failures and {lane.name for lane in lanes} == {lane.name for lane in cfg.visible_lanes}
     return "coverage" if full else "partial"
 
 
@@ -475,11 +568,28 @@ def _measured_scopes(provenance: dict) -> set[str]:
 
 
 def _unmeasured_scopes(cfg, provenance: dict) -> list[str]:
-    """Scopes a declared lane measures that this run did not, in declaration
-    order. A scope no lane declares is `no-lane` on every run and is not
-    listed: it is a configuration `doctor` names, not this run's shape."""
-    declared = {s for lane in cfg.lanes for s in lane.scopes} - _measured_scopes(provenance)
+    """Scopes a visible lane measures that this run did not, in declaration
+    order. A scope no visible lane declares is `no-lane` on every bare run and
+    is not listed: it is a configuration `doctor` names, not this run's shape."""
+    declared = {s for lane in cfg.visible_lanes for s in lane.scopes} - _measured_scopes(provenance)
     return [s.name for s in cfg.scopes if s.name in declared]
+
+
+def _normalized_provenance(cfg, provenance: dict) -> dict:
+    """Fill declared scopes when a stored lane entry omits `scopes`."""
+    filled = dict(provenance)
+    for lane in cfg.visible_lanes:
+        prov = filled.get(lane.name)
+        if prov is not None and "scopes" not in prov:
+            filled[lane.name] = {**prov, "scopes": lane.scopes}
+    return filled
+
+
+def _run_unmeasured_scopes(cfg, run: dict) -> frozenset[str]:
+    """Scopes a visible lane declares that RUN did not measure."""
+    if not hasattr(cfg, "visible_lanes") or "lanes" not in run:
+        return frozenset()
+    return frozenset(_unmeasured_scopes(cfg, _normalized_provenance(cfg, run["lanes"])))
 
 
 def _run_shape(lanes, cfg, run: _ScoredRun) -> _RunShape:
@@ -490,12 +600,12 @@ def _run_shape(lanes, cfg, run: _ScoredRun) -> _RunShape:
 def _refuse_empty_lane_run(cfg, requested) -> None:
     """Refuse a run that selected no lane, unless running with none is right.
 
-    Right for a repo whose every scope declares `coverage_optional`: nine of the
-    fourteen languages have no coverage parser at all, such a repo is scored
-    from complexity alone, and demanding a lane refused exactly the repos that
-    can never supply one. Wrong the moment one scope has neither, which is what
-    the message names — the scopes, not the empty list, because the list is a
-    symptom and the scopes are the gap.
+    Right for a repo whose every scope declares `coverage_optional`: a scope
+    whose runner writes none of the formats coverage_format reads, or that no
+    lane measures yet, is scored from complexity alone, and demanding a lane
+    refused exactly the repos that cannot supply one. Wrong the moment one scope
+    has neither, which is what the message names: the scopes, not the empty
+    list, because the list is a symptom and the scopes are the gap.
     """
     if requested is not None:
         raise ConfigError(f"no lane named {requested!r}")
@@ -507,8 +617,13 @@ def _refuse_empty_lane_run(cfg, requested) -> None:
 
 
 def _select_lanes(cfg, requested):
-    """The lanes this run executes; an empty list is a legitimate answer."""
-    lanes = [lane for lane in cfg.lanes if requested is None or lane.name == requested]
+    """The lanes this run executes: the visible lanes, or the one lane named,
+    looked up among every lane, held-out ones included. An empty list is a
+    legitimate answer."""
+    if requested is None:
+        lanes = list(cfg.visible_lanes)
+    else:
+        lanes = [lane for lane in cfg.lanes if lane.name == requested]
     if not lanes:
         _refuse_empty_lane_run(cfg, requested)
     return lanes
@@ -521,7 +636,9 @@ def _export_scored(root: Path, export: str, scored) -> None:
 
 
 def _flag_counts(scored) -> dict[str, int]:
-    flags = {"measured": 0, "untested": 0, "excluded": 0, "no-lane": 0, "cc-only": 0}
+    from ..score import FLAGS
+
+    flags = dict.fromkeys(FLAGS, 0)
     for r in scored:
         flags[r.flag] += 1
     return flags
@@ -543,11 +660,17 @@ def _judged_rows(scored, unmeasured: list[str]) -> list:
     return [r for r in scored if r.scope not in left_out]
 
 
+def _lane_entries(run: _ScoredRun) -> dict:
+    """coverage --json's `lanes`: each succeeded lane's provenance beside the
+    fields of its line verdict."""
+    return {name: {**prov, **run.freshness[name].fields()} for name, prov in run.provenance.items()}
+
+
 def _coverage_summary(run_id: int, run: _ScoredRun, cfg, shape: _RunShape, db_path) -> dict:
     """The run's summary, its counts and grade checked against their bounds
     before anything prints it (`invariants.check_summary`)."""
     from ..invariants import check_summary
-    from ..score import crap_load, grade, over_ceiling
+    from ..score import FLAGS, crap_load, grade, over_ceiling
 
     flags = _flag_counts(run.scored)
     judged = _judged_rows(run.scored, shape.unmeasured)
@@ -555,13 +678,12 @@ def _coverage_summary(run_id: int, run: _ScoredRun, cfg, shape: _RunShape, db_pa
     summary = {
         "run_id": run_id, "commit": run.commit, "files": run.corpus.files,
         "functions": len(run.scored), "cache_hits": run.cache_hits,
-        "measured": flags["measured"], "untested": flags["untested"],
-        "excluded": flags["excluded"], "no_lane": flags["no-lane"], "cc_only": flags["cc-only"],
+        **{flag.replace("-", "_"): flags[flag] for flag in FLAGS},
         "skipped_max_bytes": run.corpus.skipped_max_bytes, "empty_scopes": run.corpus.empty_scopes,
         "unreadable_names": _unreadable_json(run.corpus.unreadable),
         "over_target": over, "grade": grade(over, len(judged)),
         "by_scope": _by_scope(run.scored, cfg),
-        "crap_load": round(crap_load(r.crap for r in judged), 2), "lanes": run.provenance,
+        "crap_load": round(crap_load(r.crap for r in judged), 2), "lanes": _lane_entries(run),
         "lane_failures": run.lane_errors, "db": str(db_path),
         "kind": shape.kind, "unmeasured_scopes": shape.unmeasured, "ceilings": cfg.ceilings,
     }
@@ -585,12 +707,22 @@ def _partial_opening(shape: _RunShape) -> str:
     return f"partial run ({'; '.join(parts)}; not a baseline)"
 
 
+def _held_out_opening(shape: _RunShape) -> str:
+    """The first line of a held-out run's text: the lane it ran, failed or
+    not, and that no agent reader reads the run."""
+    return f"held-out run ({_lanes_word(shape.ran + shape.failed)}; agents never read it)"
+
+
+# The run kinds whose text opens with a line about the run's own shape.
+_OPENINGS = {"partial": _partial_opening, HELD_OUT: _held_out_opening}
+
+
 def _bucket_text(summary: dict) -> str:
     """The five flags counted, zero buckets dropped: `2 measured / 1 no-lane`."""
-    buckets = [(summary["measured"], "measured"), (summary["untested"], "untested"),
-               (summary["excluded"], "excluded"), (summary["no_lane"], "no-lane"),
-               (summary["cc_only"], "cc-only")]
-    return " / ".join(f"{n} {word}" for n, word in buckets if n)
+    from ..score import FLAGS
+
+    return " / ".join(f"{n} {flag}" for flag in FLAGS
+                      if (n := summary[flag.replace("-", "_")]))
 
 
 def _ceiling_label(ceilings: dict[str, int]) -> str:
@@ -605,15 +737,29 @@ def _ceiling_label(ceilings: dict[str, int]) -> str:
 def _summary_line(summary: dict) -> str:
     buckets = _bucket_text(summary)
     counted = f": {buckets}" if buckets else ""
-    return (f"run {summary['run_id']} @ {summary['commit'][:11]}: "
+    scored_grade = "no grade: nothing scored" if summary["grade"] is None else f"grade {summary['grade']}"
+    return (f"run {summary['run_id']} @ {summary['commit'][:11]}{_dirty_tag(summary)}: "
             f"{summary['functions']} functions scored{counted}, "
             f"{summary['over_target']} over {_ceiling_label(summary['ceilings'])}, "
-            f"CRAP load {summary['crap_load']}, grade {summary['grade']}")
+            f"CRAP load {summary['crap_load']}, {scored_grade}")
+
+
+# What the run line says of a run that measured uncommitted edits: the commit
+# beside it is HEAD's, which git reads, and without the tag the line read as a
+# measurement of HEAD (store.pick_baseline passes such a run over).
+_DIRTY_TAG = " (dirty: measured uncommitted edits)"
+
+
+def _dirty_tag(summary: dict) -> str:
+    return _DIRTY_TAG if summary["dirty"] else ""
 
 
 def _next_command(kind: str, root: Path) -> str:
     """What to run next: the ranking after a trusted run, the lanes a partial
-    run skipped after a partial one."""
+    run skipped after a partial one. A held-out run feeds no ranking, so the
+    line names the one listing that shows it."""
+    if kind == HELD_OUT:
+        return f"-> {_self()} runs lists it; no agent reader reads it"
     if kind == "partial":
         return f"-> rerun changed lanes: {_self()} coverage --reuse-unchanged{_dirty_note(root)}"
     return f"-> next: {_self()} worklist"
@@ -642,8 +788,9 @@ def _print_coverage(as_json: bool, summary: dict, shape: _RunShape, root: Path) 
     if as_json:
         _print_json(summary)
         return
-    if shape.kind == "partial":
-        print(_partial_opening(shape))
+    opening = _OPENINGS.get(shape.kind)
+    if opening:
+        print(opening(shape))
     print(_summary_line(summary))
     for name, err in summary["lane_failures"].items():
         print(f"  lane {name!r} FAILED: {err}")
@@ -669,6 +816,7 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     lanes = _select_lanes(cfg, args.lane)
+    refuse_lint(root, lanes)
     _refuse_unwritable_outputs(root, {"--export": args.export, "--sarif": args.sarif})
 
     run = _scored_run(root, cfg, lanes, reuse_artifacts=args.reuse_artifacts,
@@ -680,14 +828,17 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     _warn_suite_drop(store, run.provenance)
     shape = _run_shape(lanes, cfg, run)
     check_rows(run.scored, cfg.ceiling_of)
+    dirty = _measured_uncommitted(root, run.commit, run.sources)
     run_id = store.write_run(commit=run.commit, tool_versions=run.tool_versions, rows=run.scored,
-                             lanes=run.provenance, kind=shape.kind, sources=run.sources)
+                             lanes=run.provenance, kind=shape.kind, sources=run.sources,
+                             dirty=dirty)
     _record_twin_index(root, store, run_id)
     if args.export:
         _export_scored(root, args.export, run.scored)
     _emit_coverage_findings(root, args, run.scored, cfg)
 
-    _print_coverage(args.json, _coverage_summary(run_id, run, cfg, shape, db_path), shape, root)
+    summary = {**_coverage_summary(run_id, run, cfg, shape, db_path), "dirty": dirty}
+    _print_coverage(args.json, summary, shape, root)
     return 5 if run.lane_errors else 0
 
 
@@ -823,13 +974,28 @@ def _rescore_overlay(store: SnapshotStore, latest: dict, rows: list, flat: list,
                                   baseline_run_id=latest["id"], unjoined=unjoined)
 
 
-def _unmeasured(row, unjoined: set) -> bool:
-    """No measurement behind this row's cov: the overlay found nothing to join
-    it to (a function added or renamed since the run), or its flag says no
-    artifact can speak about its scope."""
-    from ..score import unjoined as unjoined_flag
+class _Overlay(NamedTuple):
+    """The rescored rows over the baseline's coverage, and the rows whose cov
+    no measurement stands behind."""
+    rows: list
+    unjoined: set
 
-    return row in unjoined or unjoined_flag(row.flag)
+
+def _renamed(rows, names: dict) -> list:
+    """ROWS with each (path, long_name) that NAMES holds under the name it maps to."""
+    return [r._replace(long_name=names.get((r.path, r.long_name), r.long_name)) for r in rows]
+
+
+def _overlay_named(store: SnapshotStore, latest: dict, rows: list, flat: list, cfg,
+                   names: dict) -> _Overlay:
+    """The overlay with each (path, long_name) in NAMES joined to the baseline
+    under the name it maps to, then given its own name back. A signature edit
+    leaves the function's stale coverage under its old key, and a carried mark
+    names that key."""
+    unjoined: set = set()
+    joined = _rescore_overlay(store, latest, _renamed(rows, names), flat, cfg, unjoined)
+    back = {(path, old): new for (path, new), old in names.items()}
+    return _Overlay(_renamed(joined, back), set(_renamed(unjoined, back)))
 
 
 # What every rescore payload says about its two sources, check_gate's verdict
@@ -838,45 +1004,30 @@ RESCORE_NOTE = ("coverage is the baseline run's; complexity is the working tree'
                 "Run verify for the real verdict.")
 
 
+def _rescore_row_json(r, unjoined: set, unmeasured_scopes) -> dict:
+    from ..score import published_coverage
+
+    pub = published_coverage(r, unmeasured_scopes, unjoined)
+    return {
+        "scope": r.scope, "path": r.path, "function": r.long_name, "start": r.start,
+        "occurrence": r.occurrence,
+        "end": r.end, "ccn": r.ccn, "cov": pub.cov, "flag": r.flag, "crap": r.crap,
+        "remedy": pub.remedy, "stale_coverage": True, "unmeasured": pub.unmeasured,
+    }
+
+
 def _rescore_json(overlay, latest: dict, gate: dict | None = None,
-                  unjoined: set = frozenset()) -> None:
+                  unjoined: set = frozenset(), unmeasured_scopes=()) -> None:
     """The functions, and under --gate the verdict beside them: one object,
     so an agent reading the payload never has to read stderr for the finding."""
     payload = {
         "baseline_run": latest["id"], "baseline_commit": latest["commit"],
-        "functions": [{
-            "scope": r.scope, "path": r.path, "function": r.long_name, "start": r.start,
-            "occurrence": r.occurrence,
-            "end": r.end, "ccn": r.ccn, "cov": r.cov, "flag": r.flag, "crap": r.crap,
-            "remedy": r.remedy, "stale_coverage": True, "unmeasured": _unmeasured(r, unjoined),
-        } for r in overlay],
+        "functions": [_rescore_row_json(r, unjoined, unmeasured_scopes) for r in overlay],
         "note": RESCORE_NOTE,
     }
     if gate is not None:
         payload["gate"] = gate
     _print_json(payload)
-
-
-def _ceiling_breaches(rows, ceilings: dict[str, int], keys: dict | None = None) -> list:
-    """The pre-commit hook's policy over already-scored rows: ccn against the
-    file's ceiling, coverage ignored. Shaped as gate violations so verify's
-    printer serves this verdict too.
-
-    `keys` is the ratchet key map over the WHOLE file, because `rows` here is
-    the touched subset: counting ordinals over it would call an untouched
-    file's second twin the first and hand it the first's mark. Defaulted from
-    the rows for a caller holding nothing else, which is right for one function
-    per name and the only shape that arises.
-    """
-    from ..keys import key_names, key_of
-    from ..verify import GateViolation
-
-    names = key_names(rows) if keys is None else keys
-    breaches = [GateViolation(r.path, r.long_name, r.start, r.ccn, r.cov, r.crap, r.remedy,
-                              False, key_of(names, r)[1])
-                for r in rows if r.ccn > ceilings[r.path]]
-    breaches.sort(key=lambda v: (-v.ccn, v.path, v.start))
-    return breaches
 
 
 def _changed_since_head(root: Path) -> dict:
@@ -888,34 +1039,89 @@ def _changed_since_head(root: Path) -> dict:
     return worktree_ranges(diff_since(root, "HEAD"), root)
 
 
-def _gate_candidates(rows: list, ranges: dict, untracked: set[str]) -> list:
-    """The functions this commit could be about: the rows `ranges` touch, and
-    every row of an untracked file, which git diff cannot scope.
+# What `rescore --gate` exits on each kind of finding the gate module gives, in
+# precedence order. A name no reader can key is refused before anything is
+# judged (3); a breach or a changed file no reader could read fails the gate
+# (6). A breach whose mark sits between its fresh ccn and its stale CRAP is
+# unproven, and nothing pardons it. A pardoned breach is no finding.
+_GATE_EXITS = (("unreadable_name", 3), ("over_ceiling", 6), ("marked_rise", 6), ("unproven", 6),
+               ("unread", 6))
+# The exits check_gate answers as a verdict when they carry the gate payload.
+GATE_VERDICT_EXITS = tuple(sorted({code for _, code in _GATE_EXITS}))
 
-    Judging the whole file instead would flag every legacy function in it, so on
-    any repo with seeded debt the flag is red forever and says nothing.
-    """
-    from ..verify import touched_rows
 
-    return touched_rows(rows, ranges) + [r for r in rows if r.path in untracked]
+def gate_exit(result: GateResult) -> int:
+    """rescore --gate's exit on the gate's findings: the first kind present decides."""
+    return next((code for kind, code in _GATE_EXITS if getattr(result, kind)), 0)
 
 
-def _unmarked_breaches(breaches: list, entries: list) -> list:
-    """Breaches no ratchet mark already covers.
+def _gate_function(row) -> Function:
+    """A rescored row as the gate judges it. rescore knows the fresh ccn, which
+    no CRAP sits under, and the CRAP over the baseline's stale coverage: the
+    ceiling reads the ccn, and a mark pardons only at or above that CRAP."""
+    return Function(row.long_name, row.start, row.end, CrapBound(row.ccn, row.crap), row.scope,
+                    row.occurrence, row)
 
-    A mark is a recorded decision to carry a function as it stands. At or under
-    it the function is exactly the debt the repo signed up for; past it, verify's
-    ratchet check would fail too, so the gate says so early.
-    """
-    from ..keys import stated_key
-    from ..ratchet import mark_for
 
-    kept = []
-    for v in breaches:
-        mark = mark_for(entries, *stated_key(v))
-        if mark is None or round(v.crap, 4) > mark:
-            kept.append(v)
-    return kept
+def _gate_spans(path: str, ranges: dict, untracked: set[str]):
+    """What the change since HEAD touched in one file: all of an untracked
+    file, which git diff cannot scope, else the spans the diff gives. Judging
+    every file whole would flag every legacy function, so on a repo with
+    seeded debt the gate would be red forever."""
+    return WHOLE if path in untracked else ranges.get(path, ())
+
+
+def _unread_changes(unread: dict[str, str], ranges: dict, untracked: set[str]) -> list[ChangedFile]:
+    """Each rescored file no reader could read, taken whole when the change
+    touched it, which the gate refuses. Every file this gate judges is a
+    working-tree change, so each is dirty."""
+    changed = set(ranges) | untracked
+    return [ChangedFile(path, WHOLE if path in changed else (), Unread(path, why, True))
+            for path, why in sorted(unread.items())]
+
+
+def _gate_changes(overlay, ranges: dict, untracked: set[str], unread: dict[str, str]) -> list[ChangedFile]:
+    """The rescored files as the gate reads the change since HEAD, each with
+    every rescored function in it, so the gate keys a twin over its whole file."""
+    functions: dict[str, list[Function]] = {}
+    for row in overlay:
+        functions.setdefault(row.path, []).append(_gate_function(row))
+    read = [ChangedFile(path, _gate_spans(path, ranges, untracked), tuple(found))
+            for path, found in functions.items()]
+    return read + _unread_changes(unread, ranges, untracked)
+
+
+def _violation(breach, unmeasured_scopes=(), unjoined: set = frozenset()) -> GateViolation:
+    from ..score import published_coverage
+    from ..verify import GateViolation
+
+    r = breach.function.record
+    pub = published_coverage(r, unmeasured_scopes, unjoined)
+    return GateViolation(r.path, r.long_name, r.start, r.ccn, pub.cov, r.crap, pub.remedy, False,
+                         breach.key_name, breach.mark_ambiguity)
+
+
+def _gate_breaches(result: GateResult, overlay, unmeasured_scopes=(),
+                   unjoined: set = frozenset()) -> list[GateViolation]:
+    """The breaches the gate fails on as verify's printer reads them: worst ccn
+    first, then path and start, twins on one line in the overlay's order."""
+    place = {id(row): n for n, row in enumerate(overlay)}
+    found = sorted((*result.over_ceiling, *result.marked_rise, *result.unproven),
+                   key=lambda breach: place[id(breach.function.record)])
+    return sorted((_violation(b, unmeasured_scopes, unjoined) for b in found),
+                  key=lambda v: (-v.ccn, v.path, v.start))
+
+
+def _unreadable_item(name: UnreadableName) -> dict:
+    """A name no reader can key, as the item the CLI's error object lists it in."""
+    return {"path": shown(name.path), "reason": UNREAD_NAME_REASON, "dirty": name.dirty}
+
+
+def gate_unread_files(result: GateResult) -> list[dict]:
+    """`gate.unread_files`: verify's name and item shape, {path, reason, dirty},
+    for each name no reader can key and each changed file no reader could read."""
+    return [*map(_unreadable_item, result.unreadable_name),
+            *({"path": u.path, "reason": u.reason, "dirty": u.dirty} for u in result.unread)]
 
 
 def _untracked_of(root: Path, paths: set[str]) -> set[str]:
@@ -932,78 +1138,112 @@ def _warn_untracked(untracked: set[str]) -> None:
               file=sys.stderr)
 
 
-class _GateVerdict(NamedTuple):
-    """The commit's verdict, hours before the commit: what was judged, against
-    which ceiling per file, the breaches no ratchet mark covers, the changed
-    files no reader could read, which it refuses because it judged nothing in
-    them, and the (path, start, long_name) of each row whose cov no measurement
-    stands behind."""
-    judged: int
-    ceilings: dict[str, int]
+class _RescoreGate(NamedTuple):
+    """The commit's verdict, hours before the commit: the gate module's
+    findings, the breaches it fails on, the ceiling each rescored file is
+    judged at, the untracked files it took whole, and the (path, start,
+    long_name) of each row whose cov no measurement stands behind."""
+    result: GateResult
     breaches: list
+    ceilings: dict[str, int]
     untracked: list[str]
-    unread: dict[str, str] = {}
     unmeasured: frozenset = frozenset()
 
-    @property
-    def ok(self) -> bool:
-        return not (self.breaches or self.unread)
 
+def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
+                  unread: dict[str, str], unmeasured_scopes=()) -> tuple[_RescoreGate, _Overlay]:
+    """The verdict and the rows it judged, once the rows and the breaches meet
+    their bounds against the parsed config (`invariants.check_gate`).
+    `overlay_of` is `_overlay_named` over the rescored rows.
 
-def _unpardoned_breaches(root: Path, cfg, overlay, touched: list) -> list:
-    """The touched breaches no ratchet mark pardons, reading the marks only
-    when there is a breach to pardon.
-
-    hook-precommit follows the same rule. On a large consumer repo the read
-    cost a clean gate several seconds, most of it proving legacy ratchet keys
-    against every stored run. The trade: a clean gate no longer reports a marks
-    file it cannot parse, and the next gate that breaches still does.
-    """
-    if not touched:
-        return []
-    return _unmarked_breaches(touched, _ratchet_entries(root, cfg, overlay) or [])
-
-
-def _gate_verdict(root: Path, cfg, overlay, ceilings: dict[str, int],
-                  unread: dict[str, str], unjoined: set = frozenset()) -> _GateVerdict:
-    """The verdict, once the rescored rows and the breaches meet their bounds
-    against the parsed config (`invariants.check_gate`)."""
+    The gate reads the marks only when a touched function is over its ceiling,
+    as hook-precommit does. On a large consumer repo the read cost a clean gate
+    several seconds, most of it proving legacy ratchet keys against every
+    stored run. The trade: a clean gate no longer reports a marks file it
+    cannot parse, and the next gate that breaches still does."""
     from ..invariants import check_gate
-    from ..keys import key_names
 
-    untracked = _untracked_of(root, {r.path for r in overlay} | set(unread))
+    first = overlay_of({})
+    untracked = _untracked_of(root, {r.path for r in first.rows} | set(unread))
+    judged = _judging(root, cfg, first.rows, untracked, unread)
+    result, view = _carried_judgement(judged, first, overlay_of)
+    breaches = _gate_breaches(result, view.rows, unmeasured_scopes, view.unjoined)
+    check_gate(view.rows, breaches, cfg.ceiling_of)
+    unmeasured = _unmeasured_keys(view.rows, view.unjoined, unmeasured_scopes)
+    return _RescoreGate(result, breaches, ceilings, sorted(untracked), unmeasured), view
+
+
+def _rescore_marks(root: Path, cfg, overlay: list) -> tuple[MarkIndex, bool]:
+    """The committed marks and whether their key identity is proved: an unproved
+    file (key version 0) pardons only under a function's own key, never by carry."""
+    entries = _ratchet_entries(root, cfg)
+    proved = entries is not None and _ratchet_key_version(root, cfg, overlay, entries=entries) != 0
+    return MarkIndex(entries or ()), proved
+
+
+def _judging(root: Path, cfg, overlay: list, untracked: set[str], unread: dict[str, str]):
+    """The gate module's judgement of rescored rows against the change since
+    HEAD, the marks read at most once however often it judges."""
     ranges = _changed_since_head(root)
-    candidates = _gate_candidates(overlay, ranges, untracked)
-    touched = _ceiling_breaches(candidates, ceilings, key_names(overlay))
-    breaches = _unpardoned_breaches(root, cfg, overlay, touched)
-    check_gate(overlay, breaches, cfg.ceiling_of)
-    changed = {path: unread[path] for path in unread if path in ranges or path in untracked}
-    return _GateVerdict(len(candidates), ceilings, breaches, sorted(untracked), changed,
-                        _unmeasured_keys(candidates, unjoined))
+    loaded = cache(lambda: _rescore_marks(root, cfg, overlay))
+    return lambda rows: judge(_gate_changes(rows, ranges, untracked, unread), cfg.ceiling_of,
+                              lambda: loaded()[0], allow_carry=lambda: loaded()[1])
 
 
-def _unmeasured_keys(rows, unjoined: set) -> frozenset:
+def _carried_judgement(judged, view: _Overlay, overlay_of) -> tuple[GateResult, _Overlay]:
+    """The verdict on VIEW, judged again where a carried mark judges a breach
+    whose new name joined no coverage: that function takes the coverage the
+    baseline holds under the key its mark carried from, so an unproven carry
+    can pass and a rise reports the CRAP verify would measure."""
+    result = judged(view.rows)
+    stale = {(b.path, b.function.long_name): b.carried_from for b in (*result.unproven, *result.marked_rise)
+             if b.carried_from is not None and b.function.record in view.unjoined}
+    if not stale:
+        return result, view
+    view = overlay_of(stale)
+    return judged(view.rows), view
+
+
+def _unmeasured_keys(rows, unjoined: set, unmeasured_scopes=()) -> frozenset:
     """(path, start, long_name) of each row whose cov no measurement stands
     behind, so the GATE line can say `cov -` where the table says so."""
-    return frozenset((r.path, r.start, r.long_name) for r in rows if _unmeasured(r, unjoined))
+    from ..score import published_coverage
+
+    return frozenset((r.path, r.start, r.long_name) for r in rows
+                     if published_coverage(r, unmeasured_scopes, unjoined).unmeasured)
 
 
 def _breach_json(v, ceilings: dict[str, int]) -> dict:
     return {"path": v.path, "function": v.long_name, "start": v.start, "ccn": v.ccn,
             "cov": v.cov, "crap": v.crap, "remedy": v.remedy, "key_name": v.key_name,
-            "ceiling": ceilings[v.path]}
+            "ceiling": ceilings[v.path], "mark_ambiguity": v.mark_ambiguity}
 
 
-def _gate_json(verdict: _GateVerdict) -> dict:
-    """The `gate` block of `rescore --gate --json`: the fields a wrapper needs
-    to say which function, which rule, and whether the tree clears the gate.
-    `unread_files` has verify's name and shape; every file this gate judges is
-    a working-tree change, so each is dirty."""
-    return {"ok": verdict.ok, "judged": verdict.judged, "ceilings": verdict.ceilings,
-            "breaches": [_breach_json(v, verdict.ceilings) for v in verdict.breaches],
-            "untracked": verdict.untracked,
-            "unread_files": [{"path": path, "reason": why, "dirty": True}
-                             for path, why in sorted(verdict.unread.items())]}
+def gate_carried(result: GateResult) -> list:
+    """The functions a carried mark pardons, as verify's `carried` finding;
+    every file this gate judges is a working-tree change, so each is dirty."""
+    from ..verify import carried_of
+
+    return [carried_of(breach, True) for breach in result.carried]
+
+
+def gate_block(result: GateResult, ceilings: dict[str, int], breaches: list = (),
+               untracked: list = ()) -> dict:
+    """The `gate` block of `rescore --gate --json`, check_gate's verdict on a
+    name no reader can key included: the fields a wrapper needs to say which
+    function, which rule, and whether the tree clears the gate. `carried` lists
+    each function a carried mark pardons, with verify's carried item fields."""
+    from ..agent_fields import CARRIED_FIELDS
+
+    return {"ok": gate_exit(result) == 0, "judged": result.judged, "ceilings": ceilings,
+            "breaches": [_breach_json(v, ceilings) for v in breaches],
+            "carried": [{name: getattr(c, name) for name in CARRIED_FIELDS}
+                        for c in gate_carried(result)],
+            "untracked": list(untracked), "unread_files": gate_unread_files(result)}
+
+
+def _gate_json(verdict: _RescoreGate) -> dict:
+    return gate_block(verdict.result, verdict.ceilings, verdict.breaches, verdict.untracked)
 
 
 def _gate_ceiling_label(ceilings: dict[str, int]) -> str:
@@ -1013,27 +1253,45 @@ def _gate_ceiling_label(ceilings: dict[str, int]) -> str:
     return f"ceiling {distinct[0]}" if len(distinct) == 1 else "their ceilings"
 
 
-def _report_gate(verdict: _GateVerdict, as_json: bool) -> int:
+def _report_gate(verdict: _RescoreGate, as_json: bool) -> int:
     """The verdict on stderr when it fails, so `--json` stdout stays one
     parseable object; one stdout line when it passes, so the exit code is
     not the only signal."""
+    from ..verify import carried_line
+
     _warn_untracked(set(verdict.untracked))
-    if verdict.ok:
+    for carried in gate_carried(verdict.result):
+        print(carried_line(carried), file=sys.stderr)
+    code = gate_exit(verdict.result)
+    if code == 0:
         if not as_json:
-            print(f"gate: {verdict.judged} changed function(s) judged, "
+            print(f"gate: {verdict.result.judged} changed function(s) judged, "
                   f"0 over {_gate_ceiling_label(verdict.ceilings)}")
         return 0
-    _print_unread(verdict.unread, "changed", file=sys.stderr)
-    _print_breaches(verdict.breaches, verdict.unmeasured)
-    return 6
+    _print_unread({u.path: u.reason for u in verdict.result.unread}, "changed", file=sys.stderr)
+    _print_breaches(verdict.breaches, verdict.ceilings, verdict.unmeasured)
+    return code
 
 
-def _print_breaches(breaches: list, unmeasured: frozenset = frozenset()) -> None:
-    if breaches:
-        print(f"crapkit gate: {len(breaches)} rescored function(s) over their scope ceiling:",
-              file=sys.stderr)
-    for v in breaches:
-        print(_gate_line(v, (v.path, v.start, v.long_name) in unmeasured), file=sys.stderr)
+def refusal_head(judged: str, ceilings: list[int], no_coverage: bool) -> str:
+    """The head line of a gate refusal, the hook's and `rescore --gate`'s:
+    the CRAP ceiling the breaches share, else `their scope`. With
+    `no_coverage`, a listed function has no known coverage, so the line says
+    why its ccn decides: coverage brings CRAP down to ccn at best."""
+    of = f"of {ceilings[0]}" if len(set(ceilings)) == 1 else "of their scope"
+    why = " (with no coverage known, CRAP is at least ccn)" if no_coverage else ""
+    return f"crapkit gate: {len(ceilings)} {judged} function(s) exceed the CRAP ceiling {of}{why}:"
+
+
+def _print_breaches(breaches: list, ceilings: dict[str, int], unmeasured: frozenset) -> None:
+    """The breaches under the hook's head line, each as verify's GATE row; a
+    row whose cov no measurement stands behind prints `cov -`."""
+    if not breaches:
+        return
+    blind = [v.cov is None or (v.path, v.start, v.long_name) in unmeasured for v in breaches]
+    print(refusal_head("rescored", [ceilings[v.path] for v in breaches], any(blind)), file=sys.stderr)
+    for v, no_cov in zip(breaches, blind):
+        print(_gate_line(v, no_cov), file=sys.stderr)
 
 
 def _rescore_baseline(root: Path) -> tuple[SnapshotStore, dict]:
@@ -1052,32 +1310,50 @@ def _rescore_baseline(root: Path) -> tuple[SnapshotStore, dict]:
 def cmd_rescore(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
+    _lane_lint_pointer(root, cfg)
     store, latest = _rescore_baseline(root)
 
     rows, flat, ceilings, unread = _rescore_analyze(root, cfg, args.files, cwd=_stand(args.repo))
-    unjoined: set = set()
-    overlay = _rescore_overlay(store, latest, rows, flat, cfg, unjoined)
-    verdict = _gate_verdict(root, cfg, overlay, ceilings, unread, unjoined) if args.gate else None
-    if args.json:
-        _rescore_json(overlay, latest, None if verdict is None else _gate_json(verdict), unjoined)
+    unmeasured_scopes = _run_unmeasured_scopes(cfg, latest)
+    overlay_of = partial(_overlay_named, store, latest, rows, flat, cfg)
+    if not args.gate:
+        _print_rescore(overlay_of({}), latest, args.json, unmeasured_scopes=unmeasured_scopes)
+        return 0
+    verdict, view = _gate_verdict(root, cfg, overlay_of, ceilings, unread, unmeasured_scopes)
+    _print_rescore(view, latest, args.json, _gate_json(verdict), unmeasured_scopes)
+    return _report_gate(verdict, args.json)
+
+
+def _print_rescore(view: _Overlay, latest: dict, as_json: bool, gate: dict | None = None,
+                   unmeasured_scopes=()) -> None:
+    """The rescored rows as the payload, the gate's verdict beside them under
+    --gate, or as the table."""
+    if as_json:
+        _rescore_json(view.rows, latest, gate, view.unjoined, unmeasured_scopes)
     else:
-        _print_rescore_table(overlay, latest, unjoined)
-    return 0 if verdict is None else _report_gate(verdict, args.json)
+        _print_rescore_table(view.rows, latest, view.unjoined, unmeasured_scopes)
 
 
-def _rescore_cov(r, unjoined: set) -> tuple[str, str]:
+def _rescore_cov(r, unjoined: set, unmeasured_scopes=()) -> tuple[str, str]:
     """The cov cell and the row's tail: a percentage, or a dash and the words
-    `coverage not measured` where a 0% stood for a number nobody took."""
-    if _unmeasured(r, unjoined):
+    `coverage not measured` where nothing measured the row."""
+    from ..score import published_coverage
+
+    pub = published_coverage(r, unmeasured_scopes, unjoined)
+    if pub.unmeasured:
         return f"{'-':>5}", "  (coverage not measured)"
-    return f"{r.cov:>5.0%}", ""
+    return f"{pub.cov:>5.0%}", ""
 
 
-def _print_rescore_table(overlay, latest: dict, unjoined: set = frozenset()) -> None:
+def _print_rescore_table(overlay, latest: dict, unjoined: set = frozenset(),
+                         unmeasured_scopes=()) -> None:
     """The refactor loop's view: fresh ccn, worst first, stale cov labeled."""
+    from ..score import published_coverage
+
     print(f"rescore vs run {latest['id']} @ {latest['commit'][:11]} (coverage STALE, complexity fresh)")
     print(f"  {'ccn':>4} {'cov':>5} {'crap':>8}  {'remedy':11} function")
     for r in sorted(overlay, key=lambda x: (-x.ccn, x.path, x.start)):
-        cov, tail = _rescore_cov(r, unjoined)
-        print(f"  {r.ccn:>4} {cov} {r.crap:>8.1f}  {r.remedy:11} {r.path}:{r.start}  "
+        cov, tail = _rescore_cov(r, unjoined, unmeasured_scopes)
+        remedy_now = published_coverage(r, unmeasured_scopes, unjoined).remedy
+        print(f"  {r.ccn:>4} {cov} {r.crap:>8.1f}  {remedy_now:11} {r.path}:{r.start}  "
               f"{r.long_name}{tail}")

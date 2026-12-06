@@ -2,7 +2,7 @@
 
 lizard 1.24.0's PythonReader ends a def inside its own signature in two shapes,
 and the def then reads as two lines at ccn 1 whatever its body holds, so it
-passes the complexity ceiling, the commit hook, `rescore --gate` and `verify`:
+passes the CRAP ceiling at the commit hook, `rescore --gate` and `verify`:
 
     def f(value: int) -> tuple[        def make(cls_name, *, bases=(),
         int, int                                slots=False):
@@ -114,6 +114,24 @@ listed as the same def with its body on the next line is, one line shorter:
 line takes its twin key as a two-line stub does, and the lines after it go back
 to its parent.
 
+A same-quote nested f-string (PEP 701)
+--------------------------------------
+Since Python 3.12 a replacement field may hold a string in its f-string's own
+quote: `f'"{name.replace('"', '""')}"'`. lizard's string pattern ends the
+literal at that inner quote and reads on from there, so a stray quote pairs
+with one in a later line, the def that holds the literal swallows every line
+between, and each def in that span loses its row.
+
+`generate_tokens` takes lizard's tokens as they come. At an f-string, `f`,
+`rf` or `fr` in any case followed by a quote, `_FStringEnd` finds where PEP 701
+ends the literal; where that differs from lizard's string token, the literal
+goes out as one token and lizard's tokenizer starts again after it. lizard's
+own expansion then splits each replacement field into tokens, so a condition
+inside a field still counts. Any other token, and an f-string PEP 701 ends
+where lizard does or ends nowhere (source Python 3.12 refuses), passes through
+as lizard reads it. A same-quote string nested in the field of an f-string
+lizard ends right still reads as lizard reads it, inside that field alone.
+
 The class name
 --------------
 lizardcognitive picks its Python rules by `type(reader).__name__` starting with
@@ -131,23 +149,28 @@ too.
 
 Retirement
 ----------
-Four tests in tests/unit/test_lizardpython.py pin the stock reader's wrong
-answers: test_stock_reader_still_cuts_the_issue_def_off for #72,
-test_stock_reader_still_names_a_generic_def_after_a_bracket for PEP 695,
-test_stock_reader_still_repeats_the_outer_names_three_deep for nested names, and
-test_stock_reader_still_leaves_a_one_line_def_pending for a body on the colon
-line. Each fails on the lizard release that fixes its part. Delete this module,
-with the `register()` call, once all four fail; while one still passes, the
+Five tests pin the stock reader's wrong answers. In
+tests/unit/test_lizardpython.py: test_stock_reader_still_cuts_the_issue_def_off
+for #72, test_stock_reader_still_names_a_generic_def_after_a_bracket for PEP
+695, test_stock_reader_still_repeats_the_outer_names_three_deep for nested
+names, and test_stock_reader_still_leaves_a_one_line_def_pending for a body on
+the colon line. In tests/unit/test_lizardpython_fstrings.py:
+test_stock_reader_still_drops_the_def_after_a_same_quote_fstring for PEP 701.
+Each fails on the lizard release that fixes its part. Delete this module, with
+the `register()` call, once all five fail; while one still passes, the
 override for that part stays.
 """
 from __future__ import annotations
+
+import re
 
 from ._pygdefer import deferred_pygments
 
 with deferred_pygments():  # lizard's Erlang reader would load pygments here
     import lizard
     import lizard_languages
-    from lizard_languages.python import PythonIndents, PythonStates, count_spaces
+    from lizard_languages.code_reader import CodeReader
+    from lizard_languages.python import _PY_TRIPLE_QUOTE, PythonIndents, PythonStates, count_spaces
     from lizard_languages.python import PythonReader as _StockPythonReader
 
 _OPENERS = frozenset("([{")
@@ -157,6 +180,16 @@ _CLOSERS = frozenset(")]}")
 _DEFAULT_OPENERS = frozenset({"(", "{", "lambda"})
 # Keywords that start a statement and never sit inside brackets.
 _BODY_ENDERS = frozenset({"def", "class"})
+
+# The patterns lizard's PythonReader.generate_tokens adds to the shared ones.
+_STOCK_ADDITIONS = r"|\#[^\n]*" + _PY_TRIPLE_QUOTE
+# The prefixes that make a string an f-string, lower-cased.
+_FSTRING_PREFIXES = frozenset({"f", "rf", "fr"})
+# Longest first, so three quotes open a triple-quoted string.
+_QUOTES = ("'''", '"""', "'", '"')
+# A string literal's prefix and opening quote, as an expression may hold one.
+_STRING_START = re.compile(r"(?i:[rbuf]|rb|br|fr|rf)?['\"]")
+_WORD = re.compile(r"\w+")
 
 # The states between the `def` keyword and the body colon. `_state_colon` is
 # the one lizard enters after the parameter list's `)`.
@@ -372,12 +405,148 @@ class _SignatureIndents(PythonIndents):
         self.context.pop_nesting()
 
 
+class _NoEnd(Exception):
+    """PEP 701 ends no f-string here: Python 3.12 refuses the source, and lizard's reading stands."""
+
+
+def _quote_at(source: str, at: int) -> str:
+    return next(quote for quote in _QUOTES if source.startswith(quote, at))
+
+
+class _FStringEnd:
+    """Where an f-string ends under PEP 701, read off the source that holds it.
+
+    Inside a replacement field a string in any quote is part of the field, a
+    nested f-string included; brackets nest; `#` starts a comment; a `:` at
+    depth 0 starts the format spec, whose `{` opens a nested field and whose `}`
+    ends the field. Outside every field `{{` is a brace and the f-string ends
+    at its own quote. A backslash skips the character after it, except a brace,
+    which keeps its meaning. Raises _NoEnd where Python 3.12 refuses the source.
+    """
+
+    def __init__(self, source: str):
+        self.source = source
+
+    def of_literal(self, at: int) -> int:
+        """The index past the f-string whose opening quote sits at `at`."""
+        quote = _quote_at(self.source, at)
+        return self._text(at + len(quote), quote, quote)
+
+    def _text(self, i: int, quote: str, closer: str) -> int:
+        """Literal text from `i` to past `closer`: the f-string's quote, or a format spec's `}`."""
+        while not self.source.startswith(closer, i):
+            i = self._text_step(i, quote, closer == "}")
+        return i + len(closer)
+
+    def _text_step(self, i: int, quote: str, spec: bool) -> int:
+        char = self._text_char(i, quote)
+        if char == "\\":
+            return i + 1 if self.source.startswith(("{", "}"), i + 1) else i + 2
+        if char == "{":
+            return self._brace(i, quote, spec)
+        return i + 1
+
+    def _brace(self, i: int, quote: str, spec: bool) -> int:
+        """`{{` outside a format spec is a brace; any other `{` opens a field."""
+        if not spec and self.source.startswith("{{", i):
+            return i + 2
+        return self._field(i + 1, quote)
+
+    def _field(self, i: int, quote: str) -> int:
+        """A replacement field from `i`, just past its `{`, to past its `}`."""
+        depth = 0
+        while depth or self._at(i) not in ":}":
+            depth += _depth_change(self._at(i))
+            i = self._expression_step(i)
+        if self.source[i] == "}":
+            return i + 1
+        return self._text(i + 1, quote, "}")
+
+    def _expression_step(self, i: int) -> int:
+        """The index past the comment, string, name or character at `i`, in a field's expression."""
+        if self.source[i] == "#":
+            return self._find("\n", i)
+        start = _STRING_START.match(self.source, i)
+        if start:
+            return self._string(i, start.end() - 1)
+        word = _WORD.match(self.source, i)
+        return word.end() if word else i + 1
+
+    def _string(self, i: int, at: int) -> int:
+        """The index past the string whose prefix starts at `i` and whose quote opens at `at`."""
+        if "f" in self.source[i:at].lower():
+            return self.of_literal(at)
+        quote = _quote_at(self.source, at)
+        i = at + len(quote)
+        while not self.source.startswith(quote, i):
+            i += 2 if self._text_char(i, quote) == "\\" else 1
+        return i + len(quote)
+
+    def _text_char(self, i: int, quote: str) -> str:
+        """The character at `i` inside a string. Reaching the f-string's own quote
+        inside a field, or a newline in a single-quoted string, ends no literal."""
+        char = self._at(i)
+        if self.source.startswith(quote, i) or char == "\n" and len(quote) == 1:
+            raise _NoEnd
+        return char
+
+    def _at(self, i: int) -> str:
+        if i >= len(self.source):
+            raise _NoEnd
+        return self.source[i]
+
+    def _find(self, text: str, i: int) -> int:
+        found = self.source.find(text, i)
+        if found < 0:
+            raise _NoEnd
+        return found
+
+
+def _misread_end(source: str, previous: str, at: int, token: str) -> int | None:
+    """Where PEP 701 ends the f-string whose quote opens `token` at `at`, when that
+    is not where `token` ends; None for any other token and for no PEP 701 end."""
+    if token[0] not in "'\"" or previous.lower() not in _FSTRING_PREFIXES:
+        return None
+    try:
+        end = _FStringEnd(source).of_literal(at)
+    except _NoEnd:
+        return None
+    return None if end == at + len(token) else end
+
+
+def _tokens_from(source: str, start: int, addition: str, token_class):
+    """lizard's raw tokens of source[start:] up to an f-string it misreads, which goes
+    out as one token. Returns where the next pass starts."""
+    at, previous = start, ""
+    for token in CodeReader.generate_tokens(source[start:], _STOCK_ADDITIONS + addition, token_class):
+        end = _misread_end(source, previous, at, token)
+        if end is not None:
+            yield source[at:end]
+            return end
+        yield token
+        at, previous = at + len(token), token
+    return len(source)
+
+
+def _pep701_tokens(source: str, addition: str, token_class):
+    start = 0
+    while start < len(source):
+        start = yield from _tokens_from(source, start, addition, token_class)
+
+
 class PythonSignatureReader(_StockPythonReader):
-    """lizard's PythonReader with a def's signature read to its body colon (#72)."""
+    """lizard's PythonReader with a def's signature read to its body colon (#72)
+    and an f-string ended where PEP 701 ends it."""
 
     def __init__(self, context):
         super().__init__(context)
         self.parallel_states = [PythonSignatureStates(context, self)]
+
+    @staticmethod
+    def generate_tokens(source_code, addition="", token_class=None):
+        """lizard's tokens, with each f-string lizard ends early read as one literal."""
+        tokens = _pep701_tokens(source_code, addition, token_class)
+        return _StockPythonReader._expand_fstring_interpolations(tokens, token_class)
 
     def preprocess(self, tokens):
         """lizard's preprocess, with the indent rules of `_SignatureIndents`."""

@@ -3,12 +3,26 @@ legacy	src/legacy/old.py	migrate( rows , version )	4	12	5	5	5	9	2	2	6	1
 legacy	src/legacy/old.py	noop( )	15	16	1	1	1	2	0	0	0	1
 native	src/native/Bridge.mm	longest( const std :: vector<int> & runs)	5	14	3	3	3	10	1	2	3	1
 native	src/native/Bridge.mm	longestOf:( NSArray < NSNumber * > * )	21	28	3	3	3	8	1	1	2	1
+native	src/native/Inventory.kt	restock limit : Int	6	14	4	4	4	9	1	2	4	1
+native	src/native/Inventory.kt	tier count : Int	16	22	3	3	3	7	1	0	1	1
+native	src/native/Inventory.kt	backoff start : Int , cap : Int?	25	31	3	3	3	7	2	1	1	1
 native	src/native/Json.java	Json::quote( String text)	7	16	4	4	4	10	1	2	4	1
 native	src/native/Json.java	Json::parseOr( String text , int fallback)	18	24	2	2	2	7	2	1	1	1
 native	src/native/Json.java	Json::kind( List<Object> values)	26	35	3	2	2	10	1	1	1	1
+native	src/native/Ledger.php	Ledger::balance $entries $entries	7	16	4	4	4	10	1	2	4	1
+native	src/native/Ledger.php	Ledger::band $amount $amount	18	25	2	2	2	8	1	1	1	1
+native	src/native/Ledger.php	label $code $code	28	38	3	2	2	11	1	1	1	1
 native	src/native/Legacy.m	sum:( NSArray < NSNumber * > * ) skipNegative:( BOOL )	9	19	4	4	4	11	2	2	4	1
 native	src/native/Parser.swift	classify _ token : Token?	7	21	5	3	3	15	1	1	2	1
 native	src/native/Parser.swift	longWords _ words : [ String ] , min : Int	23	25	2	2	2	3	2	0	1	1
+native	src/native/Pricing.cs	Shop.Billing::Pricing::Discount( decimal total , bool member , int coupons)	9	20	5	5	5	12	3	1	4	1
+native	src/native/Pricing.cs	Shop.Billing::Pricing::Tier( int points)	22	33	3	2	2	12	1	1	1	1
+native	src/native/Pricing.cs	Shop.Billing::Pricing::Count( List<int> items)	35	48	3	3	3	13	1	1	2	1
+native	src/native/Router.scala	route path : String	4	12	4	2	2	8	1	1	1	1
+native	src/native/Router.scala	codes xs : List [ Int ]	12	19	3	2	2	7	1	1	1	1
+native	src/native/Router.scala	load name : String	19	27	4	3	3	9	1	1	1	1
+native	src/native/accum.ipp	sum_positive( const T * items , int count)	3	12	3	3	3	10	2	2	3	1
+native	src/native/bounds.hh	step_toward( int current , int target , int limit)	4	14	3	3	3	11	3	1	2	1
 native	src/native/engine.cpp	Engine::load( std :: string && name , bool warm)	7	14	4	4	4	8	2	1	3	1
 native	src/native/engine.cpp	Engine::clampTo( T value , T low , T high) const	17	23	3	3	3	7	3	1	2	1
 native	src/native/ifdef.c	open_log( const char * path , int append)	6	15	3	3	3	10	2	1	2	1
@@ -19,10 +33,12 @@ native	src/native/list.zig	sumPositive values : [ ] const i32	4	13	3	3	3	10	1	2	
 native	src/native/list.zig	grade score : u8	15	22	4	2	2	8	1	1	1	1
 native	src/native/matcher.rs	weight kind : & str	2	12	7	7	7	11	1	1	1	1
 native	src/native/matcher.rs	first_even values : & [ i64 ]	14	23	4	4	4	10	1	3	6	1
+native	src/native/release.kts	channel version : String	2	7	2	2	2	6	1	1	1	1
 native	src/native/router.go	(r Route)Matches method , path string	9	14	4	4	4	6	2	1	3	1
 native	src/native/router.go	Describe v interface { }	16	28	4	3	3	13	1	2	3	1
 native	src/native/shapes.cc	area_sum( const std :: vector<int> & widths , const std :: vector<int> & heights)	4	11	4	4	4	8	2	2	4	1
 native	src/native/shapes.cc	count_if_positive( const std :: vector<int> & values)	13	23	3	3	3	11	1	2	3	1
+native	src/native/span.hxx	SpanRange::contains( T value) const	9	12	2	2	2	4	1	0	1	1
 native	src/native/util.h	clamp_int( int value , int low , int high)	5	14	3	3	3	10	3	1	2	1
 native	src/native/vec.hpp	Vec2::dominant() const	9	15	2	2	2	7	0	1	1	1
 py	src/py/Upper.PY	shout( text )	4	7	2	2	2	4	1	1	1	1
@@ -80,6 +96,12 @@ scripts	src/scripts/deep.sh	deep()	4	14	5	5	5	11	0	4	10	1
 scripts	src/scripts/deep.sh	check_all()	16	20	4	4	4	5	0	1	3	1
 scripts	src/scripts/lib.bash	pick_color()	4	10	4	4	4	7	0	1	1	1
 scripts	src/scripts/lib.bash	count_lines()	12	20	4	4	4	9	0	2	4	1
+scripts	src/scripts/reorder.lua	M.plan stock , limit )	5	15	4	4	4	11	2	2	4	1
+scripts	src/scripts/reorder.lua	M.label size )	17	25	4	4	4	9	1	1	3	1
+scripts	src/scripts/reorder.lua	M.drain queue )	27	36	3	3	3	10	1	2	3	1
+scripts	src/scripts/restock.rb	self.plan stock , limit )	3	15	5	5	5	13	2	2	6	1
+scripts	src/scripts/restock.rb	label size )	17	26	4	4	4	10	1	1	4	1
+scripts	src/scripts/restock.rb	save_all items )	28	32	3	3	3	5	1	1	3	1
 scripts	src/scripts/switch.ps1	Get-Size	2	10	4	4	4	9	1	1	1	1
 scripts	src/scripts/switch.ps1	Test-Flag [ string ] $Name , [ switch ] $Strict	12	17	3	3	3	6	2	1	2	1
 vendor	vendor/afnetworking/AFNetworkReachabilityManager.m	AFStringFromNetworkReachabilityStatus( AFNetworkReachabilityStatus status)	37	49	5	2	2	13	1	1	1	1
@@ -249,19 +271,20 @@ vendor	vendor/gson/ISO8601Utils.java	ISO8601Utils::checkOffset( String value , i
 vendor	vendor/gson/ISO8601Utils.java	ISO8601Utils::parseInt( String value , int beginIndex , int endIndex)	332	357	8	8	8	25	3	2	8	1
 vendor	vendor/gson/ISO8601Utils.java	ISO8601Utils::padInt( StringBuilder buffer , int value , int length)	366	372	2	2	2	7	3	1	1	1
 vendor	vendor/gson/ISO8601Utils.java	ISO8601Utils::indexOfNonDigit( String string , int offset)	377	385	4	4	4	9	2	2	4	1
-vendor	vendor/ky/merge.ts	getReplaceState ( value T )	18	18	1	1	1	2	1	0	0	1
+vendor	vendor/ky/merge.ts	getReplaceState ( value T )	18	22	3	3	3	5	1	0	2	1
 vendor	vendor/ky/merge.ts	replaceOption ( value T )	49	52	1	1	1	4	1	0	0	1
 vendor	vendor/ky/merge.ts	validateAndMerge ( sources Array )	54	62	5	5	5	8	1	2	5	1
 vendor	vendor/ky/merge.ts	mergeHeaders ( source1 KyHeadersInit , source2 KyHeadersInit )	64	78	5	5	5	13	2	2	6	1
 vendor	vendor/ky/merge.ts	isPlainObject ( value )	80	87	4	4	4	7	1	1	3	1
 vendor	vendor/ky/merge.ts	cloneShallow ( value T )	89	115	7	7	7	21	1	2	6	1
-vendor	vendor/ky/merge.ts	normalizeHeaderObject ( headers Record )	117	117	1	1	1	2	1	0	0	1
+vendor	vendor/ky/merge.ts	normalizeHeaderObject ( headers Record )	117	120	1	1	1	4	1	0	0	1
 vendor	vendor/ky/merge.ts	(anonymous)	119	119	1	1	1	1	0	0	0	1
 vendor	vendor/ky/merge.ts	mergeHeaderContainers ( source1 KyHeadersInit , source2 KyHeadersInit )	122	128	3	3	3	6	2	1	2	1
+vendor	vendor/ky/merge.ts	newHookValue ( original Hooks , incoming Hooks , property K )	130	134	5	5	5	5	3	1	2	1
 vendor	vendor/ky/merge.ts	mergeHooks ( original Hooks , incoming Hooks )	136	144	1	1	1	9	2	0	0	1
 vendor	vendor/ky/merge.ts	appendSearchParameters ( target , source )	148	204	17	17	17	50	2	4	38	1
 vendor	vendor/ky/merge.ts	deepMergeInternal ( isRoot , sources Array )	207	326	38	38	38	84	2	6	82	1
-vendor	vendor/ky/merge.ts	deepMerge ( sources Array )	328	328	1	1	1	2	1	0	0	1
+vendor	vendor/ky/merge.ts	deepMerge ( sources Array )	328	329	1	1	1	2	1	0	0	1
 vendor	vendor/nvm/install.sh	nvm_has()	5	7	1	1	1	3	0	0	0	1
 vendor	vendor/nvm/install.sh	nvm_has_executable()	11	19	3	3	3	7	0	0	2	1
 vendor	vendor/nvm/install.sh	nvm_echo()	21	23	1	1	1	3	0	0	0	1
@@ -384,8 +407,17 @@ vendor	vendor/zig-std/ascii.zig	orderIgnoreCase lhs : [ ] const u8 , rhs : [ ] c
 vendor	vendor/zig-std/ascii.zig	lessThanIgnoreCase lhs : [ ] const u8 , rhs : [ ] const u8	436	438	1	1	1	3	2	0	0	1
 vendor	vendor/zig-std/ascii.zig	format se : HexEscape , w : * std . io . Writer	447	463	5	5	5	15	2	2	4	1
 vendor	vendor/zig-std/ascii.zig	hexEscape bytes : [ ] const u8 , case : std . fmt . Case	467	472	3	2	2	6	2	1	1	1
-vendor	vendor/zod/regexes.ts	nanoidOfLength ( length )	14	19	1	1	1	4	1	0	0	1
+vendor	vendor/zod/regexes.ts	nanoidOfLength ( length )	14	16	1	1	1	3	1	0	0	1
 vendor	vendor/zod/regexes.ts	uuid ( version undefined )	32	38	2	2	2	7	1	1	1	1
+vendor	vendor/zod/regexes.ts	emoji ( )	65	67	1	1	1	3	0	0	0	1
+vendor	vendor/zod/regexes.ts	mac ( delimiter )	73	76	2	2	2	4	1	0	0	1
+vendor	vendor/zod/regexes.ts	anchor ( source )	113	115	1	1	1	3	1	0	0	1
+vendor	vendor/zod/regexes.ts	timeSource ( args precision null undefined seconds )	119	132	5	5	5	14	1	0	4	1
+vendor	vendor/zod/regexes.ts	time ( args precision null )	133	138	1	1	1	5	1	0	0	1
+vendor	vendor/zod/regexes.ts	datetime ( args precision null offset local )	141	155	3	3	3	11	1	1	2	1
+vendor	vendor/zod/regexes.ts	string ( params minimum undefined maximum undefined )	160	163	2	2	2	4	1	0	1	1
+vendor	vendor/zod/regexes.ts	fixedBase64 ( bodyLength , padding )	185	187	1	1	1	3	2	0	0	1
+vendor	vendor/zod/regexes.ts	fixedBase64url ( length )	190	192	1	1	1	3	1	0	0	1
 web	src/web/Counter.vue	tone ( count )	2	10	3	3	3	9	1	1	2	1
 web	src/web/Counter.vue	caption ( count , limit )	12	14	2	2	2	3	2	0	1	1
 web	src/web/Counter.vue	data ( )	17	19	1	1	1	3	0	0	0	1
@@ -401,17 +433,21 @@ web	src/web/common.cjs	pad ( text , width , fill )	2	7	3	3	3	6	3	1	2	1
 web	src/web/common.cjs	table ( rows )	9	11	1	1	1	3	1	0	0	1
 web	src/web/common.cjs	(anonymous)	10	10	1	1	1	1	0	0	0	1
 web	src/web/common.cjs	(anonymous)	10	10	1	1	1	1	0	0	0	2
+web	src/web/common.cts	formatEntry ( key , value undefined )	2	4	1	1	1	3	2	0	0	1
 web	src/web/esm.mjs	parseFlags ( argv )	2	12	4	4	4	11	1	2	5	1
 web	src/web/esm.mjs	retry ( fn , times )	14	24	3	3	3	11	2	2	3	1
-web	src/web/generic.ts	(anonymous)	11	11	1	1	1	1	0	0	0	1
-web	src/web/generic.ts	label ( user name )	22	26	3	3	3	4	1	0	0	1
+web	src/web/esm.mts	wrapItem ( value T , tag )	2	3	2	2	2	2	2	0	1	1
+web	src/web/generic.ts	firstOf ( items T , fallback T )	2	9	4	4	4	8	2	2	4	1
+web	src/web/generic.ts	mapKeep ( items T , fn )	11	20	3	3	3	10	2	2	3	1
+web	src/web/generic.ts	label ( user name )	22	24	3	3	3	3	1	0	0	1
 web	src/web/generic.ts	naïveSum ( values )	26	34	3	3	3	9	1	2	3	1
-web	src/web/nullish.ts	withDefaults ( options port host null )	2	8	5	5	5	6	1	0	0	1
-web	src/web/nullish.ts	firstSet ( a , b , c )	8	10	7	7	7	3	3	0	0	1
-web	src/web/templates.ts	banner ( user name admin , count )	3	11	2	2	2	8	2	1	1	1
-web	src/web/templates.ts	stripTicks ( text )	11	28	2	2	2	17	1	1	1	1
-web	src/web/templates.ts	(anonymous)	20	20	1	1	1	1	0	0	0	1
-web	src/web/widget.tsx	h ( tag , props Record null , children )	3	5	3	3	3	3	3	0	0	1
+web	src/web/nullish.ts	withDefaults ( options port host null )	2	6	3	3	3	5	1	0	0	1
+web	src/web/nullish.ts	firstSet ( a , b , c )	8	10	4	4	4	3	3	0	0	1
+web	src/web/templates.ts	banner ( user name admin , count )	3	9	2	2	2	7	2	1	1	1
+web	src/web/templates.ts	stripTicks ( text )	11	17	2	2	2	7	1	1	1	1
+web	src/web/templates.ts	listing ( items )	19	21	1	1	1	3	1	0	0	1
+web	src/web/templates.ts	afterTemplates ( value )	23	28	2	2	2	6	1	1	1	1
+web	src/web/widget.tsx	h ( tag , props Record null , children )	3	5	2	2	2	3	3	0	0	1
 web	src/web/widget.tsx	Badge ( props count max )	7	13	3	3	3	7	1	1	2	1
 web	src/web/widget.tsx	Toolbar ( props items compact )	15	21	1	1	1	7	1	0	0	1
 web	src/web/widget.tsx	(anonymous)	18	18	2	2	2	1	0	1	1	1

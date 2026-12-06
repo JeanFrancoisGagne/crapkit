@@ -6,8 +6,9 @@ nested node_modules (measured hang).
 
 A name git gives in bytes that are not UTF-8 has no spelling a row can be keyed
 on. It arrives in the list in its surrogateescape spelling (gitpaths), and the
-scope assignment below judges it by claim. When a scope takes it, the
-assignment refuses with exit 3 and names the rename: left out, a scoped file
+scope assignment below judges it by claim. `claimed_unreadable` lists each one
+a scope takes, with its scope, for a gate adapter to hand to the gate; the
+scan refuses them with exit 3 and names the rename: left out, a scoped file
 nothing read would pass every gate. Any other such name is left out, and the
 verdict lists it (`Universe.unreadable`) for the command to name once.
 """
@@ -19,7 +20,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from .config import Config, Scope
-from .errors import UnreadableNameError
+from .errors import ConfigError, UnreadableNameError
 from .gitpaths import readable, shown
 from .languages import LANGUAGE_EXTENSIONS
 
@@ -181,6 +182,56 @@ def owning_scope(path: str, matchers: tuple[ScopeMatch, ...]) -> str | None:
     return None
 
 
+_SEVERAL_TEMPLATES = (
+    "{path} is a test file outside every scope and {n} scopes declare templates "
+    "({names}). Two routes work: name a SOURCE file from the scope you mean and "
+    "give that scope a {table} template with no {{files}} placeholder, which "
+    "runs the scope's whole suite; or move the test file under one scope's paths, "
+    "where a {{files}} template can name it."
+)
+
+
+def route_to_templates(paths, scope_paths: dict[str, tuple[str, ...]], templates: dict,
+                       table: str) -> dict[str, list[str]]:
+    """Each path under the scope whose `[crapkit.<table>]` template runs it.
+
+    `test-scoped` and `step-coverage` both route here, each naming its own table,
+    so a refusal names the table the user has to edit. `paths` are root-relative
+    in git's spelling: `owning_scope` matches on a prefix, and `./src/a.py`
+    shares none with `src`, so the CLI places each argument before it calls.
+    """
+    matchers = path_matchers(scope_paths)
+    by_scope: dict[str, list[str]] = {}
+    for path in paths:
+        owner = owning_scope(path, matchers) or _template_outside_scopes(path, templates, table)
+        if owner not in templates:
+            raise ConfigError(f"no [crapkit.{table}] template for scope {owner!r}")
+        by_scope.setdefault(owner, []).append(path)
+    return by_scope
+
+
+def _template_outside_scopes(path: str, templates: dict, table: str) -> str:
+    """Test directories sit outside every scope by design, so a file in one routes
+    to the templated scope, unambiguously when there is exactly one. A test name
+    elsewhere is source to the scored corpus and routes nowhere: calling
+    tools/test_helper.py a test once ran the only template on a file no scope owns."""
+    if not in_test_dir(path):
+        raise ConfigError(f"{path} belongs to no declared scope, and only a file under a "
+                          "test, tests or __tests__ directory runs without one")
+    if len(templates) != 1:
+        raise ConfigError(_no_one_template(path, templates, table))
+    return next(iter(templates))
+
+
+def _no_one_template(path: str, templates: dict, table: str) -> str:
+    """Why a file in a test directory outside every scope has no template to run it."""
+    if not templates:
+        return (f"{path} is a test file outside every scope, and no scope declares a "
+                f"[crapkit.{table}] template")
+    return _SEVERAL_TEMPLATES.format(path=path, n=len(templates), table=table,
+                                     names=", ".join(sorted(templates)))
+
+
 def _has_extension(path: str, extensions: tuple[str, ...]) -> bool:
     """Does the path end in one of these lower-case extensions, in any letter case?
 
@@ -285,7 +336,7 @@ def left_out_lines(names: tuple[str, ...]) -> list[str]:
     return lines
 
 
-def _claimed_text(claimed: list[tuple[str, str]]) -> str:
+def claimed_text(claimed: list[tuple[str, str]]) -> str:
     path, scope = claimed[0]
     more = f" (and {len(claimed) - 1} more)" if len(claimed) > 1 else ""
     return (f"{shown(path)}{more} is in scope {scope!r}, but git names it in bytes that are not "
@@ -301,24 +352,30 @@ def claiming_scope(path: str, cfg: Config) -> str | None:
     return found[0][1] if found else None
 
 
-def _refuse_claimed(names: list[str], cfg: Config, matchers: tuple[ScopeMatch, ...]) -> None:
-    """Exit 3 when the scope assignment takes a name crapkit cannot read. The
-    sentence names the first and counts the rest; --json lists each."""
-    claimed = sorted((path, owner) for path, owner in _candidates(names, cfg, matchers)
-                     if owner is not None)
-    if claimed:
-        raise UnreadableNameError(_claimed_text(claimed), [path for path, _ in claimed])
+def claimed_unreadable(files: list[str], cfg: Config) -> list[tuple[str, str]]:
+    """Each (path, scope) the scan's rule takes among the names git gives in
+    bytes that are not UTF-8, sorted and each once, the path in its
+    surrogateescape spelling. A gate adapter hands each one to the gate; the
+    scan refuses them."""
+    _, unreadable = _split_readable(files)
+    if not unreadable:
+        return []
+    candidates = _candidates(list(unreadable), cfg, scope_matchers(cfg.scopes))
+    return sorted((path, owner) for path, owner in candidates if owner is not None)
 
 
 def scan_files(files: list[str], cfg: Config, *,
                size_of: Callable[[str], int] | None = None) -> Universe:
     """The whole verdict. `size_of` is injected so this stays pure; the shell
     layer passes a working-tree stat, and callers with no tree pass nothing.
-    A name that is not UTF-8 is refused when a scope takes it and listed in
+    A name that is not UTF-8 is refused with exit 3 when a scope takes it, the
+    sentence naming the first and counting the rest, and listed in
     `unreadable` otherwise; it is never keyed, and never listed as unclaimed."""
     matchers = scope_matchers(cfg.scopes)
     keyed, unreadable = _split_readable(files)
-    _refuse_claimed(list(unreadable), cfg, matchers)
+    claimed = claimed_unreadable(list(unreadable), cfg)
+    if claimed:
+        raise UnreadableNameError(claimed_text(claimed), [path for path, _ in claimed])
     assigned, unclaimed, oversized = _partition(
         _candidates(keyed, cfg, matchers), cfg.scopes, cfg.max_file_bytes, size_of)
     return Universe({name: sorted(paths) for name, paths in assigned.items()},

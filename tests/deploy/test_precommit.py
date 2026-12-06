@@ -7,6 +7,7 @@ sandbox pip.conf, from the wheelhouse and the candidate's dist.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from kit import docsnip, gitmirror, gitsurf, repos, wheels
@@ -88,12 +89,16 @@ def readme_at(box, version: str) -> Path:
 
 def upgrade_cli(box, repo: Path) -> None:
     """docs/upgrading.md for a pip install with the coverage extra, then the
-    measure-and-reseed block, committed."""
+    measure-and-reseed block, committed. `refused_then_accepted_at` added
+    `calc/route.py` after the marks file was last committed, so the reseed
+    passes `--reason` for those new untested functions and commits the sidecar."""
     box.script(gitsurf.inline(UPGRADE_DOC, "Upgrading crapkit", 'python -m pip install --upgrade "crapkit[py]"'),
                expect=0)
     for line in docsnip.commands(docsnip.fence(UPGRADE_DOC, "Analysis version 11", contains="ratchet prune")):
+        if line == "crapkit ratchet seed":
+            line = 'crapkit ratchet seed --reason "reseed after upgrading from 0.7.6"'
         box.script(line, cwd=repo, expect=0)
-    box.run(["git", "add", "crapkit-ratchet.tsv"], cwd=repo, expect=0)
+    box.run(["git", "add", "crapkit-ratchet.tsv", "crapkit-reasons.tsv"], cwd=repo, expect=0)
     box.run(["git", "commit", "-q", "-m", "reseed under the new reader"], cwd=repo, env=box.commit_env(), expect=0)
 
 
@@ -101,6 +106,21 @@ def autoupdate(box, repo: Path) -> str:
     box.run(["pre-commit", "autoupdate"], cwd=repo, expect=0)
     box.run(["git", "commit", "-q", "-am", "pre-commit autoupdate"], cwd=repo, env=box.commit_env(), expect=0)
     return (repo / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+
+
+def refused_then_accepted_at(box, repo: Path, base: Path) -> None:
+    """A breach refused with the README at `base` (the pre-upgrade hook's own
+    release), then its split accepted."""
+    path = gitsurf.breach(repo)
+    step = gitsurf.commit(box, repo)
+    _, output = docsnip.outputs(docsnip.fence(gitsurf.README, gitsurf.REFUSAL, base=base))[0]
+    lines = output.splitlines()
+    said = step.stdout + step.stderr
+    assert step.exit == 1, f"git exit {step.exit}, the README says 1\n{said}"
+    assert lines[0] in said and lines[-1] in said, f"not the {base.name} README's refusal:\n{said}"
+    assert re.search(rf"ccn\s+\d+\s+{re.escape(path)}:\d+\s+{re.escape(gitsurf.BREACH_NAME)}", said), said
+    gitsurf.decompose(repo)
+    gitsurf.assert_accepted(gitsurf.commit(box, repo))
 
 
 @cell("lin-up-precommit-0.7.6", channel="pre-commit", harness="pre-commit 4.6.2",
@@ -115,7 +135,7 @@ def test_precommit_autoupdate_moves_the_hook_from_0_7_6_to_the_candidate(box, te
     old = readme_at(box, OLD)
     assert gitsurf.precommit_config(box, repo, base=old) == f"v{OLD}"
     gitsurf.precommit_install(box, repo, base=old)
-    gitsurf.refused_then_accepted(box, repo)
+    refused_then_accepted_at(box, repo, old)
     assert gitsurf.hook_env_version(box) == f"crapkit {OLD}"
 
     upgrade_cli(box, repo)

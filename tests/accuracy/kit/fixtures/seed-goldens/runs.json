@@ -1,9 +1,11 @@
 {
+ "exit": 0,
  "runs": [
   {
    "baseline": false,
    "commit": "7d3c8e5207600c12307119cb006a526b8e16e039",
    "created_at": "<created_at>",
+   "dirty": false,
    "findings": 0,
    "id": 1,
    "kind": "inventory",
@@ -14,6 +16,7 @@
    "baseline": true,
    "commit": "7d3c8e5207600c12307119cb006a526b8e16e039",
    "created_at": "<created_at>",
+   "dirty": false,
    "findings": 0,
    "id": 2,
    "kind": "coverage",
@@ -24,5 +27,6 @@
    "verdict_ok": null
   }
  ],
- "schema": 1
+ "schema": 2,
+ "status": "ok"
 }

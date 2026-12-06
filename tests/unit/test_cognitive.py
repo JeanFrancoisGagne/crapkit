@@ -144,7 +144,7 @@ def test_ts_block_comment_with_keywords_is_free(tmp_path):
 #
 # The score of a shape is a property of the shape, not of how the language spells
 # a block. Written per language these four ifs differ in punctuation and in
-# nothing else, so all fourteen must read the same 1 + 2 + 3 + 4 = 10. Shell read
+# nothing else, so every language must read the same 1 + 2 + 3 + 4 = 10. Shell read
 # 4 until 0.4.5: `fi`, `done` and `esac` popped nothing, so its nesting never
 # rose, and every deeply nested script looked flat.
 
@@ -180,6 +180,8 @@ NESTED_IF4 = {
     "a.java": ("class K {\n"
                + _BRACED_IF4 % ("void", "boolean a, boolean b, boolean c, boolean d")
                + "}\n"),
+    "a.cs": ("class K {\n" + _BRACED_IF4 % ("void", "bool a, bool b, bool c, bool d") + "}\n"),
+    "a.kt": _BRACED_IF4 % ("fun", "a: Boolean, b: Boolean, c: Boolean, d: Boolean"),
     "a.go": (
         "func f(a, b, c, d bool) {\n"
         "\tif a {\n\t\tif b {\n\t\t\tif c {\n\t\t\t\tif d {\n"
@@ -199,6 +201,8 @@ NESTED_IF4 = {
         "    if (a) {\n        if (b) {\n            if (c) {\n                if (d) {\n"
         "                    return;\n"
         "                }\n            }\n        }\n    }\n}\n"),
+    "a.php": "<?php\n" + _BRACED_IF4.replace("(a)", "($a)").replace("(b)", "($b)").replace(
+        "(c)", "($c)").replace("(d)", "($d)") % ("function", "$a, $b, $c, $d"),
     "a.ps1": (
         "function f($a, $b, $c, $d) {\n"
         "  if ($a) {\n    if ($b) {\n      if ($c) {\n        if ($d) {\n"
@@ -211,6 +215,20 @@ NESTED_IF4 = {
         '        if [ -n "$4" ]; then\n'
         "          return\n"
         "        fi\n      fi\n    fi\n  fi\n}\n"),
+    "a.rb": (
+        "def f(a, b, c, d)\n"
+        "  if a\n    if b\n      if c\n        if d\n"
+        "          return\n"
+        "        end\n      end\n    end\n  end\nend\n"),
+    "a.lua": (
+        "local function f(a, b, c, d)\n"
+        "  if a then\n    if b then\n      if c then\n        if d then\n"
+        "          return\n"
+        "        end\n      end\n    end\n  end\nend\n"),
+    "a.scala": ("object K {\n"
+                + (_BRACED_IF4 % ("def", "a: Boolean, b: Boolean, c: Boolean, d: Boolean"))
+                .replace(") {\n  if (a)", "): Unit = {\n  if (a)", 1)
+                + "}\n"),
 }
 
 
@@ -234,7 +252,9 @@ def test_four_deep_nesting_reads_ten_in_every_language(tmp_path, name):
 
 
 # Nested loops across the three block models crapkit reads: indent (python),
-# brace (typescript, powershell) and word (shell). 1 + 2 + 3. Shell read 5 until
+# brace (typescript, powershell) and word (shell, ruby, lua). 1 + 2 + 3. Ruby's first
+# loop spells its body word `do`, which opens no block of its own; Lua's loop pays at
+# its keyword and its `do` holds the level the body sits in. Shell read 5 until
 # 0.4.5, because `do` was charged as a structure of its own on top of the loop
 # keyword that opened it, and that over-count masked half of the flat nesting.
 NESTED_LOOPS = {
@@ -265,6 +285,20 @@ NESTED_LOOPS = {
         '      if [ "$x" = "$y" ]; then\n'
         "        return 0\n"
         "      fi\n    done\n  done\n}\n"),
+    "b.rb": (
+        "def g(xs, ys)\n"
+        "  for x in xs do\n"
+        "    for y in ys\n"
+        "      if x == y\n"
+        "        return x\n"
+        "      end\n    end\n  end\nend\n"),
+    "b.lua": (
+        "local function g(xs, ys)\n"
+        "  for _, x in ipairs(xs) do\n"
+        "    for _, y in ipairs(ys) do\n"
+        "      if x == y then\n"
+        "        return x\n"
+        "      end\n    end\n  end\nend\n"),
 }
 
 

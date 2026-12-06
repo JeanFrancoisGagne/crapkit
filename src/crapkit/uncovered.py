@@ -14,12 +14,16 @@ the reader that produces the numbers.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from threading import Lock
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .invocation import _self
 from .lane_freshness import Freshness
+
+if TYPE_CHECKING:
+    from .score import FileEvidence
 
 
 class MissingLines(NamedTuple):
@@ -37,6 +41,12 @@ class MissingLines(NamedTuple):
     def moved(self, path: str) -> str:
         """Why this file's lines point at bytes it no longer holds, or ""."""
         return self.drift.file_note(path) if self.drift is not None else ""
+
+    def verdicts(self) -> dict[str, dict]:
+        """Each visible lane's line verdict by name, from the Freshness these
+        dark lines were judged with, so the payload's lanes and its notes
+        never disagree."""
+        return line_verdicts(self.drift)
 
     def in_span(self, path: str, start: int, end: int) -> list[int]:
         if self.note or self.moved(path):
@@ -75,10 +85,30 @@ def _cc_only_note(path: str, scope: str) -> str:
 
     It names that setting rather than a lane: the stale-artifact note used to
     win here and sent readers to commit and rerun coverage for a scope no lane
-    covers, which changes nothing.
+    covers, which changes nothing. A path in a language a registered reader
+    measures, and init writes no live lane for, also gets that reader's parser
+    and recipe: the scope can become measured.
     """
     return (f"scope {scope!r} sets coverage_optional = true, so no artifact "
-            f"can name uncovered lines for {path}")
+            f"can name uncovered lines for {path}{_reader_hint(path)}")
+
+
+def _reader_hint(path: str) -> str:
+    """The parser and lanes.md recipe for a path whose language a reader
+    measures and no live lane does, or "". The language is the one whose
+    extensions the path ends in, matched as scope assignment matches them."""
+    from .scaffold import LIVE_LANE_LANGUAGES
+    from .toolchain import measurable_languages, readers
+    from .universe import LANGUAGE_EXTENSIONS, _has_extension
+
+    readable = sorted(measurable_languages() - LIVE_LANE_LANGUAGES)
+    language = next((lang for lang in readable
+                     if _has_extension(path, LANGUAGE_EXTENSIONS[lang])), None)
+    if language is None:
+        return ""
+    parser = readers(language)[0][0]
+    return (f'; parser = "{parser}" reads {language}: declare its lane '
+            f"(docs/lanes.md#{parser}) and delete coverage_optional to measure it")
 
 
 def _no_lane_note(path: str, scope: str) -> str:
@@ -134,11 +164,13 @@ def _artifact_key(artifact: Path, digest: str = "") -> tuple | None:
     return (os.path.abspath(artifact), digest) if digest else None
 
 
-def _fold_into(missing: dict[str, set[int]], lines_by_path: dict[str, set[int]]) -> None:
+def _fold_into(missing: dict[str, set[int]], lines_by_path: Mapping[str, Iterable[int]]) -> None:
     """A file two lanes measured keeps a line dead only when NO lane ran it.
-    Per path this is an intersection, so lanes may arrive in any order."""
+    Per path this is an intersection, so lanes may arrive in any order. A
+    path's lines are a set read off the file, or the sorted missed_lines array
+    a walk's FileEvidence holds."""
     for path, lines in lines_by_path.items():
-        missing[path] = missing[path] & lines if path in missing else set(lines)
+        missing[path] = missing[path].intersection(lines) if path in missing else set(lines)
 
 
 class DeadLineFold:
@@ -153,14 +185,15 @@ class DeadLineFold:
         self._missing: dict[str, set[int]] = {}
         self._sources: set[tuple] = set()
 
-    def add(self, artifact: Path, dead: dict[str, set[int]], digest: str = "") -> None:
-        """The walk's dead lines for `artifact`, keyed on `digest`, the sha256 of
-        the bytes it walked (hashed now when the caller has none)."""
+    def add(self, artifact: Path, evidence: Mapping[str, FileEvidence], digest: str = "") -> None:
+        """The walk's evidence for `artifact`, each file's missed_lines folded
+        as its dead lines, keyed on `digest`, the sha256 of the bytes it walked
+        (hashed now when the caller has none)."""
         key = _artifact_key(artifact, digest)
         if key is None:
             return
         with self._lock:
-            _fold_into(self._missing, dead)
+            _fold_into(self._missing, {path: ev.missed_lines for path, ev in evidence.items()})
             self._sources.add(key)
 
     def take(self, wanted: set) -> tuple[dict[str, set[int]], set]:
@@ -174,9 +207,10 @@ class DeadLineFold:
 
 
 def _lane_artifacts(root: Path, cfg) -> list[tuple]:
-    """(lane, artifact, key) for every lane whose artifact is on disk."""
+    """(lane, artifact, key) for every visible lane whose artifact is on disk.
+    A held-out lane's artifact is never read: agents never see its lines."""
     found = []
-    for lane in cfg.lanes:
+    for lane in cfg.visible_lanes:
         artifact = root / lane.artifact
         if artifact.is_file():
             found.append((lane, artifact, _artifact_key(artifact)))
@@ -213,7 +247,7 @@ def _artifact_state(root: Path, lane, fresh: Freshness) -> str:
 
 
 def lane_views(root: Path, cfg, git=None) -> list[dict]:
-    """{name, note, blackout} for every declared lane: why its line numbers are
+    """{name, note, blackout} for every visible lane: why its line numbers are
     unusable ("" when its artifact still describes the tree), and whether that
     withholds every file's lines or only the files the note names.
 
@@ -221,14 +255,14 @@ def lane_views(root: Path, cfg, git=None) -> list[dict]:
     moved. Any other stale lane still withholds every file, because nothing
     says which of its lines survived. The report's banner reads this list.
     """
-    with Freshness(root, cfg.lanes, cfg.scope_paths, git=git) as fresh:
+    with Freshness(root, cfg.visible_lanes, cfg.scope_paths, git=git) as fresh:
         return [{"name": lane.name, "note": _artifact_state(root, lane, fresh),
                  "blackout": fresh.blackout(lane)}
-                for lane in cfg.lanes]
+                for lane in cfg.visible_lanes]
 
 
 def lane_states(root: Path, cfg, git=None) -> list[tuple[str, str]]:
-    """(lane name, why its line numbers are unusable) for every declared lane,
+    """(lane name, why its line numbers are unusable) for every visible lane,
     "" for a lane whose artifact still describes the tree."""
     return [(view["name"], view["note"]) for view in lane_views(root, cfg, git)]
 
@@ -236,8 +270,25 @@ def lane_states(root: Path, cfg, git=None) -> list[tuple[str, str]]:
 def _blackout(root: Path, cfg, fresh: Freshness) -> str:
     """The note that withholds every file: from the stale lanes whose stamps
     do not answer per file."""
-    notes = [_artifact_state(root, lane, fresh) for lane in cfg.lanes if fresh.blackout(lane)]
+    notes = [_artifact_state(root, lane, fresh) for lane in cfg.visible_lanes if fresh.blackout(lane)]
     return "; ".join(note for note in notes if note)
+
+
+def line_verdicts(fresh: Freshness | None) -> dict[str, dict]:
+    """Each lane FRESH judges, by name, to its line verdict as the agent
+    payloads print it; {} without a Freshness: no visible lane is declared."""
+    if fresh is None:
+        return {}
+    return {lane.name: fresh.line_verdict(lane).fields() for lane in fresh.lanes}
+
+
+def lane_verdicts(root: Path, cfg) -> dict[str, dict]:
+    """Each visible lane's line verdict by name, for a payload that prints no
+    dark lines: one Freshness, and no artifact parsed."""
+    if not cfg.visible_lanes:
+        return {}
+    with Freshness(root, cfg.visible_lanes, cfg.scope_paths) as fresh:
+        return line_verdicts(fresh)
 
 
 def load_uncovered(root: Path, cfg, git=None) -> MissingLines:
@@ -245,17 +296,18 @@ def load_uncovered(root: Path, cfg, git=None) -> MissingLines:
 
     A half-written artifact degrades to a note here, unlike in verify: naming a
     function's dark lines is a convenience nothing gates on, and it must never
-    turn a question about the worklist into a tooling exit code.
+    turn a question about the worklist into a tooling exit code. Every answer
+    keeps the Freshness that judged the lanes, which MissingLines.verdicts reads.
     """
     from .errors import ToolError
 
-    if not cfg.lanes:
+    if not cfg.visible_lanes:
         return MissingLines({}, "no [[lane]] declared, so no artifact can say which lines are dark")
-    with Freshness(root, cfg.lanes, cfg.scope_paths, git=git) as fresh:
+    with Freshness(root, cfg.visible_lanes, cfg.scope_paths, git=git) as fresh:
         note = _blackout(root, cfg, fresh)
     if note:
-        return MissingLines({}, note)
+        return MissingLines({}, note, fresh)
     try:
         return MissingLines(missing_by_path(root, cfg), "", fresh)
     except ToolError as exc:
-        return MissingLines({}, f"unreadable lane artifact: {exc}")
+        return MissingLines({}, f"unreadable lane artifact: {exc}", fresh)

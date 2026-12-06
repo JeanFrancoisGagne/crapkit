@@ -1,9 +1,11 @@
 {
+ "exit": 0,
  "runs": [
   {
    "baseline": false,
-   "commit": "901b727247a28c5d34a593db89a0b9065772919e",
+   "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
    "created_at": "<created_at>",
+   "dirty": false,
    "findings": 0,
    "id": 1,
    "kind": "inventory",
@@ -12,8 +14,9 @@
   },
   {
    "baseline": true,
-   "commit": "901b727247a28c5d34a593db89a0b9065772919e",
+   "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
    "created_at": "<created_at>",
+   "dirty": false,
    "findings": 0,
    "id": 2,
    "kind": "coverage",
@@ -24,5 +27,6 @@
    "verdict_ok": null
   }
  ],
- "schema": 1
+ "schema": 2,
+ "status": "ok"
 }

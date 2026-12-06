@@ -20,9 +20,10 @@ from functools import lru_cache
 from pathlib import Path
 
 from crapkit.agent_fields import _PACKET_PROPERTIES
-from crapkit.analyze import ANALYSIS_VERSION, analyze_source
+from crapkit.analyze import analyze_source
 from crapkit.cli.parser import build_parser
-from crapkit.ratchet import stamp_conflict
+from crapkit.ratchet import ScopeStamp, ScopeStamps, stamp_conflict
+from stamps import single_number
 
 ROOT = Path(__file__).resolve().parents[2]
 RECOVER = "plugin/skills/crapkit-recover/SKILL.md"
@@ -56,8 +57,11 @@ def _row(rel: str, key: str) -> str:
 # --- plugin/skills/crapkit-recover/SKILL.md -------------------------------------------
 
 def test_the_recover_skill_quotes_the_upgrade_this_release_makes():
-    recorded, current = "crapkit-analysis=11 lizard=1.24.0", f"crapkit-analysis={ANALYSIS_VERSION} lizard=1.24.0"
-    head = stamp_conflict(recorded, current).split(" - ", 1)[0]
+    """A 0.8.0 file met by this release, in a scope 0.8.1 moved: 0.8.1 put
+    typescript at 13."""
+    running = ScopeStamps("1.24.0", {"web": ScopeStamp({"typescript": 13}, {"istanbul": 1})})
+    conflict = stamp_conflict(single_number(11), running, frozenset({"web"}))
+    head = conflict.refusal("crapkit-ratchet.tsv").split(" - ", 1)[0]
 
     assert f"`{head}` is the 0.8.1 upgrade" in _prose(RECOVER)
     assert "ccn did not move" not in _doc(RECOVER) and "crapkit-analysis=7" not in _doc(RECOVER)

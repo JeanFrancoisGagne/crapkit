@@ -6,7 +6,9 @@ together. Every value asserted here is arithmetic on that fixture, so a packet
 field that starts guessing fails rather than drifting.
 """
 import json
+import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -194,9 +196,11 @@ def test_a_marked_function_reports_the_mark_and_how_long_it_has_stood(repo: Path
 
 
 def test_the_packet_names_the_lane_that_measures_the_scope(repo: Path):
+    """The lane as declared, and since 0.9.0 its line verdict: the lane just ran."""
     assert brief(repo, "core/alpha.py", "alpha")["lane"] == {
         "name": "py", "command": "python make_cov.py", "artifact": "cov.json",
-        "parser": "coveragepy", "cwd": "", "env": {}, "timeout_seconds": HANG_SECONDS}
+        "parser": "coveragepy", "cwd": "", "env": {}, "timeout_seconds": HANG_SECONDS,
+        "fresh": True, "changed": [], "git_error": None, "state": "fresh"}
 
 
 def test_the_packet_carries_the_commands_to_run_next(repo: Path):
@@ -351,7 +355,7 @@ def test_a_batch_emits_one_packet_per_queue_item(repo: Path):
 
     assert res.returncode == 0, res.stdout + res.stderr
     out = json.loads(res.stdout)
-    assert out["schema"] == 1 and out["stale"] is False
+    assert (out["schema"], out["status"], out["exit"]) == (2, "ok", 0) and out["stale"] is False
     assert out["run_id"] == 1 and len(out["commit"]) == 40
     assert [p["function"] for p in out["packets"]] == ["alpha( a , b )", "gamma( a , b )"]
 
@@ -361,7 +365,7 @@ def test_a_batch_packet_is_what_a_single_brief_prints(repo: Path):
 
     single = brief(repo, "core/alpha.py", "alpha")
 
-    assert batched["packets"][0] == {k: v for k, v in single.items() if k != "schema"}
+    assert batched["packets"][0] == {k: v for k, v in single.items() if k not in {"schema", "status", "exit"}}
 
 
 def test_a_batch_packet_reports_the_twins_its_own_single_brief_reports(repo: Path):
@@ -417,3 +421,196 @@ def test_next_item_says_whether_its_snapshot_still_describes_head(repo: Path):
     _commit(repo, "move HEAD past the run")
 
     assert json.loads(run_cli(repo, "next-item").stdout)["stale"] is True
+
+
+# --- a mark a signature edit carried: the probe -----------------------------------
+
+PROBE_TOML = """[crapkit]
+target = 6
+
+[[scope]]
+name = "calc"
+paths = ["calc"]
+languages = ["python"]
+coverage_optional = true
+"""
+OLD, NEW = "classify( a , b )", "classify( a , b , c = None )"
+_BRANCHES = "".join(f"    if a == {n}:\n        return {n}\n" for n in range(6)) + "    return b\n"
+SEEDED, SIGNED = "def classify(a, b):\n" + _BRANCHES, "def classify(a, b, c=None):\n" + _BRANCHES
+MARKS = "crapkit-ratchet.tsv"
+NO_REASON = {"CRAPKIT_OVERRIDE_REASON": None}
+SEED_AGE = 40
+
+
+def _dated_commit(repo: Path, message: str, days_ago: int = 0) -> None:
+    """Every change committed, author and committer dated DAYS_AGO: a mark's
+    age counts from the commit that brought it in."""
+    stamp = f"@{int(time.time()) - days_ago * 86400} +0000"
+    env = {**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+    for args in (("add", "-A"), ("commit", "-q", "-m", message)):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args], cwd=repo,
+                       env=env, check=True, capture_output=True)
+
+
+def _ok(repo: Path, *args: str):
+    res = run_cli(repo, *args, env_extra=NO_REASON)
+    assert res.returncode == 0, res.stdout + res.stderr
+    return res
+
+
+def _signed(repo: Path, source: str) -> Path:
+    """The probe: classify seeded at 7.0000 SEED_AGE days ago, then SOURCE, its
+    signature edit, committed and measured, before any verify re-keys the mark."""
+    for rel, text in (("crapkit.toml", PROBE_TOML), (".gitignore", ".crapkit/\n"),
+                      ("calc/grade.py", SEEDED)):
+        write(repo, rel, text)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    _git(repo, "config", "core.autocrlf", "false")
+    _dated_commit(repo, "base", SEED_AGE)
+    _ok(repo, "coverage")
+    _ok(repo, "ratchet", "seed")
+    assert f"calc/grade.py\t{OLD}\t7.0000" in (repo / MARKS).read_text(encoding="utf-8")
+    _dated_commit(repo, "seed", SEED_AGE)
+    write(repo, "calc/grade.py", source)
+    _dated_commit(repo, "the signature edit")
+    _ok(repo, "coverage")
+    return repo
+
+
+@pytest.fixture()
+def probe(tmp_path: Path) -> Path:
+    return _signed(tmp_path / "probe", SIGNED)
+
+
+def _report_age(repo: Path, long_name: str) -> int:
+    report = json.loads(_ok(repo, "ratchet", "report", "--json").stdout)
+    (age,) = [row["age_days"] for row in report["oldest"] if row["long_name"] == long_name]
+    return age
+
+
+def _explained(repo: Path, name: str = "classify") -> dict:
+    """explain's entry for the new signature; the old one keeps its own
+    trajectory, and its own key's mark, beside it."""
+    payload = json.loads(_ok(repo, "explain", "calc/grade.py", name, "--json").stdout)
+    (entry,) = [f for f in payload["functions"] if f["long_name"] == NEW]
+    return entry
+
+
+def test_the_probe_s_brief_reads_the_carried_mark_and_its_age_before_verify(probe):
+    out = brief(probe, "calc/grade.py", "classify")
+    (line,) = [line for line in (probe / MARKS).read_text(encoding="utf-8").splitlines()
+               if line.startswith(f"calc/grade.py\t{OLD}\t")]
+
+    assert (out["function"], out["ratchet_mark"], out["carried_from"]) == (NEW, 7.0, OLD)
+    assert out["gate_rule"]["ratchet_mark"] == float(line.split("\t")[2]), "the file's own value"
+    assert out["gate_rule"]["mark_age_days"] == _report_age(probe, OLD)
+
+
+def test_the_re_key_commit_clears_carried_from_and_keeps_the_mark_and_its_age(probe):
+    _ok(probe, "verify")
+    assert f"calc/grade.py\t{NEW}\t7.0000" in (probe / MARKS).read_text(encoding="utf-8")
+    _dated_commit(probe, "re-key the mark")
+
+    out = brief(probe, "calc/grade.py", "classify")
+
+    assert (out["ratchet_mark"], out["carried_from"], out["gate_rule"]["ratchet_mark"]) == (7.0, None, 7.0)
+    assert out["gate_rule"]["mark_age_days"] == _report_age(probe, NEW) == SEED_AGE, \
+        "the moved event keeps the seed's entry date"
+
+
+def test_explain_prints_the_carried_mark_brief_prints(probe):
+    entry = _explained(probe)
+
+    assert (entry["ratchet_mark"], entry["carried_from"]) == (7.0, OLD)
+    assert "ratchet_mark_note" not in entry
+
+
+def test_the_text_brief_and_explain_name_the_key_the_mark_was_recorded_under(probe):
+    told = _ok(probe, "brief", "calc/grade.py", "classify").stdout
+    explained = _ok(probe, "explain", "calc/grade.py", "classify").stdout
+
+    assert f"  mark 7.0000 (carried from {OLD})  churn " in told, told
+    assert f"  mark: 7.0000 (committed high-water mark) (carried from {OLD})\n" in explained
+    assert told.isascii() and explained.isascii()
+
+
+@pytest.mark.parametrize("name", ["classify", "classify#2"])
+def test_twins_left_by_the_edit_carry_no_mark_to_brief_or_explain(tmp_path, name):
+    repo = _signed(tmp_path / "twins", SIGNED + "\n\n" + SIGNED)
+
+    out = brief(repo, "calc/grade.py", name)
+    entry = _explained(repo, name)
+
+    assert (out["ratchet_mark"], out["carried_from"], out["gate_rule"]["mark_age_days"]) == (None, None, None)
+    assert (entry["ratchet_mark"], entry["carried_from"]) == (None, None)
+
+
+def test_the_worklist_row_shows_the_carried_mark(probe):
+    (row,) = [r for r in json.loads(_ok(probe, "worklist", "--json").stdout)["active"]
+              if r["path"] == "calc/grade.py"]
+
+    assert (row["function"], row["ratchet_mark"]) == (NEW, 7.0)
+    assert "carried_from" not in row, "the worklist adds no field"
+
+
+def _mcp(repo: Path, *calls: tuple[str, dict]) -> list:
+    frames = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2025-06-18", "capabilities": {}}},
+              {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
+    frames += [{"jsonrpc": "2.0", "id": n, "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}}
+               for n, (name, arguments) in enumerate(calls, 3)]
+    res = run_cli(repo, "mcp", "--repo", str(repo), stdin="".join(json.dumps(f) + "\n" for f in frames))
+    assert res.returncode == 0, res.stderr
+    replies = {m["id"]: m["result"] for m in map(json.loads, res.stdout.strip().splitlines())}
+    assert len(replies[2]["tools"]) == 12
+    return [replies[n]["structuredContent"] for n in range(3, 3 + len(calls))]
+
+
+def test_the_mcp_tools_return_what_the_cli_prints_for_the_carried_mark(probe):
+    served, listed = _mcp(probe, ("get_function_brief", {"path": "calc/grade.py", "name": "classify"}),
+                          ("list_worklist", {}))
+
+    assert (served["ratchet_mark"], served["carried_from"]) == (7.0, OLD)
+    assert served["carried_from"] == brief(probe, "calc/grade.py", "classify")["carried_from"]
+    assert [r["ratchet_mark"] for r in listed["active"] if r["function"] == NEW] == [7.0]
+
+
+def test_unmeasured_cc_only_row_matches_across_next_item_brief_and_mcp(tmp_path):
+    """Accuracy Check 2: next-item and brief print the same null cov and null
+    est_uncovered_paths (with est_splits unchanged), and MCP structuredContent
+    equals CLI JSON; brief text prints 'not measured' and worklist text '-'."""
+    repo = tmp_path / "unmeasured-e2e"
+    (repo / "opt").mkdir(parents=True)
+    (repo / "opt" / "big.py").write_text(ALPHA, encoding="utf-8", newline="\n")
+    (repo / ".gitignore").write_text(".crapkit/\n", encoding="utf-8", newline="\n")
+    (repo / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\nworklist_floor = 5\n\n'
+        '[[scope]]\nname = "opt"\npaths = ["opt"]\nlanguages = ["python"]\n'
+        'coverage_optional = true\n',
+        encoding="utf-8", newline="\n",
+    )
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
+                    "commit", "-q", "-m", "init"], cwd=repo, check=True)
+    _ok(repo, "coverage")
+
+    cli_next = json.loads(_ok(repo, "next-item").stdout)
+    cli_brief = json.loads(_ok(repo, "brief", "opt/big.py", "alpha", "--json").stdout)
+    brief_text = _ok(repo, "brief", "opt/big.py", "alpha").stdout
+    worklist_text = _ok(repo, "worklist").stdout
+    mcp_next, mcp_brief = _mcp(
+        repo,
+        ("get_next_item", {}),
+        ("get_function_brief", {"path": "opt/big.py", "name": "alpha"}),
+    )
+
+    assert (cli_next["item"]["cov"], cli_next["item"]["est_uncovered_paths"],
+            cli_next["item"]["est_splits"], cli_next["item"]["unmeasured"]) == (None, None, 2, True)
+    assert (cli_brief["scored"]["cov"], cli_brief["est_uncovered_paths"],
+            cli_brief["est_splits"], cli_brief["unmeasured"]) == (None, None, 2, True)
+    assert mcp_next == cli_next
+    assert mcp_brief == cli_brief
+    assert "cov not measured" in brief_text
+    assert "cov    -" in worklist_text

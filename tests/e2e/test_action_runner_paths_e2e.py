@@ -5,8 +5,8 @@ A windows-latest runner hands the composite steps RUNNER_TEMP as `D:\a\_temp`,
 backslashes and all, and runs them under Git Bash; a self-hosted runner can put
 a space or non-ASCII in either path. The steps build a state directory with
 mktemp under RUNNER_TEMP, add a worktree at the fork point, run `crapkit
-coverage --repo "$base"`, copy its store, run verify with `--base`, and build
-the comment from files under that directory. The boundary hunt ran them in each
+coverage --repo "$base"`, copy its store, run verify with `--base`, rank the
+worklist, and build the comment from files under that directory. The boundary hunt ran them in each
 spelling and found every one sound; no test ran the steps at all.
 
 Here each run step the job needs, read from action.yml with its `${{ }}`
@@ -31,7 +31,7 @@ from hang_guard import HANG_SECONDS
 
 ROOT = Path(__file__).resolve().parents[2]
 STEPS = ("isolate this invocation's state", "score the base commit", "score the checkout",
-         "the verdict", "the changed files", "build the comment")
+         "the verdict", "the ranked worklist", "the changed files", "build the comment")
 CLEAN = "def alpha(n):\n    if n > 1:\n        n = n + 1\n    return n\n"
 TANGLED = ("def alpha(n):\n" + "".join(f"    if n > {i}:\n        n = n + 1\n" for i in range(1, 8))
            + "    return n\n")
@@ -146,4 +146,5 @@ def test_the_steps_judge_the_pull_request_wherever_the_runner_keeps_its_paths(tm
     assert (state / "crapkit-base.sha").read_text(encoding="utf-8").strip() == base, \
         (state / "crapkit-base.log").read_text(encoding="utf-8", errors="replace")
     assert (state / "crapkit-verify.exit").read_text(encoding="utf-8").strip() == "6"
+    assert (state / "crapkit-worklist.exit").read_text(encoding="utf-8").strip() == "0"
     assert "alpha" in (state / "crapkit-comment.md").read_text(encoding="utf-8")

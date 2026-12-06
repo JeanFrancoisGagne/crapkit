@@ -2,19 +2,20 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "901b727247a28c5d34a593db89a0b9065772919e",
+ "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
  "empty": false,
+ "exit": 0,
  "item": {
   "authors": 1,
   "ccn": 38,
   "ccn_std": 38,
   "cognitive": 82,
   "commits": 1,
-  "cov": 0.0,
+  "cov": null,
   "crap": 38.0,
   "end": 326,
   "est_splits": 3,
-  "est_uncovered_paths": 38,
+  "est_uncovered_paths": null,
   "flag": "cc-only",
   "function": "deepMergeInternal ( isRoot , sources Array )",
   "handle": "deepMergeInternal",
@@ -30,10 +31,25 @@
   "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
   "unmeasured": true
  },
+ "lanes": {
+  "js": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  },
+  "py": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  }
+ },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
  "skipped_no_lane": 1,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

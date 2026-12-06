@@ -1,9 +1,10 @@
 {
   "name": "crapkit-deploy-npm-fixtures",
   "private": true,
-  "description": "Every npm package a deploy cell installs offline: the fixture test runners and the MCP TypeScript SDK at each minor a harness profile ships. The image runs `npm ci` here and the README's `npm i -D` line in a vitest-only repo, so both land in the npm cache the sandbox reads.",
+  "description": "Every npm package a deploy cell installs offline: the fixture test runners, a @vitest/coverage-v8 built for the vitest major below the fixture's (coverage-v8-4, which a cell installs past ERESOLVE), and the MCP TypeScript SDK at each minor a harness profile ships. The image runs `npm ci` here and the README's `npm i -D` line in a vitest-only repo, so both land in the npm cache the sandbox reads. `overrides` points coverage-v8-4's vitest peer at the fixture's vitest, so `npm ci` installs the pair npm otherwise refuses with ERESOLVE.",
   "devDependencies": {
     "@vitest/coverage-v8": "5.0.2",
+    "coverage-v8-4": "npm:@vitest/coverage-v8@4.1.0",
     "husky": "9.1.7",
     "jest": "30.5.2",
     "jest-junit": "17.0.0",
@@ -12,5 +13,10 @@
     "sdk-1-25": "npm:@modelcontextprotocol/sdk@1.25.3",
     "sdk-1-29": "npm:@modelcontextprotocol/sdk@1.29.0",
     "vitest": "5.0.2"
+  },
+  "overrides": {
+    "coverage-v8-4": {
+      "vitest": "$vitest"
+    }
   }
 }

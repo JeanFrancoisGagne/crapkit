@@ -92,7 +92,10 @@ def test_scope_and_lane_replace_too():
 
 
 def test_the_field_names_and_order_are_the_ones_the_config_declared():
-    assert Scope._fields == ("name", "paths", "languages", "target", "coverage_optional")
+    assert Scope._fields == (
+        "name", "paths", "languages", "target", "coverage_optional",
+        "ccn_max", "coverage_min", "crap_goal", "ccn_goal", "coverage_goal",
+    )
     assert Lane._fields[:5] == ("name", "command", "artifact", "parser", "scopes")
     assert Config._fields[:3] == ("target", "scopes", "exclude_globs")
 

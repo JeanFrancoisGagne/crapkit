@@ -1,12 +1,14 @@
 {
  "isError": false,
  "structuredContent": {
+  "exit": 0,
   "functions": [
    {
+    "carried_from": null,
     "history": [
      {
       "ccn": 4,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
       "cov": null,
       "crap": null,
       "created_at": "<created_at>",
@@ -16,7 +18,7 @@
      },
      {
       "ccn": 4,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
       "cov": 0.5,
       "crap": 6.0,
       "created_at": "<created_at>",
@@ -37,15 +39,18 @@
   ],
   "name": "letter",
   "path": "src/py/grades.py",
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  },
  "text": {
+  "exit": 0,
   "functions": [
    {
+    "carried_from": null,
     "history": [
      {
       "ccn": 4,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
       "cov": null,
       "crap": null,
       "created_at": "<created_at>",
@@ -55,7 +60,7 @@
      },
      {
       "ccn": 4,
-      "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+      "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
       "cov": 0.5,
       "crap": 6.0,
       "created_at": "<created_at>",
@@ -76,6 +81,7 @@
   ],
   "name": "letter",
   "path": "src/py/grades.py",
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  }
 }

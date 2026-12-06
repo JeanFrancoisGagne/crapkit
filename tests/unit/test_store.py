@@ -39,6 +39,15 @@ def test_latest_run_for_commit(tmp_path):
     assert store.latest_run(commit="missing") is None
 
 
+def test_latest_run_and_the_agent_listing_leave_out_a_held_out_run(tmp_path):
+    store = SnapshotStore(tmp_path / "crap.sqlite")
+    measured = store.write_run(commit="new", tool_versions={}, rows=rows())
+    held = store.write_run(commit="new", tool_versions={}, rows=rows(), kind="held_out")
+    assert store.latest_run(commit="new") == measured
+    assert [r["id"] for r in store.list_runs()] == [measured]
+    assert [r["id"] for r in store.list_runs(held_out=True)] == [measured, held]
+
+
 def test_scored_rows_round_trip_with_lane_provenance(tmp_path):
     from crapkit.score import ScoredRow
     store = SnapshotStore(tmp_path / "crap.sqlite")

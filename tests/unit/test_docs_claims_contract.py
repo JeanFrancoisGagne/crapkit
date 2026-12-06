@@ -353,7 +353,7 @@ def test_the_gate_section_says_a_set_hooks_path_moves_every_hook():
 # tool install, whose interpreter is not the one on PATH.
 HOOK_BODY = ("command -v crapkit >/dev/null 2>&1 && exec crapkit hook-precommit",
              "command -v uvx >/dev/null 2>&1 && exec uvx crapkit hook-precommit",
-             "exec python -m crapkit hook-precommit")
+             "exec python -P -m crapkit hook-precommit")
 FENCE_NAMES = {"sh": "sh", "powershell": "PowerShell", "yaml": "YAML"}
 
 
@@ -456,11 +456,11 @@ def test_the_gate_section_names_the_order_the_hook_tries():
     gate = " ".join(_section(_doc("README.md"), "## The gate").split())
 
     assert "the `crapkit` command" in gate
-    assert "then `uvx crapkit`, then `python -m crapkit`" in gate
+    assert "then `uvx crapkit`, then `python -P -m crapkit`" in gate
 
 
 # What each line of the hook body runs, as the prose names it.
-BODY_LAUNCHERS = {"crapkit hook-precommit": "`crapkit`", "uvx crapkit": "`uvx`", "python -m crapkit": "`python`"}
+BODY_LAUNCHERS = {"crapkit hook-precommit": "`crapkit`", "uvx crapkit": "`uvx`", "python -P -m crapkit": "`python`"}
 
 
 def test_every_line_of_the_hook_body_has_a_launcher_the_prose_names():
@@ -504,15 +504,17 @@ def test_the_install_section_says_what_to_run_when_pip_refuses():
 # --- the full-suite rule -----------------------------------------------------
 
 def _full_suite_refusal(command: str) -> str:
-    """The guard's own words for one lane command, or "" when it allows it."""
+    """The guard's own words for one lane command, or "" when it allows it:
+    the lint coverage and verify run before any lane."""
     from crapkit.config import load_config_text
     from crapkit.errors import ConfigError
+    from crapkit.lane_command import refuse_lint
 
     toml = ('[[scope]]\nname = "py"\npaths = ["pylib"]\nlanguages = ["python"]\n'
             f'[[lane]]\nname = "py"\ncommand = "{command}"\n'
             'artifact = "cov.json"\nparser = "coveragepy"\nscopes = ["py"]\n')
     try:
-        load_config_text(toml)
+        refuse_lint(None, load_config_text(toml).lanes)
     except ConfigError as exc:
         return str(exc)
     return ""
@@ -547,6 +549,7 @@ def test_every_vitest_option_value_the_lanes_page_calls_allowed_is_allowed(flag_
     """Same claim on the istanbul side: a source path that is an option's value
     is not the file filter the coverage guard refuses."""
     from crapkit.config import load_config_text
+    from crapkit.lane_command import refuse_lint
 
     assert flag_and_value in _doc("docs/lanes.md")
     toml = ('[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["javascript"]\n'
@@ -554,7 +557,52 @@ def test_every_vitest_option_value_the_lanes_page_calls_allowed_is_allowed(flag_
             f'command = "vitest run --coverage {flag_and_value}"\n'
             'artifact = "cov.json"\nparser = "istanbul"\nscopes = ["src"]\n')
 
-    assert load_config_text(toml).lanes[0].name == "unit"
+    refuse_lint(None, load_config_text(toml).lanes)
+
+
+# --- a lane command problem stops only coverage and verify -------------------
+#
+# Config load no longer reads a lane's command. Each page that lists exit 3 or
+# shows the refusal says which commands refuse, and that the reads answer.
+
+_LINT_CLAIMS = {
+    "README.md": ["(`coverage` and `verify` only, before any lane runs: `doctor` FAILs it, and "
+                  "every read answers with one stderr line that points at `doctor`)"],
+    "docs/lanes.md": ["`coverage` and `verify` refuse a lane command that narrows its run with "
+                      "exit 3 before any\nlane runs",
+                      "`crapkit: a lane command has a problem that stops coverage and verify; "
+                      "`crapkit doctor` names it`"],
+    "docs/agent-json.md": ["A lane command that narrows its run is this for `coverage` and "
+                           "`verify` alone, before any lane runs",
+                           "A lane command problem stops neither the server nor its reads"],
+    "plugin/skills/crapkit-recover/SKILL.md": [
+        "a lane command the guard refuses (`coverage` and `verify` only; reads answer with one "
+        "stderr line pointing at `crapkit doctor`, which FAILs the lane)",
+        "Exit 3 fires before any lane runs"],
+    "docs/handbook.html": ["for <code>coverage</code> and <code>verify</code> alone a lane "
+                           "command that narrows its run"],
+    "docs/upgrading.md": ["A CI step that relied\non `worklist` exiting 3 for a bad lane now runs "
+                          "`crapkit doctor`"],
+}
+
+
+@pytest.mark.parametrize("page", sorted(_LINT_CLAIMS))
+def test_each_page_says_a_lane_command_problem_stops_only_coverage_and_verify(page):
+    text = _doc(page)
+
+    assert [claim for claim in _LINT_CLAIMS[page] if claim not in text] == []
+
+
+def test_the_pages_pointer_is_the_line_a_read_prints(tmp_path, capsys):
+    from crapkit import config
+    from crapkit.cli._shared import _lane_lint_pointer
+
+    lane = config.Lane("py", "python -m pytest tests", "cov.json", "coveragepy", ("py",))
+    _lane_lint_pointer(tmp_path, config.Config(lanes=(lane,)))
+    printed = capsys.readouterr().err.strip()
+    spelled = printed.split("`")[1].removesuffix(" doctor")
+
+    assert printed.replace(f"`{spelled} doctor`", "`crapkit doctor`") in _doc("docs/lanes.md")
 
 
 # --- the trusted baseline ----------------------------------------------------
@@ -631,9 +679,30 @@ def test_the_lanes_page_prints_the_crashed_worker_refusal_the_parser_raises():
 _ROOT = Path("/repo")
 
 
+def _read(lane, paths, root: Path) -> tuple:
+    """(measured keys, the reader's record of unplaced keys) for a coverage.py
+    report keying these paths, read against `root`."""
+    import tempfile
+
+    from crapkit import coverage_py
+
+    region = {"start_line": 1, "executed_lines": [1], "missing_lines": [],
+              "summary": {"covered_lines": 1, "num_statements": 1,
+                          "num_branches": 0, "covered_branches": 0}}
+    report = {"meta": {"branch_coverage": True},
+              "files": {path: {"missing_lines": [], "functions": {"f": region}}
+                        for path in paths}}
+    unplaced: dict = {}
+    with tempfile.TemporaryDirectory() as scratch:
+        artifact = Path(scratch) / "py.json"
+        artifact.write_text(json.dumps(report), encoding="utf-8")
+        per_file, _, _ = coverage_py.read(lane, root, artifact, unplaced=unplaced)
+    return per_file, unplaced
+
+
 def _judged(paths, root: Path = _ROOT) -> tuple:
     """(refusal or None, stderr) for a lane whose scopes declare `src` and whose
-    artifact measured these paths, judged against `root`."""
+    artifact measured these paths, read and judged against `root`."""
     import io
     from contextlib import redirect_stderr
 
@@ -643,10 +712,11 @@ def _judged(paths, root: Path = _ROOT) -> tuple:
 
     lane = Lane(name="py", command="true", artifact=".crapkit/cov/py.json",
                 parser="coveragepy", scopes=("src",))
+    coverage, unplaced = _read(lane, paths, root)
     err = io.StringIO()
     try:
         with redirect_stderr(err):
-            _judge_artifact_scope(lane, dict.fromkeys(paths, []), {"src": ("src",)}, root)
+            _judge_artifact_scope(lane, coverage, {"src": ("src",)}, root, unplaced)
     except ToolError as raised:
         return raised, err.getvalue()
     return None, err.getvalue()

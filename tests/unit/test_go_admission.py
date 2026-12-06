@@ -5,7 +5,6 @@ and `LANGUAGE_EXTENSIONS` because Swift tests live in `Tests/` dirs and `_TEST_D
 already catches those. Go puts `foo_test.go` beside the source it tests, so without
 a `**/*_test.go` default exclude every test file scores as production code.
 """
-import json
 from pathlib import Path
 
 from crapkit.config import SUPPORTED_LANGUAGES, Config, Scope, load_config_text
@@ -62,25 +61,8 @@ def test_init_sniffs_a_go_directory_as_a_go_scope():
 
 # --- the surfaces that publish the language set -------------------------------
 
-def test_the_schema_language_enum_matches_the_supported_set():
-    """An editor autocompletes scope languages from the schema; a language the
-    schema omits reads as a typo in the one place a user is told what is legal."""
-    schema = json.loads((ROOT / "crapkit.schema.json").read_text(encoding="utf-8"))
-    enum = schema["properties"]["scope"]["items"]["properties"]["languages"]["items"]["enum"]
-
-    assert set(enum) == SUPPORTED_LANGUAGES
-
-
 def test_every_supported_language_has_extensions():
     assert set(LANGUAGE_EXTENSIONS) == SUPPORTED_LANGUAGES
-
-
-def test_the_configuration_page_lists_every_language_and_extension():
-    page = _doc("docs/configuration.md")
-    missing = [token for lang, exts in LANGUAGE_EXTENSIONS.items()
-               for token in (lang, *exts) if f"`{token}`" not in page]
-
-    assert missing == []
 
 
 def test_the_configuration_page_prints_the_default_excludes_init_writes():

@@ -75,16 +75,21 @@ def _new_side_range(start: int, count: int) -> tuple[int, int]:
     return start, start + count - 1
 
 
+def _hunk_counts(m: re.Match[str]) -> tuple[int, int]:
+    """The old and new body lines an @@ header declares; an omitted count means one."""
+    rem_old = int(m.group(2)) if m.group(2) is not None else 1
+    rem_new = int(m.group(4)) if m.group(4) is not None else 1
+    return rem_old, rem_new
+
+
 def _record_hunk(
     m: re.Match[str], current: str | None, ranges: dict[str, list[tuple[int, int]]]
 ) -> tuple[int, int]:
     """Land the hunk's range on the current file and return the body counts it owes.
 
-    An omitted count in the @@ header means one line. A hunk with no current
-    file still declares a body to consume.
+    A hunk with no current file still declares a body to consume.
     """
-    rem_old = int(m.group(2)) if m.group(2) is not None else 1
-    rem_new = int(m.group(4)) if m.group(4) is not None else 1
+    rem_old, rem_new = _hunk_counts(m)
     if current is not None:
         ranges[current].append(_new_side_range(int(m.group(3)), rem_new))
     return rem_old, rem_new
@@ -115,6 +120,42 @@ def changed_ranges(diff_text: str) -> dict[str, list[tuple[int, int]]]:
         if m:
             rem_old, rem_new = _record_hunk(m, current, ranges)
     return _files_with_hunks(ranges)
+
+
+def added_lines(diff_text: str) -> dict[str, list[tuple[int, str]]]:
+    """Each file's added lines as (new-side line, text): the text without its
+    `+` and without the CR a CRLF line ends in. The hunk counts consume the
+    body as `changed_ranges` does, so an added line never reads as a header."""
+    added: dict[str, list[tuple[int, str]]] = {}
+    current, number, owed = None, 0, (0, 0)
+    for line in diff_text.split("\n"):
+        spent = _spend_body_line(line, *owed)
+        if spent is None:
+            current, number, owed = _restart(line, current, added)
+            continue
+        number, owed = _keep_added(line, current, number, added), spent
+    return {path: lines for path, lines in added.items() if lines}
+
+
+def _restart(line: str, current: str | None,
+             added: dict[str, list[tuple[int, str]]]) -> tuple[str | None, int, tuple[int, int]]:
+    """A structure line: (the file now read, the next new-side line, the body owed)."""
+    if line.startswith("+++ "):
+        return _open_file(line, added), 0, (0, 0)
+    m = _HUNK.match(line)
+    if m is None:
+        return current, 0, (0, 0)
+    return current, int(m.group(3)), _hunk_counts(m)
+
+
+def _keep_added(line: str, current: str | None, number: int,
+                added: dict[str, list[tuple[int, str]]]) -> int:
+    """Keep an added body line under the current file; the next new-side line."""
+    if not line.startswith("+"):
+        return number
+    if current is not None:
+        added[current].append((number, line[1:].removesuffix("\r")))
+    return number + 1
 
 
 # --- a UTF-16 file's lines ------------------------------------------------------------

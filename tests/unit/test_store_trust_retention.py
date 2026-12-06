@@ -36,6 +36,29 @@ def test_prune_preserves_the_selected_baseline_and_refusal(tmp_path, history, ex
         assert pick_baseline(store.list_runs()) == before
 
 
+def test_runs_prune_drops_held_out_runs_as_it_drops_partial_ones(tmp_path):
+    """`runs prune` reads every stored run, so the held-out runs no agent reader
+    lists are retention candidates too, and their rows go with them."""
+    from crapkit.cli.reports import _runs_prune
+    from crapkit.snapshot import InventoryRow
+
+    store = SnapshotStore(tmp_path / "crap.sqlite")
+    row = InventoryRow("src", "src/a.ts", "f( x )", 1, 9, 7, 5, 5, 8, 1, 2)
+    for kind in ("coverage", "held_out", "partial", "held_out", "coverage"):
+        store.write_run(commit="tree", tool_versions={}, rows=[row], lanes={"unit": {}},
+                        kind=kind)
+
+    def count(kind):
+        return store._conn.execute(
+            "SELECT COUNT(*), (SELECT COUNT(*) FROM functions f JOIN runs r ON r.id = f.run_id "
+            "WHERE r.kind = ?) FROM runs WHERE kind = ?", (kind, kind)).fetchone()
+
+    assert (count("held_out"), count("partial")) == ((2, 2), (1, 1))
+    assert _runs_prune(store, keep=1, as_json=True) == 0
+    assert (count("held_out"), count("partial")) == ((0, 0), (0, 0))
+    assert {r["kind"] for r in store.list_runs(held_out=True)} == {"coverage"}
+
+
 def test_prune_keeps_a_failure_after_the_latest_coverage_for_future_runs(tmp_path):
     store = SnapshotStore(tmp_path / "crap.sqlite")
     baseline = run(store, "coverage")

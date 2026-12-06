@@ -22,6 +22,8 @@ import pytest
 
 from conftest import cli_runner
 
+from crapkit.payload import read_outcome
+
 run_cli = cli_runner(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -168,9 +170,11 @@ def test_the_action_comment_repeats_the_line_above_its_table(checkouts, checkout
                                                   ROOT / "tools" / "action" / "comment.py")
     comment = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(comment)
-    payload = json.loads(run_cli(checkouts[checkout], "worklist", "--json").stdout)
+    ranked = run_cli(checkouts[checkout], "worklist", "--json")
+    worklist = read_outcome(["worklist", "--json"], ranked.stdout, ranked.returncode)
+    coverage, verify = (read_outcome([command, "--json"], "", 0) for command in ("coverage", "verify"))
 
-    body = comment.body(None, None, 0, payload, [], 5)
+    body = comment.body(coverage, verify, worklist, [], 5)
 
     assert body.count(CHURN_LINE) == (1 if EXPECTED[checkout][1] else 0), body
     assert "| `src/hot.py:1` |" in body

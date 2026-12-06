@@ -1,0 +1,31 @@
+id	file	function	metric	expected	source	ruling
+pick	generic_arrow.ts	pick	rows	1	ECMA-262 (2025) sec. 15.3 ArrowFunction and TypeScript handbook (Generics): one arrow function with a generic call expression body	
+pick	generic_arrow.ts	pick	start	1	ECMA-262 (2025) sec. 15.3 ArrowFunction: starts on line 1	
+pick	generic_arrow.ts	pick	end	1	ECMA-262 (2025) sec. 15.3 ArrowFunction: ends on line 1	
+pick	generic_arrow.ts	pick	ccn_std	1	NIST SP 500-235 sec. 4.1: no decision	
+pick	generic_arrow.ts	pick	params	1	ECMA-262 (2025) sec. 15.1: one parameter x	
+nested	generic_arrow.ts	nested	rows	1	ECMA-262 (2025) sec. 15.3 ArrowFunction and TypeScript handbook (Generics): nested generic type arguments in arrow body	
+nested	generic_arrow.ts	nested	ccn_std	1	NIST SP 500-235 sec. 4.1: no decision	
+deep	generic_arrow.ts	deep	rows	1	ECMA-262 (2025) sec. 15.3 ArrowFunction and TypeScript handbook (Generics): triple-nested generic type arguments f<G<H<I>>>(x)	
+deep	generic_arrow.ts	deep	ccn_std	1	NIST SP 500-235 sec. 4.1: no decision	
+tagged	generic_arrow.ts	tagged	rows	1	ECMA-262 (2025) sec. 13.3.11 Tagged Templates and TypeScript handbook (Generics): generic tagged template in arrow body	
+tagged	generic_arrow.ts	tagged	ccn_std	1	NIST SP 500-235 sec. 4.1: no decision	
+fn-arg	generic_arrow.ts	fnArg	rows	1	TypeScript handbook (Function Type Expressions): function type inside type arguments is a type, not a runtime arrow	
+fn-arg	generic_arrow.ts	fnArg	ccn_std	1	NIST SP 500-235 sec. 4.1: no decision	
+cmp-call	generic_arrow.ts	cmpCall	rows	1	TypeScript 4.7+ parser: a < b, c > (d) parses as generic call a<b, c>(d) inside one arrow	
+cmp-call	generic_arrow.ts	cmpCall	ccn_std	1	NIST SP 500-235 sec. 4.1: no decision	
+branch-call	generic_arrow.ts	branchCall	rows	1	ECMA-262 (2025) sec. 15.3 ArrowFunction and TypeScript handbook (Generics): generic call followed by short-circuit || in one arrow	
+branch-call	generic_arrow.ts	branchCall	ccn_std	2	NIST SP 500-235 sec. 4.1: 1 + one || short-circuit decision	
+siblings	generic_arrow.ts	(anonymous)@8	rows	2	ECMA-262 (2025) sec. 15.3 ArrowFunction: comparison before comma splits two sibling arrows in an array	
+inst	generic_arrow.ts	inst	rows	1	TypeScript 4.7 instantiation expressions: line break after closing > ends instantiation expression a<b, c>	
+inst	generic_arrow.ts	inst	start	9	ECMA-262 (2025) sec. 15.3 ArrowFunction: starts on line 9	
+inst	generic_arrow.ts	inst	end	9	TypeScript 4.7 instantiation expressions: ends on line 9 before the next statement on line 10	
+handlers-check	generic_arrow.ts	check	rows	1	ECMA-262 (2025) sec. 15.3 ArrowFunction and TypeScript handbook (Generics): generic new expression inside object property arrow	
+handlers-check	generic_arrow.ts	check	ccn_std	1	NIST SP 500-235 sec. 4.1: no decision	
+tsx-pick	generic_arrow.tsx	pick	rows	1	TypeScript TSX grammar: generic call after identifier in arrow body	
+tsx-view	generic_arrow.tsx	view	rows	1	TypeScript TSX grammar: JSX element at arrow body start	
+tsx-ident	generic_arrow.tsx	ident	rows	1	TypeScript TSX grammar: generic arrow parameter list <T,>(x: T) => x	
+mts-pick	generic_arrow.mts	pick	rows	1	TypeScript ESM (.mts): generic call in expression arrow	
+mts-branch	generic_arrow.mts	branchCall	ccn_std	2	NIST SP 500-235 sec. 4.1: 1 + one || short-circuit decision in .mts	
+cts-pick	generic_arrow.cts	pick	rows	1	TypeScript CommonJS (.cts): generic call in expression arrow	
+cts-branch	generic_arrow.cts	branchCall	ccn_std	2	NIST SP 500-235 sec. 4.1: 1 + one || short-circuit decision in .cts	

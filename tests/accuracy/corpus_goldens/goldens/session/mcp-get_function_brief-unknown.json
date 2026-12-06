@@ -1,12 +1,21 @@
 {
  "isError": true,
- "structuredContent": null,
- "text": {
+ "structuredContent": {
   "error": {
-   "exit": 1,
    "kind": "state",
    "message": "no function named 'no_such_function' in src/py/grades.py in the latest scored run - it holds: curve, letter, pick, spread, weighted"
   },
-  "schema": 1
+  "exit": 1,
+  "schema": 2,
+  "status": "error"
+ },
+ "text": {
+  "error": {
+   "kind": "state",
+   "message": "no function named 'no_such_function' in src/py/grades.py in the latest scored run - it holds: curve, letter, pick, spread, weighted"
+  },
+  "exit": 1,
+  "schema": 2,
+  "status": "error"
  }
 }

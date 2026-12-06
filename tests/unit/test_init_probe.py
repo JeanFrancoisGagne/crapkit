@@ -56,7 +56,7 @@ def _pytest_cov_probe(command: str) -> bool:
 
 
 def _warn_missing_pytest_cov(lanes: tuple) -> None:
-    admin._warn_missing_pytest_cov(Path.cwd(), lanes)
+    admin._warn_first_run(Path.cwd(), lanes)
 
 
 def test_the_probe_says_yes_where_pytest_cov_imports():
@@ -261,17 +261,21 @@ def test_a_passing_probe_prints_nothing(monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.parametrize("lane", [
-    _lane("npx vitest run --coverage", parser="istanbul"),
-    _lane("python -m pytest"),  # no --cov: nothing for pytest-cov to reject
-])
-def test_only_a_cov_flagged_coveragepy_lane_is_probed(lane, monkeypatch, capsys):
+@pytest.mark.parametrize("lane, said", [
+    # The node probe, never the pytest-cov one: no node_modules here, so the
+    # install-step note.
+    (_lane("npx vitest run --coverage", parser="istanbul"),
+     ["note: lane 'py' runs vitest and no node_modules at or above . holds it"]),
+    (_lane("python -m pytest"), []),  # no --cov: nothing for pytest-cov to reject
+], ids=["vitest", "pytest-no-cov"])
+def test_only_a_cov_flagged_coveragepy_lane_is_probed(lane, said, monkeypatch, capsys, tmp_path):
     def boom(spec, command):
         raise AssertionError("this lane must not be probed")
 
     monkeypatch.setattr(admin, "_pytest_cov_probe", boom)
+    monkeypatch.chdir(tmp_path)
     _warn_missing_pytest_cov((lane,))
-    assert capsys.readouterr().err == ""
+    assert [line.split(", so ")[0] for line in capsys.readouterr().err.splitlines()] == said
 
 
 # --- an interpreter that never ran is a note of its own ----------------------
@@ -803,10 +807,10 @@ def test_the_interpreter_written_is_a_name_and_never_a_path(tmp_path, monkeypatc
     `shutil.which("python") or "python3"` — which returns THIS machine's
     absolute path, the thing the docstring forbids — would keep the suite
     green while init committed that path into a shared crapkit.toml."""
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(admin, "find", lambda name: None)
     assert admin._interpreter(tmp_path) == "python3"
 
-    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(admin, "find", lambda name: "/usr/bin/" + name)
     assert admin._interpreter(tmp_path) == "{python}"
 
 
@@ -973,7 +977,7 @@ def test_the_pytest_cov_note_names_the_python_it_asked(tmp_path, monkeypatch, ca
     err = capsys.readouterr().err
     assert "`python`" in err, "the word the lane names"
     assert str(tmp_path) in err, "and where that word resolves on this machine"
-    assert "python -m pip install pytest-cov" in err, "an install bound to that interpreter"
+    assert "python -P -m pip install pytest-cov" in err, "an install bound to that interpreter"
     assert '"crapkit[py]"' in err
 
 
@@ -992,7 +996,7 @@ def test_the_install_line_names_the_file_a_lane_path_resolves_to(tmp_path):
     note = admin._missing_pytest_cov_note("py", word, LaunchSpec(tmp_path))
 
     assert f"names `{word}`" in note
-    assert f"run `{interpreter_word(str(python))} -m pip install pytest-cov`" in note
+    assert f"run `{interpreter_word(str(python))} -P -m pip install pytest-cov`" in note
 
 
 # --- and a runner the LANE's own environment supplies -------------------------

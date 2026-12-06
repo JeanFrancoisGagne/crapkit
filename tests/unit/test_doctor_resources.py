@@ -25,7 +25,8 @@ def test_doctor_reports_configured_limits_without_starting_work(tmp_path, monkey
     assert main(["doctor", "--repo", str(tmp_path), "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
     policy = report["resources"]
-    assert report["schema"] == 1
+    assert report["schema"] == 2
+    assert (report["status"], report["exit"]) == ("ok", 0)
     assert policy["pool_worker_limit"] == 1
     assert policy["shared_pool_limit"] == min(2, policy["available_cpus"])
     assert policy["memory_budget_mb"] == 70
@@ -80,7 +81,7 @@ def test_a_resource_dir_of_any_spelling_names_a_directory_and_creates_nothing(tm
 def test_an_inside_container_value_other_than_1_is_not_a_container(monkeypatch):
     from pathlib import Path
 
-    from crapkit.lanes import _in_container
+    from crapkit.lane_command import _in_container
 
     if Path("/.dockerenv").exists():
         pytest.skip("needs a host without /.dockerenv, which every CI runner is")

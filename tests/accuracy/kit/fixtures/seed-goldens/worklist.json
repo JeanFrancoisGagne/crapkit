@@ -30,10 +30,26 @@
  "commit": "7d3c8e5207600c12307119cb006a526b8e16e039",
  "dormant_count": 0,
  "dormant_top": [],
+ "exit": 0,
  "floor": 5,
+ "lanes": {
+  "py": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  },
+  "ts": {
+   "changed": [],
+   "fresh": true,
+   "git_error": null,
+   "state": "fresh"
+  }
+ },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

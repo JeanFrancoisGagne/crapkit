@@ -41,6 +41,7 @@ from time import perf_counter_ns
 from typing import NoReturn
 
 from .errors import InternalCheckError
+from .keys import FLAGS as _KEY_FLAGS, highest_marks
 
 ISSUES = "https://github.com/JeanFrancoisGagne/crapkit/issues"
 RECEIPT_ENV = "CRAPKIT_INVARIANT_RECEIPT"
@@ -52,9 +53,10 @@ UNSETTLED = ("The run was stored without a verdict, so it cannot serve as a base
              "and the marks file was not tightened.")
 PRINTED = "Nothing was printed as a verdict."
 
-FLAGS = frozenset(("measured", "untested", "excluded", "no-lane", "cc-only"))
+FLAGS = frozenset(_KEY_FLAGS)
 REMEDIES = frozenset(("decompose", "split-lines", "add-tests", "ok"))
 _ZERO_COV_FLAGS = frozenset(("untested", "excluded", "no-lane"))
+_UNMEASURED_FLAGS = frozenset(("no-lane", "cc-only"))
 # README's Flags table: no test can move these rows' number, so CRAP is ccn.
 _CCN_FLAGS = frozenset(("cc-only", "excluded"))
 _DECOMPOSE = frozenset(("decompose",))
@@ -67,6 +69,7 @@ _LOW, _HIGH = 1.0 - _REL, 1.0 + _REL
 _BANDS = ((2, "A"), (5, "B"), (10, "C"), (20, "D"))
 # README "Exit codes": verify reports the first of these that fires.
 _PRECEDENCE = ((6, "gate_violations"), (6, "unread_files"), (7, "ratchet_regressions"),
+               (7, "crossings"),
                (8, "new_failures"), (9, "uncovered_violations"))
 
 COST: dict[str, list[int]] = {}
@@ -282,11 +285,7 @@ def check_rows(rows, ceiling_of=None, *, kept: str = STORED, site: str = "write_
 
 def _highest(prior) -> dict:
     """Each key's mark before the write; the higher one when a file lists a key twice."""
-    marks: dict = {}
-    for e in prior:
-        key = (e.path, e.long_name)
-        marks[key] = max(e.crap, marks.get(key, e.crap))
-    return marks
+    return highest_marks(prior)
 
 
 def _rise(entry, before, adds: bool) -> str | None:
@@ -390,8 +389,10 @@ def check_worklist(active, dormant, over: int, churn) -> None:
 # --- totals, grade and the coverage summary --------------------------------------------
 
 
-def grade_of(over: int, functions: int) -> str:
-    """README's band table in integers: `A+` at zero, then the share over."""
+def grade_of(over: int, functions: int) -> str | None:
+    """README's band table in integers: None at zero functions, `A+` at zero over."""
+    if functions == 0:
+        return None
     if over == 0:
         return "A+"
     return next((letter for percent, letter in _BANDS if 100 * over < percent * functions), "F")
@@ -409,7 +410,7 @@ def check_totals(functions: int, over_target: int, load: float) -> None:
     _spent("totals", began)
 
 
-def check_grade(over: int, functions: int, letter: str, at: str) -> None:
+def check_grade(over: int, functions: int, letter: str | None, at: str) -> None:
     expected = grade_of(over, functions)
     if letter != expected:
         _stop(f"the grade follows the README band table ({expected})",
@@ -424,7 +425,7 @@ def check_rollup(by_scope: dict) -> None:
     _spent("rollup", began)
 
 
-_SUMMARY_FLAGS = ("measured", "untested", "excluded", "no_lane", "cc_only")
+_SUMMARY_FLAGS = tuple(flag.replace("-", "_") for flag in _KEY_FLAGS)
 
 
 def _bucket_problem(summary: dict) -> str | None:
@@ -476,17 +477,20 @@ def _splits_problem(ccn: int, ceiling: int, splits: int) -> str | None:
     return "est_splits is ceil(ccn / target) when ccn > target"
 
 
-def _paths_problem(ccn: int, cov: float, paths: int) -> str | None:
-    if 0 <= paths <= ccn and abs(paths - (1.0 - cov) * ccn) <= 0.5 + _REL:
+def _paths_problem(ccn: int, cov: float, paths: int | None, unmeasured: bool = False) -> str | None:
+    if unmeasured:
+        return None if paths is None else "est_uncovered_paths is null when nothing measured the row"
+    if paths is not None and 0 <= paths <= ccn and abs(paths - (1.0 - cov) * ccn) <= 0.5 + _REL:
         return None
     return "est_uncovered_paths is (1 - cov) * ccn rounded, from 0 to ccn"
 
 
-def check_budget(row, ceiling: int, budget: dict) -> None:
+def check_budget(row, ceiling: int, budget: dict, *, unmeasured: bool | None = None) -> None:
     """packet.budget: est_splits and est_uncovered_paths."""
     began = perf_counter_ns()
+    is_unmeasured = row.flag in _UNMEASURED_FLAGS if unmeasured is None else unmeasured
     problem = (_splits_problem(row.ccn, ceiling, budget["est_splits"])
-               or _paths_problem(row.ccn, row.cov, budget["est_uncovered_paths"]))
+               or _paths_problem(row.ccn, row.cov, budget["est_uncovered_paths"], is_unmeasured))
     if problem:
         _stop(problem, f"{row.path}:{row.long_name} (ccn {row.ccn}, cov {row.cov!r}, target "
                        f"{ceiling}, budget {budget})", PRINTED)

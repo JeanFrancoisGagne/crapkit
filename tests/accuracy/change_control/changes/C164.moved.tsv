@@ -1,0 +1,13 @@
+golden	path	handle	column	old	new	oracle	oracle_value	ruling
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/scripts/restock.rb	label size )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/scripts/restock.rb	save_all items )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/scripts/restock.rb	self.plan stock , limit )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/restock.rb	label size )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/restock.rb	save_all items )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/restock.rb	self.plan stock , limit )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/scripts/restock.rb	label size )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/scripts/restock.rb	save_all items )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/scripts/restock.rb	self.plan stock , limit )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/restock.rb	label size )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/restock.rb	save_all items )	row	absent	present			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/restock.rb	self.plan stock , limit )	row	absent	present			

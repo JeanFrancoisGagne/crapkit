@@ -188,9 +188,12 @@ def test_a_subdir_root_advises_on_a_bash_written_file(nested: Path, where: str):
 
 def test_a_subdir_root_gates_on_rescore_and_verify(nested: Path):
     """Both scoring gates filter on `diff_since(root, ...)`, so under a nested
-    root no scored row was ever a candidate and both exited 0 on a crap 156 row."""
-    app = _stage_breach(nested)
+    root no scored row was ever a candidate and both exited 0 on a crap 156 row.
+    The reader scores the clean tree, then edits: a run over the staged breach
+    would be dirty, and verify takes no dirty run as its baseline."""
+    app = nested / "app"
     assert run_cli(app, "coverage").returncode == 0
+    _stage_breach(nested)
 
     gated = run_cli(app, "rescore", "--gate", "core/hot.py")
     verified = run_cli(app, "verify")
@@ -256,7 +259,7 @@ def test_a_subdir_root_mutates_the_lines_it_changed(nested: Path):
 def _readme_hook_line(root_below: str) -> str:
     """README's hook line for a crapkit root below the git top, pointed at
     `root_below` in place of the page's packages/api."""
-    found = re.search(r"`(exec python -m crapkit hook-precommit --repo packages/api)`",
+    found = re.search(r"`(exec python -P -m crapkit hook-precommit --repo packages/api)`",
                       README.read_text(encoding="utf-8"))
     assert found, "README names no hook line for a crapkit root below the git top"
     return found.group(1).replace("packages/api", root_below)

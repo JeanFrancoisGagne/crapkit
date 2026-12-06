@@ -38,7 +38,8 @@ from accuracy.kit import drive, repos, tiers
 
 # Every language key crapkit's config accepts (README "Languages").
 LANGUAGES = ("python", "typescript", "tsx", "javascript", "vue", "swift", "go", "rust",
-             "shell", "cpp", "objectivec", "java", "zig", "powershell")
+             "shell", "cpp", "objectivec", "java", "zig", "powershell", "csharp", "php",
+             "kotlin", "ruby", "lua", "scala")
 MARKER = "@crapkit-record-v1"
 MARKER_PREFIX = "@crapkit-record-"
 INTS = ("start", "end", "ccn_std", "ccn_mod", "ccn", "nloc", "params", "nesting", "cognitive",
@@ -48,12 +49,15 @@ GIT_CONFIG = "[core]\n\tautocrlf = false\n\teol = lf\n\tquotePath = true\n"
 
 # The README "Languages" table: each file suffix and the language key that claims it.
 SUFFIX_LANGUAGE = {
-    ".py": "python", ".ts": "typescript", ".tsx": "tsx", ".js": "javascript",
+    ".py": "python", ".ts": "typescript", ".mts": "typescript", ".cts": "typescript",
+    ".tsx": "tsx", ".js": "javascript",
     ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".vue": "vue",
     ".swift": "swift", ".go": "go", ".rs": "rust", ".sh": "shell", ".bash": "shell",
     ".ps1": "powershell", ".psm1": "powershell", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp",
-    ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".m": "objectivec", ".mm": "objectivec",
-    ".java": "java", ".zig": "zig",
+    ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp", ".ipp": "cpp",
+    ".m": "objectivec", ".mm": "objectivec",
+    ".java": "java", ".zig": "zig", ".cs": "csharp", ".php": "php", ".kt": "kotlin",
+    ".kts": "kotlin", ".rb": "ruby", ".lua": "lua", ".scala": "scala",
 }
 
 

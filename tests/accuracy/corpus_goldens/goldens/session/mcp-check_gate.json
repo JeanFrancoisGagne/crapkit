@@ -1,8 +1,9 @@
 {
  "isError": false,
  "structuredContent": {
-  "baseline_commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+  "baseline_commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
   "baseline_run": 2,
+  "exit": 0,
   "functions": [
    {
     "ccn": 4,
@@ -82,6 +83,7 @@
   ],
   "gate": {
    "breaches": [],
+   "carried": [],
    "ceilings": {
     "src/py/grades.py": 6
    },
@@ -91,11 +93,13 @@
    "untracked": []
   },
   "note": "coverage is the baseline run's; complexity is the working tree's. Run verify for the real verdict.",
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  },
  "text": {
-  "baseline_commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+  "baseline_commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
   "baseline_run": 2,
+  "exit": 0,
   "functions": [
    {
     "ccn": 4,
@@ -175,6 +179,7 @@
   ],
   "gate": {
    "breaches": [],
+   "carried": [],
    "ceilings": {
     "src/py/grades.py": 6
    },
@@ -184,6 +189,7 @@
    "untracked": []
   },
   "note": "coverage is the baseline run's; complexity is the working tree's. Run verify for the real verdict.",
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  }
 }

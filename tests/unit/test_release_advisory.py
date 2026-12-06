@@ -86,8 +86,8 @@ def test_another_gate_listed_for_the_version_leaves_this_one_refusing(deploy_rep
 def test_a_gate_that_passes_writes_no_advisory(deploy_repo, monkeypatch):
     root, adapter = deploy_repo
     head = git(root, "rev-parse", "HEAD")
-    _record(root, sha=head, tree="3f1c09a2b7de" + "0" * 28)
-    monkeypatch.setattr(release, "_remote_json", _answer(adapter, [_run(head=head)]))
+    record = _record(root, sha=head, tree="3f1c09a2b7de" + "0" * 28)
+    monkeypatch.setattr(release, "_remote_json", _answer(adapter, [_run(head=head, files=record["files"])]))
     monkeypatch.setattr(release, "ADVISORY", {(VERSION, "deploy"): "the cadence never ran before"})
 
     release.run("stage2b", VERSION, root)

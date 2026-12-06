@@ -118,6 +118,25 @@ UNMUTABLE = {
     "powershell": "'<' and '>' are redirections in PowerShell, not comparisons, and its "
                   "comparisons ('-eq', '-gt', '-lt') are no part of crapkit's operator "
                   "table; '-and'/'-or' are its boolean connectives and are not either",
+    # C# is not in _ANGLE_LANGUAGES, and no accuracy check covers a C# mutant yet.
+    "csharp": "a generic argument list such as 'List<int>' would be mutated as a "
+              "comparison, and no accuracy check covers a C# mutant yet",
+    # No accuracy check covers a PHP mutant, and the table has no checked rows for
+    # PHP's own operators.
+    "php": "crapkit's operator table has no checked rows for PHP's '<=>', '===', '!==' "
+           "or '.' concatenation, and no accuracy check covers a PHP mutant yet",
+    # Kotlin is not in _ANGLE_LANGUAGES, and no accuracy check covers a Kotlin mutant yet.
+    "kotlin": "a generic argument list such as 'List<Int>' would be mutated as a "
+              "comparison, and no accuracy check covers a Kotlin mutant yet",
+    "ruby": "crapkit's operator table has no checked rows for Ruby's '<=>', '===', "
+            "'unless', 'and' or 'or', and no accuracy check covers Ruby mutants",
+    # The table's '!=' mutant does not parse as Lua, and the runner would score
+    # that syntax error as a kill.
+    "lua": "Lua spells not-equal '~=', so the operator table's '!=' mutant is a syntax "
+           "error the runner would score as a kill, and no accuracy check covers a Lua "
+           "mutant",
+    "scala": "crapkit's operator table has no checked rows for Scala's '<-', '=>' or "
+             "symbolic method names, and no accuracy packet covers a Scala mutant",
 }
 
 # Why a path in the diff grew no mutants, said beside the refusal reasons above

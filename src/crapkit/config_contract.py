@@ -57,6 +57,16 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                             'description': 'scope name -> isolated test '
                                                                            'command template ({files} '
                                                                            'placeholder)'},
+                                           'step_coverage': {'type': 'object',
+                                                             'additionalProperties': {'type': 'string'},
+                                                             'description': 'scope name -> coverage '
+                                                                            'command template for '
+                                                                            'crapkit step-coverage, '
+                                                                            'writing the artifact of '
+                                                                            'the first lane claiming '
+                                                                            'the scope ({files} '
+                                                                            'optional); off unless '
+                                                                            'written'},
                                            'mutation_command': {'type': 'string',
                                                                 'description': 'suite run once per '
                                                                                'mutant; nonzero exit = '
@@ -120,7 +130,39 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                                                'more than this factor '
                                                                                'between two runs of the '
                                                                                'same commit (default '
-                                                                               '2.0)'}}},
+                                                                               '2.0)'},
+                                           'ccn_max': {'type': 'integer',
+                                                       'minimum': 1,
+                                                       'description': 'repo-wide maximum cyclomatic '
+                                                                      'complexity per function; '
+                                                                      'fails the gate like target '
+                                                                      '(absent = off)'},
+                                           'coverage_min': {'type': 'number',
+                                                            'minimum': 0,
+                                                            'maximum': 100,
+                                                            'description': 'repo-wide minimum line/branch '
+                                                                           'coverage percentage per '
+                                                                           'function (0 to 100); fails '
+                                                                           'the gate like target '
+                                                                           '(absent = off)'},
+                                           'crap_goal': {'type': 'number',
+                                                         'minimum': 1,
+                                                         'description': 'repo-wide steering CRAP goal '
+                                                                        'per function; never fails a '
+                                                                        'gate (absent = off)'},
+                                           'ccn_goal': {'type': 'integer',
+                                                        'minimum': 1,
+                                                        'description': 'repo-wide steering cyclomatic '
+                                                                       'complexity goal per function; '
+                                                                       'never fails a gate (absent = '
+                                                                       'off)'},
+                                           'coverage_goal': {'type': 'number',
+                                                             'minimum': 0,
+                                                             'maximum': 100,
+                                                             'description': 'repo-wide steering coverage '
+                                                                            'percentage goal per scope '
+                                                                            '(0 to 100); never fails a '
+                                                                            'gate (absent = off)'}}},
                 'scope': {'type': 'array',
                           'minItems': 1,
                           'items': {'type': 'object',
@@ -144,7 +186,13 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                                                     'vue',
                                                                                     'java',
                                                                                     'zig',
-                                                                                    'powershell']},
+                                                                                    'powershell',
+                                                                                    'csharp',
+                                                                                    'php',
+                                                                                    'kotlin',
+                                                                                    'ruby',
+                                                                                    'lua',
+                                                                                    'scala']},
                                                                  'minItems': 1},
                                                    'target': {'type': 'integer',
                                                               'minimum': 1,
@@ -162,7 +210,40 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                              'description': 'operational traps specific '
                                                                             'to this scope, quoted '
                                                                             'verbatim to whoever edits '
-                                                                            'its files'}}}},
+                                                                            'its files'},
+                                                   'ccn_max': {'type': 'integer',
+                                                               'minimum': 1,
+                                                               'description': 'per-scope maximum '
+                                                                              'cyclomatic complexity '
+                                                                              'overriding the repo '
+                                                                              'ccn_max'},
+                                                   'coverage_min': {'type': 'number',
+                                                                    'minimum': 0,
+                                                                    'maximum': 100,
+                                                                    'description': 'per-scope minimum '
+                                                                                   'coverage percentage '
+                                                                                   'overriding the repo '
+                                                                                   'coverage_min (0 to '
+                                                                                   '100)'},
+                                                   'crap_goal': {'type': 'number',
+                                                                 'minimum': 1,
+                                                                 'description': 'per-scope steering '
+                                                                                'CRAP goal overriding '
+                                                                                'the repo crap_goal'},
+                                                   'ccn_goal': {'type': 'integer',
+                                                                'minimum': 1,
+                                                                'description': 'per-scope steering '
+                                                                               'cyclomatic complexity '
+                                                                               'goal overriding the '
+                                                                               'repo ccn_goal'},
+                                                   'coverage_goal': {'type': 'number',
+                                                                     'minimum': 0,
+                                                                     'maximum': 100,
+                                                                     'description': 'per-scope steering '
+                                                                                    'coverage percentage '
+                                                                                    'goal overriding the '
+                                                                                    'repo coverage_goal '
+                                                                                    '(0 to 100)'}}}},
                 'lane': {'type': 'array',
                          'items': {'type': 'object',
                                    'additionalProperties': False,
@@ -173,14 +254,25 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                                'description': 'repo-relative coverage '
                                                                               'artifact the command '
                                                                               'writes'},
-                                                  'parser': {'enum': ['istanbul', 'coveragepy']},
+                                                  'parser': {'enum': ['istanbul', 'coveragepy',
+                                                                      'lcov', 'cobertura',
+                                                                      'jacoco', 'coverprofile']},
                                                   'scopes': {'type': 'array',
                                                              'items': {'type': 'string'}},
                                                   'cwd': {'type': 'string'},
                                                   'path_prefix': {'type': 'string',
                                                                   'description': 'prefix joined onto '
-                                                                                 'coverage.py relative '
-                                                                                 'paths'},
+                                                                                 'the relative keys of '
+                                                                                 'coverage.py and lcov '
+                                                                                 'artifacts and the '
+                                                                                 'relative sources of '
+                                                                                 'Cobertura reports, '
+                                                                                 'and the source root '
+                                                                                 'JaCoCo package paths '
+                                                                                 'sit under; a Go '
+                                                                                 'coverprofile does not '
+                                                                                 'read it (go.mod '
+                                                                                 'places its keys)'},
                                                   'env': {'type': 'object',
                                                           'additionalProperties': {'type': 'string'}},
                                                   'inputs': {'type': 'array',
@@ -194,9 +286,14 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                   'full_suite': {'type': 'boolean',
                                                                  'description': 'false permits '
                                                                                 'positional narrowing '
-                                                                                'in a pytest coverage '
-                                                                                'command'},
-                                                  'container_ok': {'type': 'boolean'},
+                                                                                'in a command step '
+                                                                                'that names pytest'},
+                                                  'container_ok': {'type': 'boolean',
+                                                                   'description': 'true lets a lane '
+                                                                                  'whose command '
+                                                                                  'names pytest run '
+                                                                                  'inside a '
+                                                                                  'container'},
                                                   'results_artifact': {'type': 'string',
                                                                        'description': 'junit XML '
                                                                                       'feeding the '
@@ -221,6 +318,12 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                               'minimum': 0,
                                                               'description': 'reruns after a timeout or '
                                                                              'missing artifact'},
+                                                  'role': {'enum': ['held_out'],
+                                                           'description': 'held_out: a bare coverage '
+                                                                          'and verify skip the lane; '
+                                                                          'coverage --lane NAME runs it '
+                                                                          'into a run agents never '
+                                                                          'read'},
                                                   'retest_command': {'type': 'string',
                                                                      'description': 'rerun template for '
                                                                                     'newly failed tests '
@@ -300,6 +403,7 @@ def _scalar(value, rule: dict, label: str) -> None:
         raise ConfigError(f"{label}: unsupported value {value!r}; expected {rule['enum']}")
     _finite_number(value, kind, label)
     _minimum(value, rule, label)
+    _maximum(value, rule, label)
 
 
 def _finite_number(value, kind: str | None, label: str) -> None:
@@ -318,6 +422,13 @@ def _minimum(value, rule: dict, label: str) -> None:
         return
     if value < rule["minimum"]:
         raise ConfigError(f"{label} must be >= {rule['minimum']}, got {value!r}")
+
+
+def _maximum(value, rule: dict, label: str) -> None:
+    if "maximum" not in rule:
+        return
+    if value > rule["maximum"]:
+        raise ConfigError(f"{label} must be <= {rule['maximum']}, got {value!r}")
 
 
 def _object(value: dict, rule: dict, label: str) -> None:

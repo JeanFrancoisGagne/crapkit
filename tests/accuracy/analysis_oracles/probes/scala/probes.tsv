@@ -1,0 +1,128 @@
+id	file	function	metric	expected	source	ruling
+eq-straight	Equivalence.scala	straight	start	4	Scala 3 reference, Definitions: a function starts on the line holding its name	
+eq-straight	Equivalence.scala	straight	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+eq-straight	Equivalence.scala	straight	ccn_mod	1	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+eq-straight	Equivalence.scala	straight	ccn	1	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+eq-straight	Equivalence.scala	straight	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+eq-straight	Equivalence.scala	straight	nesting	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+eq-four-deep	Equivalence.scala	fourDeep	start	9	Scala 3 reference, Definitions: a function starts on the line holding its name	
+eq-four-deep	Equivalence.scala	fourDeep	ccn_std	5	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+eq-four-deep	Equivalence.scala	fourDeep	ccn_mod	5	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+eq-four-deep	Equivalence.scala	fourDeep	ccn	5	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+eq-four-deep	Equivalence.scala	fourDeep	cognitive	10	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+eq-four-deep	Equivalence.scala	fourDeep	nesting	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+eq-nested-loops	Equivalence.scala	nestedLoops	start	22	Scala 3 reference, Definitions: a function starts on the line holding its name	
+eq-nested-loops	Equivalence.scala	nestedLoops	ccn_std	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+eq-nested-loops	Equivalence.scala	nestedLoops	ccn_mod	4	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+eq-nested-loops	Equivalence.scala	nestedLoops	ccn	4	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+eq-nested-loops	Equivalence.scala	nestedLoops	cognitive	6	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+eq-nested-loops	Equivalence.scala	nestedLoops	nesting	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+eq-flat-seven	Equivalence.scala	flatSeven	start	34	Scala 3 reference, Definitions: a function starts on the line holding its name	
+eq-flat-seven	Equivalence.scala	flatSeven	ccn_std	8	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+eq-flat-seven	Equivalence.scala	flatSeven	ccn_mod	8	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+eq-flat-seven	Equivalence.scala	flatSeven	ccn	8	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+eq-flat-seven	Equivalence.scala	flatSeven	cognitive	7	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+eq-flat-seven	Equivalence.scala	flatSeven	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-matched	GapCases.scala	matched	start	7	Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-matched	GapCases.scala	matched	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	AO-SCALA-STD-WILDCARD
+GapCases-matched	GapCases.scala	matched	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapCases-matched	GapCases.scala	matched	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapCases-matched	GapCases.scala	matched	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapCases-matched	GapCases.scala	matched	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-partial	GapCases.scala	partial	start	15	Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-partial	GapCases.scala	partial	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapCases-partial	GapCases.scala	partial	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapCases-partial	GapCases.scala	partial	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapCases-partial	GapCases.scala	partial	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapCases-partial	GapCases.scala	partial	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-caught	GapCases.scala	caught	start	22	Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-caught	GapCases.scala	caught	ccn_std	4	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	AO-SCALA-STD-CATCH
+GapCases-caught	GapCases.scala	caught	ccn_mod	4	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapCases-caught	GapCases.scala	caught	ccn	4	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapCases-caught	GapCases.scala	caught	cognitive	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	AO-SCALA-CATCH-COG
+GapCases-caught	GapCases.scala	caught	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapCases-looped	GapCases.scala	looped	start	32	Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapCases-looped	GapCases.scala	looped	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	AO-SCALA-DO-WHILE
+GapCases-looped	GapCases.scala	looped	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapCases-looped	GapCases.scala	looped	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapCases-looped	GapCases.scala	looped	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapCases-looped	GapCases.scala	looped	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapOpeningLine-first	GapOpeningLine.scala	first	start	3	Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapOpeningLine-first	GapOpeningLine.scala	first	end	3	Scala 3 reference, Definitions: a function ends on the last line of its body	AO-SCALA-OPENING-LINE
+GapOpeningLine-first	GapOpeningLine.scala	first	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapOpeningLine-first	GapOpeningLine.scala	first	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapOpeningLine-first	GapOpeningLine.scala	first	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapOpeningLine-first	GapOpeningLine.scala	first	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapOpeningLine-first	GapOpeningLine.scala	first	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapOpeningLine-second	GapOpeningLine.scala	second	start	4	Scala 3 reference, Definitions: a function starts on the line holding its name	
+GapOpeningLine-second	GapOpeningLine.scala	second	ccn_std	1	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+GapOpeningLine-second	GapOpeningLine.scala	second	ccn_mod	1	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapOpeningLine-second	GapOpeningLine.scala	second	ccn	1	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapOpeningLine-second	GapOpeningLine.scala	second	cognitive	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapOpeningLine-second	GapOpeningLine.scala	second	nesting	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-ifOnly	Kinds.scala	ifOnly	start	4	Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-ifOnly	Kinds.scala	ifOnly	end	9	Scala 3 reference, Definitions: a function ends on the last line of its body	AO-SCALA-SPAN-END
+Kinds-ifOnly	Kinds.scala	ifOnly	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-ifOnly	Kinds.scala	ifOnly	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-ifOnly	Kinds.scala	ifOnly	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-ifOnly	Kinds.scala	ifOnly	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-ifOnly	Kinds.scala	ifOnly	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-elseIf	Kinds.scala	elseIf	start	11	Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-elseIf	Kinds.scala	elseIf	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-elseIf	Kinds.scala	elseIf	ccn_mod	3	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-elseIf	Kinds.scala	elseIf	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-elseIf	Kinds.scala	elseIf	cognitive	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-elseIf	Kinds.scala	elseIf	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-loops	Kinds.scala	loops	start	21	Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-loops	Kinds.scala	loops	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-loops	Kinds.scala	loops	ccn_mod	3	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-loops	Kinds.scala	loops	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-loops	Kinds.scala	loops	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-loops	Kinds.scala	loops	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Kinds-logic	Kinds.scala	logic	start	32	Scala 3 reference, Definitions: a function starts on the line holding its name	
+Kinds-logic	Kinds.scala	logic	ccn_std	3	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	
+Kinds-logic	Kinds.scala	logic	ccn_mod	3	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Kinds-logic	Kinds.scala	logic	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Kinds-logic	Kinds.scala	logic	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Kinds-logic	Kinds.scala	logic	nesting	0	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapFunctionValue-sign	GapFunctionValue.scala	sign	rows	1	Scala 3 reference, Definitions: the functions the file declares under this name	AO-SCALA-FUNCTION-VALUE
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	ccn_mod	4	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	ccn	4	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	cognitive	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	AO-SCALA-CATCH-COG-MATCHED
+Braceless-caughtThenMatched	Braceless.scala	caughtThenMatched	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	ccn_mod	4	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	ccn	4	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	cognitive	5	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	AO-SCALA-CATCH-COG-NESTED
+Braceless-matchedThenCaught	Braceless.scala	matchedThenCaught	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Braceless-collected	Braceless.scala	collected	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Braceless-collected	Braceless.scala	collected	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Braceless-collected	Braceless.scala	collected	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Braceless-collected	Braceless.scala	collected	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+Braceless-declared	Braceless.scala	declared	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+Braceless-declared	Braceless.scala	declared	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+Braceless-declared	Braceless.scala	declared	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+Braceless-declared	Braceless.scala	declared	nesting	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-marked	GapLayout.scala	marked	ccn_mod	2	lizard 1.24.0 README option -m: a switch with all its cases counts as one decision; NIST SP 500-235 sec. 4.1 for the rest	
+GapLayout-marked	GapLayout.scala	marked	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapLayout-marked	GapLayout.scala	marked	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-endedIf	GapLayout.scala	endedIf	ccn_std	2	NIST SP 500-235 (McCabe and Watson 1996) sec. 4.1: 1 + binary decisions; a short-circuit operator adds 1; a switch adds one per case arm, default excluded	AO-SCALA-END-MARKER
+GapLayout-endedIf	GapLayout.scala	endedIf	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapLayout-endedIf	GapLayout.scala	endedIf	cognitive	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-laterArm	GapLayout.scala	laterArm	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapLayout-laterArm	GapLayout.scala	laterArm	cognitive	4	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-laterArm	GapLayout.scala	laterArm	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-size	GapLayout.scala	size	rows	1	Scala 3 reference, Definitions: the functions the file declares under this name	AO-SCALA-PARAMETERLESS
+GapLayout-loopedIf	GapLayout.scala	loopedIf	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapLayout-loopedIf	GapLayout.scala	loopedIf	cognitive	3	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	AO-SCALA-DO-WHILE-COG
+GapLayout-loopedIf	GapLayout.scala	loopedIf	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	AO-SCALA-DO-WHILE-NEST
+GapBracelessBody-bracelessBody	GapBracelessBody.scala	bracelessBody	ccn	2	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	AO-SCALA-BRACELESS-BODY
+GapBracelessBody-bracelessBody	GapBracelessBody.scala	bracelessBody	cognitive	1	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	AO-SCALA-BRACELESS-BODY-COG
+GapLayout-nestedThen	GapLayout.scala	nestedThen	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	cognitive	5	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-nestedThen	GapLayout.scala	nestedThen	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	ccn	3	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	cognitive	5	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-thenBelow	GapLayout.scala	thenBelow	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	
+GapLayout-guardedArm	GapLayout.scala	guardedArm	ccn	4	docs/agent-json.md item fields: ccn is min(ccn_std, ccn_mod)	
+GapLayout-guardedArm	GapLayout.scala	guardedArm	cognitive	6	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B1-B3	
+GapLayout-guardedArm	GapLayout.scala	guardedArm	nesting	2	Sonar Cognitive Complexity v1.7 (2023-08-29) App. B2: the structures enclosing the deepest node	

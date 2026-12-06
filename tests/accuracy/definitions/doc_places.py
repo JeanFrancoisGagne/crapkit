@@ -6,8 +6,9 @@
 - docs/agent-json.md: every table row whose first cell names the field.
 - MCP: every output-schema property named after the field, from the tools/list
   answer of a live `crapkit mcp` session.
-- SARIF: the rules' short descriptions and every result message sarif.py
-  builds, read off its syntax tree with each placeholder written as
+- SARIF: the rules' short descriptions (over-target's in sarif.py, each
+  finding kind's in its verify.py row) and every result message sarif.py
+  builds, read off the syntax trees with each placeholder written as
   `{name:spec}`.
 
 A phrase matches after normalize(): lower case, backticks and `**` dropped,
@@ -194,14 +195,25 @@ def template(node: ast.AST) -> str:
                    else str(part.value) for part in parts)
 
 
-def _assigns_rules(node: ast.AST) -> bool:
-    targets = node.targets if isinstance(node, ast.Assign) else []
-    return any(getattr(target, "id", "") == "_RULES" for target in targets)
+def _names(node: ast.stmt) -> list[str]:
+    """The names a module-level statement assigns, annotated or not."""
+    targets = node.targets if isinstance(node, ast.Assign) else [getattr(node, "target", None)]
+    return [getattr(target, "id", "") for target in targets]
 
 
-def _rule_texts(tree: ast.Module) -> list[str]:
-    rules = ast.literal_eval(next(filter(_assigns_rules, tree.body)).value)
-    return [rule["shortDescription"]["text"] for rule in rules]
+def _assigned(tree: ast.Module, name: str) -> ast.expr:
+    return next(node.value for node in tree.body if name in _names(node))
+
+
+def _rule_texts(sarif_tree: ast.Module, verify_tree: ast.Module) -> list[str]:
+    """over-target's description from sarif.py's _RULES, then each finding
+    kind's from its Sarif row in verify.py, in table order: the order
+    sarif_document lists them in."""
+    own = ast.literal_eval(_assigned(sarif_tree, "_RULES"))
+    forms = [word.value for row in _assigned(verify_tree, "FINDING_KINDS").elts
+             for word in row.keywords if word.arg == "sarif"]
+    return ([rule["shortDescription"]["text"] for rule in own]
+            + [ast.literal_eval(form.args[1]) for form in forms if isinstance(form, ast.Call)])
 
 
 def _is_message_call(node: ast.AST) -> bool:
@@ -217,7 +229,7 @@ def _message_texts(tree: ast.Module) -> list[str]:
 def sarif_texts() -> list[str]:
     """Every rule's short description and every result message sarif.py writes."""
     tree = ast.parse(read("src/crapkit/sarif.py"))
-    return _rule_texts(tree) + _message_texts(tree)
+    return _rule_texts(tree, ast.parse(read("src/crapkit/verify.py"))) + _message_texts(tree)
 
 
 def names_word(texts: list[str], word: str) -> list[str]:

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "crapkit"
 version = "0.8.1"
-description = "Scores every function on complexity times uncovered risk, ranks the worst, and blocks commits that add more."
+description = "Scores every function with CRAP, complexity times uncovered risk, and gates the commits and pull requests that push a function over its ceiling."
 readme = { file = "README.md", content-type = "text/markdown" }
 license = { text = "MIT" }
 authors = [{ name = "Jean-Francois Gagne" }]
@@ -43,13 +43,15 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 # lizard 1.24.0 is the PyPI release cut from the exact commit crapkit was built
-# against (tag 1.24.0 == 308b1c3e); earlier releases lack the TSX handling.
-# The cap keeps a new lizard from moving a score unannounced: its readers decide
-# every ccn crapkit stores. Lifting it needs a row in
-# tests/accuracy/change_control/CHANGES.tsv, and the nightly lizard-edge job
-# scores the small corpus under the newest lizard so the move is known first.
+# and tested against (tag 1.24.0 == 308b1c3e); earlier releases lack the TSX
+# handling. Its readers decide every ccn crapkit stores, and a patch release can
+# move them: 1.24.1 changed the stock Rust reader's match-arm count and the name
+# the Python reader gives a generic def. So the pin is exact, and a new lizard is
+# adopted on purpose, with its golden and analysis-version moves and a row in
+# tests/accuracy/change_control/CHANGES.tsv. The nightly lizard-edge job scores
+# the small corpus under the newest lizard so the move is known first.
 dependencies = [
-    "lizard>=1.24.0,<1.25",
+    "lizard==1.24.0",
 ]
 
 [project.urls]
@@ -109,12 +111,18 @@ accuracy-push = [
     # sizes with tree-sitter on every push; only the corpus runs are nightly.
     "tree-sitter==0.26.0",
     "tree-sitter-bash==0.25.1",
+    "tree-sitter-c-sharp==0.23.5",
     "tree-sitter-c==0.24.2",
     "tree-sitter-cpp==0.23.4",
     "tree-sitter-go==0.25.0",
     "tree-sitter-java==0.23.5",
+    "tree-sitter-kotlin==1.1.0",
+    "tree-sitter-lua==0.5.0",
     "tree-sitter-objc==3.0.2",
+    "tree-sitter-php==0.23.9",
+    "tree-sitter-ruby==0.23.1",
     "tree-sitter-rust==0.24.2",
+    "tree-sitter-scala==0.26.2",
     "tree-sitter-swift==0.7.3",
     "tree-sitter-zig==1.1.2",
 ]
@@ -142,12 +150,18 @@ accuracy = [
     "mutmut==3.8.0",
     "tree-sitter==0.26.0",
     "tree-sitter-bash==0.25.1",
+    "tree-sitter-c-sharp==0.23.5",
     "tree-sitter-c==0.24.2",
     "tree-sitter-cpp==0.23.4",
     "tree-sitter-go==0.25.0",
     "tree-sitter-java==0.23.5",
+    "tree-sitter-kotlin==1.1.0",
+    "tree-sitter-lua==0.5.0",
     "tree-sitter-objc==3.0.2",
+    "tree-sitter-php==0.23.9",
+    "tree-sitter-ruby==0.23.1",
     "tree-sitter-rust==0.24.2",
+    "tree-sitter-scala==0.26.2",
     "tree-sitter-swift==0.7.3",
     "tree-sitter-zig==1.1.2",
 ]
@@ -213,13 +227,18 @@ paths_to_mutate = [
     "src/crapkit/config.py",
     "src/crapkit/coupling.py",
     "src/crapkit/coupling_cache.py",
+    "src/crapkit/coverage_cobertura.py",
+    "src/crapkit/coverage_gocover.py",
     "src/crapkit/coverage_istanbul.py",
+    "src/crapkit/coverage_jacoco.py",
+    "src/crapkit/coverage_lcov.py",
     "src/crapkit/coverage_py.py",
     "src/crapkit/covstream.py",
     "src/crapkit/diffparse.py",
     "src/crapkit/digest.py",
     "src/crapkit/doctor.py",
     "src/crapkit/dup.py",
+    "src/crapkit/gate.py",
     "src/crapkit/gitio.py",
     "src/crapkit/hook.py",
     "src/crapkit/invariants.py",
@@ -234,15 +253,20 @@ paths_to_mutate = [
     "src/crapkit/lanes.py",
     "src/crapkit/lizardclike.py",
     "src/crapkit/lizardcognitive.py",
+    "src/crapkit/lizardcsharp.py",
     "src/crapkit/lizardgolike.py",
     "src/crapkit/lizardjava.py",
+    "src/crapkit/lizardkotlin.py",
     "src/crapkit/lizardlinecomment.py",
+    "src/crapkit/lizardlua.py",
     "src/crapkit/lizardpowershell.py",
     "src/crapkit/lizardpython.py",
+    "src/crapkit/lizardruby.py",
     "src/crapkit/lizardrust.py",
     "src/crapkit/lizardshell.py",
     "src/crapkit/lizardswift.py",
     "src/crapkit/lizardtypescript.py",
+    "src/crapkit/marks_history.py",
     "src/crapkit/mcp_server.py",
     "src/crapkit/mutate.py",
     "src/crapkit/mutate_pool.py",
@@ -258,6 +282,7 @@ paths_to_mutate = [
     "src/crapkit/score.py",
     "src/crapkit/snapshot.py",
     "src/crapkit/sourcelines.py",
+    "src/crapkit/step_coverage.py",
     "src/crapkit/store.py",
     "src/crapkit/uncovered.py",
     "src/crapkit/universe.py",

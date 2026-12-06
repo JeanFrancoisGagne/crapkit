@@ -19,7 +19,8 @@ def test_clean_json_keeps_an_empty_test_runs_object_and_every_run(tmp_path, caps
     assert main(["clean", "--repo", str(tmp_path), "--json"]) == 0
 
     result = json.loads(capsys.readouterr().out)
-    assert result == {"schema": 1, "dry_run": False, "test_runs": NOTHING, "temporary_mutations": []}
+    assert result == {"schema": 2, "status": "ok", "exit": 0, "dry_run": False,
+                      "test_runs": NOTHING, "temporary_mutations": []}
     assert (old / "junit.xml").is_file()
 
 

@@ -285,7 +285,8 @@ def test_a_missing_anchor_refuses_nothing_when_no_marked_file_left_the_checkout(
 def test_a_clone_holding_no_runs_commit_says_so_when_nothing_needed_a_rename(tmp_path: Path):
     """Two runs at run 1's commit, a later commit with no run, and a depth-1
     clone of it: no run's commit is in the clone. No marked file left, so prune
-    goes on and the note says no rename was followed."""
+    goes on and the note says no rename was followed. Run 2 measured the
+    uncommitted drop of gone(), so it is dirty and prune reads it by name."""
     repo = cc_only_repo(tmp_path / "repo",
                         {"src/app.py": tangled("tangle") + "\n\n" + tangled("gone")})
     assert run_cli(repo, "coverage").returncode == 0
@@ -296,7 +297,7 @@ def test_a_clone_holding_no_runs_commit_says_so_when_nothing_needed_a_rename(tmp
     git_commit_all(repo, "seed marks, drop gone()")
     clone = clone_with_store(repo, tmp_path / "shallow", "--depth", "1")
 
-    res = run_cli(clone, "ratchet", "prune")
+    res = run_cli(clone, "ratchet", "prune", "--baseline", "2")
 
     assert res.returncode == 0, res.stdout + res.stderr
     assert "pruned 1, followed 0 rename(s)" in res.stdout, res.stdout
@@ -468,7 +469,8 @@ def comment_from(state: Path) -> str:
     worklist = state / "worklist.json"
     worklist.write_text(json.dumps({"active": [
         {"path": "m0.py", "function": "a", "start": 1, "ccn": 7, "risk": 7.0},
-        {"path": "m4.py", "function": "b", "start": 1, "ccn": 9, "risk": 9.0}]}), encoding="utf-8")
+        {"path": "m4.py", "function": "b", "start": 1, "ccn": 9, "risk": 9.0}],
+        "exit": 0, "schema": 2, "status": "ok"}), encoding="utf-8")
     out = state / "comment.md"
     subprocess.run([sys.executable, str(ROOT / "tools" / "action" / "comment.py"),
                     "--worklist", str(worklist),

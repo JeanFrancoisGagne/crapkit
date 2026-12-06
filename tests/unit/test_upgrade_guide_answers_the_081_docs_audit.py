@@ -47,7 +47,12 @@ def _slug(title: str) -> str:
 # --- the order of the page (da-33) -------------------------------------------------
 
 def test_the_steps_are_the_first_section_after_the_installer_table():
-    assert _headings()[1] == STEPS
+    """While the next release is built, its section and subsections may sit above the steps."""
+    heads = _headings()[1:]
+    if re.fullmatch(r"## Upgrading to \d+\.\d+\.\d+", heads[0]):
+        heads = [head for head in heads[1:] if not head.startswith("###")]
+
+    assert heads[0] == STEPS
 
 
 def test_each_step_links_a_heading_on_the_page_and_holds_no_fence():
@@ -122,11 +127,11 @@ def test_downgrading_goes_back_one_release_and_the_deploy_cell_installs_it():
 
 # (the row, what it quotes, and the source file that prints the quote, when it quotes one)
 LOAD_REFUSALS = [
-    ("`bash -c` or `sh -c` payload", "narrows a full-suite coverage run", "src/crapkit/config.py"),
+    ("`bash -c` or `sh -c` payload", "narrows a full-suite coverage run", "src/crapkit/lane_command.py"),
     ("differ only in case", "`unit?`", None),
     ('`results_artifact` is `"."`', "Name the report file", None),
     ("upper-case extension (`src/MAIN.CPP`, `src/Tool.PY`)", "commit hook", None),
-    ("outside every scope and outside a `test`", "belongs to no declared scope", "src/crapkit/cli/verifying.py"),
+    ("outside every scope and outside a `test`", "belongs to no declared scope", "src/crapkit/universe.py"),
     ("the Action's `top` input", "::warning", "tools/action/comment.py"),
     ("more than four decimals", "29.99996", None),
 ]

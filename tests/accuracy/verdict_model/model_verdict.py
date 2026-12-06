@@ -5,31 +5,34 @@ sha256, so a docs edit that moves or rewrites one fails the kit contract until
 this model is read against the new text again. No crapkit import: the tests
 compare what crapkit prints with what these functions say it should print.
 
-doc: README.md:1379-1471 sha256=1c2801ea923ab793b72240c35aa05bdf750c63fa0b596aacfd8e862acadfae30
-doc: README.md:1473-1500 sha256=2a0ca63518c599c9ed7c425b5b85bfc1bea28854e6aed403ccc5f0f04938601f
-doc: README.md:1285-1285 sha256=b468eff446265c0eeee5557ec042e40db30799e459c6011f389a9ce89ac9e1fc
-doc: CONTEXT.md:30-37 sha256=f7baa578e3f82045a5588991a9c2a408ee7995faa7f12e682342b60295ef2987
-doc: CONTEXT.md:83-154 sha256=e4fbb26a3289f62d24e9a749dadceba60667205c477c3109c4585b56bd00149a
-doc: docs/ratchet.md:20-89 sha256=c632bda254159ea7a636a8959cac9f4eda6e27f71bb32729d05aefde1eda14c2
-doc: docs/ratchet.md:118-142 sha256=8bc7df912a11fc8893505b9bc766fcbd08a2c4d0cc14f911dafb66bbe139a5cb
-doc: docs/ratchet.md:189-252 sha256=e4ca95739a264be11a9e79d98b2d4b7f8792124bfc6fd2ec223f371b8ec08729
-doc: docs/ratchet.md:337-395 sha256=c7885067090b5f114ae7ea9ebc2911bba938f9edfee98cb20cf84862e53df96d
-doc: docs/ratchet.md:485-504 sha256=8962538fcb9660a65b4db6bbabf4066b59d1dca7806438a783db076fc1a7df9b
-doc: docs/ratchet.md:596-687 sha256=61b5a7c38b473dba2247a67d3974d07c9848cebd4210166c4b224c1f2726b435
-doc: docs/ratchet.md:823-959 sha256=28a98789e1c287e6ae12af9136d2ccff9513a692533c37555852c93bb1c665c9
-doc: docs/ratchet.md:961-1039 sha256=7a31937dfa217b07387c20a6015e185465ff73512772c72686f85b7cefd33871
-doc: docs/ratchet.md:1083-1085 sha256=0b0353f91de49806c816e6fbb56a8ce38494cd5d093a357a4feb9420e0c9250e
-doc: docs/agent-json.md:306-330 sha256=46e36bc36e895f6379112955a0182505cc361f45c214960ea48d2ee35003f40e
-doc: docs/agent-json.md:923-943 sha256=6121159d5349fe87111b46ce443da89c2393bbf2a467f54d931be8132be01f94
-doc: docs/configuration.md:220-220 sha256=e6dc43339c7ab96208524957553d2995e11fc3bd1349d4f7d3b7aa6647f33d5f
-doc: docs/lanes.md:1540-1578 sha256=964831502d735a929aaae499fd2404f9f8d39a2827e02cc7ee3ddcca513ca08e
-doc: docs/lanes.md:1714-1727 sha256=c80c08b87c893b48a67c8dc8b92f1d37f947e41bee1efafb8670fe670064689c
-doc: docs/ratchet.md:1103-1107 sha256=d595fbb2cd6d8f4d0597fa6fab845041af6c1da7ddb2aaf38e4f7884ca2bf974
-doc: docs/agent-json.md:593-613 sha256=64d6cb9b71322533826e0516f0eb3a3646b001c9636575730dc41313cfd76acf
-doc: docs/lanes.md:1215-1372 sha256=7d28889683d759dc2dc72783fd1428ceb32951db241a9b8735352e65a8fa1c9e
-doc: docs/lanes.md:1374-1435 sha256=9562d770e19872b412caf2ed5a4dbf8760c219d517f71ae90efa2d54b7f5c8a0
-doc: docs/lanes.md:1972-2073 sha256=6b2e585c08bcc87c7abc8d6bd58a0038fa702579d1bac4837b7de1698f70b532
-doc: README.md:1321-1328 sha256=393f9980d5d30fba8ab60f9a2945e02babf0c495c8cd2f474a0c3a20c0eab943
+doc: README.md:1473-1568 sha256=ff4244c9396ed6248d171119eb377bb7f63168b707756a3cd72f2b187d0b21a8
+doc: README.md:1570-1597 sha256=724ae2fa09af5dfe2a0fb4763a1d948aea5d7325e305bac5a057e117d19213a8
+doc: README.md:1378-1378 sha256=9e02ee9733ea6b76ca211a2acb02e6a6bee1861d4e1af8af93135b4812b87c75
+doc: CONTEXT.md:34-41 sha256=f7baa578e3f82045a5588991a9c2a408ee7995faa7f12e682342b60295ef2987
+doc: CONTEXT.md:106-203 sha256=9f8a8ca3243989f49a2c39cc288270ec09035cdc995602e762d599db68cfe6dc
+doc: docs/ratchet.md:26-114 sha256=c18cd6d18761438a15068fe2cc2ac8671609949464cc60d068d521378f3adf64
+doc: docs/ratchet.md:194-290 sha256=d5cf4828c9bde2e5ad519564b8b38b1c5bf1156e6dc15df24ca93f5d5b1bf104
+doc: docs/ratchet.md:333-364 sha256=e11d2a10f5d1497be94c3ddf6173d8798228d7c951868817c3176745c4ffb5cb
+doc: docs/ratchet.md:368-517 sha256=0af266f66f7f9d71aacf1e52eb9e7e47037d8e65988112eefa42ad02f979ccf7
+doc: docs/ratchet.md:554-580 sha256=4ca2f094991eca7d4aae2496f42dcf5346b54343a2a0e58d51daf385203d64a3
+doc: docs/ratchet.md:629-708 sha256=49d9252cfb0e4894e03dd1e608663703a1b0fb68f2beea9ee83ae097d18e6e9b
+doc: docs/ratchet.md:798-844 sha256=adab277981deb3f50a4cd0fdac50b7775667f42bd01fffa7b6d997fe2dec67b5
+doc: docs/ratchet.md:988-1084 sha256=5b44f2d82ecb2bfbdf5138fafe16ca945441c11b556e85efe5835189df757c64
+doc: docs/ratchet.md:1327-1525 sha256=50d578addfc45f1f42d12a535971c0341e5c779ffea69ca3655b48342401d71e
+doc: docs/ratchet.md:1527-1605 sha256=6320ef299e20d824d65626afe13746328b0bb5fefde690a6c327dbf9eedcac79
+doc: docs/ratchet.md:1701-1703 sha256=0b0353f91de49806c816e6fbb56a8ce38494cd5d093a357a4feb9420e0c9250e
+doc: docs/agent-json.md:326-350 sha256=46e36bc36e895f6379112955a0182505cc361f45c214960ea48d2ee35003f40e
+doc: docs/agent-json.md:1072-1106 sha256=8062557105c62c45cffdda314ecf8cc6445974bad0097e2555bd2b98a2e45d03
+doc: docs/agent-json.md:980-1070 sha256=838fa3749f991fc1710ff0e8d297bb0cce3f0b791c80d9998cfdfa64dd47f5ae
+doc: docs/configuration.md:221-221 sha256=e6dc43339c7ab96208524957553d2995e11fc3bd1349d4f7d3b7aa6647f33d5f
+doc: docs/lanes.md:1755-1793 sha256=c3d344ab7101f3cc4a9e8bb17b1380fc491582dbc0237aa859faa2e29822694c
+doc: docs/lanes.md:1954-1967 sha256=c80c08b87c893b48a67c8dc8b92f1d37f947e41bee1efafb8670fe670064689c
+doc: docs/ratchet.md:1721-1725 sha256=d595fbb2cd6d8f4d0597fa6fab845041af6c1da7ddb2aaf38e4f7884ca2bf974
+doc: docs/agent-json.md:618-638 sha256=64d6cb9b71322533826e0516f0eb3a3646b001c9636575730dc41313cfd76acf
+doc: docs/lanes.md:1403-1576 sha256=f650ce30dac1ebe42c4b1d2ebf3736c7f64fefbdd1f44bcb573e1d3ed6391f86
+doc: docs/lanes.md:1578-1639 sha256=9562d770e19872b412caf2ed5a4dbf8760c219d517f71ae90efa2d54b7f5c8a0
+doc: docs/lanes.md:2252-2353 sha256=20c35db0609fa11816fa82592124a32dcf49fba96fba341af034768f3d8e467a
+doc: README.md:1415-1422 sha256=393f9980d5d30fba8ab60f9a2945e02babf0c495c8cd2f474a0c3a20c0eab943
 doc: docs/portable-records.md:9-24 sha256=e4e06a93b5a1fd4569a93b1673493be0fcdd6e7eb3b04c0d0bc507b5dd3867c9
 """
 from __future__ import annotations
@@ -49,13 +52,15 @@ COVERAGE, VERIFY, INVENTORY, HOOK, PARTIAL = "coverage", "verify", "inventory", 
 @dataclass(frozen=True)
 class Run:
     """One stored run. `ok` is a verify's verdict (None for a verify with no
-    verdict and for every other kind)."""
+    verdict and for every other kind). `dirty`: a file the run scored held other
+    bytes than HEAD (docs/ratchet.md:289-315)."""
     id: int
     kind: str
     commit: str = ""
     ok: bool | None = None
     metric: str = ""
     scores: dict = field(default_factory=dict, compare=False)
+    dirty: bool = False
 
 
 def refusal(run: Run) -> str | None:
@@ -96,10 +101,13 @@ def _in_front(runs: list[Run], anchor: Run | None) -> list[Run]:
 
 
 def baseline(runs: list[Run]) -> Run | None:
-    """verify's pick: the newest trusted run in front of any standing failure.
-    Only runs at or behind HEAD compete (README: a run on another branch never
-    serves); callers pass the runs of HEAD's own line."""
-    candidates = [run for run in _in_front(runs, standing_failure(runs)) if trusted(run)]
+    """verify's pick: the newest clean trusted run in front of any standing
+    failure. Only runs at or behind HEAD compete (README: a run on another
+    branch never serves); callers pass the runs of HEAD's own line. A dirty run
+    is passed over (docs/ratchet.md:289-315), yet still counts toward the
+    standing failure: the taint rule comes first, and a dirty passing verify
+    answers the failures before it as any passing verify does."""
+    candidates = [run for run in _in_front(runs, standing_failure(runs)) if trusted(run) and not run.dirty]
     return candidates[-1] if candidates else None
 
 
@@ -115,12 +123,43 @@ def named_baseline(runs: list[Run], wanted: int) -> tuple[Run | None, str | None
 
 # --- verdict exit (README.md:961-988) ----------------------------------------------------
 
-EXIT_ORDER = ((6, "gate"), (7, "ratchet"), (8, "failures"), (9, "diff_uncovered"))
+# README.md:1480 and 1483: a file a scope takes whose name is not UTF-8 exits 3,
+# before any lane runs and so before every other finding; a changed file no reader
+# could read is refused at 6 beside the gate violation. An untouched, unmarked
+# function that crossed its ceiling shares 7 with the ratchet regression, after it.
+EXIT_ORDER = ((3, "unreadable_name"), (6, "gate"), (6, "unread"), (7, "ratchet"),
+              (7, "crossing"), (8, "failures"), (9, "diff_uncovered"))
 
 
 def exit_code(findings: frozenset) -> int:
-    """verify reports the first of 6, 7, 8, 9 that fires, in that order; 0 when none."""
+    """verify reports the first of 6, 7, 8, 9 that fires, in that order; 0 when none.
+    A claimed name that is not UTF-8 comes before all of them with 3."""
     return next((code for code, name in EXIT_ORDER if name in findings), 0)
+
+
+# --- verify's findings list (docs/agent-json.md:949-1008) ---------------------------------
+
+# The kind each finding is listed under. The kinds come in their exit order, and an
+# override's grant, which fires no exit, comes last.
+FINDING_KIND = {"unreadable_name": "unreadable_name", "gate": "gate_violation",
+                "unread": "unread_file", "ratchet": "ratchet_regression",
+                "crossing": "crossing", "failures": "new_failure",
+                "diff_uncovered": "diff_uncovered"}
+
+
+def findings(present: frozenset, *, uncovered_listed: bool = False,
+             overridden: bool = False) -> list[tuple[str, bool, int | None]]:
+    """(kind, fails, exit_code) of the item each finding in PRESENT lists, one
+    finding of each, in the order verify lists them. A failing item names the exit
+    its kind fires, so the first one names verify's exit. Uncovered lines under no
+    ceiling (`uncovered_listed`) are listed and fail nothing, and so is a gate
+    violation an override granted (`overridden`): neither names an exit."""
+    items = [(FINDING_KIND[name], True, code) for code, name in EXIT_ORDER if name in present]
+    if uncovered_listed and "diff_uncovered" not in present:
+        items.append(("diff_uncovered", False, None))
+    if overridden:
+        items.append(("overridden", False, None))
+    return items
 
 
 # --- keys, twins and handles (docs/ratchet.md:20-59, CONTEXT.md:26-33) --------------------
@@ -221,8 +260,36 @@ def _comment(line: str, found: dict) -> None:
     text = line.removeprefix("#").strip()
     if text.startswith("crapkit-analysis="):
         found["stamp"] = text
+    elif text.startswith("crapkit-stamp=2 lizard="):
+        found["lizard"] = text.removeprefix("crapkit-stamp=2 lizard=").split(":")[0]
     elif text.startswith("crapkit-keys="):
         found["keys"] = text.removeprefix("crapkit-keys=")
+
+
+def scoped_stamp(lizard: str, scopes: dict) -> str:
+    """The per-scope form as one value: the lizard version and each scope's
+    `#scope` text, sorted by scope name (docs/ratchet.md, What a mark is)."""
+    return f"crapkit-stamp=2 lizard={lizard} " + "; ".join(f"{name}: {scopes[name]}" for name in sorted(scopes))
+
+
+def run_stamp(versions: dict) -> str:
+    """The stamp a run's tool versions spell: per scope when it recorded scope
+    stamps, each as its `#scope` line spells it, else the single number."""
+    if "scope_stamps" not in versions:
+        return f"crapkit-analysis={versions['analysis_version']} lizard={versions['lizard']}"
+    return scoped_stamp(versions["lizard"], {name: _scope_text(stamp)
+                                             for name, stamp in versions["scope_stamps"].items()})
+
+
+def _pairs(numbers: dict) -> str:
+    return "".join(f" {name}={number}" for name, number in sorted(numbers.items()))
+
+
+def _scope_text(stamp: dict) -> str:
+    """`analysis python=13; coverage coveragepy=1`: languages and parsers sorted."""
+    coverage = stamp["coverage"]
+    mode = coverage if isinstance(coverage, str) else _pairs(coverage)[1:]
+    return f"analysis{_pairs(stamp['analysis'])}; coverage {mode}"
 
 
 def parse_marks(text: str) -> MarksFile:
@@ -230,18 +297,29 @@ def parse_marks(text: str) -> MarksFile:
     Physical rows split at LF with one trailing CR removed. `text` is the file
     decoded by docs/ratchet.md's rule: UTF-16 behind a UTF-16 byte-order mark,
     else UTF-8 with a UTF-8 BOM dropped, U+FFFD for a byte neither fits."""
-    found: dict = {"marks": {}}
+    found: dict = {"marks": {}, "scopes": {}}
     for line in (raw.removesuffix("\r") for raw in text.split("\n")):
         _read_line(line, found)
-    return MarksFile(found.get("stamp"), found.get("keys"), found["marks"])
+    stamp = scoped_stamp(found["lizard"], found["scopes"]) if "lizard" in found else found.get("stamp")
+    return MarksFile(stamp, found.get("keys"), found["marks"])
 
 
 def _read_line(line: str, found: dict) -> None:
     fields = _fields(line) if line else ()
     if fields is None:
         _comment(line, found)
+    elif fields[:1] == ["#scope"] and not _number(fields[2]):
+        found["scopes"][fields[1]] = fields[2]
     elif fields and tuple(fields) != HEADER:
         found["marks"][(fields[0], fields[1])] = Decimal(fields[2])
+
+
+def _number(text: str) -> bool:
+    """A `#scope` row whose third field is a number is a mark whose path is `#scope`."""
+    try:
+        return Decimal(text).is_finite()
+    except ArithmeticError:
+        return False
 
 
 # The characters a writer encodes (docs/portable-records.md:68-70).
@@ -295,10 +373,67 @@ def verify_gate(row: Row, touched: bool, ceiling: int, mark: Decimal | None) -> 
     return touched and row.crap > ceiling and not within_mark(row.crap, mark)
 
 
-def hook_gate(ccn: int, ceiling: int, marked: bool) -> bool:
-    """The pre-commit hook and the advisory see a staged blob: ccn, no
-    coverage. They skip a function on its mark's existence."""
-    return ccn > ceiling and not marked
+def hook_range(ccn: int, cc_only: bool = False) -> tuple[Fraction, Fraction]:
+    """What a staged blob says of a function's CRAP (docs/ratchet.md, the
+    commit gate): from its ccn, every branch run, up to its CRAP with none
+    run, ccn^2 + ccn, or ccn in a coverage_optional scope."""
+    return exact.crap(ccn, 1), Fraction(ccn) if cc_only else exact.crap(ccn, 0)
+
+
+# The base ccn a caller passes when it models no diff base, as a gate handed
+# no base fetch judges: an unproven function stays unproven.
+UNASKED = "unasked"
+
+
+def hook_finding(ccn: int, ceiling: int, mark: Decimal | None, cc_only: bool = False,
+                 base_ccn: int | None | str = UNASKED) -> str | None:
+    """The pre-commit hook on one staged function: nothing at or under its
+    ceiling; over it, unmarked, or else its range held against the mark at
+    the mark's 4 places: the whole range at or under it is pardoned, a ccn
+    above it is a marked rise, and a range across it is unproven. An unproven
+    function whose ccn rose above `base_ccn`, its ccn at the diff base, or
+    that the base holds no function for (`base_ccn` None) is an unproven rise."""
+    if ccn <= ceiling:
+        return None
+    if mark is None:
+        return "over_ceiling"
+    low, high = hook_range(ccn, cc_only)
+    if mark_value(high) <= mark:
+        return "pardoned"
+    if mark_value(low) > mark:
+        return "marked_rise"
+    return "unproven_rise" if rose(ccn, base_ccn) else "unproven"
+
+
+def rose(ccn: int, base_ccn: int | None | str) -> bool:
+    """docs/ratchet.md, the commit gate: the ccn rose above its ccn at the diff
+    base, or the base holds no function under its key."""
+    return base_ccn is None or (base_ccn != UNASKED and ccn > base_ccn)
+
+
+def hook_gate(ccn: int, ceiling: int, mark: Decimal | None, cc_only: bool = False,
+              base_ccn: int | None | str = UNASKED) -> bool:
+    """The pre-commit hook refuses a staged function over its ceiling that no
+    mark covers, and a marked one whose ccn alone puts its CRAP past the mark
+    at any coverage. A pardoned or unproven function passes, a warned one
+    (an unproven rise) too: the warn changes no exit code."""
+    return hook_finding(ccn, ceiling, mark, cc_only, base_ccn) in ("over_ceiling", "marked_rise")
+
+
+def hook_warns(ccn: int, ceiling: int, mark: Decimal | None, base_ccn: int | None,
+               cc_only: bool = False) -> bool:
+    """The hook names the function in its warn block on stderr, and it leaves
+    the count line."""
+    return hook_finding(ccn, ceiling, mark, cc_only, base_ccn) == "unproven_rise"
+
+
+def advisory_gate(ccn: int, ceiling: int, mark: Decimal | None, cc_only: bool = False,
+                  base_ccn: int | None | str = UNASKED) -> bool:
+    """claude-hook sees the edited file: ccn, no coverage, and the ccn at
+    HEAD. It holds the file's range against the mark by the commit gate's
+    rule (docs/ratchet.md:276-280, the advisory hook), and speaks on every
+    function the hook refuses and every one it warns about."""
+    return hook_finding(ccn, ceiling, mark, cc_only, base_ccn) in ("over_ceiling", "marked_rise", "unproven_rise")
 
 
 def regression(crap, mark: Decimal | None) -> bool:
@@ -356,11 +491,32 @@ def _tightened(key, mark, fresh, ceiling, previous, jump) -> dict:
     return {key: min(mark, mark_value(crap))}
 
 
-# --- seed and prune (docs/ratchet.md:157-213, 406-425) ------------------------------------
+# --- seed and prune (docs/ratchet.md:157-213, 406-429) ------------------------------------
 
-def seed(marks: dict, fresh: dict, ceiling: int) -> tuple[dict, int, int]:
+def seed_needs_reason(marks: dict, fresh: dict, ceiling: int,
+                      held: set | frozenset | None) -> frozenset:
+    """Added marks on functions the marks file's newest committed revision did
+    not hold (docs/ratchet.md:411-429). Before any marks commit (`held` is
+    None) every function counts as held, so none needs `--reason`."""
+    if held is None:
+        return frozenset()
+    return frozenset(key for key, crap in fresh.items()
+                     if crap > ceiling and key not in marks and key not in held)
+
+
+def seed(marks: dict, fresh: dict, ceiling: int,
+         held: set | frozenset | None = None,
+         reason: str | None = None) -> tuple[dict, int, int]:
     """Mark every function over its ceiling at its score; a mark only lowers.
-    Returns the marks, how many were added, how many tightened."""
+    Returns the marks, how many were added, how many tightened.
+
+    When `held` names the keys at the marks file's newest committed revision
+    and any newly added mark sits outside `held` without a valid `--reason`,
+    seed refuses (exit 3) and leaves `marks` unchanged (docs/ratchet.md:411-429)."""
+    valid_reason = (reason is not None and bool(reason.strip())
+                    and not any(ch in reason for ch in ("\t", "\n", "\r")))
+    if seed_needs_reason(marks, fresh, ceiling, held) and not valid_reason:
+        return dict(marks), 0, 0
     out, added, lowered = dict(marks), 0, 0
     for key, crap in fresh.items():
         if crap <= ceiling:
@@ -577,11 +733,12 @@ def keep_set(runs: list[Run], keep: int, override_runs: set[int], digest_pair: s
     non-hook run. It is a floor, not a cap. "Every passing verify baseline" is
     read as every passing verify, the run kind that can serve as a baseline;
     the older reading, every run some passing verify measured against, keeps
-    runs no reader picks again. The taint rule's runs are kept too (ruling V1)."""
+    runs no reader picks again. The taint rule's runs are kept too (ruling V1),
+    and so are the dirty runs verify passed over (dirty_runs)."""
     passing = [run.id for run in runs if _passed(run)]
     non_hook = [run.id for run in runs if run.kind != HOOK][-1:]
     return set(chain(_newest_trusted(runs, keep), digest_pair, passing, override_runs, non_hook,
-                     taint_runs(runs)))
+                     taint_runs(runs), dirty_runs(runs)))
 
 
 def taint_runs(runs: list[Run]) -> set[int]:
@@ -594,6 +751,16 @@ def taint_runs(runs: list[Run]) -> set[int]:
     after = runs[runs.index(picked) + 1:] if picked else runs
     named = chain([picked] if picked else [], list(filter(trusted, after))[-1:], filter(_failed, after))
     return {run.id for run in named}
+
+
+def dirty_runs(runs: list[Run]) -> set[int]:
+    """The dirty trusted runs newer than verify's pick, every one of them when
+    it picks none: the runs its warning names and offers to `--baseline ID`
+    (docs/ratchet.md:289-315). A prune that dropped one would make that offer
+    name a run that is gone; README.md:1285's list does not name them either,
+    the same gap as the taint rule's runs."""
+    picked = baseline(runs)
+    return {run.id for run in runs if run.dirty and trusted(run) and run.id > (picked.id if picked else 0)}
 
 
 def _newest_trusted(runs: list[Run], keep: int) -> list[int]:

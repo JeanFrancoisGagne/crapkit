@@ -1,7 +1,9 @@
 """Four constants that each name a language vocabulary crapkit had half-learned.
 
-The istanbul file-filter guard, the mutation operator guard, and the README
-sentence that tells a user which languages exist. Each one was written for the ts/py pair and never widened.
+The istanbul file-filter guard, the mutation operator guard, and the handbook's
+language table. Each one was written for the ts/py pair and never widened. Every
+other page that lists the languages is held to the map in
+test_language_docs_contract.py.
 """
 import re
 from pathlib import Path
@@ -11,6 +13,7 @@ import pytest
 from crapkit import mutate
 from crapkit.config import (SUPPORTED_LANGUAGES, SUPPORTED_PARSERS, ConfigError,
                             _SOURCE_SUFFIXES, load_config_text)
+from crapkit.lane_command import refuse_lint
 from crapkit.mutate import file_mutants
 from crapkit.universe import LANGUAGE_EXTENSIONS
 
@@ -34,7 +37,7 @@ def test_a_cjs_filter_beside_coverage_is_rejected_like_a_js_one():
     """universe.py already claims .cjs for javascript, so a .cjs positional
     filter narrows the include set exactly as a .js one does."""
     with pytest.raises(ConfigError, match="file filter"):
-        load_config_text(_lane_toml("vitest run src/legacy.cjs --coverage"))
+        refuse_lint(None, load_config_text(_lane_toml("vitest run src/legacy.cjs --coverage")).lanes)
 
 
 @pytest.mark.parametrize("command", [
@@ -396,55 +399,6 @@ def test_a_declared_operator_is_a_name_not_an_operation(language, line):
     assert file_mutants(line, None, language) == []
 
 
-# --- the language set a user actually reads -----------------------------------
-
-DISPLAY = {"typescript": "TypeScript", "tsx": "TSX", "javascript": "JavaScript",
-           "python": "Python", "swift": "Swift", "go": "Go", "rust": "Rust",
-           "shell": "shell", "cpp": "C++", "objectivec": "Objective-C",
-           "vue": "Vue", "java": "Java", "zig": "Zig", "powershell": "PowerShell"}
-
-
-def _unnamed(prose: str) -> list[str]:
-    """Display names this prose does not carry, as whole words.
-
-    `\\b` cannot express this: it asks for a word character on the inside of the
-    boundary, and `C++` ends in punctuation, so `\\bC\\+\\+\\b` matches nothing at
-    all. Asserting no word character sits on either side says what was meant and
-    still refuses `Rust` inside `Rusty`.
-    """
-    return [name for name in DISPLAY.values()
-            if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", prose)]
-
-
-def test_every_supported_language_has_a_display_name():
-    assert set(DISPLAY) == SUPPORTED_LANGUAGES
-
-
-def test_the_readme_intro_names_every_supported_language():
-    """README.md's opening paragraph is the only place a user learns the set."""
-    assert _unnamed(_doc("README.md").split("```", 1)[0]) == []
-
-
-def test_the_handbook_standfirst_names_every_supported_language():
-    standfirst = _doc("docs/handbook.html").split('class="standfirst"', 1)[1].split("</p>", 1)[0]
-
-    assert _unnamed(standfirst) == []
-
-
-def test_the_pygments_deferral_note_names_every_language_it_counts():
-    """`_pygdefer` justifies hiding pygments by listing what crapkit reads, and
-    the list is the argument: an Erlang reader is safe to stub only while no
-    scope can name Erlang. It went stale twice, once per language admitted in
-    the same wave, so the module's own docstring is pinned to the set."""
-    note = (ROOT / "src" / "crapkit" / "_pygdefer.py").read_text(encoding="utf-8")
-    header = note.split('"""', 2)[1]
-
-    missing = sorted(lang for lang in SUPPORTED_LANGUAGES
-                     if not re.search(rf"(?<!\w){lang}(?!\w)", header))
-
-    assert missing == []
-
-
 # --- the handbook's language table --------------------------------------------
 
 _ROW = re.compile(r"<tr>(.*?)</tr>", re.S)
@@ -473,15 +427,6 @@ def test_the_handbook_table_carries_a_row_for_every_supported_language():
     assert SUPPORTED_LANGUAGES <= set(_language_rows())
 
 
-def test_every_row_names_every_extension_its_language_claims():
-    rows = _language_rows()
-
-    unlisted = {lang: [ext for ext in exts if ext not in rows.get(lang, ("", ""))[0]]
-                for lang, exts in LANGUAGE_EXTENSIONS.items()}
-
-    assert {lang: missing for lang, missing in unlisted.items() if missing} == {}
-
-
 def test_a_row_for_a_language_no_scope_can_name_says_so():
     """A table that lists what crapkit does NOT read earns its honesty the hard
     way: every such row has to be marked, or the next reader takes it for an
@@ -493,25 +438,45 @@ def test_a_row_for_a_language_no_scope_can_name_says_so():
     assert unmarked == []
 
 
+def _cc_only_by_default(rows: dict[str, list[str]]) -> set[str]:
+    """The supported languages whose coverage cell reads `cc-only`, or ends with
+    `cc-only until then`: init writes `coverage_optional` for them."""
+    return {lang for lang, cells in rows.items() if lang in SUPPORTED_LANGUAGES
+            and (cells[1] == "cc-only" or cells[1].endswith("cc-only until then"))}
+
+
+def _unbacked(rows: dict[str, list[str]]) -> list[tuple[str, str]]:
+    """Each cell that names no parser, or a parser crapkit does not have. A cell
+    names its parser as its first word; `cc-only` and `not admitted` cells name
+    none and need none."""
+    claims = [(lang, cells[1]) for lang, cells in rows.items()
+              if cells[1] != "cc-only" and "not admitted" not in cells[1]]
+    return [(lang, claim) for lang, claim in claims
+            if re.match(r"[a-z0-9]*", claim).group() not in SUPPORTED_PARSERS]
+
+
 def test_the_cc_only_rows_are_exactly_the_languages_init_writes_the_key_for():
-    """The table is where a reader learns their language has no parser; the set
-    is what makes `crapkit init` write `coverage_optional` for their scope. Two
-    answers to one question, so they have to be the same answer."""
-    from crapkit.scaffold import COVERABLE_LANGUAGES
+    """The table is where a reader learns init writes no live lane for their
+    language; the set is what makes `crapkit init` write `coverage_optional`
+    for their scope. Two answers to one question, so they have to be the same."""
+    from crapkit.scaffold import LIVE_LANE_LANGUAGES
 
-    marked = {lang for lang, cells in _language_rows().items()
-              if cells[1] == "cc-only" and lang in SUPPORTED_LANGUAGES}
-
-    assert marked == SUPPORTED_LANGUAGES - COVERABLE_LANGUAGES
+    assert _cc_only_by_default(_language_rows()) == SUPPORTED_LANGUAGES - LIVE_LANE_LANGUAGES
 
 
 def test_no_row_claims_a_coverage_parser_crapkit_does_not_have():
-    """`cc-only` is a real answer and the two parsers are the only other ones.
-    A row naming a third would promise a join that nothing in crapkit performs."""
-    claims = [(lang, cells[1]) for lang, cells in _language_rows().items()]
+    """`cc-only` is a real answer and the registered parsers are the only other
+    ones. A row naming another would promise a join nothing in crapkit performs."""
+    assert _unbacked(_language_rows()) == []
 
-    unbacked = [(lang, claim) for lang, claim in claims
-                if "cc-only" not in claim and "not admitted" not in claim
-                and not any(parser in claim for parser in SUPPORTED_PARSERS)]
 
-    assert unbacked == []
+def test_a_planted_cell_breaks_the_rule_it_should():
+    """The two rules catch what they are for: a parser crapkit lacks on rust,
+    and a live-lane language marked cc-only by default."""
+    from crapkit.scaffold import LIVE_LANE_LANGUAGES
+
+    gcov = {**_language_rows(), "rust": [".rs", "gcov"]}
+    python = {**_language_rows(), "python": [".py", "lcov, once a lane is declared; cc-only until then"]}
+
+    assert _unbacked(gcov) == [("rust", "gcov")]
+    assert _cc_only_by_default(python) != SUPPORTED_LANGUAGES - LIVE_LANE_LANGUAGES

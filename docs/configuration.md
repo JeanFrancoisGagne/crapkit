@@ -1,16 +1,16 @@
 # crapkit.toml
 
-`crapkit.toml` defines the project root, scopes and measurement commands. That root
-can sit below the Git repository's top directory. `crapkit init` writes a starter;
-this page lists every key. Use [Adoption](adoption.md) to choose the initial scope
-and test layout, and [Coverage lanes](lanes.md) for runner recipes.
+`crapkit.toml` defines the project root, scopes and measurement commands. First time here?
+Read [First run](first-run.md) first: three complete configs to start from. The root can sit
+below the Git repository's top directory. `crapkit init` writes a starter; this page lists
+every key. Use [Adoption](adoption.md) for scopes and test layout, [Coverage lanes](lanes.md) for runners.
 
 Five dials carry almost every decision you will make. Everything else has a default you can
 leave alone:
 
 | Dial | Key | Decides |
 |---|---|---|
-| the ceiling | `[crapkit] target` | what counts as too complex, repo-wide or per scope |
+| the CRAP ceiling | `[crapkit] target` | the highest CRAP a function may score, repo-wide or per scope |
 | the floor | `[crapkit] worklist_floor` | how small a function has to be before the queue ignores it |
 | what is scored at all | `[exclude] globs` | which files leave the corpus for good |
 | what is measured | `[[lane]]` | which command produces coverage, and for which scopes |
@@ -25,7 +25,7 @@ Four tables hold them: `[crapkit]`, `[[scope]]`, `[[lane]]`, `[exclude]`.
 ```
 $ crapkit doctor
 resources: up to 8 analysis worker(s) per pool, 8 shared slot(s); lane log limit 16777216 bytes per file
-FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, churn_window_months, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, target, tighten_max_jump, worklist_floor, worklist_top
+FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, ccn_goal, ccn_max, churn_window_months, coverage_goal, coverage_min, crap_goal, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, step_coverage, target, tighten_max_jump, worklist_floor, worklist_top
 doctor: 1 problem(s)
 ```
 
@@ -199,13 +199,14 @@ says how.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `target` | int >= 1 | `6` | The repo-wide CRAP ceiling. A `[[scope]]` may override it. Drives the gate, the `remedy` column, the ratchet drop threshold and every over-target count. |
+| `target` | int >= 1 | `6` | The repo-wide CRAP ceiling: the highest CRAP a function may score. At 6 it also caps ccn at 6, because coverage can at best bring CRAP down to ccn; the commit hook, which has no coverage, refuses a function whose ccn alone exceeds it. A `[[scope]]` may override it. Drives the gate, the `remedy` column, the ratchet drop threshold and every over-target count. |
 | `churn_window_months` | int >= 1 | `12` | How far back `git log` is read for churn weighting, coupling and the worklist rank, counted back from HEAD's commit date, never from today. The months are counted on the UTC calendar, whatever `TZ` says, so a CI runner and a laptop cut the same window; a day the earlier month lacks rolls into the next, as git rolls it (6 months before Aug 31 is Mar 3). A commit counts when its commit date is at or after that instant. |
 | `worklist_floor` | int >= 1 | `5` | Minimum ccn for queue admission, in `worklist` and `next-item` alike. Printed in the worklist header as `floor ccn>=5`. It has no CLI flag. Two rules reach under it: files whose churn weight is in the top 10% are promoted down to ccn 3, and a function scoring over its ceiling is admitted whatever its ccn. |
 | `worklist_top` | int >= 1 | `50` | Cap on the worklist active list. `worklist --top N` overrides it per call. |
 | `ratchet_file` | string | `"crapkit-ratchet.tsv"` | The committed marks file, repo-relative. `\` separates directories on every OS and a leading `./` is dropped, so `gates\ratchet.tsv` written on Windows and `./gates/ratchet.tsv` both open `gates/ratchet.tsv` on Linux. |
 | `alert_command` | string | `""` | A shell command that receives a digest or override body on **stdin**, as UTF-8 with LF line ends on every OS. `digest --alert` uses it, and an override refuses to grant without it. Never interpolated into the shell string. It runs under sh, and under cmd.exe on Windows, which has no `cat`. To append each alert to a log: `alert_command = "cat >> .crapkit/alerts.log"` under sh, `alert_command = 'findstr "^" >> .crapkit/alerts.log'` on Windows. When it exits non-zero, an override grants nothing, `digest --alert` exits 5 after printing the digest, and each refusal quotes the last 300 characters the command printed as plain text, with escape codes removed and line ends read as LF. It quotes stderr when stderr holds text once the escape codes are gone, else stdout. |
 | `scoped_tests` | table | none | Written as its own table, `[crapkit.scoped_tests]`, mapping scope name to a command template. `test-scoped` fills `{files}` with the quoted file list; a template with no `{files}` runs as written, which is how a scope runs its whole suite when its tests live outside its own `paths`. `init` picks the form per scope from the tracked files: `{files}` only where the scope's own paths hold a test file; the whole-suite form otherwise, naming the repo's test directory unless pytest's `testpaths` already collects it; `npm run test -w <dir>` for an npm workspace with a test script; and the runner's related-tests mode (`npx vitest related --run {files}`, `npx jest --findRelatedTests {files}`) for a root JavaScript scope, keyed by what package.json names. One comment line above each entry says which form it chose. It is also step 4 of the burn-down loop and `brief`'s `commands.scoped_tests`, so **doctor warns** about a scope a lane measures with no template behind it (`null` there leaves a session with nothing to run between the gate and verify) and **doctor fails** a `{files}` template on a scope that holds no test file, since that template hands the runner a source path and collects nothing. |
+| `step_coverage` | table | none | Written as its own table, `[crapkit.step_coverage]`, mapping scope name to a coverage command template for `crapkit step-coverage`. **Off unless written**: `init` never writes it and doctor never asks for it. See [per-step coverage](#advanced-per-step-coverage). |
 | `notes` | array of string | `[]` | House rules for this repo, in the config rather than in a file an agent has to find. `brief` carries them into the packet as `notes`, repo-wide lines first, then the scope's own. crapkit never parses them. |
 | `mutation_command` | string | `""` | The suite run once per mutant. A nonzero exit means the mutant was killed, except exit 5, pytest's code for a run that collected no test: no test judged that mutant, so it gets **no verdict**. Its progress line says `no verdict: the suite ran no test (exit 5), counted killed`: it still counts as killed, as it did in 0.8.0, and the summary names how many of the killed ran no test; `--json` counts it as `no_verdict`, a count inside `killed`. The command is also run **once against the unmutated tree** before the first mutant and must exit 0 there: without that baseline a command that cannot start here killed every mutant and scored 100%. `mutate` refuses to run without it. Shell and PowerShell files in the diff are skipped and named on stderr: `<` and `>` are redirections in both, so their mutants would be noise. So is every file outside the scored corpus (a test file, an excluded path, a file over `max_file_bytes`, a file no scope claims): `mutate` never mutates a test, and a diff with nothing left says `nothing to mutate` at exit 0 without running the command. |
 | `mutation_timeout_seconds` | int >= 1 | `300` | Per-mutant timeout. Expiry counts as killed and is reported apart: the progress line says `timed out, counted killed`, the summary says how many of the killed timed out, and `--json` counts them as `timed_out`, a count inside `killed`. The kill takes the suite's whole process tree, so a looping mutant does not outlive the run that gave up on it. At the default cap of 100 mutants this bounds one `mutate` run at over 8 hours, so lower it for a slow suite. |
@@ -218,6 +219,11 @@ says how.
 | `analysis_worker_budget` | int >= 0 | `0` | Shared pool slot ceiling for crapkit processes running as the same user on this host. `0` uses available CPUs. Admission never waits: a busy pool gives up slots, falling back to the calling process when none are free. See [resource policies](resources.md). |
 | `log_max_bytes` | int >= 0 | `16777216` | Maximum bytes in each current and previous lane log, 16 MiB by default. Rotation keeps recent output and preserves no-progress accounting. `0` retains unlimited direct logs. |
 | `tighten_max_jump` | number >= 1 | `2.0` | How far a function's CRAP may move between two runs of the **same commit** and still tighten its mark. Past this factor, `verify` holds the mark and prints one `NO TIGHTEN` line on stderr naming the function and both values. One commit measured twice cannot have improved, so a jump that size is the measurement talking, not the code. See [ratchet.md](ratchet.md#damping-a-measurement-that-bounces). |
+| `ccn_max` | int >= 1 | absent | Repo-wide maximum cyclomatic complexity per function; fails the gate at exit 6 like `target` when set, off when absent. A `[[scope]]` may override it. |
+| `coverage_min` | number 0..100 | absent | Repo-wide minimum line/branch coverage percentage per function (`0` to `100`); fails the gate at exit 6 like `target` when set, off when absent. Ignored for `coverage_optional = true` scopes. A `[[scope]]` may override it. |
+| `crap_goal` | number >= 1 | absent | Repo-wide steering CRAP goal per function; never fails any gate, off when absent. Must not exceed `target` for any scope. A `[[scope]]` may override it. |
+| `ccn_goal` | int >= 1 | absent | Repo-wide steering cyclomatic complexity goal per function; never fails any gate, off when absent. Must not exceed `ccn_max` when `ccn_max` is set. A `[[scope]]` may override it. |
+| `coverage_goal` | number 0..100 | absent | Repo-wide steering coverage percentage goal per scope (`0` to `100`); never fails any gate, off when absent. Ignored for `coverage_optional = true` scopes. Must not be below `coverage_min` when `coverage_min` is set. A `[[scope]]` may override it. |
 
 `test_retention_days` and `test_retention_count` are deprecated and ignored. Only
 crapkit's own development runner writes test evidence, so retention moved to it:
@@ -273,15 +279,27 @@ still apply.
 |---|---|---|---|---|
 | `name` | string | yes | | The scope's id. Lanes reference it, `--scope` filters on it (exact, not substring; a name no scope declares is a configuration error, exit 3, naming the declared scopes). |
 | `paths` | array of string, min 1 | yes | | Repo-relative path prefixes the scope claims. A bare path also matches that exact file, so `paths = ["core/hot.py"]` claims one file and editing it marks that scope's lane changed. The **deepest** declared path wins when two claim the same file; see [Scope matching](#scope-matching). Written the way git writes one: a leading `./`, a leading or trailing `/` and a `\` separator are all normalized away, so `./src`, `src\` and `src` are one path. A path holding `..` or a drive letter is refused, because no tracked file can match it. |
-| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`. A file joins the scope only when both its path prefix and its extension match. |
-| `target` | int >= 1 | no | the repo `target` | This scope's ceiling. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
-| `coverage_optional` | bool | no | `false` | Code no test can reach, or code no parser can measure. See below. |
+| `languages` | array, min 1 | yes | | One or more of `typescript`, `tsx`, `javascript`, `python`, `swift`, `go`, `rust`, `shell`, `powershell`, `cpp`, `objectivec`, `vue`, `java`, `zig`, `csharp`, `php`, `kotlin`, `ruby`, `lua`, `scala`. A file joins the scope only when both its path prefix and its extension match. |
+| `target` | int >= 1 | no | the repo `target` | This scope's CRAP ceiling, with the same rule as the repo `target`. One repo, different ceilings: strict on new code, tolerant on a legacy tree. |
+| `coverage_optional` | bool | no | `false` | Code no test can reach, or a scope init writes no live lane for. See below. |
 | `notes` | array of string | no | `[]` | House rules for this scope alone. They follow the repo-wide `[crapkit] notes` into every packet `brief` builds for a function this scope owns. |
+| `ccn_max` | int >= 1 | no | the repo `ccn_max` | Per-scope maximum cyclomatic complexity per function; fails the gate at exit 6 like `target` when set. |
+| `coverage_min` | number 0..100 | no | the repo `coverage_min` | Per-scope minimum line/branch coverage percentage per function (`0` to `100`); fails the gate at exit 6 like `target` when set. Refused at load (exit 3) when `coverage_optional = true`. |
+| `crap_goal` | number >= 1 | no | the repo `crap_goal` | Per-scope steering CRAP goal per function; never fails any gate. Refused at load (exit 3) when above the scope's `target`. |
+| `ccn_goal` | int >= 1 | no | the repo `ccn_goal` | Per-scope steering cyclomatic complexity goal per function; never fails any gate. Refused at load (exit 3) when above the scope's `ccn_max`. |
+| `coverage_goal` | number 0..100 | no | the repo `coverage_goal` | Per-scope steering coverage percentage goal per scope (`0` to `100`); never fails any gate. Refused at load (exit 3) when `coverage_optional = true` or below the scope's `coverage_min`. |
 
-Fourteen languages, two coverage parsers. A lane's `parser` is `coveragepy` or `istanbul` and
-nothing else, so a lane can measure a scope only when its runner writes coverage.py's JSON
-report or istanbul's `coverage-final.json`. In practice that means Python and the
-JavaScript/TypeScript family. A scope whose runner writes neither scores complexity alone and
+Twenty languages, six coverage formats. A lane's `parser` names the format its runner
+writes, and each serves these languages:
+
+- `coveragepy`, coverage.py's JSON report: Python.
+- `istanbul`, istanbul's `coverage-final.json`: JavaScript, TypeScript, TSX and Vue.
+- `lcov`, an lcov tracefile: Rust, C, C++, Swift and Objective-C, and JavaScript through Bun, Deno or c8.
+- `cobertura`, a Cobertura XML report: C and C++ through gcovr.
+- `jacoco`, a JaCoCo XML report: Java through Gradle or Maven.
+- `coverprofile`, the profile `go test -coverprofile` writes: Go.
+
+A scope whose runner writes none of them, such as a Zig scope, scores complexity alone and
 declares `coverage_optional = true`. See
 [lanes.md](lanes.md#which-languages-a-lane-can-measure).
 
@@ -289,7 +307,7 @@ Extensions per language:
 
 | Language | Extensions |
 |---|---|
-| `typescript` | `.ts` |
+| `typescript` | `.ts`, `.mts`, `.cts` |
 | `tsx` | `.tsx` |
 | `javascript` | `.js`, `.jsx`, `.mjs`, `.cjs` |
 | `python` | `.py` |
@@ -298,11 +316,17 @@ Extensions per language:
 | `rust` | `.rs` |
 | `shell` | `.sh`, `.bash` |
 | `powershell` | `.ps1`, `.psm1` |
-| `cpp` | `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp` |
+| `cpp` | `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp` |
 | `objectivec` | `.m`, `.mm` |
 | `vue` | `.vue` |
 | `java` | `.java` |
 | `zig` | `.zig` |
+| `csharp` | `.cs` |
+| `php` | `.php` |
+| `kotlin` | `.kt`, `.kts` |
+| `ruby` | `.rb` |
+| `lua` | `.lua` |
+| `scala` | `.scala` |
 
 ### Per-language gotchas
 
@@ -348,11 +372,11 @@ One form is enough: a leading `**/` [matches zero or more directories](#exclude)
 glob reaches a repo-root `Deploy.Tests.ps1` as well as `scripts/Deploy.Tests.ps1`.
 PowerShell repos keep scripts at the root more often than most, which is why that matters.
 
-**`cpp` is the whole C family, C included.** There is no separate `c` label. lizard resolves
-all six suffixes to one reader, so two labels could never measure differently, and `.h` is
-the header both dialects share. `.hh`, `.hxx` and `.ipp` are not claimed: no lizard reader
-declares them, and lizard serves an undeclared suffix from a silent fallback rather than from
-a mapping.
+**`cpp` is the whole C family, C included.** There is no separate `c` label. crapkit routes
+all nine suffixes (lizard's six plus `.hh`, `.hxx` and `.ipp`) to one reader, so two labels
+could never measure differently, and `.h` is the header both dialects share. Existing `cpp`
+scopes score `.hh`, `.hxx` and `.ipp` by default with no config change; run `crapkit coverage`
+then `crapkit ratchet seed` after upgrading to sign any baseline header functions over target.
 
 Two more things before you point a scope at C code:
 
@@ -377,6 +401,77 @@ reads the switch once, as it does a C `switch`. A Go `select` is Go's switch ove
 operations and reads once there too. `try`, the `?` of an optional and the `||` that merges
 error sets decide nothing and cost nothing in `cognitive`; `try` and `?` open no `nesting`
 level either.
+
+**`ruby` reads blocks that close with `end`.** `if`, `unless`, `while`, `until`, `for` and
+`case` cost one point and the nesting they sit in, and hold a level until their `end`. A
+`do ... end` block holds a level and costs nothing, and a `{ ... }` block reads at the level
+around it. `begin` holds no level; a `rescue` clause costs what a `catch` costs and nests its
+body. After an expression on its line, `if`, `unless`, `while`, `until` and `rescue` are
+modifiers, `return 0 unless ok`: one point and the nesting, and no level. `elsif` costs a
+flat point. `case` counts each `when` in `ccn` and `ccn_mod`, the way crapkit counts each
+Rust `match` arm, so a three-`when` `case` gates at 4; its `else` is free, and in
+`cognitive` the `case` costs one point. crapkit's correction of lizard's Ruby reader lists
+an endless method, `def f(x) = expr`, as one function that ends with its expression, counts
+`unless` and each `in` arm of a `case ... in` in `ccn`, leaves `ensure` out, and holds a
+method open through a `case` or `until` block and through a loop whose next line opens a
+block. lizard's reader still reads some Ruby another way:
+
+- `define_method(:name) do ... end` gets no row: lizard reads a method only from `def`.
+- A method ends at the `end` of an `if` that gives a value, `x = if a ... end`, and on a
+  line that calls a method named `end`, `s = r.end`. What follows counts toward no row.
+- A modifier inside a one-line block, `xs.each { |x| puts x if x }` or its `do ... end`
+  form, leaves the method with no row outside a class. Inside a class, the method's span
+  runs to the class's `end`.
+- `def x = (expr)`, an endless method with no parameters whose expression opens with `(`,
+  reads as a setter, `def x=(v)`, so its span runs on over the methods after it.
+
+**`lua` reads blocks that close with `end`, and a `repeat` with `until`.** `if`, `while`,
+`for` and `repeat` cost one point and the nesting they sit in. An `if` and a `repeat` hold a
+level from their keyword, a loop from its `do`, so a loop's header sits at the depth outside
+it. A standalone `do ... end` block holds a level and costs nothing. `elseif` and `else` cost
+a flat point. A nested function, an anonymous one passed as an argument included, is a row of
+its own, as in JavaScript. crapkit's correction of lizard's Lua reader keeps each colon
+method's own name (`M:foo`, `A.B:m`), so `function M:foo()` and `function M:bar()` score
+under their own keys and marks stay on their methods when the two trade places. Every `ccn`
+equals stock lizard's, and a test pins stock lizard's answer so the correction retires when
+upstream fixes it. lizard 1.24.0 still names one Lua form another way:
+
+- A function assigned to a field, `M.x = function(y) ... end`, is named after the field, `x`.
+
+**`scala` reads a `match` once, as a `switch`.** lizard counts each `case` arm in `ccn_std`,
+and the modified column reads the whole `match` as one decision, so a three-case `match`
+gates at `ccn` 2. A partial function, `xs.collect { case ... }` or `xs.collect:` over
+indented cases, is a `match` without the word and reads once too; so does a `{ case (a, b)
+=> ... }` that only takes a tuple apart. A `catch` block's cases are its handlers: each is
+one decision and the word `catch` is none, so a `try` with three catch cases gates at 4, as
+Java's `try` with three `catch` clauses does. Scala 3's `match` and `catch` with no braces
+read in `ccn` as their braced twins and end where their lines outdent, a `case class` or
+`case object` is no arm, and an end marker (`end match` or `end if` alone on its line)
+adds nothing. lizard counts a `?` as a ternary and a `do` as a decision, and Scala has
+neither: `List[?]`, `actor ? msg` and `???` decide nothing, and the `do` of `while c do` or
+`for x <- xs do` follows a loop that already paid, so `ccn` gives each point back. In
+`cognitive` a `match` or a partial function costs +1 and its nesting, and a `catch` costs
+that once for all its cases, where Java pays once per `catch` clause; `switch`, `except`,
+`do` and `?` are names, an annotation (`@switch`) or the words above, and cost nothing. A
+body with no braces, after `then`, `do`, `else` or a `match`, holds every line indented
+inside it, so a structure there nests as it does in the braced twin, and a line that starts
+with `then`, `else`, `do`, `catch`, `finally` or `yield` goes on with the statement above
+it. `n.match` is a `match`. A case guard, `case x if x > 0 =>`, is its pattern's condition:
+it costs +1 and its nesting, as an `if` there would, and holds no level, so the arm after
+its `=>` nests as an unguarded arm does. A `for`'s enumerators are its header, so a guard
+among them costs +1 at the `for`'s level, and the `case` that opens a generator, in braces,
+parentheses or none, is a pattern, no arm, in a catch case too. `ccn_std` stays lizard's count, every
+`case` arm, end marker word, `?` and `do` included. Named limits, each from lizard's Scala reader:
+a function value, `val f = (x: Int) => ...`, lands in no row, as a top-level lambda in
+Python does, and so does a `def` with no parameter list, `def size: Int = ...`, which
+scores once it is written `def size(): Int`. A `def` written on its object's opening line,
+`object A { def f = ...`, gets its row and its `ccn`, but ends one line late (formatters
+put members on lines of their own). Every `def` ends at the first token after the line
+break that follows its body, so `end` and `nloc` run to the next `def`. A `def` whose body
+has no braces keeps only what its `=` line holds, so a body that starts on the next line
+reads `ccn` 1 and `cognitive` 0: write a body that decides anything in braces. A Scala 2
+`do`-`while` loop pays once in `cognitive`, at its `while`, and a structure in its body reads
+one nesting level shallower (Scala 3 drops `do`-`while`).
 
 **`rust`, `shell` and `powershell` run on crapkit's own readers.** lizard has neither a shell
 nor a PowerShell reader, and its Rust reader scores a 7-arm `match` as ccn 2 (filed upstream
@@ -457,6 +552,60 @@ operator's `?`, which Swift writes with spaces on both sides, still counts. The
 expression in a string interpolation, `\( )`, is code and counts like any other; the text
 around it, a multi-line string's included, is not.
 
+**`csharp` runs on crapkit's correction of lizard's CSharpReader.** Methods,
+expression-bodied members (`int Sign(int x) => x > 0 ? 1 : 0;` is ccn 2), switch
+expressions in both expression-bodied and block-bodied members (each non-discard arm
+adds 1 to `ccn_std` and `_` is free, while `ccn_mod` and gated `ccn` count the whole
+switch expression once), property and indexer accessors (`get`, `set` and `init` score
+under the member's name and span, while auto-properties `{ get; set; }` give no row),
+local functions (charged to the method that holds them), async methods, records,
+file-scoped and block namespaces and `switch` statements read right. One named limit
+remains:
+
+- A `foreach` is no decision: a method with a `for`, a `foreach`, a `while` and a `do`
+  reads ccn 4 where the McCabe count is 5. A `for` over an index counts.
+
+The `nesting` column, which the gate does not read, takes an `if` whose body has no
+braces, `if (a == 1) n++;`, as opening no level. C# takes no coverage lane yet (cc-only) and `crapkit mutate` refuses it by name: a generic
+argument list such as `List<int>` would read as a comparison.
+
+**`php` runs on lizard's PHPReader, and three things read short.** Methods (`A::m`),
+static methods, functions, `switch` (counted once in `ccn`, as in Java) and a PHP 8
+`match` (once in `ccn`, and +1 in `cognitive` as a switch) read right, and a closure or
+an arrow function inside a method is charged to that method. These three do not:
+
+- Code outside any function lands in no row, a top-level `$f = fn($x) => ...` included:
+  the module-level limit Python has. Put logic you want scored in a function or a method.
+- `and`, `or` and `??` add nothing to `ccn`, where `&&` and `||` add one each. Write
+  `&&` and `||` where the count matters.
+- `params` reads 1 for any non-empty parameter list. The gate does not read `params`.
+
+PHP takes no coverage lane yet (cc-only), and `crapkit mutate` refuses it by name: its
+operator table has no checked rows for `<=>`, `===`, `!==` or `.` concatenation.
+`languages = ["php"]` is opt-in per scope; a config that lists no php scores no `.php`
+file, and `crapkit doctor` names those files with the fix.
+
+**`kotlin` runs on crapkit's correction of lizard's KotlinReader (lizard #493).**
+Block-bodied and expression-bodied functions, extension and generic functions, `for`,
+`while`, `do`, `catch`, `&&`, `||` and the elvis operator `?:` read their McCabe count,
+in `.kt` files and `.kts` scripts alike. An expression body, `fun sign(x: Int) = if
+(x > 0) 1 else if (x < 0) -1 else 0`, ends where its expression ends, before the next
+declaration or statement; its decisions are charged to it: ccn 3, as its block twin reads.
+An extension function is listed under its receiver, `Int.sign` for `fun Int.sign()`, and
+an extension property's getter as `Int.p`. A getter is named after its property, `p` for
+`val p: Int get() = ...`, with a span of its own; `m.get(k)` opens no getter. A `when`
+counts each arm in `ccn`, its `else` excluded, where a Java `switch` counts once: `when
+(a) { 1 -> ...; 2 -> ...; else -> ... }` reads ccn 3, and +1 in `cognitive`. Code at the
+top level of a `.kts` script lands in no row, the module-level limit Python has.
+
+The `nesting` column, which the gate does not read, takes a `when` as opening no level,
+where a Java `switch` opens one. Kotlin takes no coverage lane yet (cc-only), and
+`crapkit mutate` refuses it by name: a generic argument list such as `List<Int>` would
+read as a comparison.
+`languages = ["kotlin"]` is opt-in per scope; a config that lists no kotlin scores no
+`.kt` or `.kts` file, and `crapkit doctor` names those files with the fix. `crapkit init`
+excludes `**/*.gradle.kts`, so Gradle build scripts stay out of a kotlin scope.
+
 ### Scope matching
 
 **The deepest declared path wins.** Paths are tried longest first, and the first whose path
@@ -483,14 +632,32 @@ The scored corpus, `test-scoped`, lane reuse and `brief` share this ownership ru
 After changing nested scopes, run `crapkit doctor --show-files` and check the
 per-scope file lists before measuring them.
 
+A scope claims only the extensions of the languages it lists, so a tracked file in a
+language no scope lists is scored by nothing. `doctor` names those files in one WARN, by
+extension with a count and the first five paths, and says which languages to add. It
+leaves out what the scan leaves out: test and dot-directories, `[exclude]` globs, the
+trees `init` excludes by default and names that are not UTF-8. The exit code stays 0,
+and the `every tracked source file belongs to a scope` line prints only when no such
+file is left:
+
+```
+WARN 2 tracked file(s) are in a language no scope lists, so nothing scores them: .ts 1 (web/a.ts), .go 1 (tools/g.go); add typescript, go to a scope's languages = [...] (docs/configuration.md#scope)
+```
+
+A file in a listed language that no scope path owns stays the FAIL above it,
+`tracked file(s) match a scope language but no scope path`.
+
 ### `coverage_optional = true`
 
 Two reasons to set it. Either no test can reach the code (entry points, deploy scripts,
-generated shims), or nothing produces a coverage artifact crapkit reads for it (Go, Rust,
-Swift, C and the rest).
+generated shims), or no lane measures it yet (Go, Rust, Swift, C and the rest).
 
-`crapkit init` writes the key for the second reason on its own: a scope whose languages
-all lack a parser gets it, a scope holding one language a parser reads does not. The first
+`crapkit init` writes the key for the second reason on its own: a scope init writes no live
+lane for gets it (init writes live lanes for pytest, Vitest and Jest), a scope holding one
+language such a lane measures does not. When a repo-root file shows a toolchain whose report
+crapkit reads (`Cargo.toml` for cargo llvm-cov, Bun, Deno), init also leaves that
+toolchain's lane commented; uncommenting it and deleting this key measures the scope
+([upgrading.md](upgrading.md#turning-a-cc-only-scope-into-a-measured-one)). The first
 reason is yours to declare, because only you know a test cannot reach the code.
 
 Four effects:
@@ -511,25 +678,29 @@ $ crapkit rescore scripts/deploy.py --json
 ## `[[lane]]`
 
 An array of tables. One lane per coverage command. Full recipes in [lanes.md](lanes.md).
+No key names the lane's runner: crapkit reads it from the command, the package.json
+script the command runs, or devDependencies, and `doctor` prints it per lane
+([How crapkit reads a lane's runner](lanes.md#how-crapkit-reads-a-lanes-runner)).
 
 | Key | Type | Required | Default | What it does |
 |---|---|---|---|---|
 | `name` | string | yes | | The lane's id. Names its log at `.crapkit/lane-<name>.log` and `coverage --lane`. Since the log is a file, the loader refuses on every OS, exit 3, a name Windows cannot use as a file name: one holding `<`, `>`, `:`, `"`, `/`, `\`, `\|`, `?`, `*` or a control character, a device name (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, or `COM` or `LPT` and a digit, 0 to 9, `¹`, `²` or `³`, with or without an extension, such as `nul.txt`), a name that ends in a dot or a space, and an empty name. Two lanes whose names differ only in case are refused too, since Windows and macOS give them one log file. |
 | `command` | string | yes | | Run through the shell, cwd at the repo root unless `cwd` says otherwise. Its exit code is recorded, not enforced: a suite with known failures still writes a valid artifact. crapkit reads it with the shell that will run it, sh on POSIX and cmd.exe on Windows, and so does `doctor`. That reading covers quoting, carets, backslashes, `&&` segments, blocks, redirections, `;`, line breaks and comments: [How a lane command is read](lanes.md#how-a-lane-command-is-read). A `{python}` or `{python:DIR}` token names the interpreter so one committed line runs on every OS: [The launcher token](#the-launcher-token). |
 | `artifact` | string | yes | | Repo-relative path to the coverage file the command writes. Its absence after the command (and its retries) is the failure. Two lanes may not share an artifact path. Point it under `.crapkit/cov/`, which `init` already gitignores; `doctor` warns about a lane writing at the repo root. `\` separates directories on every OS and a leading `./` is dropped, here and in `results_artifact`. See [Where artifacts live](lanes.md#where-artifacts-live). |
-| `parser` | `istanbul` \| `coveragepy` | yes | | How to read the artifact. |
+| `parser` | `istanbul` \| `coveragepy` \| `lcov` \| `cobertura` \| `jacoco` \| `coverprofile` | yes | | How to read the artifact. |
 | `scopes` | array of string | yes | | Which scopes this lane's coverage speaks for. A scope in no lane's list can only score `no-lane`. |
 | `cwd` | string | no | repo root | Repo-relative working directory for the command. `\` separates directories on every OS and a leading `./` is dropped, so `backend\` written on Windows is `backend/` on Linux. `doctor` fails when it does not exist. `coverage` fails such a lane without starting the command, `lane 'py' FAILED: cwd <path> is not a directory, so the command never ran; fix cwd = 'nope' for this lane in crapkit.toml, or create that directory`, and exits 5 when no lane is left. |
-| `path_prefix` | string | no | `""` | Prefix joined onto coverage.py's relative paths, for a suite run from a subdirectory. Read like a scope path: `api\`, `./api/`, `.\api\` and `/api/` all read `api/`, `.` reads as no prefix, and on a disk that ignores case `API/` takes the case the directory lists. A coveragepy key: the istanbul reader never reads it. It only ever prepends, so it cannot rebase a path the runner wrote absolutely, which is the runner's own switch instead ([The same tree, spelled absolutely](lanes.md#the-same-tree-spelled-absolutely)). |
+| `path_prefix` | string | no | `""` | Prefix joined onto the relative keys of coverage.py and lcov artifacts, and onto the relative `<source>` roots of a Cobertura report, for a suite run from a subdirectory. JaCoCo reads it as the source root its package paths sit under (`src/main/java`), since a JaCoCo report records none. Read like a scope path: `api\`, `./api/`, `.\api\` and `/api/` all read `api/`, `.` reads as no prefix, and on a disk that ignores case `API/` takes the case the directory lists. The coveragepy, lcov, cobertura and jacoco readers read it; the istanbul reader never does, and neither does the coverprofile reader: a Go coverprofile's keys are import paths, which the go.mod at the lane's `cwd` places. It only ever prepends, so it cannot rebase a path the runner wrote absolutely, which is the runner's own switch instead ([The same tree, spelled absolutely](lanes.md#the-same-tree-spelled-absolutely)). |
 | `env` | table of string | no | `{}` | Extra environment for the command, merged over the inherited environment. Use it to cap a runner that sizes its own worker pool from free memory, and to hand a junit reporter its output path when the reporter reads no path off the command line (`jest-junit` is one). Every lane gets it, so raising `max_parallel_lanes` without one lets N lanes each claim the whole box. crapkit adds `PYTHONIOENCODING=utf-8` unless this table sets it ([why](lanes.md#a-python-child-writes-its-log-in-utf-8)). A `PATH` here **replaces** the inherited one for that lane, and `doctor` looks for the lane's runner on it, so a lane that ships its own toolchain is checked the way it runs. |
 | `inputs` | array of string | no | `[]` | Root-relative paths the command reads: its source, tests, fixtures and runner config. With them, `--reuse-unchanged` reuses the lane while this clone holds the commit its artifact was built at, no committed, staged, unstaged or untracked change touches these paths between that commit's tree and the working tree (a lane's declared `artifact` or `results_artifact`, and an untracked file the lane's own run wrote, are not such changes), the artifact bytes still match, this lane's own table, `env` included, is the one it was measured with, and so is the crapkit version. The check compares trees, so a message-only amend or a rebase that leaves these paths as they were reruns nothing. Gitignored files under these paths, other `crapkit.toml` settings and environment variables the lane does not set are outside that proof, and the line that reuses the lane says so. Without `inputs` a lane is reused only at the same clean HEAD. Entries are literal paths, no globs: an entry holding `*` or `?`, or one that is absolute or climbs out of the root, is a config error. An entry that matches no tracked file, and no untracked file outside `.gitignore`, such as a misspelled directory, still loads, but reuse can see no change through it, so `doctor` fails on it. A file the command reads that the list leaves out is never checked, so an edit to it reuses a stale artifact. See [Reusing artifacts](lanes.md#reusing-artifacts). |
 | `full_suite` | bool | no | `true` | `false` permits a positional argument in a pytest coverage command. At `true`, a positional is a config error: subset coverage under a suite with cross-file pollution is run-order dependent. A flag's value is not a positional (`-n 8`, `-o timeout=300`, `-p no:randomly` all pass), and the command is read by the shell that will run it, one argv per `&&`, `\|\|`, `&` or `\|` segment, blank beside the operator or not, with every segment that runs pytest checked. On cmd.exe a `;` starts nothing, so `pytest --cov; echo done` hands pytest `echo` and is refused; write the second command after `&&`. Use double quotes for values, since cmd.exe does not treat `'` as a quote. A positional that names a testpaths entry in another letter case, on a disk that ignores case, names that entry. Set it false deliberately for a genuinely scoped suite. |
-| `container_ok` | bool | no | `false` | Lets a `coveragepy` lane run inside a container. Without it such a lane refuses with exit 5 whenever `/.dockerenv` exists or `CRAPKIT_INSIDE_CONTAINER=1`. |
+| `container_ok` | bool | no | `false` | Lets a lane whose command names pytest run inside a container, whatever its `parser`. Without it such a lane refuses with exit 5 whenever `/.dockerenv` exists or `CRAPKIT_INSIDE_CONTAINER=1`. The guard reads the command alone, never a package.json script, so `make cov` and `npm test` run ([Containers](lanes.md#containers)). |
 | `results_artifact` | string | no | `""` | A JUnit XML report, under `.crapkit/cov/` for the same reason as `artifact`. Two checks read it and neither runs without it: no-new-failures (`verify` exit 8) and the crashed-worker trust check, plus the suite-shrink warning. `doctor` WARNs on a `coveragepy` or `istanbul` lane that declares none, naming both, and `crapkit init` writes it on the lanes it detects. Declared but missing is exit 5, so the check can never pass vacuously, and so is a report saying the run never finished ([a crashed xdist worker or a session error](lanes.md#a-junit-that-says-the-run-did-not-finish)). Under `--reuse-artifacts` both of those are one warning instead, and the lane records no test counts: there the operator is reading a report off disk, which can be the junit of a run whose coverage was salvaged by hand. |
 | `timeout_seconds` | int >= 0 | no | `0` | crapkit kills the command past this. The kill takes the whole process tree, not just the shell, and crapkit waits for it, so no orphan suite keeps running after the lane fails. `0` means no crapkit-owned timeout. |
 | `no_progress_seconds` | int >= 0 | no | `0` | crapkit kills the command when its log has not grown for this many seconds. `timeout_seconds` has to be longer than your slowest honest run, so it cannot cut a suite that hangs early without cutting the slow ones too; this one measures output instead. Set it above the longest quiet stretch the runner has, since a silent build step before the tests looks the same as a hang. `0` means no progress watch. See [lanes.md](lanes.md#a-suite-that-stops-making-progress). |
 | `retries` | int >= 0 | no | `0` | Reruns after a timeout or a missing artifact. Each attempt appends to the lane log under an `--- attempt N ---` header, and a failure message hoists its cause out of the last attempt alone, so the attempts before it are readable only in the log the message names. |
 | `retest_command` | string | no | `""` | Rerun template for newly failed tests, before exit 8 is decided. See [lanes.md](lanes.md#flake-retest). |
+| `role` | `held_out` | no | none | `held_out` keeps the lane out of the lanes agents see. A bare `coverage` and every `verify` run the other lanes only, so neither a verdict nor a run an agent reads includes it. `coverage --lane NAME` runs it by name into a run of kind `held_out`, which `crapkit runs` lists and no other command reads; `--json` prints its `lanes` provenance, failures included, and a lane that fails still writes that run and exits 5. Any other value is a config error, exit 3. A scope only held-out lanes measure still loads, and a bare run scores its functions `no-lane`. The role is part of the lane's table, so toggling it reruns the lane once under `--reuse-unchanged`. |
 
 ### The launcher token
 
@@ -627,13 +798,16 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
+  "**/*.gradle.kts",
 ]
 ```
 
 The three `generated` entries keep generated clients and schemas out of the queue: a
 generated tree scores like anyone else's debt, and on one monorepo a generated client at
-CRAP 90 was the first `next-item`. The three `*.config.*` entries keep runner config files
-(`vitest.config.ts` and friends) out of the unclaimed-file doctor check. `hook-precommit`
+CRAP 90 was the first `next-item`. The four `*.config.*` entries keep runner config files
+(`vitest.config.ts` and friends) out of the unclaimed-file doctor check, and `**/*.gradle.kts` keeps Gradle build scripts
+out of a kotlin scope: `app/build.gradle.kts` is build configuration. `hook-precommit`
 and `claude-hook` apply the same globs the scored corpus does, so a file the list excludes
 is gated by neither.
 
@@ -757,3 +931,45 @@ env = { NODE_OPTIONS = "--max-old-space-size=4096" }
 globs = ["**/node_modules/**", "**/dist/**", "**/*.generated.ts"]
 max_file_bytes = 400000
 ```
+
+## Advanced: per-step coverage
+
+`[crapkit.step_coverage]` maps a scope name to one command template that runs
+that scope's tests with coverage on. `crapkit step-coverage` runs it to score
+the functions a step changed before `verify` does. The mode is off unless you
+write the table: `init` never writes it, live or commented, a new or upgraded
+config has none, and doctor raises no WARN for a scope without one.
+
+The template must write the artifact of the first `[[lane]]` that claims the
+scope, at that lane's `artifact` path and in that lane's `parser` format.
+crapkit reads it with that lane's parser, `cwd`, `path_prefix` and `env`, so a
+scope no lane claims cannot use the mode. `{files}` is optional: written, it
+takes the step's changed files in that scope, each quoted, as in
+`scoped_tests`. Doctor fails a `{files}` template on a scope whose paths hold
+no test file, as it does for `scoped_tests`. A template with no `{files}` runs
+as written.
+
+A worked config for a coverage.py scope whose tests live under `tests/`:
+
+```toml
+[[scope]]
+name = "pkg"
+paths = ["pkg"]
+languages = ["python"]
+
+[[lane]]
+name = "py"
+command = "{python} -m pytest --cov --cov-branch --cov-report=json:.crapkit/cov/py.json --junitxml=.crapkit/cov/junit-py.xml"
+artifact = ".crapkit/cov/py.json"
+results_artifact = ".crapkit/cov/junit-py.xml"
+parser = "coveragepy"
+scopes = ["pkg"]
+
+[crapkit.step_coverage]
+pkg = "{python} -m pytest tests -q -p no:cacheprovider --cov --cov-branch --cov-report=json:.crapkit/cov/py.json"
+```
+
+The `py` lane is the first lane claiming `pkg`, so the template writes
+coverage.py JSON to `.crapkit/cov/py.json`, the lane's own artifact. It names
+no `{files}`, because `pkg/` holds no test file.
+

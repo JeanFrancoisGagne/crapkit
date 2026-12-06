@@ -7,8 +7,8 @@
    "over_target": 1
   },
   "native": {
-   "crap_load": 78.0,
-   "functions": 24,
+   "crap_load": 123.0,
+   "functions": 40,
    "grade": "B",
    "over_target": 1
   },
@@ -19,74 +19,85 @@
    "over_target": 12
   },
   "scripts": {
-   "crap_load": 31.0,
-   "functions": 8,
+   "crap_load": 54.0,
+   "functions": 14,
    "grade": "A+",
    "over_target": 0
   },
   "vendor": {
-   "crap_load": 1134.0,
-   "functions": 304,
+   "crap_load": 1158.0,
+   "functions": 314,
    "grade": "B",
    "over_target": 12
   },
   "web": {
-   "crap_load": 142.48,
-   "functions": 29,
-   "grade": "F",
-   "over_target": 7
+   "crap_load": 157.73,
+   "functions": 33,
+   "grade": "D",
+   "over_target": 6
   }
  },
- "cache_hits": 65,
- "cc_only": 336,
+ "cache_hits": 77,
+ "cc_only": 368,
  "ceilings": {
   "default": 6,
   "scripts": 8,
   "vendor": 15
  },
- "commit": "901b727247a28c5d34a593db89a0b9065772919e",
- "crap_load": 1708.21,
+ "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
+ "crap_load": 1815.46,
  "db": "<root>/repo/.crapkit/crap.sqlite",
+ "dirty": false,
  "empty_scopes": {},
  "excluded": 1,
- "files": 65,
- "functions": 416,
+ "exit": 0,
+ "files": 77,
+ "functions": 452,
  "grade": "C",
  "kind": "coverage",
  "lane_failures": {},
  "lanes": {
   "js": {
    "artifact_sha256": "5ed1fd5c5ce5cadb3d9895f9ea0f316e94b5a88fb8e07d17cd29a18e5a01eb46",
+   "changed": [],
    "exit_code": 0,
    "failures": [],
+   "fresh": true,
+   "git_error": null,
    "parser": "istanbul",
    "results_artifact_sha256": "6eaaba393a8bb1e97273dc725495d62dea8d5b9e7eef33c6b6d48660422ff04f",
    "scopes": [
     "web"
    ],
+   "state": "fresh",
    "tests_skipped": 0,
    "tests_total": 9
   },
   "py": {
    "artifact_sha256": "0846e3a3751f54562e7c0a4204aeb37631b3d3237a95010ba4eec58613e27775",
+   "changed": [],
    "exit_code": 0,
    "failures": [],
+   "fresh": true,
+   "git_error": null,
    "parser": "coveragepy",
    "results_artifact_sha256": "d8f8fe7ed25e68f14ff16b900582ab8296c321b35c2c0f4387d4ccbc5cab0f42",
    "scopes": [
     "py"
    ],
+   "state": "fresh",
    "tests_skipped": 0,
    "tests_total": 10
   }
  },
- "measured": 67,
+ "measured": 69,
  "no_lane": 2,
- "over_target": 33,
+ "over_target": 32,
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "skipped_max_bytes": 0,
+ "status": "ok",
  "unmeasured_scopes": [],
  "unreadable_names": [],
- "untested": 10
+ "untested": 12
 }

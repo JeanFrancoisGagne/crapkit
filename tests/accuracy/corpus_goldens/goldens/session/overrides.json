@@ -1,4 +1,6 @@
 {
+ "exit": 0,
  "overrides": [],
- "schema": 1
+ "schema": 2,
+ "status": "ok"
 }

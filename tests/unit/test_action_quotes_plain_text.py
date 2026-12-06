@@ -22,6 +22,8 @@ from pathlib import Path
 import hang_guard
 import pytest
 
+from crapkit.payload import read_outcome
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 BUILDER = ROOT / "tools" / "action" / "comment.py"
 ESC = "\x1b"
@@ -52,6 +54,12 @@ def _coverage(**failures) -> dict:
             "ceilings": {"default": 6}, "lane_failures": failures}
 
 
+def _failed_coverage(payload: dict):
+    """A coverage that exited 5 with this payload, as the comment reads it."""
+    doc = payload if "schema" in payload else {**payload, "exit": 5, "schema": 2, "status": "error"}
+    return read_outcome(["coverage", "--json"], json.dumps(doc), 5)
+
+
 def _assert_plain(text: str) -> None:
     assert ESC not in text, text
     assert "#x1B" not in text, text
@@ -65,7 +73,7 @@ def test_the_scored_line_quotes_a_coloured_lane_failure_as_plain_text():
 
 
 def test_the_no_verdict_line_quotes_a_coloured_lane_failure_as_plain_text():
-    line = _builder().no_verdict_line(_coverage(bad=_COLOURED_TAIL), 5)
+    line = _builder().no_verdict_line(_failed_coverage(_coverage(bad=_COLOURED_TAIL)))
 
     _assert_plain(line)
     assert "(lane 'bad' failed: lane 'bad' produced no artifact" in line
@@ -79,19 +87,23 @@ def test_a_coloured_junit_refusal_reaches_the_comment_as_plain_text():
 
 
 def test_an_error_object_with_colour_is_quoted_plain():
-    coverage = {"error": {"exit": 5, "kind": "tool", "message": "\x1b[1;31mlizard is not importable\x1b[0m\n"},
-                "schema": 1}
+    coverage = {"error": {"kind": "tool", "message": "\x1b[1;31mlizard is not importable\x1b[0m\n"},
+                "exit": 5, "schema": 2, "status": "error"}
 
-    assert _builder().scored_line(coverage) == "`crapkit coverage` exited 5: lizard is not importable."
-    assert "(lizard is not importable)" in _builder().no_verdict_line(coverage, 5)
+    assert _builder().coverage_line(_failed_coverage(coverage)) == (
+        "`crapkit coverage` exited 5: lizard is not importable.")
+    assert "(lizard is not importable)" in _builder().no_verdict_line(_failed_coverage(coverage))
 
 
 def test_the_base_reason_is_quoted_plain(tmp_path):
     """action.yml writes `head -n 1` of the base run's stderr into
     crapkit-base.reason, and the verdict line quotes it."""
     verify = tmp_path / "verify.json"
-    verify.write_text(json.dumps({"ok": True, "run_id": 2, "baseline_run": 1, "changed_files": 0}),
-                      encoding="utf-8")
+    verify.write_text(
+        json.dumps({"baseline_run": 1, "changed_files": 0, "exit": 0, "ok": True,
+                    "run_id": 2, "schema": 2, "status": "ok"}),
+        encoding="utf-8",
+    )
     (tmp_path / "base.sha").write_text("", encoding="utf-8")
     (tmp_path / "base.reason").write_text(
         f"lane failed at the fork point abc123: crapkit: lane 'bad' FAILED: {_COLOURED_TAIL}", encoding="utf-8")

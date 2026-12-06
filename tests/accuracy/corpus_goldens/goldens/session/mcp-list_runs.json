@@ -1,11 +1,13 @@
 {
  "isError": false,
  "structuredContent": {
+  "exit": 0,
   "runs": [
    {
     "baseline": false,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
     "created_at": "<created_at>",
+    "dirty": false,
     "findings": 0,
     "id": 1,
     "kind": "inventory",
@@ -14,8 +16,9 @@
    },
    {
     "baseline": true,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
     "created_at": "<created_at>",
+    "dirty": false,
     "findings": 0,
     "id": 2,
     "kind": "coverage",
@@ -26,14 +29,17 @@
     "verdict_ok": null
    }
   ],
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  },
  "text": {
+  "exit": 0,
   "runs": [
    {
     "baseline": false,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
     "created_at": "<created_at>",
+    "dirty": false,
     "findings": 0,
     "id": 1,
     "kind": "inventory",
@@ -42,8 +48,9 @@
    },
    {
     "baseline": true,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
     "created_at": "<created_at>",
+    "dirty": false,
     "findings": 0,
     "id": 2,
     "kind": "coverage",
@@ -54,6 +61,7 @@
     "verdict_ok": null
    }
   ],
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  }
 }

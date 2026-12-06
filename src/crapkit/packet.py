@@ -15,6 +15,7 @@ field types.
 from __future__ import annotations
 
 import base64
+from collections.abc import Collection
 from fractions import Fraction
 import os
 import re
@@ -24,7 +25,7 @@ from .invariants import check_budget, check_rejudged
 from .invocation import console_script
 from .ratchet_report import DAY, mark_age_days
 from .keys import position
-from .score import crap_load, over_ceiling, remedy, shares_its_def_line, unjoined
+from .score import crap_load, over_ceiling, published_coverage, remedy, shares_its_def_line, unjoined
 from .sourcelines import source_lines
 
 # What the gate actually enforces, said once. A session that reads a ceiling of
@@ -65,14 +66,15 @@ def function_source(text: str | None, start: int, end: int) -> str | None:
     return "\n".join(source_lines(text)[start - 1:end])
 
 
-def file_functions(rows) -> list[dict]:
+def file_functions(rows, unmeasured_scopes: Collection[str] = ()) -> list[dict]:
     """Every scored row in the file, not just the one the brief is about.
 
     A decomposition lands in the neighbours: the helper it extracts into, the
     twin beside it, the row that is already at its ceiling and must stay there.
     """
     return [{"function": r.long_name, "start": r.start, "end": r.end, "ccn": r.ccn,
-             "crap": r.crap, "remedy": r.remedy, "occurrence": position(r)[1]} for r in rows]
+             "crap": r.crap, "remedy": published_coverage(r, unmeasured_scopes).remedy,
+             "occurrence": position(r)[1]} for r in rows]
 
 
 def file_totals(rows, scope_targets: dict, target: int) -> dict:
@@ -100,8 +102,9 @@ def lane_for(scope: str | None, lanes):
     return next((lane for lane in lanes if scope in lane.scopes), None)
 
 
-def lane_record(lane) -> dict | None:
-    """The lane verbatim: what ran, where, and how long it is allowed to take.
+def lane_record(lane, verdicts: dict | None = None) -> dict | None:
+    """The lane verbatim: what ran, where, and how long it is allowed to take,
+    beside its line verdict from VERDICTS, the visible lanes' verdicts by name.
 
     A session that reruns the lane by hand needs the cwd and the env as declared;
     reconstructing them from the command string is how the reruns drift.
@@ -110,7 +113,7 @@ def lane_record(lane) -> dict | None:
         return None
     return {"name": lane.name, "command": lane.command, "artifact": lane.artifact,
             "parser": lane.parser, "cwd": lane.cwd, "env": dict(lane.env),
-            "timeout_seconds": lane.timeout_seconds}
+            "timeout_seconds": lane.timeout_seconds, **(verdicts or {}).get(lane.name, {})}
 
 
 def _native_argument(argument: str) -> str:
@@ -241,18 +244,14 @@ def refresh_command() -> dict:
     return {"refresh": _spelled(REFRESH)}
 
 
-def budget(row, ceiling: int) -> dict:
+def budget(row, ceiling: int, *, unmeasured: bool | None = None) -> dict:
     """What the work costs: pieces a decomposition needs, decision paths no test
-    walks.
-
-    One definition for both readers. `next-item` published these and `brief` did
-    not, so a session that opened on a packet re-derived numbers the queue had
-    already computed — and two derivations of one formula drift with nothing to
-    catch it. `invariants.check_budget` reads both against their definitions.
-    """
+    walks (None when nothing measured the row)."""
+    is_unmeasured = unjoined(row.flag) if unmeasured is None else unmeasured
+    paths = None if is_unmeasured else _uncovered_paths(row.ccn, row.cov)
     estimate = {"est_splits": 0 if row.ccn <= ceiling else -(-row.ccn // ceiling),
-                "est_uncovered_paths": _uncovered_paths(row.ccn, row.cov)}
-    check_budget(row, ceiling, estimate)
+                "est_uncovered_paths": paths}
+    check_budget(row, ceiling, estimate, unmeasured=is_unmeasured)
     return estimate
 
 
@@ -267,17 +266,6 @@ def _uncovered_paths(ccn: int, cov: float) -> int:
     put (1 - 5/12) * 6, exactly 3.5, at 3.4999999999999996, and round() of that
     said 3."""
     return max(0, round((1 - Fraction(cov).limit_denominator(_COVERAGE_DENOMINATOR)) * ccn))
-
-
-def measurement(row) -> dict:
-    """Whether a measurement stands behind `cov`, and so behind the budget.
-
-    A `no-lane` or `cc-only` row scores at cov 0.0 because no artifact could
-    speak about it, and `est_uncovered_paths` multiplies that stand-in into a
-    count of paths no test walks. `unmeasured: true` says so beside them; the
-    numbers keep the values this payload has always given them.
-    """
-    return {"unmeasured": unjoined(row.flag)}
 
 
 def rejudged(row, ceiling: int, rows_of):

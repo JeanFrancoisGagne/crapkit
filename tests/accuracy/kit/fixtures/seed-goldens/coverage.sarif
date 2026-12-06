@@ -15,9 +15,21 @@
        }
       },
       {
+       "id": "crapkit/unreadable-name",
+       "shortDescription": {
+        "text": "a file a scope takes whose name is not UTF-8, so no gate can judge it"
+       }
+      },
+      {
        "id": "crapkit/gate",
        "shortDescription": {
         "text": "touched function over the complexity gate"
+       }
+      },
+      {
+       "id": "crapkit/unread",
+       "shortDescription": {
+        "text": "a changed file no reader could read, so the gate judged none of it"
        }
       },
       {
@@ -27,15 +39,15 @@
        }
       },
       {
-       "id": "crapkit/diff-uncovered",
+       "id": "crapkit/crossing",
        "shortDescription": {
-        "text": "a changed line no lane ever ran"
+        "text": "an untouched function's CRAP rose over its ceiling since the baseline"
        }
       },
       {
-       "id": "crapkit/unread",
+       "id": "crapkit/diff-uncovered",
        "shortDescription": {
-        "text": "a changed file no reader could read, so the gate judged none of it"
+        "text": "a changed line no lane ever ran"
        }
       }
      ],

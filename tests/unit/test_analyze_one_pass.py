@@ -18,6 +18,7 @@ import pytest
 from crapkit import analyze
 from crapkit.analyze import analyze_one
 from crapkit.lizardcognitive import LizardExtension as Cognitive
+from crapkit.lizardtypescript import LizardExtension as TypeScriptExpressions
 from crapkit.merge import FunctionRecord
 from merge_oracle import RawFn, merge_passes
 
@@ -188,8 +189,8 @@ def _two_pass(abs_path: str, rel_path: str):
     is here so the replacement stays provably equal to it. lizard's ND extension
     left it with the column it fed: `nesting` is the cognitive pass's depth.
     """
-    std = _raw(abs_path, rel_path, [Cognitive()] + lizard.get_extensions([]))
-    mod = _raw(abs_path, rel_path, lizard.get_extensions(["modified"]))
+    std = _raw(abs_path, rel_path, [TypeScriptExpressions(), Cognitive()] + lizard.get_extensions([]))
+    mod = _raw(abs_path, rel_path, [TypeScriptExpressions()] + lizard.get_extensions(["modified"]))
     return merge_passes(std, mod)
 
 

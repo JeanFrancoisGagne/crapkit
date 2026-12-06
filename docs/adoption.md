@@ -5,6 +5,17 @@ Use this page to choose scopes, connect tests and seed existing debt. The
 [TypeScript](../README.md#quickstart-typescript) quickstarts show the commands in
 order. Existing installations should start with [Upgrading](upgrading.md).
 
+## Evaluate with one command before `init`
+
+When your CI already writes a coverage file, score it before you write any config:
+`uvx crapkit score src --coverage lcov.info --fail-above 30 --junit crapkit.xml`. It prints
+CRAP per function for the git-tracked source under `src`, worst first, and exits 6 when a
+function scores above 30. It reads lcov, coverage.py JSON, istanbul JSON, Cobertura XML,
+JaCoCo XML and Go coverprofiles with no `--format`, and writes
+nothing under the repo but `crapkit.xml`: a JUnit report with one test case per function,
+failed when it scores above 30, which GitLab, Jenkins and Azure Pipelines show as test
+results. Run `crapkit init` once the numbers say crapkit is worth wiring in.
+
 ## Cut fewer, broader scopes first
 
 A scope is a ceiling plus a language set, not a package. One scope per language per
@@ -14,6 +25,22 @@ Every scope needs a lane or `coverage_optional = true`; otherwise `doctor` fails
 One lane can measure several scopes, so ten scopes do not require ten commands.
 Each measured scope also needs a `scoped_tests` template for the edit loop. Start
 with the scope boundaries your coverage commands and test routing can support.
+
+`crapkit init` writes one scope per top-level source directory until a language has more
+than N = 12 of them. Past that it writes one scope for the language, named after it, whose
+`paths` list each of those directories. Three repos set N, the smallest count that folds the
+first and neither of the others:
+
+| Repo | Top-level packages | Scopes `init` writes |
+|---|---|---|
+| a layered repo, one python package per layer | 100 | 1 (`python`) |
+| a python library | 3 | 3 |
+| a python monorepo | 12 | 12 |
+
+`crapkit init --scopes per-package` keeps one scope per directory at any count, and
+`--scopes per-language` folds at any count. A directory holding a workspace whose
+`package.json` names its own test runner keeps its own scope in every layout, since a lane
+runs there. Over an existing `crapkit.toml`, `init` changes no scope.
 
 Splitting later is cheap. Ratchet marks are keyed by path and function name with no scope
 in the key, so re-cutting scopes leaves every recorded mark exactly where it was. Start
@@ -32,19 +59,21 @@ Three ways to stop a file reading as untested debt, and they are not interchange
 |---|---|---|
 | `[exclude] globs` | generated, vendored, minified, build output | the code leaves the corpus completely and never scores again |
 | a new `[[lane]]` | code you would test if a runner were wired to it | one command and one artifact path to keep true |
-| `coverage_optional = true` | code no test can reach (entry points, deploy scripts, generated shims), and any scope whose language has no coverage parser | the scope still scores on complexity, and `remedy` narrows to `ok` or `decompose` |
+| `coverage_optional = true` | code no test can reach (entry points, deploy scripts, generated shims), and any scope whose runner writes none of the six coverage formats crapkit reads | the scope still scores on complexity, and `remedy` narrows to `ok` or `decompose` |
 
 The wrong pick in either direction is expensive. Excluding real code hides its debt
 permanently and silently, and nothing ever reports what you excluded. Setting
 `coverage_optional` on testable code turns every `add-tests` verdict in that scope into `ok`.
 Prefer the lane whenever a runner could plausibly reach the code.
 
-Sometimes none can. crapkit reads two coverage formats, coverage.py's JSON and istanbul's
-`coverage-final.json`, so a Go, Rust or Swift scope has no lane to prefer. There
-`coverage_optional` is the honest answer, not a shortcut, and `crapkit init` already wrote
-it: any scope whose languages all lack a parser comes out of `init` carrying the key. What
-is left for you is the first reason: code no test can reach, such as entry points and
-deploy scripts. See
+Sometimes none can. crapkit reads six coverage formats, and Zig has none of them, so a Zig
+scope has no lane to prefer; neither has a shell or PowerShell scope unless kcov or Pester
+writes a report for it. There `coverage_optional` is the honest answer, not a shortcut, and
+`crapkit init` already wrote it: every scope init writes no live lane for comes out of
+`init` carrying the key. When init detects a toolchain at the repo root that writes one of
+the formats, such as cargo llvm-cov, Gradle or go test, it leaves that lane commented in
+`crapkit.toml`: uncomment it and delete the key to measure the scope. What is left for you
+is the first reason: code no test can reach, such as entry points and deploy scripts. See
 [lanes.md](lanes.md#which-languages-a-lane-can-measure).
 
 ## What to do about `no_lane_over_target`
@@ -68,11 +97,15 @@ own paths hold a test file, the whole-suite form where they do not (naming the r
 directory unless pytest's `testpaths` already collects it), a workspace's own
 `npm run test -w <dir>`, or the runner's related-tests mode. Live where the repo's own
 files prove the command and commented everywhere else, so uncommenting is usually the
-whole job. `doctor` then repeats `init`'s lane probe: it names the interpreter and the
-pytest and pytest-cov versions each coverage.py lane resolves to, fails a lane whose python
-cannot import pytest-cov, prints a `note` for a lane an environment manager heads (`uv run
-python -m pytest`), which it does not probe, and fails a `{files}` template on a scope
-holding no test file.
+whole job. `doctor` then repeats `init`'s lane probe for each lane that runs `pytest --cov`,
+in its command or in the package.json script it runs: it names the interpreter and the
+pytest and pytest-cov versions the lane resolves to, fails a lane whose python cannot import
+pytest-cov, and prints a `note` for a lane an environment manager heads (`uv run python -m
+pytest`), which it does not probe. It fails a `{files}` template on a scope holding no test
+file, and WARNs on a coverage.py lane whose tracked tests start a Python subprocess
+(`sys.executable -m`, `-m` a scored package, or a `[project.scripts]` name) while the
+coverage settings it reads carry no `patch = ["subprocess"]`: under pytest-cov 7 a function
+only the child runs scores 0%.
 
 Every python line it wrote names one launcher, the lockfile's where the repo has one:
 `uv run python -m pytest ...` on a `uv.lock` repo, in the lane command, in the entries
@@ -282,6 +315,7 @@ Every other agent takes the MCP server from its own config file, and
 | Cursor, GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([Cursor](harnesses.md#cursor), [GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools |
 | every other MCP client | `crapkit mcp` as a stdio server, from [its section](harnesses.md): twelve read-side tools, no skills, no hook; calls can write caches and store metadata |
 | Aider | `crapkit rescore --gate` as its [lint command](harnesses.md#aider) |
+| an agent-evaluation harness | its private suite declared as a lane with `role = "held_out"` and run by name, `crapkit coverage --lane NAME --json`; the agent it scores never sees the lane or its runs ([Held-out lanes](lanes.md#held-out-lanes)) |
 | anything else | the pre-commit hook and CI, which are git and shell and need no harness at all |
 
 A runtime with a skills directory but no marketplace can copy `plugin/skills/*` into it and

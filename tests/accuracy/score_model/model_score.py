@@ -5,23 +5,23 @@ exact values come from kit.exact, and the rest is read off the docs. Where the
 docs say nothing, the model says what it assumed, and rulings.tsv records the
 gap.
 
-doc: README.md:22-31 sha256=58a8efc378668435998df0eec0fcc96f968802e558c0729fda608abd82ff6346
-doc: README.md:1300-1344 sha256=8802758a84183c6c57ffb274bfadf83e7257c575a0ea88ffad1eaf62fa16d570
-doc: README.md:1345-1378 sha256=78fda9aff23776068eef1c77300abb437b55793cdf69c65629b404cf5abe1239
-doc: README.md:1283-1283 sha256=a24b6f3b1f060729e5db7e5f02527608e9b3e15352d8893c3a6f8a19d3adaa8c
-doc: README.md:1287-1288 sha256=d30c8f474b32d868dfad0b10b5e633bf1a406effd064b1dc9376cebe8f56bded
-doc: docs/agent-json.md:56-58 sha256=b810777e09330020c2391a09065f5d2f4f61c27f30649680c1731aee97dfa0a5
-doc: docs/agent-json.md:122-147 sha256=d15b0324ec9398b2299b3d2b27af5181a16bd9aa15b5278857ea445b855b47ed
-doc: docs/agent-json.md:264-304 sha256=777d55b80ac8fc9148e88e96ad878e4b7197d97f77ca9bbb8c0693d34aab96b1
-doc: docs/agent-json.md:579-584 sha256=263d2c6d9e4cddf07af5869c4db0f7a8c421ad4b9cb9c4abf1ecbccdba1acb4f
-doc: docs/agent-json.md:723-818 sha256=f3c853dac1dd5235be9e8037c1e865e14fc2028f4be7187bc2b38eaead765ed5
-doc: docs/agent-json.md:820-855 sha256=430d45fb0828fae3e18ed80a19403d46e0b916533626241ebe8b54fe60a131de
-doc: docs/agent-json.md:1068-1077 sha256=78428986d595aaf5f91ee68b612ff29ba72ffeac5a13df6aa1ca350e8eccb12f
-doc: docs/configuration.md:202-202 sha256=34f7afec831b09edb7bd1c92940727005cd92d1d398e9a416999c6965598c567
-doc: docs/configuration.md:277-277 sha256=f4f4b349d64468b5ce2fe66c8f4f3b9a5fcaff4baaa2afc81c11cbfe38597e3c
-doc: docs/configuration.md:656-690 sha256=297f2f22ed9741e471e65a58d40b4ba244b8f61f20c14b43f8c38e8b34bad1b7
-doc: docs/lanes.md:1587-1633 sha256=a3831d3fd0280427081bb8cb07e633fb55695f38d10c1982f44e0a3e816b9e83
-doc: docs/lanes.md:268-331 sha256=e361ccb46c5331552f8723a102f86973a04b54e746fada1ad566e9025fd8aa89
+doc: README.md:19-28 sha256=58a8efc378668435998df0eec0fcc96f968802e558c0729fda608abd82ff6346
+doc: README.md:1394-1438 sha256=4519c7b2b12a74dc74d955f35f8c226060c5f4bd7094ba4c10c298e52e270fd7
+doc: README.md:1439-1472 sha256=78fda9aff23776068eef1c77300abb437b55793cdf69c65629b404cf5abe1239
+doc: README.md:1375-1375 sha256=a0834dd732871daf1a6b6e9ea9e1cd7fb443171c824474ffbfbbfd69a7f36b61
+doc: README.md:1380-1381 sha256=d30c8f474b32d868dfad0b10b5e633bf1a406effd064b1dc9376cebe8f56bded
+doc: docs/agent-json.md:74-76 sha256=b810777e09330020c2391a09065f5d2f4f61c27f30649680c1731aee97dfa0a5
+doc: docs/agent-json.md:142-167 sha256=b4cb29409a2e8b8079d86bd0bad523257312807d7c5c0e2108ac8e0e1379be9f
+doc: docs/agent-json.md:284-324 sha256=777d55b80ac8fc9148e88e96ad878e4b7197d97f77ca9bbb8c0693d34aab96b1
+doc: docs/agent-json.md:604-609 sha256=263d2c6d9e4cddf07af5869c4db0f7a8c421ad4b9cb9c4abf1ecbccdba1acb4f
+doc: docs/agent-json.md:750-849 sha256=aea953eb610298e2fddfddbf3c7a9b96363ae7d94309ff3b4157ed704d3ec028
+doc: docs/agent-json.md:851-886 sha256=430d45fb0828fae3e18ed80a19403d46e0b916533626241ebe8b54fe60a131de
+doc: docs/agent-json.md:1237-1246 sha256=42f78e7044a74e2538e7813ed19509b4fb4ce39f1870de64f59ff51af5960157
+doc: docs/configuration.md:202-202 sha256=a9f21a816377861912135d010497d80bb815c3306c1b5ec5d846c0734c8c2d97
+doc: docs/configuration.md:283-283 sha256=f438fea7ef49422499a0437742efb042ef3e115fe100e4886e9f43eb2f7ddbc4
+doc: docs/configuration.md:830-864 sha256=297f2f22ed9741e471e65a58d40b4ba244b8f61f20c14b43f8c38e8b34bad1b7
+doc: docs/lanes.md:1827-1873 sha256=a3831d3fd0280427081bb8cb07e633fb55695f38d10c1982f44e0a3e816b9e83
+doc: docs/lanes.md:355-418 sha256=e361ccb46c5331552f8723a102f86973a04b54e746fada1ad566e9025fd8aa89
 """
 from __future__ import annotations
 

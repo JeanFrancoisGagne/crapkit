@@ -1,16 +1,10 @@
-"""The build writes the commit it was built from into the package.
+"""The build writes the commit it was built from into crapkit/_build.json.
 
-`crapkit --version --json` reads a source checkout's commit and dirty flag from
-git. An installed wheel has no checkout beside it, so the build writes both
-into crapkit/_build.json: a wheel built from a checkout, from a git URL, or
-from an sdist cut in a checkout names that commit. A tree with no .git and no
-stamp, such as an export that left the history behind, builds with none, and
---version --json prints null for it. The stamp also says whether the build is
-a release, so a terminal's `crapkit --version` adds the commit to every other
-build and leaves a release's line as `crapkit X.Y.Z`.
-
-The rest of the build is in pyproject.toml. setuptools runs this file as
-__main__; tests/unit/test_build_stamp.py loads it under another name.
+An installed wheel has no checkout for `crapkit --version --json` to ask, so a
+build in a git checkout stamps the commit, whether the checkout held changes,
+and whether it is a release. A tree with no .git and no stamp builds with none.
+MANIFEST.in leaves this file out of the sdist, so installing the sdist runs no
+build script; the sdist's stamp reaches its wheel as package data.
 """
 from __future__ import annotations
 
@@ -71,8 +65,8 @@ def project_version(root: Path) -> str | None:
 
 
 def carried_stamp(package: Path) -> dict | None:
-    """The stamp a source tree's package already holds: an sdist's, written when
-    the sdist was cut in a checkout."""
+    """The stamp the package of a tree with no checkout already holds. MANIFEST.in
+    copies it in as package data, so build_py rewrites it instead of dropping it."""
     try:
         found = json.loads((package / STAMP).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -123,6 +117,7 @@ def commands() -> dict:
     return {"build_py": StampedBuildPy, "sdist": StampedSdist}
 
 
+# setuptools runs this file as __main__; tests/unit/test_build_stamp.py imports it.
 if __name__ == "__main__":
     from setuptools import setup
 

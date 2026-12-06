@@ -187,7 +187,55 @@ def _golden_gone_from_the_lock(tree):
     return seeds.relock(head, "C2")
 
 
+TABLES = 'ANALYSIS_VERSIONS = {\n    "go": 11,\n    "python": 11,\n}\n'
+READERS = 'READER_VERSIONS = {"istanbul": 1, "coveragepy": 1}\n'
+SMALL_TOML = '[[lane]]\nname = "py"\nparser = "coveragepy"\nscopes = ["py"]\n'
+SUFFIXES = 'LANGUAGE_EXTENSIONS = {"python": (".py",), "go": (".go",)}\n'
+
+
+def _numbered(tree: dict[str, str], languages: str = TABLES, readers: str = READERS,
+              body: str = "") -> dict[str, str]:
+    """The tree with analyze.py's two number tables and coverage_format.py's
+    readers, `body` appended to analyze.py."""
+    return {**tree, seeds.ANALYZE: tree[seeds.ANALYZE] + languages + body,
+            cc.COVERAGE_FORMAT: readers + "def lane_format(lane):\n    return lane\n"}
+
+
+def _per_number(tree: dict[str, str], python: int = 11, go: int = 11,
+                coveragepy: int = 1) -> dict[str, str]:
+    """The tree under the per-number tables, its small corpus measured by one
+    coveragepy lane over scope py."""
+    tables = f'ANALYSIS_VERSIONS = {{\n    "go": {go},\n    "python": {python},\n}}\n'
+    readers = f'READER_VERSIONS = {{"istanbul": 1, "coveragepy": {coveragepy}}}\n'
+    return {**_numbered(tree, tables, readers), cc.LANGUAGE_MAP: SUFFIXES,
+            f"{cc.SMALL_CORPUS}/crapkit.toml": SMALL_TOML}
+
+
+def _go_raised_for_a_python_fix(tree):
+    """A declared Python ccn fix that raises the go number in place of python's."""
+    return seeds.replace(seeds.fixed_ccn(tree), seeds.ANALYZE, '"go": 11', '"go": 12')
+
+
+F1_CRAP = (seeds.SCORED, "src/a.py", "f1", "crap", "1.5", "1.0", "kit.exact", "1.0", "")
+
+
+def _crap_fixed_in_turn(tree, c3=None, c4=(F1_CRAP,)):
+    """fixed_ccn's C3 moves parse's ccn and CRAP in scored.tsv and inventory.tsv, then
+    C4 fixes f1's CRAP (1.5 to 1.0) and relocks scored.tsv after it, so the lock row
+    names C4 alone. `c3` replaces C3's moved rows (None keeps its seven) and `c4` is C4's."""
+    head = seeds.fixed_ccn(tree)
+    head = seeds.moved(head, "C3", list(seeds.ccn_cells() if c3 is None else c3))
+    head = {**head, seeds.SCORED: seeds.scored(seeds.scored_rows(f_crap={1: "1.0"}))}
+    head = seeds.relock(seeds.change(head, "C4", "fix", "CRAP score", analysis="13"), "C4",
+                        seeds.SCORED)
+    head = seeds.replace(seeds.changelog(seeds.moved(head, "C4", list(c4)), "C4"),
+                         seeds.ANALYZE, "ANALYSIS_VERSION = 12", "ANALYSIS_VERSION = 13")
+    return seeds.with_bug(seeds.with_digest(head, "13", "C4"), "R03")
+
+
 FAILING = {
+    "a python ccn fix that raises the go number": (_per_number(BASE_CCN8),
+                                                   _go_raised_for_a_python_fix, {"B12"}),
     "an edited metric-digests row": (BASE, _edited_metric_row, {"B1"}),
     "a golden relocked under an old change": (BASE, _golden_relocked_under_an_old_change,
                                               {"B5", "B10"}),
@@ -217,6 +265,9 @@ FAILING = {
         BASE, lambda tree: seeds.reader_changed(seeds.fixed_crap(tree)), {"B6"}),
 }
 CLEAN = {
+    "a python ccn fix that raises the python number": (
+        _per_number(BASE_CCN8), lambda tree: seeds.replace(
+            seeds.fixed_ccn(tree), seeds.ANALYZE, '"python": 11', '"python": 12')),
     "a declared fix": (BASE, seeds.fixed_crap),
     "a declared ccn fix": (BASE_CCN8, seeds.fixed_ccn),
     "a declared definition": (BASE, _declared_definition),
@@ -228,6 +279,7 @@ CLEAN = {
     "a none change next to a fix": (BASE_CCN8, lambda tree: seeds.change(
         seeds.module_changed(seeds.fixed_ccn(tree)), "C4", "none", "",
         reason="a comment in score.py")),
+    "two fixes relocking scored.tsv in turn": (BASE_CCN8, _crap_fixed_in_turn),
     "a ruling fixed under a fix naming its calc": (BASE, _ruling_under_a_fix),
     "a reach row read fixed under a none change naming it": (BASE_REACH, _defect_to_fixed_named),
 }
@@ -473,7 +525,9 @@ def test_each_further_break_fails_its_rule_in_memory(name):
 
 DECLARE = "python tools/accuracy/change_control.py declare"
 ANY_DECLARE = f'{DECLARE} <id> --kind <kind> --calcs "<calc>" --reason "<why>"'
-T5_FIX = (f"declare the move with `{ANY_DECLARE}` after bumping ANALYSIS_VERSION in "
+T5_FIX = (f"declare the move with `{ANY_DECLARE}` after raising the number of each language "
+          "(ANALYSIS_VERSIONS in src/crapkit/analyze.py) or coverage reader (READER_VERSIONS in "
+          "src/crapkit/coverage_format.py) it moves and ANALYSIS_VERSION in "
           "src/crapkit/analyze.py; never edit an old row")
 NAME_ONE = ("name one of them in the change's calcs, or declare the edit as a change that "
             "moves nothing: ")
@@ -650,6 +704,12 @@ def _facts(name: str, head: dict) -> list[tuple]:
              f'{DECLARE} C3 --kind fix --calcs "CRAP score" --reason "<why>"')],
         "a metric-digests row written twice": _t5(
             head, f"row 11/1.24.0/{seeds.corpus_digest(head)}/{digest} appears 2 times"),
+        "a python ccn fix that raises the go number": [(
+            "B12", f'{golden}: 3 cell(s) moved (ccn, ccn_mod, ccn_std, first src/a.py) and '
+                   'ANALYSIS_VERSIONS["python"] in src/crapkit/analyze.py did not rise: raise '
+                   f'it, then {DECLARE} C4 --kind fix --calcs "<calc>" --reason "<why>"',
+            "raise each number it names by one in this change")
+            for golden in (seeds.INVENTORY, seeds.SCORED)],
     }[name]
 
 
@@ -1058,6 +1118,21 @@ def test_a_version_only_analyze_edit_touches_no_calc():
         seeds.ANALYZE: ["Cognitive complexity", seeds.CCN]}
 
 
+def test_an_edit_of_only_the_revision_and_number_tables_touches_no_calc():
+    calced = seeds.append(BASE, seeds.CALCS, "Coverage reader", f"{seeds.SEED_TEST}::test_crap",
+                          cc.COVERAGE_FORMAT, f"{cc.COVERAGE_FORMAT}:lane_format")
+    base = _numbered(calced)
+    head = _numbered(seeds.bump(calced, "12"), TABLES.replace('"python": 11', '"python": 12'),
+                     READERS.replace('"coveragepy": 1', '"coveragepy": 2'))
+    rows = cc.calcs_of(_tree(base))
+    changed = {seeds.ANALYZE, cc.COVERAGE_FORMAT}
+
+    assert cc.touched_calcs(rows, changed, _tree(base), _tree(head)) == {}
+    fingerprint = _numbered(seeds.bump(calced, "12"), body="def fingerprint():\n    return 'x'\n")
+    assert list(cc.touched_calcs(rows, changed, _tree(base), _tree(fingerprint))) == [
+        seeds.ANALYZE]
+
+
 # --- pieces the verdict rests on -----------------------------------------------------------------
 
 
@@ -1202,9 +1277,9 @@ def test_declare_asks_for_the_analysis_bump_a_moved_digest_needs(make_repo):
     moved_to = seeds.corpus_digest(head)  # the corpus is unchanged; the metrics moved
     assert moved_to == seeds.corpus_digest(BASE_CCN8)
     assert (f"the metric digest moved from {_last_digest(BASE_CCN8)} to "
-            f"{cc.metric_digest(_tree(head))} under analysis 11, lizard 1.24.0: bump "
-            "ANALYSIS_VERSION in src/crapkit/analyze.py to 12 (A1), then rerun this "
-            "declare") in str(refused.value)
+            f"{cc.metric_digest(_tree(head))} under analysis 11, lizard 1.24.0: raise "
+            "ANALYSIS_VERSION in src/crapkit/analyze.py by one (ANALYSIS_VERSION to 12), then "
+            "rerun this declare") in str(refused.value)
 
 
 @pytest.mark.nightly
@@ -1367,7 +1442,7 @@ def test_a_digest_row_under_the_base_s_version_breaks_b1_unless_rows_only_appear
     assert [(problem.text, problem.fix) for problem in problems if problem.rule == "B1"] == [(
         f"{seeds.DIGESTS} adds a row under analysis 11, lizard 1.24.0, which the base holds, "
         "while scored rows that were there moved",
-        "bump ANALYSIS_VERSION in src/crapkit/analyze.py, then declare the move again")]
+        "raise ANALYSIS_VERSION in src/crapkit/analyze.py, then declare the move again")]
     assert not {"B1", "T5"} & pure_rules(base, appeared)
 
 
@@ -1520,6 +1595,17 @@ def test_a_declaration_answers_for_changed_rulings_and_moved_files_it_did_not_re
     assert fresh.more == old.more == {"Cognitive complexity"}
 
 
+def test_a_declaration_leaves_the_cells_another_fresh_change_lists():
+    """C3 moved, relocked and listed parse's cells in scored.tsv; f1's CRAP then moves
+    in the same golden. A declaration answers for f1 alone, so no cell is listed twice."""
+    head = seeds.fixed_ccn(BASE_CCN8)
+    head = {**head, seeds.SCORED: seeds.scored(seeds.scored_rows(f_crap={1: "1.0"}))}
+
+    moves = cc.moves_of(_tree(BASE_CCN8), _tree(head), frozenset({seeds.SCORED}))
+
+    assert [cell.key() for cell in moves.cells] == [F1_CRAP[:6]]
+
+
 def test_a_relock_keeps_rows_of_files_still_there_and_adds_new_ones():
     head = {path: text for path, text in BASE.items() if path != seeds.WORKLIST}
     head = {**head, "tests/accuracy/score_model/hand_extra.tsv": "a\tsource\n1\tpaper\n"}
@@ -1627,11 +1713,53 @@ def test_every_fresh_change_keeps_its_listing_problem():
     inventory = [cell for cell in seeds.ccn_cells() if cell[0] == seeds.INVENTORY]
     head = seeds.moved(seeds.moved(head, "C3", []), "C4", inventory)
 
-    texts = [problem.text for problem in cc.verdict(
-        _tree(BASE_CCN8), _tree(head), cc.running(_tree(head), LIZARD))[0]
-        if problem.rule == "B11"]
+    assert _b11(BASE_CCN8, head) == [
+        "changes/C3.moved.tsv lists 0 cells that did not move and misses 4 that did"]
 
-    assert texts == ["changes/C3.moved.tsv lists 0 cells that did not move and misses 4 that did"]
+
+def _b11(base: dict, head: dict) -> list[str]:
+    problems, _ = cc.verdict(_tree(base), _tree(head), cc.running(_tree(head), LIZARD))
+    return [problem.text for problem in problems if problem.rule == "B11"]
+
+
+def test_two_fresh_changes_relocking_one_golden_in_turn_each_answer_for_their_own_cells():
+    """C3 and then C4 move and relock scored.tsv, so its lock row names C4 alone. Five of
+    its cells moved: C3 lists parse's four, C4 lists f1's one, and the diff is clean."""
+    head = _crap_fixed_in_turn(BASE_CCN8)
+
+    assert seeds.lock_rows(head)[seeds.SCORED][1] == "C4"
+    assert _b11(BASE_CCN8, head) == []
+    assert pure_rules(BASE_CCN8, head) == set()
+
+
+F2_CRAP = (seeds.SCORED, "src/a.py", "f2", "crap", "1.5", "1.0", "kit.exact", "1.0", "")
+LISTED_IN_TURN = {
+    "a moved cell two fresh changes list": (
+        [*seeds.ccn_cells(), F1_CRAP], [F1_CRAP],
+        [f"src/a.py:f1 crap 1.5 to 1.0 in {seeds.SCORED} is listed by changes/C3.moved.tsv "
+         "and changes/C4.moved.tsv"]),
+    "a listed cell that did not move": (
+        None, [F1_CRAP, F2_CRAP],
+        ["changes/C4.moved.tsv lists 1 cells that did not move and misses 0 that did"]),
+    "a moved cell no fresh change lists, charged to its lock row's change": (
+        None, [], ["changes/C4.moved.tsv lists 0 cells that did not move and misses 1 that did"]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LISTED_IN_TURN))
+def test_a_cell_is_credited_by_listing_and_the_listing_stays_exact(name):
+    c3, c4, expected = LISTED_IN_TURN[name]
+
+    assert _b11(BASE_CCN8, _crap_fixed_in_turn(BASE_CCN8, c3, c4)) == expected
+
+
+def test_a_fresh_change_that_only_lists_unmoved_cells_is_judged():
+    """C4 relocks nothing and its moved table lists a cell that did not move."""
+    head = seeds.moved(seeds.change(seeds.fixed_ccn(BASE_CCN8), "C4", "none", ""), "C4",
+                       [F2_CRAP])
+
+    assert _b11(BASE_CCN8, head) == [
+        "changes/C4.moved.tsv lists 1 cells that did not move and misses 0 that did"]
 
 
 def test_a_packet_of_one_test_gone_from_the_counts_drops():
@@ -1747,3 +1875,68 @@ F1 = cc.Cell(seeds.SCORED, "src/a.py", "f1", "crap", "1.5", "1.0")
 ])
 def test_a_misquoted_oracle_names_what_was_recorded_and_what_answers_now(row, judged, text):
     assert cc._misrecorded("C3", row, judged) == cc.Problem("B11", text, "rerun the declare of C3")
+
+
+# --- B12: the analysis-bump rule, per number -----------------------------------------------------
+
+def _b12(base: dict[str, str], head: dict[str, str]) -> list[str]:
+    before, after = _tree(base), _tree(head)
+    diff = cc.Diff(before, after, cc.changed_paths(before, after))
+    return [problem.text for problem in cc.rule_b12(diff)]
+
+
+PY_MOVED = {**BASE, seeds.SCORED: seeds.scored(seeds.scored_rows(parse_ccn=8))}
+COV_MOVED = {**BASE, seeds.SCORED: seeds.scored(seeds.scored_rows(f_cov="0.5"))}
+
+
+def test_b12_replays_the_analysis_11_python_change_and_asks_for_the_python_number():
+    """Method 3: a Python ccn move passes with the python number raised, and a
+    rise of the go number alone, or of the revision alone, fails naming python."""
+    base = _per_number(BASE)
+
+    assert _b12(base, _per_number(seeds.bump(PY_MOVED, "12"), python=12)) == []
+    for head in (_per_number(seeds.bump(PY_MOVED, "12"), go=12),
+                 _per_number(seeds.bump(PY_MOVED, "12"))):
+        [text] = _b12(base, head)
+        assert text.startswith(f"{seeds.SCORED}: 3 cell(s) moved (ccn, ccn_mod, ccn_std, first "
+                               "src/a.py) and ANALYSIS_VERSIONS[\"python\"] in "
+                               "src/crapkit/analyze.py did not rise")
+        assert text.endswith(f'{cc.TOOL} declare C3 --kind fix --calcs "<calc>" --reason '
+                             '"<why>"')
+
+
+def test_b12_replays_the_n22_coveragepy_change_and_accepts_the_reader_rise():
+    """Method 2: a cov move of the coveragepy lane's scope asks for the coveragepy
+    number and accepts its rise; a python rise in its place fails."""
+    base = _per_number(BASE)
+
+    assert _b12(base, _per_number(seeds.bump(COV_MOVED, "12"), coveragepy=2)) == []
+    [text] = _b12(base, _per_number(seeds.bump(COV_MOVED, "12"), python=12))
+    assert 'READER_VERSIONS["coveragepy"] in src/crapkit/coverage_format.py' in text
+
+
+def test_b12_asks_for_the_revision_with_the_right_number():
+    [text] = _b12(_per_number(BASE), _per_number(PY_MOVED, python=12))
+
+    assert "ANALYSIS_VERSION in src/crapkit/analyze.py did not rise" in text
+
+
+def test_b12_leaves_an_edited_corpus_and_a_single_number_base_to_the_revision():
+    edited = {**PY_MOVED, seeds.SOURCE: seeds.SMALL + "\n"}
+
+    era = {**BASE, cc.LANGUAGE_MAP: SUFFIXES, f"{cc.SMALL_CORPUS}/crapkit.toml": SMALL_TOML}
+
+    assert _b12(_per_number(BASE), _per_number(edited)) == []
+    assert _b12(era, _per_number(seeds.bump(PY_MOVED, "12"))) == []
+    [text] = _b12(era, _per_number(PY_MOVED))
+    assert "ANALYSIS_VERSION in src/crapkit/analyze.py did not rise" in text
+
+
+def test_b2_lets_the_changes_header_grow_and_refuses_any_other_header_change():
+    grown = seeds.replace(BASE, seeds.CHANGES, "reason\n", "reason\tanalysis_versions\t"
+                                                            "reader_versions\n")
+    renamed = seeds.replace(BASE, seeds.CHANGES, "reason\n", "why\n")
+
+    assert "B2" not in pure_rules(BASE, grown)
+    assert "B2" in pure_rules(BASE, renamed)
+    assert cc.changes_of(_tree(grown))["C1"].get("analysis_versions", "") == ""

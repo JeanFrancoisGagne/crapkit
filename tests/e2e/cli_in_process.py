@@ -61,7 +61,9 @@ STAGE_HANGS_ENV, and there the process is not a worker a session can lose:
 mutmut runs its stats pass in its own process, so an exit there ended the whole
 run, and it times each mutant's child itself. In a stage the stacks go to that
 file every GRACE_SECONDS until the call returns, the process lives, and the
-call fails its test once it is back in Python.
+call fails its test once it is back in Python. In a mutant's child the line
+opens with `mutant <name>: `, the MUTANT_UNDER_TEST mutmut set there, so the
+stage counts that mutant killed; a line without it voids the stage's run.
 """
 from __future__ import annotations
 
@@ -92,6 +94,10 @@ STAGE_HANGS_ENV = "CRAPKIT_IN_PROCESS_HANGS"
 # Read once, as the process starts: a call runs under its own os.environ.
 _STAGE_HANGS = os.environ.get(STAGE_HANGS_ENV)
 _STAGE_LOG = None
+# mutmut sets it in each mutant's forked child. Like PYTEST_CURRENT_TEST it is
+# read from the call's environment, which the kit copies from the worker's; a
+# call whose environment lacks it is logged as no mutant's, which voids the run.
+MUTANT_ENV = "MUTANT_UNDER_TEST"
 
 
 def log_hangs_to(file) -> None:
@@ -393,7 +399,8 @@ class _Watch:
     def __init__(self, argv: list[str], timeout: float):
         self._call = threading.get_ident()
         self._argv, self._timeout = argv, timeout
-        self._test = os.environ.get("PYTEST_CURRENT_TEST", "")
+        test, mutant = os.environ.get("PYTEST_CURRENT_TEST", ""), os.environ.get(MUTANT_ENV, "")
+        self._who = f"mutant {mutant}: {test}" if mutant else test
         self._lock = threading.Lock()
         self._stopped = threading.Event()
         self._done = False
@@ -423,7 +430,7 @@ class _Watch:
         thread enters no Python function."""
         then = ("every thread's stack follows each time until it returns" if _STAGE_HANGS
                 else "every thread's stack follows and the worker exits")
-        line = (f"{self._test}: {self._argv!r} past its {self._timeout} s bound. Stopping it; "
+        line = (f"{self._who}: {self._argv!r} past its {self._timeout} s bound. Stopping it; "
                 f"if it has not returned {GRACE_SECONDS} s from now, {then}.")
         with self._lock:
             if self._done:

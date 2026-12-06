@@ -598,35 +598,16 @@
       {
        "physicalLocation": {
         "artifactLocation": {
-         "uri": "src/web/nullish.ts"
+         "uri": "src/web/generic.ts"
         },
         "region": {
-         "startLine": 2
+         "startLine": 11
         }
        }
       }
      ],
      "message": {
-      "text": "withDefaults ( options port host null ): CRAP 8.1 over ceiling 6 (ccn 5, cov 50%) -> add-tests"
-     },
-     "ruleId": "crapkit/over-target"
-    },
-    {
-     "level": "warning",
-     "locations": [
-      {
-       "physicalLocation": {
-        "artifactLocation": {
-         "uri": "src/web/nullish.ts"
-        },
-        "region": {
-         "startLine": 8
-        }
-       }
-      }
-     ],
-     "message": {
-      "text": "firstSet ( a , b , c ): CRAP 13.1 over ceiling 6 (ccn 7, cov 50%) -> decompose"
+      "text": "mapKeep ( items T , fn ): CRAP 12.0 over ceiling 6 (ccn 3, cov 0%) -> add-tests"
      },
      "ruleId": "crapkit/over-target"
     }
@@ -643,9 +624,21 @@
        }
       },
       {
+       "id": "crapkit/unreadable-name",
+       "shortDescription": {
+        "text": "a file a scope takes whose name is not UTF-8, so no gate can judge it"
+       }
+      },
+      {
        "id": "crapkit/gate",
        "shortDescription": {
         "text": "touched function over the complexity gate"
+       }
+      },
+      {
+       "id": "crapkit/unread",
+       "shortDescription": {
+        "text": "a changed file no reader could read, so the gate judged none of it"
        }
       },
       {
@@ -655,15 +648,15 @@
        }
       },
       {
-       "id": "crapkit/diff-uncovered",
+       "id": "crapkit/crossing",
        "shortDescription": {
-        "text": "a changed line no lane ever ran"
+        "text": "an untouched function's CRAP rose over its ceiling since the baseline"
        }
       },
       {
-       "id": "crapkit/unread",
+       "id": "crapkit/diff-uncovered",
        "shortDescription": {
-        "text": "a changed file no reader could read, so the gate judged none of it"
+        "text": "a changed line no lane ever ran"
        }
       }
      ],

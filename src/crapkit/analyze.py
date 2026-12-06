@@ -19,23 +19,31 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     import lizard
     from lizard_languages import get_reader_for as _lizard_reader_for
     from lizard_languages.python import PythonReader as _PythonReader
+    from lizard_languages.typescript import TypeScriptReader as _TypeScriptReader
 
+    from .lizardclike import CLikeReader as _CLikeReader
     from .lizardclike import register as _register_clike
+    from .lizardcsharp import register as _register_csharp
     from .lizardgolike import register as _register_golike
     from .lizardjava import register as _register_java
+    from .lizardkotlin import register as _register_kotlin
     from .lizardlinecomment import register as _register_line_comments
+    from .lizardlua import register as _register_lua
     from .lizardpowershell import register as _register_powershell
     from .lizardpython import register as _register_python
+    from .lizardruby import register as _register_ruby
     from .lizardrust import register as _register_rust
     from .lizardshell import register as _register_shell
     from .lizardswift import register as _register_swift
     from .lizardtypescript import LizardExtension as _TypeScriptExpressions
-    from .lizardtypescript import mask_templates, reads_templates, uses_type_syntax
+    from .lizardtypescript import mask_regexes, mask_templates, reads_templates, uses_type_syntax
 
 from .cache import partition_by_cache, updated_cache
 from .errors import InternalCheckError, ToolError
 from .invariants import check_record
+from .languages import LANGUAGE_EXTENSIONS
 from .repotext import source_chars, unmarked_utf16
+from .lizardcognitive import EndMarkerWord, continues_condition, mark_end_markers
 from .lizardcognitive import LizardExtension as _Cognitive
 from .merge import FunctionRecord, UnanalyzableFile
 from .keys import bare_name
@@ -48,22 +56,28 @@ from .keys import bare_name
 # array parameters and every Objective-C argument, `.java` to one that hides
 # the methods after an annotated local variable, `.swift` to one that reads
 # `super.init(...)`, `r.get()` and `#fileID` as declarations and hides the
-# functions after them, and `.sh` and `.ps1` resolve to nothing at all, which
-# lizard answers with CLikeReader rather than a failure. In lizard's Java, Swift
-# and JavaScript-family readers a `//` comment runs on into the next line after
-# a backslash, as only C's does. All nine registrations belong HERE, at the
+# functions after them, `.kt` and `.kts` to one that lists no expression-bodied
+# function (lizard #493), `.rb` to one that lists no endless method and counts
+# no `unless`, `.lua` to one that names every colon method after its table,
+# `.cs` to one that refuses expression-bodied switch members, drops
+# switch-expression arms and misnames property-getter branches, and
+# `.sh` and `.ps1` resolve to nothing at all, which lizard answers with
+# CLikeReader rather than a failure. In lizard's Java, Swift and
+# JavaScript-family readers a `//` comment runs on into the next line after
+# a backslash, as only C's does. All thirteen registrations belong HERE, at the
 # module scope of the module a ProcessPoolExecutor child imports, or spawned
 # workers measure with the readers lizard shipped and report plausible wrong
 # numbers.
 #
 # lizardshell and lizardpowershell already register themselves on import, and
-# lizardrust, lizardpython, lizardgolike, lizardclike, lizardjava, lizardswift
-# and lizardlinecomment deliberately do not (rebinding a name in another
-# package's namespace is not something an import should do quietly). Calling all
-# nine keeps the wiring readable in one place and costs nothing: each is
-# idempotent. lizardlinecomment goes last: its probe then checks the Java and
-# Swift readers that lizardjava and lizardswift put in place, which inherit the
-# comment rule from lizard's.
+# lizardrust, lizardpython, lizardgolike, lizardclike, lizardjava, lizardswift,
+# lizardkotlin, lizardruby, lizardlua, lizardcsharp and lizardlinecomment
+# deliberately do not
+# (rebinding a name in another package's namespace is not something an import
+# should do quietly). Calling all thirteen keeps the wiring readable in one place
+# and costs nothing: each is idempotent. lizardlinecomment goes last: its probe
+# then checks the Java and Swift readers that lizardjava and lizardswift put in
+# place, which inherit the comment rule from lizard's.
 _register_rust()
 _register_shell()
 _register_powershell()
@@ -72,14 +86,42 @@ _register_golike()
 _register_clike()
 _register_java()
 _register_swift()
+_register_kotlin()
+_register_ruby()
+_register_lua()
+_register_csharp()
 _register_line_comments()
 
 _POOL_THRESHOLD = 16
 
-# Bump whenever analysis semantics change (merge rules, extension set, record
-# extraction): the fingerprint must invalidate cached records produced by older
-# logic even when file content and tool versions are identical.
-ANALYSIS_VERSION = 13  # 0.8.1's one bump from 11; 12 was an unreleased step. The
+# From 0.9.0 the analysis numbers live in two tables: ANALYSIS_VERSIONS below,
+# one per language, and coverage_format.READER_VERSIONS, one per coverage
+# reader. A change that moves what crapkit reads (merge rules, extension set,
+# record extraction, a coverage reader) raises the number of each language or
+# reader it moves, and ANALYSIS_VERSION, the tables' revision, by one, in the
+# same change. A new language enters at FIRST_ANALYSIS_VERSION and a new reader
+# at FIRST_READER_VERSION, and neither raises anything: no existing function's
+# score moves. The analysis cache keys each file on its own language's number,
+# so a raise of the go number re-reads the Go files and serves the rest. All
+# three are literals: tools/accuracy/change_control.py reads them with
+# ast.literal_eval and imports no crapkit.
+#
+# ANALYSIS_VERSION is the tables' revision and no stamp source: the run record,
+# the JSON version blocks, `--version --json` and change control read it, and
+# no metric stamp is built from it. Through 0.8.1 the single number below was
+# the whole rule and every marks file's one stamp, and its history follows.
+# Version 13, 0.8.1's one bump, carries N22's coveragepy reader change:
+# a coverage.py function region starts at the start_line the report writes.
+# Version 14 raises python to 14: the Python reader ends an f-string where PEP 701
+# ends it, so a same-quote nested f-string no longer hides the defs after it.
+# Version 15 raises typescript, tsx and javascript to 14: `??`, `??=` and `?.`
+# each count once in ccn and 0 in cognitive, and regex literals read as one token.
+# Version 16 raises typescript, tsx and javascript to 15: functions end on their
+# closing braces, later-line arrow bodies keep their decisions, generic
+# declarations get a row, function/constructor types list no row, and a
+# conditional type's `?` adds nothing to ccn or cognitive.
+ANALYSIS_VERSION = 16
+# 13: 0.8.1's one bump from 11; 12 was an unreleased step. The
 #                       nesting column reads crapkit's cognitive pass in every
 #                       language, and that pass charges each language's own structures,
 #                       bodies with no braces included. The C family and Java read on
@@ -152,6 +194,32 @@ ANALYSIS_VERSION = 13  # 0.8.1's one bump from 11; 12 was an unreleased step. Th
 #                          cognitive condition, and source bytes decode utf-8
 #                          then cp1252 instead of by machine locale
 
+FIRST_ANALYSIS_VERSION = 13
+# One number per key of languages.LANGUAGE_EXTENSIONS (tests/unit/test_analysis_versions.py
+# holds the two equal and pins the values).
+ANALYSIS_VERSIONS = {
+    "typescript": 15,
+    "tsx": 15,
+    "javascript": 15,
+    "python": 14,
+    "swift": 13,
+    "go": 13,
+    "rust": 13,
+    "shell": 13,
+    "cpp": 13,
+    "objectivec": 13,
+    "vue": 13,
+    "java": 13,
+    "zig": 13,
+    "powershell": 13,
+    "csharp": 13,
+    "php": 13,
+    "kotlin": 13,
+    "ruby": 13,
+    "lua": 13,
+    "scala": 13,
+}
+
 # The tokens the modified rule reacts to: lizard's three, Go's `select`, and the
 # `=>` of a Zig switch prong. Membership is checked before anything else runs,
 # so the common token pays one frozenset lookup.
@@ -171,8 +239,9 @@ def _switch_delta(token: str, reader, previous) -> int:
 
     `match` and `case` are soft keywords in Python: the same spelling is an
     identifier elsewhere, so the reader's own flags decide, exactly as lizard's
-    modified extension decides. `switch` is a name in the languages that have
-    no switch statement. `select` is Go's switch over channel operations, a
+    modified extension decides; Scala goes through _ScalaCaseBlocks instead.
+    `switch` is a name in the languages that have no switch statement. `select`
+    is Go's switch over channel operations, a
     loop in shell and a name in most languages, so it opens a switch only for
     a reader that sets `_keyword_select`. A `=>` is an arm only for a reader that
     counted it in ccn_std, which `previous`, the token before it, decides.
@@ -214,6 +283,9 @@ class _ModifiedDelta:
     FUNCTION_INFO = {"modified_delta": {"caption": " Mod "}}
 
     def __call__(self, tokens, reader):
+        if type(reader).__name__ in _CASE_BLOCK_READERS:
+            yield from tokens  # _ScalaCaseBlocks counts Scala's delta ahead of lizard
+            return
         context = reader.context
         previous = None
         for token in tokens:
@@ -223,6 +295,244 @@ class _ModifiedDelta:
                 fn.modified_delta = getattr(fn, "modified_delta", 0) + delta
             previous = token
             yield token
+
+
+# Scala's `case` arms sit in three blocks: a `match`'s, a partial function's (a
+# `{` or a line-ending `:` whose first token is `case`) and a `catch`'s. lizard's
+# ScalaReader counts every `case` and the `catch` word in ccn_std. Exact class
+# names, as above.
+_CASE_BLOCK_READERS = frozenset({"ScalaReader"})
+_CASE_OWNERS = {"match": "match", "catch": "catch"}  # the word before a `{` -> what owns its arms
+# A for's enumerators hold generators, and one may open with `case` (Scala 3
+# Syntax Summary: Generator ::= ['case'] Pattern1 '<-' Expr): a pattern, no arm,
+# whatever block the for sits in. They stand in a `{...}`, in a `(...)` or bare.
+_BRACE_OWNERS = {**_CASE_OWNERS, "for": "for"}
+# lizard's ScalaReader also counts `?` as a ternary and `do` as a decision. Scala
+# has neither: `?` is a wildcard type, a method name or a third of `???`, and `do`
+# follows the `while` or `for` that already paid (Scala 2's `do {} while`, too).
+_WORD_DELTA = {"match": 1, "catch": -1, "?": -1, "do": -1}
+# After Scala 3's `end`, a word only names the block it closes: `end match` opens
+# none, and `end if`, `end while` and `end for` give back lizard's point.
+_END_DELTA = {"if": -1, "while": -1, "for": -1}
+_ARM_DELTA = {"match": -1, "catch": 0, "for": -1, "while": -1, None: -1}
+_ENUMERATOR_ENDS = frozenset({"do", "yield"})  # end a for's bare enumerators
+_HEADER_OWNERS = {"for": _ENUMERATOR_ENDS, "while": frozenset({"do"})}
+_DECLARES = frozenset({"class", "object"})  # `case class P`: a type, no arm
+
+
+class _ScalaCaseBlocks:
+    """ccn_mod minus ccn_std for a Scala file, counted where the layout is still
+    in the stream: ahead of lizard's `preprocessing`, which drops whitespace.
+    Scala 3 ends a `match` or `catch` that has no braces by indentation alone.
+    No extension between here and the reader holds a token back, so the function
+    current at a token is the one `_ModifiedDelta` would have charged. The end
+    markers it marks on the way in are read here and by the cognitive pass."""
+
+    def __call__(self, tokens, reader):
+        if type(reader).__name__ not in _CASE_BLOCK_READERS:
+            yield from tokens
+            return
+        blocks = _CaseBlocks(reader.context)
+        for token in mark_end_markers(tokens):
+            blocks.step(token)
+            yield token
+
+
+class _CaseBlocks:
+    """One Scala file's `case` blocks, read token by token with their columns.
+
+    A `match` and a partial function are switches: the block counts once (+1)
+    and each arm takes its point back (-1). A `catch`'s cases are its handlers,
+    each one decision, and the `catch` word gives its point back. `case class`
+    and `case object` take back lizard's point. Each delta goes to the function
+    current when its token arrived, where lizard put that token's ccn_std point.
+    `blocks` holds an [owner, arms' column, open `(`s] per open block; a
+    brace's or a parenthesis's has no column. A for's enumerators are a block
+    too, owned by "for", so a `case` among them is a pattern in a catch as well.
+    """
+
+    __slots__ = ("context", "blocks", "column", "line_start", "previous",
+                 "pending", "parens", "header", "closed")
+
+    def __init__(self, context) -> None:
+        self.context = context
+        self.blocks: list[list] = []
+        self.column = 0  # where the next token starts on its line
+        self.line_start = True
+        self.previous = None  # the last token that is not whitespace or a comment
+        self.pending = None  # (the token before a `case`, its column, its function) until the next token
+        self.parens = 0  # open `(`s: a block opened inside a pair ends at its `)`
+        self.header = None  # (kind, column) after `for` or `while` until its next token
+        self.closed = None  # "for" or "while" when `)` or `}` just closed its header
+
+    def step(self, token: str) -> None:
+        """Charge what `token` settles. Whitespace and comments only move the column."""
+        if token.isspace() or token.startswith(("//", "/*")):
+            self.line_start = self.line_start or "\n" in token
+            self._move(token)
+            return
+        self._settle(token)
+        if self.line_start:
+            self._outdent(token)
+        _charge(self.context.current_function, self._own(token))
+        self.previous, self.line_start = token, False
+        self._move(token)
+
+    def _move(self, token: str) -> None:
+        cut = token.rfind("\n")
+        self.column = self.column + len(token) if cut < 0 else len(token) - cut - 1
+
+    def _settle(self, token: str) -> None:
+        """Charge the pending `case`, which is an arm unless a type's name follows it."""
+        if self.pending is None:
+            return
+        before, column, fn = self.pending
+        self.pending = None
+        _charge(fn, -1 if token in _DECLARES else self._arm(before, column))
+
+    def _arm(self, before: str, column: int) -> int:
+        opened = self._open(before, column)
+        return opened + _ARM_DELTA[self.blocks[-1][0] if self.blocks else None]
+
+    def _open(self, before: str, column: int) -> int:
+        """Open the block an arm starts, if it starts one: 1 for a partial
+        function's, which no word paid for."""
+        if before in _CASE_OWNERS:  # Scala 3: `match` or `catch` with no brace
+            self.blocks.append([before, column, self.parens])
+            return 0
+        if before == ":":  # a partial function passed with no brace, `xs.collect:`
+            self.blocks.append(["match", column, self.parens])
+            return 1
+        if before == "{" and self.blocks[-1][0] is None:
+            self.blocks[-1][0] = "match"
+            return 1
+        return 0
+
+    def _outdent(self, token: str) -> None:
+        """A line's first token closes the blocks without braces whose column it
+        leaves, by `_leaves`."""
+        blocks = self.blocks
+        while blocks and _leaves(blocks[-1], self.column, token):
+            blocks.pop()
+
+    def _own(self, token: str) -> int:
+        """Open or close what `token` opens or closes; return the point it gives or takes."""
+        closed, self.closed = self.closed, None
+        self._continue_header(token, closed)
+        if isinstance(token, EndMarkerWord):
+            return _END_DELTA.get(token, 0)
+        self._step_token(token, closed)
+        return _WORD_DELTA.get(token, 0)
+
+    def _continue_header(self, token: str, closed: str | None) -> None:
+        if self.header is not None:
+            self._enumerators(token)
+        elif _reopens_while(closed, token):
+            self.blocks.append(["while", self.column, self.parens])
+
+    def _step_token(self, token: str, closed: str | None) -> None:
+        if token in _ENUMERATOR_ENDS:
+            self._yield(token, closed)
+            return
+        step = _STEPS.get(token)
+        if step is not None:
+            step(self)
+
+    def _enumerators(self, token: str) -> None:
+        """The token after a `for` or `while` says where its header stands: in
+        the `(` it opens, up to that pair's `)`; in a `{`, which `_brace` gives
+        to a `for`; or bare up to its `do` or `yield`."""
+        kind, column = self.header
+        self.header = None
+        if token == "(":
+            self.blocks.append([kind, None, self.parens + 1])
+        elif kind != "for" or token != "{":
+            self.blocks.append([kind, min(column, self.column), self.parens])
+
+    def _brace(self) -> None:
+        self.blocks.append([_BRACE_OWNERS.get(self.previous), None, self.parens])
+
+    def _close(self) -> None:
+        """A `}` closes the blocks without braces inside it, then its own."""
+        blocks = self.blocks
+        while blocks and blocks[-1][1] is not None:
+            blocks.pop()
+        if blocks and blocks.pop()[0] == "for":
+            self.closed = "for"
+
+    def _paren(self) -> None:
+        self.parens += 1
+
+    def _unparen(self) -> None:
+        """A `)` closes the blocks opened inside its pair: a for's or while's
+        header, or a `match` with no braces passed as an argument."""
+        self.parens = max(self.parens - 1, 0)
+        blocks, popped = self.blocks, None
+        while blocks and blocks[-1][2] > self.parens:
+            popped = blocks.pop()
+        if _closed_header(popped):
+            self.closed = popped[0]
+
+    def _case(self) -> None:
+        self.pending = (self.previous, self.column, self.context.current_function)
+
+    def _for(self) -> None:
+        self.header = ("for", self.column)
+
+    def _while(self) -> None:
+        self.header = ("while", self.column)
+
+    def _yield(self, token: str, closed: str | None) -> None:
+        """A `do` or `yield` ends the bare header it follows; one right after a
+        closed `for (...)`, `for {...}` or `while (...)` belongs to that header,
+        not an enclosing bare `for`."""
+        if token in _HEADER_OWNERS.get(closed, ()):
+            return
+        blocks = self.blocks
+        if blocks and _ends_bare_header(blocks[-1], self.parens, token):
+            blocks.pop()
+
+
+# What a token opens or closes in _CaseBlocks; every other token only charges.
+_STEPS = {"{": _CaseBlocks._brace, "}": _CaseBlocks._close, "(": _CaseBlocks._paren,
+          ")": _CaseBlocks._unparen, "case": _CaseBlocks._case,
+          "for": _CaseBlocks._for, "while": _CaseBlocks._while}
+
+
+def _reopens_while(closed: str | None, token: str) -> bool:
+    """In Scala 3 `while (a) && (b) do ...`, an operator after `)` continues
+    the bare while condition rather than starting its body."""
+    return closed == "while" and continues_condition(token)
+
+
+def _closed_header(block) -> bool:
+    """True for a parenthesized `for (...)` or `while (...)` header closed by `)`."""
+    return block is not None and block[1] is None and block[0] in _HEADER_OWNERS
+
+
+def _ends_bare_header(block: list, parens: int, token: str) -> bool:
+    """Whether `token` (`do` or `yield`) closes bare header `block` at `parens`."""
+    owner, arms, opened = block
+    return arms is not None and opened == parens and token in _HEADER_OWNERS.get(owner, ())
+
+
+def _charge(fn, delta: int) -> None:
+    if delta:
+        fn.modified_delta = getattr(fn, "modified_delta", 0) + delta
+
+
+def _leaves(block: list, column: int, token: str) -> bool:
+    """Whether a line starting at `column` with `token` ends `block`. A brace's
+    block (no column) ends only at its `}`. At a match's or catch's column only
+    another `case` stays in. Bare enumerators or while conditions stand at one
+    column, so only a line left of it ends them unless `token` is their end."""
+    owner, arms, _ = block
+    if arms is None or column > arms:
+        return False
+    ends = _HEADER_OWNERS.get(owner)
+    if ends is not None:
+        return column < arms and token not in ends
+    return column < arms or token != "case"
 
 
 class _ReaderLookahead:
@@ -491,8 +801,8 @@ def _chain(cognitive_index: int) -> list:
     extensions = lizard.get_extensions([])
     extensions[extensions.index(lizard.comment_counter)] = _comment_counter
     extensions.insert(cognitive_index, _Cognitive())
-    return [_TypeScriptExpressions(), _ReaderLookahead(), *extensions, _ModifiedDelta(), _PythonBodies(),
-            _CreationOrder()]
+    return [_TypeScriptExpressions(), _ReaderLookahead(), _ScalaCaseBlocks(), *extensions, _ModifiedDelta(),
+            _PythonBodies(), _CreationOrder()]
 
 
 # Two chains, built once per process each, not once per file: 14k files paid 14k
@@ -756,13 +1066,34 @@ def _install_decoder() -> None:
     lizard.auto_read = read_source
 
 
-def _reader_for(path: str):
-    """Lizard's extension regex cannot cross LF; only its selector needs an alias.
+# The reader for each suffix crapkit maps itself, consulted before lizard's
+# lookup: a lowercased suffix (".hh") to a lizard reader class. lizard picks a
+# reader only for a suffix some reader's `ext` declares and answers any other
+# with CLikeReader, silently. `languages.LANGUAGE_EXTENSIONS` says which
+# suffixes a language claims; a claimed suffix no lizard reader declares gets
+# its entry here, and an entry is a claim crapkit makes and tests like a reader:
+# test_reader_registration holds every claimed suffix to a declared reader. The
+# reader also keys the analysis cache (`_analysis_key`), so an entry that moves
+# an admitted suffix to another reader misses the records the old one wrote.
+_SUFFIX_READERS: dict[str, type] = {
+    ".hh": _CLikeReader,
+    ".hxx": _CLikeReader,
+    ".ipp": _CLikeReader,
+    ".mts": _TypeScriptReader,
+    ".cts": _TypeScriptReader,
+}
 
+
+def _reader_for(path: str):
+    """crapkit's table first, then lizard's lookup, on one alias of the path.
+
+    Lizard's extension regex cannot cross LF; only its selector needs an alias.
     File reads, parser context and returned records retain the original path.
     The reader class also owns cache identity, so prior fallback rows miss.
     """
-    return _lizard_reader_for(path.replace("\n", "\ufffd"))
+    alias = path.replace("\n", "\ufffd")
+    _, dot, suffix = alias.rpartition(".")
+    return _SUFFIX_READERS.get(dot + suffix.lower()) or _lizard_reader_for(alias)
 
 
 _install_decoder()
@@ -784,7 +1115,7 @@ class _Analyzer(lizard.FileAnalyzer):
         if order:
             return _unread_utf16(filename, order)
         if reads_templates(lizard.get_reader_for(filename)):
-            code = mask_templates(code)
+            code = mask_templates(mask_regexes(code))
         return super().analyze_source_code(filename, code)
 
 
@@ -857,7 +1188,12 @@ def content_hash(path: Path) -> str:
 
 
 def fingerprint() -> str:
-    """cache=9: a UTF-16 file with no byte-order mark is an unread file, where a
+    """cache=10: each entry's key names the analysis number of its file's
+    language, and the fingerprint names no analysis number, so a raise of one
+    language's number re-reads that language's files alone, and a new crapkit
+    version still drops every record. A cache=9 entry was keyed under the one
+    ANALYSIS_VERSION.
+    cache=9: a UTF-16 file with no byte-order mark is an unread file, where a
     cache=8 record holds it as no function and a warm run would keep it silent.
     cache=8: a byte cp1252 leaves undefined reads as a letter, where a cache=7
     record read U+FFFD and split the identifier holding it. cache=7: a UTF-16
@@ -866,14 +1202,28 @@ def fingerprint() -> str:
     at its own closing backtick, which a cache=5 record's reader did not do;
     cache=5 added inline_body."""
     from . import __version__
-    return f"crapkit={__version__};analysis={ANALYSIS_VERSION};lizard={lizard.version};cache=9"
+    return f"crapkit={__version__};lizard={lizard.version};cache=10"
+
+
+def analysis_version_of(rel_path: str) -> tuple[tuple[str, int], ...]:
+    """The (language, number) pair of every language that claims the path's
+    suffix, sorted: one pair as a rule, none for a suffix no language claims.
+    The suffix folds case, as lizard's reader pick and a scope's match do."""
+    lowered = rel_path.lower()
+    return tuple(sorted((language, ANALYSIS_VERSIONS[language])
+                        for language, suffixes in LANGUAGE_EXTENSIONS.items()
+                        if lowered.endswith(suffixes)))
 
 
 def _analysis_key(path: str, digest: str) -> str:
-    """Bytes are reusable only under the same reader and extension chain."""
+    """Bytes are reusable only under the same reader, extension chain and
+    analysis number of each language that claims the path."""
     reader = lizard.get_reader_for(path) or lizard.get_reader_for("fallback.c")
     chain = int(_extensions_for(path) is _PREPROCESSED_EXTENSIONS)
-    return f"{reader.__module__}.{reader.__qualname__}:{chain}:{int(uses_type_syntax(path))}:{digest}"
+    numbers = ",".join(f"{language}-analysis={number}"
+                       for language, number in analysis_version_of(path))
+    return (f"{reader.__module__}.{reader.__qualname__}:{chain}:{int(uses_type_syntax(path))}:"
+            f"{numbers}:{digest}")
 
 
 _CACHED_TYPES = (str, str) + (int,) * (len(FunctionRecord._fields) - 2)

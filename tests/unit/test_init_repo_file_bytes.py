@@ -18,6 +18,7 @@ crapkit.toml an earlier run left behind finishes the .gitignore step instead of
 refusing, so a stopped first run can no longer lock .crapkit/ out of .gitignore.
 """
 import codecs
+import errno
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,6 +50,17 @@ def _repo(tmp_path, files: dict[bytes, bytes], config: dict[str, str] | None = N
     return root
 
 
+def _installed(root: Path) -> Path:
+    """`root` with vitest and its coverage provider in node_modules, as an
+    install leaves them: init's vitest row has nothing to say about the lane,
+    so stderr holds only what the package.json read printed (mission-9-03)."""
+    for name in ("vitest", "@vitest/coverage-v8"):
+        path = root / "node_modules" / name / "package.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(f'{{"name": "{name}", "version": "2.1.9"}}', encoding="utf-8")
+    return root
+
+
 def _init(root: Path, capsys):
     code = main(["init", "--repo", str(root)])
     return code, capsys.readouterr()
@@ -75,7 +87,7 @@ READABLE = [
 def test_init_reads_a_package_json_the_way_npm_does(tmp_path, capsys, body):
     """A UTF-8 BOM used to cost the js lane in silence: json.loads refused the
     BOM and the reader took the refusal for an empty file."""
-    root = _repo(tmp_path, {b"package.json": body})
+    root = _installed(_repo(tmp_path, {b"package.json": body}))
 
     code, out = _init(root, capsys)
 
@@ -144,8 +156,8 @@ def test_init_skips_a_nested_package_json_it_cannot_read_with_one_warning(
         tmp_path, capsys, body, named):
     """A fixture's package.json describes nobody's test runner, and a
     Latin-1 one ended init for the whole repo."""
-    root = _repo(tmp_path, {b"package.json": _package("Rene"),
-                            b"tests/fixtures/package.json": body})
+    root = _installed(_repo(tmp_path, {b"package.json": _package("Rene"),
+                                       b"tests/fixtures/package.json": body}))
 
     code, out = _init(root, capsys)
 
@@ -362,3 +374,95 @@ def test_init_adds_nothing_to_a_bom_gitignore_that_already_ignores_the_store(
     assert (root / ".gitignore").read_bytes() == before
     assert "added to .gitignore" not in out.out
     assert git(root, "check-ignore", ".crapkit/x").strip() == b".crapkit/x"
+
+
+# --- degraded permissions at init --------------------------------------------
+
+def test_init_skips_an_unreadable_pyproject_toml_without_crashing(tmp_path, capsys, monkeypatch):
+    py = b"def f(x):\n    if x:\n        return 1\n    return 2\n"
+    root = repository(tmp_path / "repo")
+    commit(root, files={b"src/app.py": py,
+                        b"pyproject.toml": b'[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'})
+    checkout(root)
+    blocked = root / "pyproject.toml"
+    real_read_bytes = Path.read_bytes
+
+    def deny(self):
+        if self == blocked:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+
+    code, out = _init(root, capsys)
+
+    assert code == 0, out.err
+    assert (root / "crapkit.toml").is_file()
+    assert "crapkit: init skipped pyproject.toml: Permission denied" in out.err
+
+
+def test_init_refuses_an_unreadable_root_package_json_before_writing_any_file(tmp_path, capsys,
+                                                                              monkeypatch):
+    root = _repo(tmp_path, {b"package.json": _package("Rene"), b".gitignore": b"build/\n"})
+    blocked = root / "package.json"
+    real_read_bytes = Path.read_bytes
+
+    def deny(self):
+        if self == blocked:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+
+    code, out = _init(root, capsys)
+
+    assert code == 3
+    assert out.err == "crapkit: init wrote no file: package.json cannot be read (Permission denied)\n"
+    assert not (root / "crapkit.toml").exists()
+    assert (root / ".gitignore").read_bytes() == b"build/\n"
+
+
+def test_init_degrades_cleanly_on_an_unreadable_provider_package_json(tmp_path, capsys,
+                                                                      monkeypatch):
+    root = _installed(_repo(tmp_path, {b"package.json": _package("Rene")}))
+    blocked = root / "node_modules" / "@vitest" / "coverage-v8" / "package.json"
+    real_read_bytes = Path.read_bytes
+
+    def deny(self):
+        if self == blocked:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny)
+
+    code, out = _init(root, capsys)
+
+    assert code == 0, out.err
+    assert (root / "crapkit.toml").is_file()
+    assert "node_modules/@vitest/coverage-v8/package.json: it cannot be read (Permission denied)" in out.err
+    assert "no coverage provider is installed" in out.err
+
+
+@pytest.mark.parametrize("blocked_rel, expected", [
+    ("node_modules", "no node_modules at or above . holds it"),
+    ("node_modules/@vitest", "no coverage provider is installed"),
+], ids=["unsearchable-node-modules", "unsearchable-at-vitest"])
+def test_init_degrades_cleanly_on_unsearchable_node_modules_dirs(tmp_path, capsys, monkeypatch,
+                                                                 blocked_rel, expected):
+    root = _installed(_repo(tmp_path, {b"package.json": _package("Rene")}))
+    blocked = (root / blocked_rel).resolve()
+    real_is_file = Path.is_file
+
+    def deny(self):
+        resolved = self.resolve()
+        if resolved != blocked and blocked in resolved.parents:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", deny)
+
+    code, out = _init(root, capsys)
+
+    assert code == 0, out.err
+    assert (root / "crapkit.toml").is_file()
+    assert expected in out.err

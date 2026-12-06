@@ -1,24 +1,32 @@
 {
- "isError": true,
- "structuredContent": null,
- "text": {
-  "analysis_version": 13,
+ "isError": false,
+ "structuredContent": {
+  "analysis_version": 16,
+  "exit": 1,
   "lanes": [
    {
     "artifact": ".crapkit/cov/py.json",
     "artifact_present": true,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
     "name": "py",
     "refusal": null,
-    "seconds": "<seconds>"
+    "seconds": "<seconds>",
+    "toolchain": {
+     "name": null,
+     "source": null
+    }
    },
    {
     "artifact": ".crapkit/cov/js.json",
     "artifact_present": true,
-    "commit": "fd39664600a49bbb2c85fee100ae7eb2dd1e190d",
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
     "name": "js",
     "refusal": null,
-    "seconds": "<seconds>"
+    "seconds": "<seconds>",
+    "toolchain": {
+     "name": null,
+     "source": null
+    }
    }
   ],
   "newest_run": {
@@ -30,11 +38,64 @@
    "scope 'legacy' is in no lane's scopes list - its functions can only score no-lane (declare a lane, or coverage_optional = true)"
   ],
   "resources": "<resources>",
-  "schema": 1,
+  "schema": 2,
+  "status": "fail",
   "store": {
    "path": ".crapkit/crap.sqlite",
    "present": true,
-   "size_bytes": 282624
+   "size_bytes": 299008
+  },
+  "versions": {
+   "crapkit": "<crapkit>",
+   "lizard": "1.24.0",
+   "python": "<python>"
+  },
+  "warnings": []
+ },
+ "text": {
+  "analysis_version": 16,
+  "exit": 1,
+  "lanes": [
+   {
+    "artifact": ".crapkit/cov/py.json",
+    "artifact_present": true,
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+    "name": "py",
+    "refusal": null,
+    "seconds": "<seconds>",
+    "toolchain": {
+     "name": null,
+     "source": null
+    }
+   },
+   {
+    "artifact": ".crapkit/cov/js.json",
+    "artifact_present": true,
+    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+    "name": "js",
+    "refusal": null,
+    "seconds": "<seconds>",
+    "toolchain": {
+     "name": null,
+     "source": null
+    }
+   }
+  ],
+  "newest_run": {
+   "id": 2,
+   "kind": "coverage",
+   "verdict_ok": null
+  },
+  "problems": [
+   "scope 'legacy' is in no lane's scopes list - its functions can only score no-lane (declare a lane, or coverage_optional = true)"
+  ],
+  "resources": "<resources>",
+  "schema": 2,
+  "status": "fail",
+  "store": {
+   "path": ".crapkit/crap.sqlite",
+   "present": true,
+   "size_bytes": 299008
   },
   "versions": {
    "crapkit": "<crapkit>",

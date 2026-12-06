@@ -96,6 +96,14 @@ def npm_ci_offline(box, candidate):
     return box.run(["npm", "ci", "--offline", "--ignore-scripts"], cwd=project, expect=0, bound=sandbox.SLOW)
 
 
+def test_the_install_bound_ends_before_pytest_prints_every_threads_stack():
+    """An install still running at faulthandler_timeout fills the log with every
+    thread's stack before SLOW kills it."""
+    pyproject = tomllib.loads((DEPLOY.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+
+    assert sandbox.SLOW < pyproject["tool"]["pytest"]["ini_options"]["faulthandler_timeout"]
+
+
 @pytest.mark.parametrize("install", [uv_python_find, pip_in_a_new_venv, pipx, uv_tool, uvx, npm_ci_offline],
                          ids=lambda install: install.__name__)
 def test_each_installer_works_offline_with_no_error_line(box, candidate, install):
@@ -206,7 +214,15 @@ def _child_env_names(box) -> set[str]:
 
 def test_a_child_sees_only_the_allowlist(box):
     # Under run.py --faketime libfaketime adds FAKETIME_SHARED to each process itself.
-    assert _child_env_names(box) <= _names(ALLOWED | {"PWD", "SHLVL", "_"} | clock.added_env())
+    assert _child_env_names(box) <= _names(ALLOWED | sandbox.os_added() | clock.added_env())
+
+
+@pytest.mark.parametrize("platform, has_encoding", [("darwin", True), ("linux", False), ("win32", False)])
+def test_the_names_the_os_adds_hold_corefoundations_encoding_on_macos_only(platform, has_encoding):
+    added = sandbox.os_added(platform)
+
+    assert {"PWD", "SHLVL", "_"} <= added
+    assert ("__CF_USER_TEXT_ENCODING" in added) is has_encoding
 
 
 def test_nothing_the_runner_exports_reaches_a_new_sandbox(tmp_path, transcript, toolchain, monkeypatch):

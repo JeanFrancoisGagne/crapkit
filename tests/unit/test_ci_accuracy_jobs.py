@@ -163,9 +163,8 @@ def test_the_windows_nightly_cell_replays_the_past_bugs_the_image_cannot():
 
 
 GROUND_TRUTH = "ground truth: every probe function in every recording"
-# The plan step's tier for each mode that starts the Windows cells; a pull
-# request's `accuracy` label runs the nightly tier.
-TIER_OF = {"nightly": "nightly", "label": "nightly", "release": "release"}
+# The plan step's tier for each mode that starts the Windows cells.
+TIER_OF = {"nightly": "nightly", "release": "release"}
 
 
 def _needs_uv(windows: dict, mode: str, row: dict) -> bool:
@@ -320,9 +319,13 @@ def _by_input(value, seconds: str) -> int:
     return json.loads(table)[seconds or default]
 
 
-def _workflow_inputs() -> dict:
+def _triggers() -> dict:
     loaded = yaml.safe_load((ROOT / ".github/workflows/accuracy.yml").read_text(encoding="utf-8"))
-    return loaded[True]["workflow_dispatch"]["inputs"]  # YAML 1.1 reads the key `on` as True
+    return loaded[True]  # YAML 1.1 reads the key `on` as True
+
+
+def _workflow_inputs() -> dict:
+    return _triggers()["workflow_dispatch"]["inputs"]
 
 
 def _in_container_seconds(job: dict, seconds: str) -> int:
@@ -390,11 +393,11 @@ def _cell_checks(job: dict, row: dict, platform: str, tier: str = "release") -> 
     """The names of the checks the cell runs in `tier`, read by run.py's own
     parser and check selection."""
     command = job["steps"][_tier_index(job)]["run"].replace("\\\n", " ")
-    command = command[command.index("python tools/accuracy/run.py"):].replace('"$TIER"', tier)
+    command = command[command.index("python tools/accuracy/run.py"):].splitlines()[0].replace('"$TIER"', tier)
     command = rendered(command.replace("${{ needs.plan.outputs.tier }}", tier), row)
     args = arguments(RUN_TOOL["_run_parser"]().parse_args, command, "tools/accuracy/run.py")
     checks = RUN_TOOL["selected"](RUN_TOOL["load_checks"](), tier, args.shard, platform, args.os_sensitive,
-                                  python=row["python"], local=args.local)
+                                  python=row.get("python"), local=args.local)
     return {check.name for check in checks}
 
 
@@ -666,6 +669,71 @@ def test_the_image_cells_mount_the_fetched_corpus_where_the_image_looks():
                 item["run"]), name
 
 
+WHEELHOUSE_ENV = "CRAPKIT_ACCURACY_WHEELHOUSE"
+WHEELHOUSE_FLAG = re.compile(r"-e CRAPKIT_ACCURACY_WHEELHOUSE=/src/(\S+)")
+WORKSPACE = "${{ github.workspace }}/"
+PLATFORM = {"ubuntu-latest": "linux", "windows-latest": "win32", "macos-latest": "darwin"}
+
+
+def _reads_release_wheels(check) -> bool:
+    """A check whose test files unpack a released crapkit wheel: they call
+    releases.site, directly or through upgrade_runs."""
+    files = [ROOT / target.split("::")[0] for target in check.pytest]
+    return any(re.search(r"releases\.site\(|\bupgrade_runs\b", path.read_text(encoding="utf-8"))
+               for path in files if path.is_file())
+
+
+def _tier_cells():
+    """(job name, job, matrix row, sys.platform) for each cell of accuracy.yml that runs a tier."""
+    for name, job in _jobs("accuracy.yml").items():
+        matrix = job.get("strategy", {}).get("matrix", {})
+        rows = matrix.get("include") or [{"python": python} for python in matrix.get("python", [])] or [{}]
+        yield from ((name, job, row, PLATFORM[job["runs-on"]]) for row in rows if _tier_steps(job))
+
+
+def _wheelhouses(job: dict) -> list:
+    """The wheelhouse each tier run of the job gets, relative to the checkout:
+    each docker run line's -e under the /src mount, else each tier step's env."""
+    lines = [line for item in job["steps"] for line in str(item.get("run", "")).replace("\\\n", " ").splitlines()
+             if "docker run" in line]
+    found = [WHEELHOUSE_FLAG.search(line) for line in lines]
+    named = [str(item.get("env", {}).get(WHEELHOUSE_ENV, "")) for item in _tier_steps(job)]
+    if lines:
+        return [match.group(1) if match else None for match in found]
+    return [value.removeprefix(WORKSPACE) if value.startswith(WORKSPACE) else None for value in named]
+
+
+def _caches(item: dict, path: str, action: str) -> bool:
+    return str(item.get("uses", "")).startswith(f"actions/cache/{action}@") and (
+        item.get("with", {}).get("path") == path)
+
+
+def test_every_cell_that_reads_a_released_wheel_keeps_its_wheelhouse_in_the_cache():
+    """The store upgrade and the Action scenarios unpack released crapkit wheels,
+    and each cell fetched every one into an empty wheelhouse: one PyPI timeout
+    failed a nightly, and every fetch counted as a crapkit download. A container
+    sees only the variables its -e flags pass. The save key hashes the wheels,
+    so a run that fetched nothing saves nothing."""
+    readers = {check.name for check in RUN_TOOL["load_checks"]() if _reads_release_wheels(check)}
+    resolving = set()
+    for name, job, row, platform in _tier_cells():
+        for mode, tier in TIER_OF.items():
+            if not (_holds(job.get("if"), mode, row) and readers & _cell_checks(job, row, platform, tier)):
+                continue
+            resolving.add(name)
+            houses, at = _wheelhouses(job), _tier_index(job)
+            assert len(set(houses)) == 1 and None not in houses, (name, houses)
+            restores = [item for item in job["steps"][:at]
+                        if _caches(item, houses[0], "restore") and _holds(item.get("if"), mode, row)]
+            saves = [item for item in job["steps"][at + 1:] if _caches(item, houses[0], "save")]
+
+            assert (len(restores), len(saves)) == (1, 1), (name, row, mode)
+            assert saves[0]["with"]["key"].startswith(restores[0]["with"]["restore-keys"]), name
+            assert f"hashFiles('{houses[0]}/*.whl')" in saves[0]["with"]["key"], name
+            assert "always()" in saves[0]["if"], name
+    assert set(CORPUS_CELLS) <= resolving
+
+
 def _verdict_steps() -> tuple[list, int]:
     steps = _jobs()["verdict"]["steps"]
     join = steps.index(step(_jobs()["verdict"], "run", "python tools/testing/ci.py"))
@@ -736,3 +804,66 @@ def test_a_step_that_files_an_issue_under_a_label_makes_the_label_first():
 
     assert len(_issue_steps()) == 2
     assert unlabelled == []
+
+
+def test_accuracy_yml_runs_on_its_schedule_and_on_a_dispatch_and_never_on_a_pull_request():
+    """A pull request runs the copy in its merge commit, so each push of a branch
+    with an open pull request started this workflow."""
+    assert set(_triggers()) == {"schedule", "workflow_dispatch"}
+
+
+def test_no_accuracy_yml_job_reads_the_pull_request_event():
+    readers = [name for name, job in _jobs("accuracy.yml").items() if "github.event.pull_request" in json.dumps(job)]
+
+    assert readers == []
+
+
+def test_only_a_run_of_main_s_head_files_its_result_on_an_issue():
+    """A dispatch on a branch, or on main with another ref, tests other code: such
+    a release run's red result went onto the issue that tracks main."""
+    filing = step(_jobs("accuracy.yml")["summary"], "name", "File the result")
+
+    assert filing["if"] == "always() && github.ref == 'refs/heads/main' && !inputs.ref"
+
+
+def test_the_weekly_judges_the_floors_once_over_every_shard_s_receipt():
+    """The weekly shards split each module's functions, so no shard holds a whole
+    floors group: one job after all eight judges the floors over the receipts
+    each shard uploads, and the summary reads its result."""
+    jobs = _jobs("accuracy.yml")
+    full, floors = jobs["mutation-full"], jobs["mutation-floors"]
+    uploaded = step(full, "uses", "actions/upload-artifact@")["with"]
+    fetched = step(floors, "uses", "actions/download-artifact@")["with"]
+    words = shlex.split(step(floors, "run", "python3 tools/accuracy/mutation.py")["run"])
+
+    assert (floors["needs"], floors["if"]) == (["plan", "mutation-full"], full["if"])
+    assert fnmatch.fnmatchcase(uploaded["name"].replace("${{ matrix.shard }}", "8"), fetched["pattern"])
+    assert fetched["merge-multiple"] is True
+    assert words[2:] == ["floors", f"{fetched['path']}/weekly-*.json"]
+    assert Path(uploaded["path"]).name == "weekly-${{ matrix.shard }}.json"
+    assert "mutation-floors" in jobs["summary"]["needs"]
+
+
+def test_the_weekly_runs_twelve_shards_and_its_floors_wait_for_each_receipt():
+    """A cold weekly holds about 2,770 minutes of tests: twelve shards split by
+    measured cost each fit the 300-minute step. The floors over fewer receipts
+    would judge each group on part of its mutants."""
+    jobs = _jobs("accuracy.yml")
+    full, floors = jobs["mutation-full"], jobs["mutation-floors"]
+    weekly = step(full, "run", "docker run ")
+    words = shlex.split(weekly["run"].replace("\\\n", " "))
+    counted = step(floors, "name", "every shard's receipt is here")["run"]
+
+    assert full["strategy"]["matrix"]["shard"] == list(range(1, 13))
+    assert words[words.index("--of") + 1] == "12"
+    assert '[ "$found" = 12 ]' in counted
+    assert weekly["timeout-minutes"] == 300
+
+
+def test_each_weekly_shard_runs_under_a_reaper_at_pid_1():
+    """The image execs python at PID 1, which never waits for an orphaned test
+    process, so its zombie holds a process slot until os.fork fails with EAGAIN."""
+    (run,) = [item["run"] for item in _jobs("accuracy.yml")["mutation-full"]["steps"]
+              if "mutation.py weekly" in str(item.get("run", ""))]
+
+    assert "docker run --rm --init " in run

@@ -14,6 +14,7 @@ from contextlib import ExitStack, contextmanager, nullcontext, suppress
 import json
 import os
 from pathlib import Path
+import queue
 import signal
 import subprocess
 import sys
@@ -22,11 +23,19 @@ import time
 
 from .errors import ToolError
 from .locks import exclusive_lock
+from .programs import require
 
 _OWN_GROUP = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
               if os.name == "nt" else {"start_new_session": True})
 
 _PROC = Path("/proc")
+# How long a guardian may take to hold its locks and say so, and how often the
+# caller looks for that reply while it waits. The deadline ends a start that
+# never answers, not a slow one: a guardian on a loaded Windows host answered
+# after more than 60 s. A short poll leaves room for taskkill, which takes
+# about 0.4 s on Windows, inside a caller's bound.
+OWNER_START_SECONDS = 300
+_POLL_SECONDS = 0.1
 _OWNER_INPUTS = set()
 _OWNER_INPUTS_LOCK = threading.RLock()
 
@@ -48,7 +57,7 @@ if hasattr(os, "register_at_fork"):
 def kill_process_tree(pid: int) -> None:
     """Kill a process and its descendants: taskkill /T on Windows, the group on POSIX."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], executable=_taskkill(),
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
     else:
@@ -56,6 +65,27 @@ def kill_process_tree(pid: int) -> None:
             os.killpg(pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
+
+
+def _taskkill() -> str:
+    """The taskkill in the Windows system directory, which CreateProcess searched
+    for a bare `taskkill` whatever PATH held, else the one PATH's absolute
+    entries hold (programs.require). Never a copy in the working directory: a
+    system directory Windows does not report joins to a relative name, which
+    is refused."""
+    path = os.path.join(_system_directory(), "taskkill.exe")
+    if os.path.isabs(path) and os.path.isfile(path):
+        return path
+    return require("taskkill")
+
+
+def _system_directory() -> str:
+    """GetSystemDirectoryW's answer, or "" when it gives none."""
+    import ctypes
+
+    folder = ctypes.create_unicode_buffer(32768)
+    ctypes.windll.kernel32.GetSystemDirectoryW(folder, len(folder))
+    return folder.value
 
 
 def command_registration(popen_kwargs):
@@ -143,8 +173,25 @@ class _GuardianOwner(ProcessOwner):
         self.process = process
         self.log = log
 
+    def first_reply(self) -> dict:
+        """The guardian's first reply, sent once it holds its locks, waited for
+        OWNER_START_SECONDS. A guardian that misses it, or a caller that raises
+        while it waits, has its tree killed: the release that follows waits for
+        the guardian to exit, and one that never answered never would."""
+        try:
+            line = _line_within(self.process.stdout, OWNER_START_SECONDS)
+        except BaseException as error:
+            kill_process_tree(self.process.pid)
+            if isinstance(error, TimeoutError):
+                raise ToolError(f"measurement owner did not answer within {OWNER_START_SECONDS} s "
+                                f"of its start{self._said()}") from None
+            raise
+        return self._parsed(line)
+
     def receive(self) -> dict:
-        line = self.process.stdout.readline()
+        return self._parsed(self.process.stdout.readline())
+
+    def _parsed(self, line: str) -> dict:
         if not line:
             raise self._stopped("before confirming ownership")
         result = json.loads(line)
@@ -165,10 +212,13 @@ class _GuardianOwner(ProcessOwner):
             raise self._stopped("before publication")
 
     def _stopped(self, when: str) -> ToolError:
-        """The exit-5 line for every way the guardian can vanish, naming the
-        log its stderr went to and whether it wrote there."""
-        said = "" if self.log is None else self.log.said()
-        return ToolError(f"measurement owner stopped {when}{said}")
+        """The exit-5 line for every way the guardian can vanish."""
+        return ToolError(f"measurement owner stopped {when}{self._said()}")
+
+    def _said(self) -> str:
+        """The clause that ends each exit-5 line: the log the guardian's stderr
+        went to and whether it wrote there."""
+        return "" if self.log is None else self.log.said()
 
 
 class _OwnerLog:
@@ -233,11 +283,14 @@ def _local_owner():
 
 
 @contextmanager
-def own_processes(paths, *, optional: bool = False, label: str = "measurement"):
-    """Keep leases until tree cleanup; lease-free Windows Jobs need no guardian."""
+def own_processes(paths, *, optional: bool = False, label: str = "measurement",
+                  remove_on_release=()):
+    """Keep leases until tree cleanup; lease-free Windows Jobs need no guardian.
+    The files of the leases also named in `remove_on_release` go on release."""
     paths = tuple(paths)
     context = (_local_owner() if os.name == "nt" and not paths else
-               _external_owner(paths, optional=optional, label=label))
+               _external_owner(paths, optional=optional, label=label,
+                               remove_on_release=remove_on_release))
     with context as owner:
         yield owner
 
@@ -255,18 +308,44 @@ def helper_flags() -> tuple[str, ...]:
     return ("-X", "utf8") if sys.flags.utf8_mode else ()
 
 
-@contextmanager
-def _external_owner(paths, *, optional: bool = False, label: str = "measurement"):
-    """Own measurement outputs across caller crashes and command cleanup."""
-    options = {"paths": list(map(str, paths)), "optional": optional, "label": label}
+def _line_within(stream, seconds: float) -> str:
+    """One line of `stream`, as soon as it arrives, or TimeoutError after
+    `seconds`. A daemon thread reads it, so this thread stays in Python and an
+    exception raised in it (Ctrl-C, a caller's bound) lands within
+    _POLL_SECONDS, where a thread blocked in readline runs no instruction."""
+    lines = queue.SimpleQueue()
+    threading.Thread(target=_put_line, args=(stream, lines), name="measurement owner reply",
+                     daemon=True).start()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        with suppress(queue.Empty):
+            return lines.get(timeout=_POLL_SECONDS)
+    raise TimeoutError
+
+
+def _put_line(stream, lines) -> None:
+    lines.put(stream.readline())
+
+
+def _guardian_command(options: dict, package_root: str) -> list[str]:
+    """The guardian's argv: this module run as a script from `package_root`.
+    -P: `-c` puts the working directory first on sys.path, where a repo's
+    runpy.py or json.py ran inside the guardian."""
     bootstrap = ("import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
                  "runpy.run_module('crapkit._process_owner', run_name='__main__')")
+    return [sys.executable, "-P", *helper_flags(), "-c", bootstrap, package_root, json.dumps(options)]
+
+
+@contextmanager
+def _external_owner(paths, *, optional: bool, label: str, remove_on_release):
+    """Own measurement outputs across caller crashes and command cleanup."""
+    options = {"paths": list(map(str, paths)), "optional": optional, "label": label,
+               "remove_on_release": list(map(str, remove_on_release))}
     package_root = str(Path(__file__).resolve().parent.parent)
     log = _OwnerLog(paths)
     with _OWNER_INPUTS_LOCK:
         try:
-            process = subprocess.Popen([sys.executable, *helper_flags(), "-c", bootstrap, package_root,
-                                        json.dumps(options)],
+            process = subprocess.Popen(_guardian_command(options, package_root),
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=log.target(), text=True, encoding="utf-8", **_OWN_GROUP)
         finally:
@@ -275,7 +354,7 @@ def _external_owner(paths, *, optional: bool = False, label: str = "measurement"
         _OWNER_INPUTS.add(raw_input)
     owner = _GuardianOwner(process, log)
     try:
-        owner.held = owner.receive()["held"]
+        owner.held = owner.first_reply()["held"]
         yield owner
         owner.check()
     finally:
@@ -408,12 +487,14 @@ def _serve() -> None:
 
 
 @contextmanager
-def _resources(paths, label, optional):
+def _resources(paths, label, optional, remove_on_release):
+    removable = set(remove_on_release)
     with ExitStack() as stack:
         held = True
         try:
             for path in paths:
-                stack.enter_context(exclusive_lock(Path(path), label=label))
+                stack.enter_context(exclusive_lock(Path(path), label=label,
+                                                   remove_on_release=path in removable))
         except ToolError:
             if not optional:
                 raise

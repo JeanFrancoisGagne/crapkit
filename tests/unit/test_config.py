@@ -6,6 +6,14 @@ import pytest
 from crapkit.errors import ConfigError
 from crapkit import config as config_module
 from crapkit.config import Config, load_config_text, shell_segments, shell_words
+from crapkit.lane_command import refuse_lint
+
+
+def _linted(text: str) -> Config:
+    """Config load, then the lint coverage and verify run before any lane."""
+    cfg = load_config_text(text)
+    refuse_lint(None, cfg.lanes)
+    return cfg
 
 
 MINIMAL = """
@@ -95,7 +103,24 @@ def test_istanbul_lane_command_with_coverage_and_file_filter_is_rejected():
         'run --config test/vitest/vitest.unit.config.ts --coverage --coverage.reporter=json',
         'run --config test/vitest/vitest.unit.config.ts --coverage src/thing.test.ts')
     with pytest.raises(ConfigError, match="file filter"):
-        load_config_text(bad)
+        _linted(bad)
+
+
+def test_a_wrapped_command_names_no_runner_and_loads():
+    """Without a root the lint reads the command alone, so a vitest run behind
+    a package.json script is not one it can see; config load lints nothing."""
+    wrapped = LANE.replace(
+        'node scripts/run-vitest.mjs run --config test/vitest/vitest.unit.config.ts --coverage --coverage.reporter=json',
+        'npm run test -- --coverage src/foo.test.ts')
+    assert _linted(wrapped).lanes[0].name == "unit"
+
+
+def test_a_vitest_step_is_refused_whatever_the_lane_s_parser():
+    under_coveragepy = LANE.replace('parser = "istanbul"', 'parser = "coveragepy"').replace(
+        'run --config test/vitest/vitest.unit.config.ts --coverage --coverage.reporter=json',
+        'run --coverage src/thing.test.ts')
+    with pytest.raises(ConfigError, match="file filter 'src/thing.test.ts'"):
+        _linted(under_coveragepy)
 
 
 def test_lane_cwd_and_path_prefix_default_empty_and_parse():
@@ -126,7 +151,7 @@ scopes = ["py"]
 def test_coveragepy_full_suite_lane_rejects_path_arguments():
     narrowed = PYLANE.replace('command = "python -m pytest"', 'command = "python -m pytest tests/unit"')
     with pytest.raises(ConfigError, match="full-suite"):
-        load_config_text(narrowed)
+        _linted(narrowed)
 
 
 def test_coveragepy_lane_with_full_suite_false_allows_scoped_runs():
@@ -153,7 +178,7 @@ def test_coverage_exclude_flags_are_not_file_filters():
 def test_positional_file_filter_still_rejected_beside_coverage():
     import pytest as _pytest
     with _pytest.raises(ConfigError, match="narrows"):
-        load_config_text(
+        _linted(
             '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
             '[[lane]]\nname = "unit"\ncommand = "vitest run src/foo.ts --coverage"\n'
             'artifact = "cov.json"\nparser = "istanbul"\nscopes = ["src"]\n')
@@ -165,7 +190,7 @@ def test_a_quoted_file_filter_beside_coverage_is_still_a_filter(monkeypatch):
     import pytest as _pytest
     monkeypatch.setattr(config_module, "SHELL_IS_CMD", False)  # sh reads '...'
     with _pytest.raises(ConfigError, match="narrows"):
-        load_config_text(
+        _linted(
             '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
             "[[lane]]\nname = \"unit\"\ncommand = \"vitest run --coverage 'src/foo.test.ts'\"\n"
             'artifact = "cov.json"\nparser = "istanbul"\nscopes = ["src"]\n')
@@ -195,7 +220,7 @@ def test_under_cmd_a_double_quoted_file_filter_is_still_a_filter(monkeypatch):
     import pytest as _pytest
     monkeypatch.setattr(config_module, "SHELL_IS_CMD", True)
     with _pytest.raises(ConfigError, match="narrows"):
-        load_config_text(
+        _linted(
             '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
             "[[lane]]\nname = \"unit\"\ncommand = 'vitest run --coverage \"src/foo.test.ts\"'\n"
             'artifact = "cov.json"\nparser = "istanbul"\nscopes = ["src"]\n')
@@ -203,7 +228,7 @@ def test_under_cmd_a_double_quoted_file_filter_is_still_a_filter(monkeypatch):
 
 def _istanbul_lane(command: str):
     """A TOML literal string, so a command's double quotes reach the guard."""
-    return load_config_text(
+    return _linted(
         '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
         f"[[lane]]\nname = \"unit\"\ncommand = '{command}'\n"
         'artifact = "cov.json"\nparser = "istanbul"\nscopes = ["src"]\n').lanes[0]
@@ -263,7 +288,7 @@ def test_the_lanes_page_names_every_vitest_option_the_guard_licenses():
     """The guard works from a closed list, so the page has to print the list. It
     read as a rule about values while the frozenset grew from 11 names to 20
     behind it, and a reader whose flag was missing had nothing to grep for."""
-    from crapkit.config import _VITEST_VALUE_FLAGS
+    from crapkit.lane_command import _VITEST_VALUE_FLAGS
 
     page = (Path(__file__).resolve().parents[2] / "docs" / "lanes.md").read_text(encoding="utf-8")
     assert [flag for flag in sorted(_VITEST_VALUE_FLAGS) if f"`{flag}" not in page] == []
@@ -545,7 +570,7 @@ def test_the_full_suite_refusal_names_the_one_lane_per_testpath_pattern():
                               'command = "python -m pytest tests/unit"')
 
     with pytest.raises(ConfigError) as refusal:
-        load_config_text(narrowed)
+        _linted(narrowed)
 
     message = str(refusal.value)
     assert "one lane per testpath" in message
@@ -657,3 +682,167 @@ def test_every_command_reads_the_ceiling_through_the_accessor():
                if "scope_targets.get(" in p.read_text(encoding="utf-8")]
 
     assert spelled == [], "read the ceiling through Config.ceiling_of"
+
+
+# --- the lane lint leaves config load -----------------------------------------
+#
+# A lane command problem stops coverage and verify (refuse_lint), shows as a
+# doctor row, and leaves every read answering with one pointer line.
+
+def _lane(name: str, command: str, **fields):
+    return config_module.Lane(name, command, f"{name}.json", "coveragepy", ("py",), **fields)
+
+
+def test_config_load_lints_no_lane_command():
+    narrowed = PYLANE.replace('command = "python -m pytest"', 'command = "python -m pytest tests/unit"')
+
+    assert load_config_text(narrowed).lanes[0].command == "python -m pytest tests/unit"
+
+
+@pytest.mark.parametrize("commands, refused, printed", [
+    pytest.param(["python -m pytest --cov"], [], "", id="clean"),
+    pytest.param(["python -m pytest tests/unit", "npx vitest run --coverage src/a.ts"],
+                 ["lane 'l0': positional argument 'tests/unit' narrows a full-suite coverage run",
+                  "lane 'l1': file filter 'src/a.ts' combined with --coverage"], "", id="two fails"),
+    pytest.param(["bash -c \"pytest 'tests --cov=app\""], [],
+                 "crapkit: lane 'l0': sh cannot split the script", id="warn"),
+])
+def test_refuse_lint_names_every_fail_and_prints_a_warn(monkeypatch, capsys, commands, refused,
+                                                       printed):
+    monkeypatch.setattr(config_module, "SHELL_IS_CMD", False)
+    lanes = [_lane(f"l{at}", command) for at, command in enumerate(commands)]
+
+    if refused:
+        with pytest.raises(ConfigError) as refusal:
+            refuse_lint(None, lanes)
+        lines = str(refusal.value).splitlines()
+        assert [line[:len(start)] for line, start in zip(lines, refused)] == refused
+        assert len(lines) == len(refused)
+    else:
+        refuse_lint(None, lanes)
+    err = capsys.readouterr().err
+    assert err.startswith(printed) and err.count("\n") == (1 if printed else 0)
+
+
+# A step that runs a package.json script is judged by the runner that script
+# spells, followed three scripts deep; devDependencies spell nothing.
+
+def _package(root: Path, scripts: dict, dev: tuple = (), at: str = "") -> None:
+    import json
+
+    (root / at).mkdir(parents=True, exist_ok=True)
+    (root / at / "package.json").write_text(json.dumps(
+        {"scripts": scripts, "devDependencies": dict.fromkeys(dev, "1")}), encoding="utf-8")
+
+
+_FILTERED = "npm run test -- --coverage src/foo.test.ts"
+
+
+@pytest.mark.parametrize("scripts, dev, command, found", [
+    pytest.param({"test": "vitest"}, (), _FILTERED, ["file filter 'src/foo.test.ts'"], id="script"),
+    pytest.param({"test": "node run.js"}, ("vitest",), _FILTERED, [], id="devDependencies"),
+    pytest.param({"test": "vitest"}, (), "make cov", [], id="make"),
+    pytest.param({"test": "npm run a", "a": "npm run b", "b": "vitest"}, (), _FILTERED,
+                 ["file filter 'src/foo.test.ts'"], id="depth 3"),
+    pytest.param({"test": "npm run a", "a": "npm run b", "b": "npm run c", "c": "vitest"}, (),
+                 _FILTERED, [], id="past depth 3"),
+    pytest.param({"test": "pytest"}, (), "npm t -- tests/unit/test_x.py",
+                 ["positional argument 'tests/unit/test_x.py'"], id="pytest via npm t"),
+    pytest.param({"unit": "vitest run"}, (), "pnpm unit --coverage src/a.ts",
+                 ["file filter 'src/a.ts'"], id="pnpm script"),
+])
+def test_the_lint_reads_the_runner_a_package_json_script_spells(tmp_path, monkeypatch, scripts,
+                                                                dev, command, found):
+    from crapkit.lane_command import lint
+
+    monkeypatch.setattr(config_module, "SHELL_IS_CMD", False)
+    _package(tmp_path, scripts, dev)
+
+    messages = [f.message for f in lint(_lane("js", command), tmp_path)]
+
+    assert [any(part in m for m in messages) for part in found] == [True] * len(found)
+    assert len(messages) == len(found)
+
+
+def test_the_lint_reads_the_package_json_nearest_the_lane_s_cwd(tmp_path, monkeypatch):
+    from crapkit.lane_command import lint
+
+    monkeypatch.setattr(config_module, "SHELL_IS_CMD", False)
+    _package(tmp_path, {"test": "node build.js"})
+    _package(tmp_path, {"test": "vitest"}, at="web")
+    (tmp_path / "api").mkdir()
+    (tmp_path / "api" / "package.json").write_text("{not json", encoding="utf-8")
+
+    in_web = lint(_lane("web", _FILTERED, cwd="web"), tmp_path)
+    at_root = lint(_lane("root", _FILTERED), tmp_path)
+    unreadable = lint(_lane("api", _FILTERED, cwd="api"), tmp_path)
+
+    assert [f.severity for f in in_web] == ["fail"]
+    assert (at_root, unreadable) == ((), ())
+
+
+def test_a_package_json_below_the_root_alone_names_the_script_s_runner(tmp_path, monkeypatch):
+    from crapkit.lane_command import lint
+
+    monkeypatch.setattr(config_module, "SHELL_IS_CMD", False)
+    _package(tmp_path, {"test": "vitest"}, at="web")
+
+    assert [f.severity for f in lint(_lane("web", _FILTERED, cwd="web/src"), tmp_path)] == ["fail"]
+
+
+def test_a_read_prints_one_pointer_line_for_a_visible_lane_only(tmp_path, capsys):
+    from crapkit.cli._shared import _lane_lint_pointer
+
+    bad = _lane("bad", "python -m pytest tests/unit")
+    clean = config_module.Config(lanes=(_lane("good", "python -m pytest"),))
+    hidden = clean._replace(lanes=(*clean.lanes, bad._replace(role=config_module.HELD_OUT)))
+
+    _lane_lint_pointer(tmp_path, clean)
+    _lane_lint_pointer(tmp_path, hidden)
+    assert capsys.readouterr().err == ""
+    _lane_lint_pointer(tmp_path, clean._replace(lanes=(bad, bad._replace(name="worse"))))
+    err = capsys.readouterr().err
+
+    assert err.count("\n") == 1 and "doctor" in err
+    assert "bad" not in err and "worse" not in err
+
+
+def test_doctor_rows_a_fail_finding_as_fail_and_a_warn_as_warn(tmp_path, monkeypatch):
+    from crapkit.cli.admin import _lane_lint_findings
+
+    monkeypatch.setattr(config_module, "SHELL_IS_CMD", False)
+    lanes = [_lane("narrow", "python -m pytest tests/unit"),
+             _lane("payload", "bash -c \"pytest 'tests --cov=app\""), _lane("good", "pytest")]
+
+    rows = _lane_lint_findings(tmp_path, lanes)
+
+    assert [(row.level, row.text.split(":")[0]) for row in rows] == \
+        [("FAIL", "lane 'narrow'"), ("WARN", "lane 'payload'")]
+
+
+def test_doctor_reads_the_package_json_on_disk_that_coverage_refuses_from(tmp_path, monkeypatch):
+    # No git here, so nothing tracks the file: the pointer a refusal prints
+    # must still find its FAIL row in doctor.
+    from crapkit.cli.admin import _lane_lint_findings
+
+    monkeypatch.setattr(config_module, "SHELL_IS_CMD", False)
+    _package(tmp_path, {"test": "vitest"})
+
+    rows = _lane_lint_findings(tmp_path, [_lane("js", _FILTERED)])
+
+    assert [(row.level, row.text.split(":")[0]) for row in rows] == [("FAIL", "lane 'js'")]
+
+
+@pytest.mark.parametrize("argv", [("runs", "--json"), ("runs", "prune", "--keep", "1", "--json")])
+def test_runs_answers_when_crapkit_toml_does_not_load(tmp_path, capsys, argv):
+    from crapkit.cli import main
+    from crapkit.store import SnapshotStore
+
+    (tmp_path / ".crapkit").mkdir()
+    store = SnapshotStore(tmp_path / ".crapkit" / "crap.sqlite")
+    store.write_run(commit="c0", tool_versions={}, rows=[])
+    store._conn.close()
+    (tmp_path / "crapkit.toml").write_text(PYLANE + PYLANE[len(MINIMAL):], encoding="utf-8")
+
+    assert main([*argv, "--repo", str(tmp_path)]) == 0
+    assert capsys.readouterr().err == ""

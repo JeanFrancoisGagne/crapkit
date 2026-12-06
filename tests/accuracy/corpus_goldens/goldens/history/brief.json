@@ -1,5 +1,6 @@
 {
  "attempts": [],
+ "carried_from": null,
  "churn": {
   "authors": 2,
   "commits": 13,
@@ -12,7 +13,7 @@
   "scoped_tests": "crapkit test-scoped src/web/arrows.js",
   "verify": "crapkit verify"
  },
- "commit": "901b727247a28c5d34a593db89a0b9065772919e",
+ "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
  "coupling": [
   {
    "confidence": 0.9231,
@@ -24,6 +25,7 @@
  "duplication_twins": [],
  "est_splits": 0,
  "est_uncovered_paths": 2,
+ "exit": 0,
  "file_functions": [
   {
    "ccn": 2,
@@ -87,14 +89,18 @@
  "handle": "dispatch",
  "lane": {
   "artifact": ".crapkit/cov/js.json",
+  "changed": [],
   "command": "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/js.json .crapkit/cov/js.json recorded/js-junit.xml .crapkit/cov/js-junit.xml",
   "cwd": "",
   "env": {
    "COVERAGE_PROCESS_CONFIG": "",
    "COV_CORE_DATAFILE": ""
   },
+  "fresh": true,
+  "git_error": null,
   "name": "js",
   "parser": "istanbul",
+  "state": "fresh",
   "timeout_seconds": "<timeout_seconds>"
  },
  "notes": {
@@ -124,7 +130,7 @@
  },
  "remedy": "add-tests",
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored": {
   "ccn": 5,
   "ccn_mod": 5,
@@ -148,6 +154,7 @@
  "shallow": false,
  "source": "export function dispatch(event) {\n  if (!event) {\n    return \"none\";\n  }\n  if (event.ctrl && event.shift) {\n    return \"both\";\n  }\n  return handlers[event.ctrl ? 0 : 1](event);\n}",
  "stale": false,
+ "status": "ok",
  "target": 6,
  "uncovered_lines": [
   11,
@@ -155,7 +162,7 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 13,
+  "analysis_version": 16,
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

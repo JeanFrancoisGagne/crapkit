@@ -17,9 +17,10 @@ from mcp_stdio import run as run_mcp
 
 from crapkit.cli import main
 from crapkit.config import Config, Scope
-from crapkit.sarif import diff_uncovered_results, github_annotation
+from crapkit.sarif import github_annotation
 from crapkit.store import SnapshotStore
 from crapkit.universe import assign_files
+from crapkit.verify import Verdict, sarif_results
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize("path", ["src/a#b.py", "src/a%20b.py", "src/a?b.py", "src/a b.py",
                                       "src/ā.py", "src/a\\b.py"])
 def test_sarif_uri_and_annotation_name_the_original_file(path):
-    result = diff_uncovered_results([(path, 7)])[0]
+    result = sarif_results(Verdict.passing(), [(path, 7)])[0]
     uri = result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
     parsed = urlsplit(uri)
     assert (unquote(parsed.path), parsed.query, parsed.fragment) == (path, "", "")
@@ -237,7 +238,10 @@ def test_action_comment_selects_exact_nul_framed_paths(tmp_path):
     rows = [{"path": path, "function": f"selected_{i}", "ccn": 7, "risk": 7,
              "remedy": "decompose"} for i, path in enumerate([*names, "unrelated.py"])]
     worklist = tmp_path / "worklist.json"
-    worklist.write_text(json.dumps({"active": rows}), encoding="utf-8")
+    worklist.write_text(
+        json.dumps({"active": rows, "exit": 0, "schema": 2, "status": "ok"}),
+        encoding="utf-8",
+    )
     out = tmp_path / "comment.md"
     done = subprocess.run([sys.executable, str(ROOT / "tools/action/comment.py"),
                            "--changed-z", str(changed), "--worklist", str(worklist),

@@ -184,7 +184,7 @@ def test_solo_mid_feature_hears_the_advisory_then_the_gate(box, templates):
     assert [_generic(line) for line in said(spoke).splitlines()] == _advisory_lines(EXAMPLE)
     assert "refresh_token" in said(seen["rescore"])
     assert said(seen["brief"]).startswith("calc/session.py:1  refresh_token( req , store )")
-    assert "crapkit gate: 1 staged function(s) exceed the complexity ceiling of 6" in said(seen["refused"])
+    assert "crapkit gate: 1 staged function(s) exceed the CRAP ceiling of 6" in said(seen["refused"])
     assert "crapkit gate" not in said(seen["landed"])
 
 
@@ -355,11 +355,27 @@ it("labels a hot a", () => expect(label("a", true)).toBe("A!"));
 }
 
 
+def _vitest_version(box) -> str:
+    fixtures = json.loads((Path(box.toolchain["npm_fixtures"]) / "package.json").read_text(encoding="utf-8"))
+    return fixtures["devDependencies"]["vitest"]
+
+
 def _package_json(box) -> str:
-    vitest = json.loads((Path(box.toolchain["npm_fixtures"]) / "package.json").read_text(encoding="utf-8"))
     package = {"name": "poly", "private": True, "scripts": {"test": "vitest run"},
-               "devDependencies": {"vitest": vitest["devDependencies"]["vitest"]}}
+               "devDependencies": {"vitest": _vitest_version(box)}}
     return json.dumps(package, indent=2) + "\n"
+
+
+def _installed(box, repo: Path) -> None:
+    """node_modules as the repo's own install leaves it, untracked: vitest and
+    its coverage provider at the fixture's version. The page's day-one repo has
+    its dependencies installed, so neither init nor doctor names the provider
+    (mission-9-03) and doctor exits 0 as the page says. Only their package.json
+    files are written: no command of workflow 3 runs vitest."""
+    for name in ("vitest", "@vitest/coverage-v8"):
+        path = repo / "node_modules" / name / "package.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"name": name, "version": _vitest_version(box)}), encoding="utf-8")
 
 
 def polyglot_repo(box) -> Path:
@@ -372,6 +388,7 @@ def polyglot_repo(box) -> Path:
         (repo / relative).write_text(text, encoding="utf-8", newline="\n")
     box.run(["git", "init", "-q", "-b", "main"], cwd=repo, expect=0)
     installers.commit(box, repo, "four languages")
+    _installed(box, repo)
     return repo
 
 
@@ -399,6 +416,12 @@ def _rows(text: str) -> list[str]:
     return [_generic(line) for line in text.splitlines() if line.strip().startswith("risk")]
 
 
+def _in_page_terms(text: str, repo: Path) -> str:
+    """A printed line by shape, with the repo's own path written as the page
+    writes it: inventory ends with the store's path, and the page's repo is /repo."""
+    return shape(text.replace(str(repo), "/repo"))
+
+
 @cell("lin-handbook-polyglot", channel="pip venv", harness="none",
       scenario="fresh: handbook workflow 3 on Python, TypeScript, Rust and shell: init's lines as printed, the "
                "cc-only scopes, inventory and the worklist rows the page shows",
@@ -413,7 +436,7 @@ def test_day_one_on_a_polyglot_repo_prints_the_pages_init_and_rows(box):
     assert said(init[0]).splitlines() == init[1].splitlines()
     assert config.count("coverage_optional = true") == 2
     assert (doctor[0].exit, said(doctor[0]).splitlines()[-1]) == (0, doctor[1].splitlines()[-1])
-    assert shape(said(inventory[0])).startswith(shape(inventory[1]))
+    assert _in_page_terms(said(inventory[0]), repo).startswith(shape(inventory[1]))
     assert _rows(said(worklist[0])) == _rows(html.unescape(worklist[1]))
 
 
@@ -672,7 +695,7 @@ def test_below_the_git_top_the_enforcement_block_arms_a_working_hook(box, templa
     refused = box.run(["git", "commit", "-q", "-m", "breach"], cwd=root, env=box.commit_env(), expect=1)
 
     assert armed
-    assert "crapkit gate: 1 staged function(s) exceed the complexity ceiling of 6" in said(refused)
+    assert "crapkit gate: 1 staged function(s) exceed the CRAP ceiling of 6" in said(refused)
 
 
 def enforce_where_it_can(box, root: Path) -> bool:

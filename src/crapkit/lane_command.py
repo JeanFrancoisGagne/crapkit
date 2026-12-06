@@ -21,15 +21,19 @@ readers of `Lane.command` see this OS's launcher.
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shlex
 import shutil
+import sys
 from pathlib import Path, PurePath
 from typing import NamedTuple
 
+from .errors import ConfigError, ToolError
 from .invocation import interpreter_word
 from .repopath import declared
+from .toolchain import command_spells, runner_word, step_runner
 
 _WINDOWS = os.name == "nt"
 
@@ -146,7 +150,7 @@ class LaunchSpec(NamedTuple):
         """
         if os.sep in word or "/" in word:
             candidate = self.cwd / word
-            return str(candidate) if candidate.is_file() else None
+            return str(candidate) if _is_file(candidate) else None
         if windows:
             return self._cmd_search(word)
         return shutil.which(word, path=self.path(windows))
@@ -188,10 +192,18 @@ def _cmd_names(word: str, pathext: str) -> list[str]:
     return [word + ext for ext in extensions]
 
 
+def _is_file(path: Path) -> bool:
+    """True when `path` is a regular file, False when missing or unreadable."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def _first_file(directories: list[Path], names: list[str]) -> str | None:
     """The first directory, then the first name within it, that is a file."""
     found = (directory / name for directory in directories for name in names)
-    return next((str(path) for path in found if path.is_file()), None)
+    return next((str(path) for path in found if _is_file(path)), None)
 
 
 def launch_spec(root: Path, lane) -> LaunchSpec:
@@ -199,6 +211,43 @@ def launch_spec(root: Path, lane) -> LaunchSpec:
     and the `[lane.env]` pairs it merges. A config Lane and the LaneSpec init
     writes both carry the two fields."""
     return LaunchSpec(root / lane.cwd if lane.cwd else root, tuple(lane.env))
+
+
+# --- the container rule: a pytest command in a container ----------------------------
+#
+# One rule for every reader: the lane runner and step-coverage refuse with it,
+# and doctor WARNs from it, so doctor cannot pass a command one of them refuses.
+
+
+def container_marker(environ, dockerenv: bool) -> str | None:
+    """What makes this machine a container for the container rule, in the words
+    a user can check, or None."""
+    if environ.get("CRAPKIT_INSIDE_CONTAINER") == "1":
+        return "CRAPKIT_INSIDE_CONTAINER=1"
+    return "/.dockerenv exists" if dockerenv else None
+
+
+def refused_in_container(command: str, container_ok: bool) -> bool:
+    """A command the rule refuses inside a container: one whose steps spell
+    pytest, from a lane that does not say container_ok = true. The command
+    alone is read (toolchain.command_spells), whatever the lane's parser: a
+    lane running `make cov` names no pytest and runs."""
+    return not container_ok and command_spells(command, "pytest")
+
+
+def _in_container() -> bool:
+    return container_marker(os.environ, Path("/.dockerenv").exists()) is not None
+
+
+def refuse_container_python(command: str, container_ok: bool, lane: str) -> None:
+    """Refuse `command`, run under lane `lane`'s launch spec, when it spells
+    pytest in a container and the lane does not say container_ok = true. The
+    lane runner passes the lane's own command; step-coverage passes its
+    template and the owning lane's container_ok."""
+    if refused_in_container(command, container_ok) and _in_container():
+        raise ToolError(
+            f"lane {lane!r} runs the python suite, which is host-only "
+            f"(container runs OOM); set container_ok = true only if this environment truly differs")
 
 
 # --- how the line reads ----------------------------------------------------------
@@ -255,7 +304,7 @@ def _commands(command: str, cmd: bool) -> list[_Command]:
 # ends the word in front of it whether or not a blank stands between them, so
 # `--cov=x.json&& coverage json` is two commands. A quote that never closes
 # matches no quoted form and is read as an ordinary character: sh would refuse
-# the line, and a rough lint beats a crash at config load. Blanks are space and
+# the line, and a rough lint beats a crash. Blanks are space and
 # tab only: a non-breaking space pasted out of rendered docs, U+000B and a
 # carriage return are text to sh, though str.isspace() calls them all blanks.
 _SH_PIECE = re.compile(r"""
@@ -649,12 +698,14 @@ def first_word(command: str) -> str:
 
 
 def pytest_step(command: str, cmd: bool | None = None) -> list[str]:
-    """The one command on the line that runs pytest, or nothing when none does.
+    r"""The one command on the line that runs pytest, or nothing when none does.
     A lane chains steps (`coverage run -m pytest --cov=pylib && coverage json`),
     and only the step holding pytest says anything about pytest-cov. A `bash -c`
-    payload is read down to the step inside it that runs pytest."""
+    payload is read down to the step inside it that runs pytest. A token runs
+    pytest when the toolchain table reads it as pytest's spelling, so
+    `.venv\Scripts\pytest.exe` does and `run-mypytest` does not."""
     for step in command_steps(command, cmd).steps:
-        if any(token.endswith("pytest") for token in step.words):
+        if any(runner_word(token, step.cmd) == "pytest" for token in step.words):
             return list(step.words)
     return []
 
@@ -709,3 +760,342 @@ def pytest_head(command: str) -> str:
     word only when no step names pytest at all."""
     step = pytest_step(command)
     return step[0] if step else first_word(command)
+
+
+# --- the lane lint: what a lane's command must not do to its coverage run --------
+#
+# coverage, verify and doctor call the lint; config load does not, so a lane
+# lint problem stops only the commands that run or check lanes, and every read
+# answers. The lint reads each step `command_steps` gives, a `bash -c`
+# payload's included: a second pytest run narrows just as much as the first,
+# and a vitest run after `npm run build` is still a vitest run.
+
+
+class LaneLint(NamedTuple):
+    """One finding about a lane's command: the lane's name, its severity and
+    the sentence that says it. A "fail" is a lane coverage and verify refuse
+    with that sentence and doctor FAILs; a "warn" is one they run, though
+    crapkit could not judge all of it."""
+    lane: str
+    severity: str
+    message: str
+
+
+def lint(lane, root: str | os.PathLike | None, cmd: bool | None = None) -> tuple[LaneLint, ...]:
+    """Every finding about `lane`'s command, read in the dialect `cmd` names,
+    else the shell lane commands run under. `root` is the directory crapkit.toml
+    sits in: given, a positional in a pytest step is judged against the
+    `testpaths` pytest reads where the lane runs, and a step that runs a
+    package.json script is judged by the runner that script spells, read from
+    disk the first time a step needs it; None, from the command alone."""
+    steps = command_steps(lane.command, cmd)
+    read = _packages_reader(root, lane.cwd)
+    fails = [finding for step in steps.steps for finding in _step_lint(lane, step, root, read)]
+    warns = [LaneLint(lane.name, "warn", _UNREADABLE_PAYLOAD.format(name=lane.name, step=step))
+             for step in steps.unreadable]
+    return tuple(fails + warns)
+
+
+def refuse_lint(root: str | os.PathLike | None, lanes) -> None:
+    """Raise one ConfigError (exit 3) naming every fail finding of `lanes`, one
+    per line, before any of them runs. Each warn finding prints to stderr and
+    the lanes run."""
+    findings = [finding for lane in lanes for finding in lint(lane, root)]
+    _print_warns(findings)
+    fails = [finding.message for finding in findings if finding.severity == "fail"]
+    if fails:
+        raise ConfigError("\n".join(fails))
+
+
+def _print_warns(findings) -> None:
+    """Each warn finding on stderr, as crapkit's own line."""
+    for finding in findings:
+        if finding.severity == "warn":
+            print(f"crapkit: {finding.message}", file=sys.stderr)
+
+
+def _step_lint(lane, step: Step, root: str | os.PathLike | None, packages) -> list[LaneLint]:
+    """The findings in one step, judged by the runner it spells, whatever the
+    lane's parser: a vitest file filter beside --coverage, or a pytest
+    positional narrowing a full-suite lane. A step spells a runner in its own
+    words (toolchain.step_runner) or in the package.json script it runs
+    (`_script_runner`); `make cov` and a runner named only in devDependencies
+    spell none and get neither. Subset coverage under a suite with cross-file
+    pollution is run-order-dependent; a scoped suite opts out with
+    full_suite = false."""
+    spelled = step_runner(step.words, step.cmd) or _script_runner(step, packages())
+    if spelled is None:
+        return []
+    if spelled.name == "vitest":
+        return _vitest_filters(lane.name, list(step.words), spelled.word)
+    if spelled.name == "pytest" and lane.full_suite:
+        return _pytest_narrowing(lane.name, step, spelled.word, _lane_dir(root, lane.cwd))
+    return []
+
+
+def _packages_reader(root: str | os.PathLike | None, cwd: str):
+    """A call that gives the lane's (nearest, root) package pair, read under
+    `root` once, on the first ask, so a lane whose steps all spell their runner
+    reads no file; (None, None) without a root."""
+    if root is None:
+        return lambda: (None, None)
+    return functools.cache(lambda: _lane_packages(Path(root), cwd))
+
+
+# The dialect name toolchain.infer takes, keyed by Step.cmd.
+_DIALECT = {True: "cmd", False: "sh"}
+
+
+def _script_runner(step: Step, packages: tuple):
+    """The runner the package.json script this step runs spells, read by
+    toolchain.infer to its script depth, as a toolchain.Spelled whose word is
+    the script's name in the step: the runner reads the words behind it. None
+    without a package that holds the script, or when the runner is read from
+    devDependencies alone."""
+    from .toolchain import Spelled, infer
+
+    nearest, at_root = packages
+    package = nearest or at_root
+    word = _script_word(step.words, package.scripts) if package else None
+    if word is None:
+        return None
+    found = infer(_step_text(step), cwd_package=nearest, root_package=at_root,
+                  dialect=_DIALECT[step.cmd])
+    return Spelled(found.name, word) if found.source == "script" else None
+
+
+# npm's aliases for its `test` script: `npm t` and `npm tst` run it.
+_TEST_ALIASES = ("t", "tst")
+
+
+def _script_word(words: tuple[str, ...], scripts) -> str | None:
+    """The first word behind the step's program that names a script of the
+    package (or npm's alias for `test`): `test` in `npm run test -- x`, where
+    npm hands the script the words behind it."""
+    return next((word for word in words[1:] if word in scripts or word in _TEST_ALIASES), None)
+
+
+def _step_text(step: Step) -> str:
+    """The step's words as one line its dialect reads back word for word."""
+    import subprocess
+
+    return subprocess.list2cmdline(step.words) if step.cmd else shlex.join(step.words)
+
+
+def _lane_packages(root: Path, cwd: str) -> tuple:
+    """(the package.json npm reads for a lane run from `cwd`, the nearest at or
+    above it and no higher than `root`; the root's). Both None when there is
+    none or the nearest does not read, as doctor's runner line reads them:
+    the lane is then judged from its command alone."""
+    holding = _nearest_package_dir(root, cwd)
+    nearest = _package_at(holding) if holding else None
+    return (nearest, _package_at(root)) if nearest else (None, None)
+
+
+def _nearest_package_dir(root: Path, cwd: str) -> Path | None:
+    """The lane's directory, or the nearest above it and no higher than
+    `root`, that holds a package.json file; None when none does."""
+    parts = [part for part in cwd.replace("\\", "/").split("/") if part not in ("", ".")]
+    directories = (root.joinpath(*parts[:end]) for end in range(len(parts), -1, -1))
+    return next((d for d in directories if _is_file(d / "package.json")), None)
+
+
+def _package_at(directory: Path):
+    """The scaffold.NpmPackage in `directory`, or None when it holds none or
+    the file cannot be read as one JSON object."""
+    from .repotext import repo_json
+    from .scaffold import npm_package
+
+    path = directory / "package.json"
+    if not _is_file(path):
+        return None
+    try:
+        return npm_package(repo_json(path, "it"))
+    except (ConfigError, OSError):
+        return None
+
+
+# A step whose `bash -c` or `sh -c` payload sh cannot split: the lane runs,
+# and nothing inside the payload was judged. doctor prints it as a WARN row,
+# coverage and verify as a warning line.
+_UNREADABLE_PAYLOAD = (
+    "lane {name!r}: sh cannot split the script in `{step}`, since a quote or an escape in it "
+    "never closes, so crapkit reads nothing inside it: the full-suite guard, the pytest-cov "
+    "probe and the coverage data-file check all pass it unjudged; fix its quoting"
+)
+
+
+def _lane_dir(root: str | os.PathLike | None, cwd: str) -> Path | None:
+    """Where the lane's command runs, which is where pytest picks its inifile;
+    None without a root, and then no file is read."""
+    if root is None:
+        return None
+    return Path(root) / cwd if cwd else Path(root)
+
+
+# pytest options that read the NEXT token as their value. `-n 8` is eight
+# workers, not a test path, and refusing it sent two reporters (#19, #22) down a
+# dead end whose only exit was the attached form. Attached values (`-n8`,
+# `--numprocesses=8`) carry their own value and appear nowhere in this set.
+_PYTEST_VALUE_FLAGS = frozenset({
+    "-c", "-k", "-m", "-n", "-o", "-p", "-r", "-W",
+    "--basetemp", "--confcutdir", "--cov", "--cov-config", "--cov-context",
+    "--cov-report", "--deselect", "--dist", "--durations", "--ignore",
+    "--ignore-glob", "--import-mode", "--junitxml", "--log-file", "--maxfail",
+    "--numprocesses", "--rootdir", "--timeout",
+})
+
+
+def _pytest_narrowing(name: str, step: Step, word: str,
+                      lane_dir: Path | None = None) -> list[LaneLint]:
+    """One step that spells pytest, `word` the token that spells it. A
+    positional equal to a configured testpaths entry narrows nothing.
+
+    Two exits, not one. A scoped suite opts out with `full_suite = false`. A
+    suite that cannot collect all its testpaths in one process has no full-suite
+    command to write at all, and taking the opt-out on a single narrowed lane
+    leaves its other testpaths unmeasured with nothing saying so, which is why
+    the message names the multi-lane pattern rather than only the flag.
+    """
+    positionals = _narrowing_arguments(_after_runner(list(step.words), word))
+    return [LaneLint(name, "fail",
+                     f"lane {name!r}: positional argument '{tok}' narrows a full-suite coverage run; "
+                     f"drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), "
+                     f"or set full_suite = false deliberately{_quote_hint(step)}; a suite whose "
+                     f"testpaths cannot be collected in one process needs one lane per testpath, "
+                     f"each with full_suite = false and its own artifact")
+            for tok in _outside_testpaths(positionals, lane_dir)]
+
+
+def _quote_hint(step: Step) -> str:
+    """The usual reason a Windows lane trips the guard: a value in single
+    quotes, which cmd.exe hands the runner one word per space. Only a step
+    cmd.exe read keeps a ' in its words: a `bash -c` payload is read with sh's
+    quotes, and telling its author to switch to double quotes sent a lane past
+    the guard."""
+    if step.cmd and any("'" in word for word in step.words):
+        return " (cmd.exe does not treat ' as a quote: write the value in double quotes)"
+    return ""
+
+
+def _looks_like_a_test_path(tok: str) -> bool:
+    """The shapes a pytest positional actually takes: a path or a node id."""
+    return "/" in tok or "\\" in tok or "::" in tok or tok.endswith(".py")
+
+
+def _consumes_next(flag: str, following: str) -> bool:
+    """Does `flag` read `following` as its value rather than leave it positional?"""
+    if flag == "--" or "=" in flag:
+        return False  # `--` ends options (or separates npm script args); `=val` holds its own
+    if flag in _PYTEST_VALUE_FLAGS:
+        return True
+    # An unknown plugin flag takes its value the same way, so a bare word after
+    # one belongs to it. A path is the one token that outranks the guess.
+    return not _looks_like_a_test_path(following)
+
+
+def _flag_value_positions(tokens: list[str]) -> set[int]:
+    """Indexes of the tokens a flag in front of them swallows."""
+    return {i + 1 for i, tok in enumerate(tokens[:-1])
+            if tok.startswith("-") and _consumes_next(tok, tokens[i + 1])}
+
+
+def _after_runner(tokens: list[str], word: str) -> list[str]:
+    """What the runner itself parses: every token past the word that spells it
+    (toolchain.step_runner's), so a script path or a wrapper in front of the
+    runner is never read as the runner's argument."""
+    return tokens[tokens.index(word) + 1:]
+
+
+def _narrowing_arguments(tokens: list[str]) -> list[str]:
+    """The positionals left once flags and their values are accounted for. A
+    `key=value` token is never one: it is an ini override or an attached value."""
+    values = _flag_value_positions(tokens)
+    return [tok for i, tok in enumerate(tokens)
+            if i not in values and not tok.startswith("-") and "=" not in tok]
+
+
+def _declared_testpaths(positionals: list[str], lane_dir: Path | None) -> set[str]:
+    """The configured `testpaths` entries in the guard's spelling, or an empty
+    set when there is nothing to judge. pytest's files are opened only when
+    there is a positional to judge and a directory to read them in, so the
+    common lane costs a read-only command no file read. config keeps the
+    reader, since init reads it too, and it is looked up at call time."""
+    from .config import _as_testpath, pytest_testpaths_at
+
+    if not positionals or lane_dir is None:
+        return set()
+    return {_as_testpath(path, lane_dir) for path in pytest_testpaths_at(lane_dir)}
+
+
+def _outside_testpaths(positionals: list[str], lane_dir: Path | None) -> list[str]:
+    """The positionals that narrow the run: all of them, unless together they
+    name every configured `testpaths` entry, in which case the entries drop out
+    and only the extras are left. `pytest tests` under `testpaths = ["tests"]`
+    collects exactly what a bare `pytest` collects, and refusing it sent a
+    maintainer to `full_suite = false` on a lane that runs the whole suite;
+    `pytest tests` under `testpaths = ["tests", "integration"]` collects half
+    of what a bare `pytest` does, which is the narrowing this guard exists to
+    refuse, so one entry of several is not enough."""
+    from .config import _as_testpath
+
+    declared = _declared_testpaths(positionals, lane_dir)
+    if not declared <= {_as_testpath(tok, lane_dir) for tok in positionals}:
+        return positionals
+    # An empty `declared` is a subset of anything and drops nothing below.
+    return [tok for tok in positionals if _as_testpath(tok, lane_dir) not in declared]
+
+
+# Only what a vitest command line can carry: this tuple guards a step that
+# spells vitest against a positional file filter, and no .swift or .go path
+# appears in one.
+_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py")
+
+# vitest options that read the NEXT token as their value. A source path after one
+# of these is that value — the config file, an exclude glob, a reporter module —
+# not a positional filter. Unlike the pytest guard this list is the whole licence:
+# a filter here has to end in a source suffix already, so guessing that an unknown
+# flag swallows one would retire the check instead of sharpening it.
+_VITEST_VALUE_FLAGS = frozenset({
+    "-c", "-t", "--config", "--coverage.exclude", "--coverage.extension",
+    "--coverage.include", "--coverage.provider", "--coverage.reporter",
+    "--coverage.reportsDirectory", "--diff", "--dir", "--environment",
+    "--exclude", "--globalSetup", "--outputFile", "--pool", "--project",
+    "--reporter", "--root", "--setupFiles", "--shard", "--snapshotEnvironment",
+    "--testNamePattern", "--typecheck.tsconfig", "--workspace",
+})
+
+
+def _vitest_filters(name: str, tokens: list[str], word: str) -> list[LaneLint]:
+    """One step that spells vitest, `word` the token that spells it. The
+    measured vitest trap: any file filter passed beside --coverage silently
+    narrows the coverage include set. A step that asks for no coverage narrows
+    none."""
+    if not _asks_for_coverage(tokens):
+        return []
+    arguments = _vitest_arguments(tokens, word)
+    return [LaneLint(name, "fail",
+                     f"lane {name!r}: file filter '{tok}' combined with --coverage silently narrows "
+                     f"the coverage include set; drop the filter or use a dedicated config")
+            for preceding, tok in zip(["", *arguments], arguments)
+            if _is_file_filter(tok, preceding)]
+
+
+def _asks_for_coverage(tokens: list[str]) -> bool:
+    return any(t == "--coverage" or t.startswith("--coverage") for t in tokens)
+
+
+def _vitest_arguments(tokens: list[str], word: str) -> list[str]:
+    """What vitest reads as its own arguments: the tokens past the word that
+    spells it (`vitest`, or the script that spells it under the script-stem
+    rule), and past a `run` subcommand right behind that word."""
+    after = _after_runner(tokens, word)
+    return after[1:] if after[:1] == ["run"] else after
+
+
+def _is_file_filter(tok: str, preceding: str) -> bool:
+    if tok.startswith("-"):
+        return False  # a flag (e.g. --coverage.exclude=**/*.test.ts) is never a positional filter
+    if preceding in _VITEST_VALUE_FLAGS:
+        return False
+    return tok.endswith(_SOURCE_SUFFIXES)

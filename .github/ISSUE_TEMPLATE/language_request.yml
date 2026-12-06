@@ -5,24 +5,29 @@ body:
   - type: markdown
     attributes:
       value: |
-        crapkit reads 14 languages today: typescript, tsx, javascript, python,
-        swift, go, rust, shell, powershell, cpp, objectivec, vue, java, zig.
+        crapkit reads 20 languages today: typescript, tsx, javascript, python,
+        swift, go, rust, shell, powershell, cpp, objectivec, vue, java, zig,
+        csharp, php, kotlin, ruby, lua, scala.
 
         Complexity comes from lizard, except where lizard is wrong or silent:
-        crapkit ships its own readers for Rust match arms, shell and
-        PowerShell. So "lizard does not read it" is a bigger job, not a
-        refusal.
+        crapkit ships its own readers for Rust match arms, C# switch expressions
+        and accessors, Kotlin expression bodies, Ruby's endless methods, Lua's
+        method names, shell and PowerShell. So "lizard does not read it" is a
+        bigger job, not a refusal.
 
-        Coverage comes from two parsers and no others: `istanbul` and
-        `coveragepy`. A language with neither still scores. Mark the scope
-        `coverage_optional` and it ranks on complexity alone, which is what
-        swift, go, rust, shell and powershell do here.
+        Coverage comes from the report your test runner writes, in one of
+        the six formats crapkit reads: coverage.py JSON (`coveragepy`),
+        istanbul JSON (`istanbul`), an lcov tracefile (`lcov`), Cobertura
+        XML (`cobertura`), JaCoCo XML (`jacoco`) or a Go coverprofile
+        (`coverprofile`). A language whose runner writes none of them still
+        scores cc-only: mark the scope `coverage_optional` and it ranks on
+        complexity alone, which is what zig does here.
 
   - type: input
     id: language
     attributes:
       label: The language
-      placeholder: kotlin
+      placeholder: fortran
     validations:
       required: true
 
@@ -30,7 +35,7 @@ body:
     id: extensions
     attributes:
       label: Extensions crapkit should claim for it
-      placeholder: .kt, .kts
+      placeholder: .f90
     validations:
       required: true
 
@@ -52,11 +57,12 @@ body:
   - type: input
     id: coverage_tool
     attributes:
-      label: The coverage tool projects in this language use
+      label: The coverage format this language's test runner writes
       description: >
-        Name the tool and the report format it writes. Put "none" if the
-        ecosystem has no per-line or per-branch coverage worth joining.
-      placeholder: kover, writes an XML report
+        Name the tool and the report format it writes, and say whether it is
+        one of the six above. Put "none" if the ecosystem has no per-line or
+        per-branch coverage worth joining.
+      placeholder: gcov, writes a .gcov text report per source file
     validations:
       required: true
 

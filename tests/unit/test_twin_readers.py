@@ -39,19 +39,19 @@ def test_history_and_span_select_one_twin_across_line_shifts_and_duplicate_scope
 
 
 def test_explain_keeps_explicit_twin_and_line_selectors_on_the_same_history(tmp_path, capsys):
-    import argparse
     import json
-    from crapkit.cli.reports import cmd_explain
+    from crapkit.cli import main
 
     (tmp_path / "crapkit.toml").write_text(
         '[[scope]]\nname="src"\npaths=["src"]\nlanguages=["python"]\n')
     (tmp_path / ".crapkit").mkdir()
     store = SnapshotStore(tmp_path / ".crapkit" / "crap.sqlite")
     store.write_run(commit="known", tool_versions={}, rows=[row(start=1, ccn=9), row(start=20, ccn=4)])
+    def explain(name: str) -> int:
+        return main(["explain", "src/a.py", name, "--repo", str(tmp_path), "--json"])
+
     for name in ("f#2", "20"):
-        args = argparse.Namespace(repo=str(tmp_path), path="src/a.py", name=name,
-                                  history=False, tests=False, json=True)
-        assert cmd_explain(args) == 0
+        assert explain(name) == 0
         (function,) = json.loads(capsys.readouterr().out)["functions"]
         assert [h["ccn"] for h in function["history"]] == [4]
 
@@ -62,8 +62,7 @@ def test_explain_keeps_explicit_twin_and_line_selectors_on_the_same_history(tmp_
     # The line is a position in the run brief reads, the newest trusted one: the
     # inventory run moved the twin to 22, and brief still opens it at 20.
     for name in ("f#2", "20"):
-        args.name = name
-        assert cmd_explain(args) == 0
+        assert explain(name) == 0
         (function,) = json.loads(capsys.readouterr().out)["functions"]
         assert [h["ccn"] for h in function["history"]] == [4, 4]
 

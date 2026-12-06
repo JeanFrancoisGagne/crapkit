@@ -131,15 +131,22 @@ def test_malformed_stat_index_shapes_do_not_break_analysis(tmp_path, stamps):
 
 # --- what the fingerprint holds ------------------------------------------------
 #
-# Every input that can move a record turns the whole cache cold: crapkit's
-# version, the analysis version and lizard's version. The Python version is
-# left out on purpose, because lizard tokenizes with its own regular
-# expressions and no record moves with it; the golden below holds that on every
-# Python the CI matrix runs.
+# Every input that can move a record turns its entries cold: crapkit's version
+# and lizard's version every entry, the analysis number of a file's language
+# (in the entry's key) that language's entries. The Python version is left out
+# on purpose, because lizard tokenizes with its own regular expressions and no
+# record moves with it; the golden below holds that on every Python the CI
+# matrix runs.
+
+
+def _raise_shell(mp):
+    """A raise of the shell number, with the revision raised with it."""
+    mp.setitem(analyze.ANALYSIS_VERSIONS, 'shell', analyze.ANALYSIS_VERSIONS['shell'] + 1)
+    mp.setattr(analyze, 'ANALYSIS_VERSION', analyze.ANALYSIS_VERSION + 1)
 
 
 @pytest.mark.parametrize('bump', [
-    lambda mp: mp.setattr(analyze, 'ANALYSIS_VERSION', analyze.ANALYSIS_VERSION + 1),
+    _raise_shell,
     lambda mp: mp.setattr(lizard, 'version', lizard.version + '.post1'),
     lambda mp: mp.setattr(crapkit, '__version__', crapkit.__version__ + '.post1'),
 ], ids=['analysis-version', 'lizard-version', 'crapkit-version'])
@@ -177,17 +184,23 @@ GOLDEN_CORPUS = {
 # lizard 1.24.0 at analysis version 13: the same tuples on all five. Against
 # version 12 one value moved: calc.cpp's nesting reads 2 where lizard's ND
 # column read 3, since the cognitive pass opens a level for the for's body and
-# the if's body and none for `&&`. A bump of ANALYSIS_VERSION re-measures
+# the if's body and none for `&&`. Version 14 changed only where the Python
+# reader ends an f-string, and the corpus holds none, so no tuple moved under
+# CPython 3.11 and 3.12. Version 15 changed only TypeScript/JavaScript `??`,
+# `??=`, `?.` and regex literals, none of which appear in GOLDEN_CORPUS. Version
+# 16 ends TypeScript functions with return types on their closing braces, moving
+# `app.ts` `dispatch` from end 9 / nloc 8 to end 7 / nloc 7. A bump
+# of ANALYSIS_VERSION re-measures
 # this table on every Python the CI runs and moves GOLDEN_ANALYSIS_VERSION with
 # it; until then the test below it fails, so a bump cannot leave the golden
 # skipped. A row that moves on one Python only means the fingerprint needs the
 # Python version.
-GOLDEN_ANALYSIS_VERSION = 13
+GOLDEN_ANALYSIS_VERSION = 16
 GOLDEN_LIZARD_VERSION = '1.24.0'
 GOLDEN_RECORDS = [
     ('app.py', 'pick( kind , n )', 1, 7, 5, 5, 5, 7, 2, 2, 5, 1, 0),
     ('app.py', 'open( self , x )', 11, 12, 2, 2, 2, 2, 2, 0, 1, 1, 0),
-    ('app.ts', 'dispatch ( kind )', 1, 9, 3, 2, 2, 8, 1, 1, 1, 1, 0),
+    ('app.ts', 'dispatch ( kind )', 1, 7, 3, 2, 2, 7, 1, 1, 1, 1, 0),
     ('app.ts', 'twice ( n )', 9, 9, 2, 2, 2, 1, 1, 1, 1, 1, 0),
     ('calc.cpp', 'total( int * xs , int n)', 1, 7, 4, 4, 4, 7, 2, 2, 4, 1, 0),
     ('lib.rs', 'sign n : i32', 1, 7, 4, 4, 4, 7, 1, 1, 3, 1, 0),

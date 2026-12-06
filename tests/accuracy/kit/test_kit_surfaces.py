@@ -180,8 +180,8 @@ def test_the_verify_payload_reads_each_finding_list_by_section(bundle, roster):
     verdict = surfaces.from_json(json.loads(bundle["verify_json"]), roster)
 
     assert bundle["verify"].code == 6
-    assert verdict[UNUSED]["gate_violations.crap"] == 12.0
-    assert verdict[UNUSED]["ratchet_regressions.recorded"] == 6.0
+    assert verdict[UNUSED]["findings.crap"] == 12.0
+    assert verdict[UNUSED]["findings.recorded"] == 6.0
 
 
 @pytest.mark.nightly
@@ -243,6 +243,7 @@ def test_the_pr_comment_reads_its_table_and_gate_bullets(bundle, roster, tmp_pat
 def test_an_error_envelope_and_the_run_list_name_no_function(bundle):
     error = surfaces.error_envelope(bundle["error"].json())[("", "error")]
 
-    assert (error["exit"], error["kind"], error["schema"]) == (bundle["error"].code, "state", 1)
+    assert (error["exit"], error["kind"], error["schema"], error["status"]) == (
+        bundle["error"].code, "state", 2, "error")
     listing = drive.Driver(bundle["root"]).json("runs", "list")
     assert ("", "run 1") in surfaces.runs(listing)

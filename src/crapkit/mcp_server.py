@@ -17,11 +17,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ._package import upgraded_to
-from .agent_fields import PAYLOADS
-from .cli._shared import SCHEMA_VERSION, _load_repo_config, _on_its_drive
-from .errors import UNREAD_NAME_REASON, CrapkitError
-from .gitpaths import readable, shown
+from .agent_fields import output_schema
+from .cli._shared import _load_repo_config, _on_its_drive
+from .errors import CrapkitError
+from .gitpaths import readable
 from .invocation import _self
+from .payload import Outcome, read_outcome, stamp
 from .repotext import repo_text
 from .plaintext import strip_escapes
 from .repopath import typed, typed_path
@@ -91,7 +92,7 @@ TOOLS: tuple[dict, ...] = (
                 "items": {
                     "type": "string"}},
             "scope": _SCOPE},
-        "output": PAYLOADS["next-item"],
+        "output": output_schema("next-item"),
     },
     {
         "name": "list_worklist",
@@ -115,16 +116,16 @@ TOOLS: tuple[dict, ...] = (
                 "type": "integer",
                 "description": "cap the active list (default: the config's worklist_top, 50)"},
             "scope": _SCOPE},
-        "output": PAYLOADS["worklist --json"],
+        "output": output_schema("worklist --json"),
     },
     {
         "name": "list_runs",
         "title": "Scored run history",
-        "argv": ("runs",),
+        "argv": ("runs", "--visible-only"),
         "json_flag": True,
         "positional": (),
         "flags": {},
-        "description": ("Lists every run in the store, oldest first by id. Use it to see which "
+        "description": ("Lists the runs agents read, oldest first by id. Use it to see which "
         "commit the other tools answer from, get_trend for totals and "
         "get_function_history for one function. Marking the baseline run costs one git "
         "ancestry check per trusted run's commit, newest first, down to it: one when it is "
@@ -133,7 +134,7 @@ TOOLS: tuple[dict, ...] = (
         "directory. With no crapkit.toml above it, or no snapshot store yet, it answers "
         "isError true with the command to run."),
         "properties": {},
-        "output": PAYLOADS["runs --json"],
+        "output": output_schema("runs --json"),
     },
     {
         "name": "get_trend",
@@ -150,7 +151,7 @@ TOOLS: tuple[dict, ...] = (
         "directory under a checkout where crapkit init and crapkit coverage have run. "
         "One with no snapshot store yet answers isError true with the setup pointer."),
         "properties": {},
-        "output": PAYLOADS["trend --json"],
+        "output": output_schema("trend --json"),
     },
     {
         "name": "get_function_brief",
@@ -173,7 +174,7 @@ TOOLS: tuple[dict, ...] = (
             "name": {
                 "type": "string",
                 "description": _NAME_DESCRIPTION}},
-        "output": PAYLOADS["brief --json"],
+        "output": output_schema("brief --json"),
     },
     {
         "name": "get_function_history",
@@ -207,25 +208,24 @@ TOOLS: tuple[dict, ...] = (
                 "type": "boolean",
                 "description": ("also list the tests covering this function (coverage.py contexts), "
                 "as tests")}},
-        "output": PAYLOADS["explain --json"],
+        "output": output_schema("explain --json"),
     },
     {
         "name": "check_config",
         "title": "Config and repo health check",
-        "argv": ("doctor",),
+        "argv": ("doctor", "--visible-only"),
         "json_flag": True,
         "positional": (),
         "flags": {},
-        "description": ("Checks that crapkit.toml agrees with the repo: typo keys, empty scopes, "
-        "missing lane cwds, runners that fail to start. Run it first when any tool "
-        "answers strangely or the ranking misses a file, and list_runs when only the "
-        "history is in question. It needs no run, probes each runner once per lane "
-        "directory and environment, runs no "
-        "lane, and any problem arrives with isError true. repo can be any directory "
-        "under the checkout, and one with no crapkit.toml above it answers a pointer, "
-        "never a parent's config."),
+        "description": ("Checks that crapkit.toml agrees with the repo and visible lanes can run: "
+        "typo keys, empty scopes, missing lane cwds, broken runners, or a vitest lane "
+        "missing its coverage provider. Run it first when a tool answers strangely or "
+        "misses a file, and list_runs for run history. It needs no run, probes each "
+        "runner once per lane dir and env, and runs no lane. isError true means the "
+        "check could not run; a FAIL finding answers isError false with status fail. "
+        "repo can be any directory under the checkout; none above it answers a pointer."),
         "properties": {},
-        "output": PAYLOADS["doctor --json"],
+        "output": output_schema("doctor --json"),
     },
     {
         "name": "list_coupled_files",
@@ -251,7 +251,7 @@ TOOLS: tuple[dict, ...] = (
             "min_confidence": {
                 "type": "number",
                 "description": "minimum P(pair changes together), 0 to 1 (default 0.5)"}},
-        "output": PAYLOADS["coupling --json"],
+        "output": output_schema("coupling --json"),
     },
     {
         "name": "list_duplicate_functions",
@@ -273,7 +273,7 @@ TOOLS: tuple[dict, ...] = (
             "similarity": {
                 "type": "number",
                 "description": "containment threshold, shared over smaller, 0 to 1 (default 0.8)"}},
-        "output": PAYLOADS["duplication --json"],
+        "output": output_schema("duplication --json"),
     },
     {
         "name": "get_ratchet_report",
@@ -291,7 +291,7 @@ TOOLS: tuple[dict, ...] = (
         "none repaid, and no file with no history reports zeros. repo may be any "
         "directory under the checkout."),
         "properties": {},
-        "output": PAYLOADS["ratchet report --json"],
+        "output": output_schema("ratchet report --json"),
     },
     {
         "name": "check_gate",
@@ -300,26 +300,25 @@ TOOLS: tuple[dict, ...] = (
         "json_flag": True,
         "positional": ("path",),
         "flags": {},
-        "verdict_exits": (6,),
         "unread_verdict": True,
         "description": ("Checks an edited file by rescore --gate's rule: each changed function's "
         "ccn against its scope's ceiling, pardoned only while its crap is at or under its "
-        "ratchet mark. The hook's commit gate pardons any marked function, so this is "
-        "stricter and a breach predicts a verify refusal. Call it after an edit once "
-        "get_function_brief states the rule. It runs no tests, and a breach reads gate.ok "
-        "false, not an error. Marks are read only on a breach, so a clean gate skips a "
-        "broken marks file. A tracked file is judged on its diff from HEAD, an untracked "
-        "one in full."),
+        "ratchet mark, or one its old signature carried. The commit hook sees no coverage and "
+        "refuses a marked function only once its ccn passes the mark, so this is stricter and a "
+        "breach predicts a verify refusal. Call it after an edit once get_function_brief states "
+        "the rule. It runs no tests. A breach reads gate.ok false, not an error. A clean gate "
+        "reads no marks. A tracked file is judged on its diff from HEAD."),
         "properties": {
             "path": {
                 "type": "string",
                 "description": ("repo-relative, or absolute inside repo, source file to judge "
-                "as edited. Outside the repo, missing or a directory answers a config error, "
+                "as edited, an untracked one in full. Outside the repo, missing or a directory "
+                "answers a config error, "
                 "and an unchanged or unscoped file judges 0. A file a scope takes whose name "
                 "is not UTF-8 answers gate.ok false with the name in gate.unread_files. repo may "
                 "be any directory under the checkout, and path stays relative to the root it "
                 "walks up to.")}},
-        "output": PAYLOADS["rescore --gate --json"],
+        "output": output_schema("rescore --gate --json"),
     },
     {
         "name": "list_claims",
@@ -337,7 +336,7 @@ TOOLS: tuple[dict, ...] = (
         "init pointer, and one with no snapshot store yet a coverage pointer, both as "
         "isError true."),
         "properties": {},
-        "output": PAYLOADS["claims --json"],
+        "output": output_schema("claims --json"),
     },
 )
 
@@ -476,9 +475,9 @@ def _run_cli(tool: dict, arguments: dict, repo: str, *, owner=None) -> dict:
     refusal reaches the caller as text, with its escape codes removed: the
     child shares the client's environment, and under FORCE_COLOR or
     PYTHON_COLORS=1 a 3.13+ traceback or a 3.14 argparse message arrives
-    coloured. An exit the tool declares in `verdict_exits` is an answer, not
-    a failure: `gate` exits 6 on a breach and its payload says so in `gate.ok`.
-    A call that came before the client named its workspace folders waits for
+    coloured. Whether the command failed is the payload reader's answer
+    (`payload.read_outcome`): a verdict exit that printed its payload is an
+    answer, not a failure. A call that came before the client named its workspace folders waits for
     them here, in the worker. The command a cut answer names is spelled before
     the spawn: an upgrade that lands while the command runs must not load the
     next release's packet.py into this process."""
@@ -489,11 +488,14 @@ def _run_cli(tool: dict, arguments: dict, repo: str, *, owner=None) -> dict:
         return _unread_name_answer(tool, Path(repo), unread)
     argv = build_argv(tool, arguments, repo)
     full = _full_command(tool, arguments, repo)
-    proc = run_owned([sys.executable, "-m", "crapkit", *argv], cwd=repo,
+    # -P: `-m` puts the working directory, the repo, first on sys.path, and a
+    # crapkit.py at its root ran in place of crapkit. The flag, not
+    # PYTHONSAFEPATH, so doctor's probes start the lane's python as the lane does.
+    proc = run_owned([sys.executable, "-Pm", "crapkit", *argv], cwd=repo,
                      capture_output=True, timeout=600, owner=owner)
-    text = proc.stdout if proc.stdout.strip() else strip_escapes(proc.stderr)
-    failed = proc.returncode != 0 and proc.returncode not in tool.get("verdict_exits", ())
-    return _structured(_result(text, is_error=failed), lambda: full)
+    outcome = read_outcome(argv, proc.stdout, proc.returncode)
+    text = proc.stdout if outcome.kind != "nothing" else strip_escapes(proc.stderr)
+    return _answer(outcome, text, lambda: full)
 
 
 def _full_command(tool: dict, arguments: dict, repo: str) -> str:
@@ -615,11 +617,11 @@ def _unread_name_answer(tool: dict, root: Path, rel: str) -> dict:
     from .cli._shared import _name_refusal
 
     if tool.get("unread_verdict"):
-        return _unread_name_result(root, rel)
-    return _result(_error_text(_name_refusal(rel, root)), is_error=True)
+        return _unread_name_result(tool["argv"], root, rel)
+    return _error_result(_name_refusal(rel, root))
 
 
-def _unread_name_result(root: Path, rel: str) -> dict:
+def _unread_name_result(argv, root: Path, rel: str) -> dict:
     """check_gate's answer on a file whose name is not UTF-8, decided here.
 
     Every CLI gate exits 3 on such a name when a scope takes it, since no
@@ -627,37 +629,46 @@ def _unread_name_result(root: Path, rel: str) -> dict:
     protocol, where a tool error reads as a broken tool: the answer is the
     verdict the refusal is. A name no scope takes judges 0 and passes, as any
     unscoped file does. A repo the CLI would refuse first (no config, no
-    scored run) answers that refusal as the CLI's error object."""
+    scored run) answers that refusal as the CLI's error object. The payload
+    reader reads the verdict at the exit the CLI would give it, as it reads
+    any other answer."""
     try:
-        payload = _unread_name_verdict(root, rel)
+        payload, code = _unread_name_verdict(root, rel)
     except CrapkitError as exc:
-        return _result(_error_text(exc), is_error=True)
-    return _structured(_result(json.dumps(payload, sort_keys=True), is_error=False))
+        return _error_result(exc)
+    text = json.dumps({**payload, **stamp(argv, code, False)}, sort_keys=True)
+    return _answer(read_outcome(argv, text, code), text)
 
 
-def _unread_name_verdict(root: Path, rel: str) -> dict:
+def _unread_name_verdict(root: Path, rel: str) -> tuple[dict, int]:
     """`rescore --gate --json`'s payload for the one file: the baseline every
-    verdict names, no function, and the name in `gate.unread_files` when a
-    scope takes it, in the entry shape the CLI lists (`dirty` is true, since
-    the gate judges the working tree)."""
-    from .cli.scoring import RESCORE_NOTE, _rescore_baseline
+    verdict names, no function, and the gate module's finding on the name
+    through the rescore adapter's mapping. A name a scope takes is the gate's
+    unreadable-name finding, listed in `gate.unread_files` (`dirty` is true,
+    since the gate judges the working tree); a name no scope takes is no
+    change the gate reads, so it judges 0 and passes. The exit is the one
+    `rescore --gate` gives that verdict."""
+    from .cli.scoring import RESCORE_NOTE, _rescore_baseline, gate_block, gate_exit
+    from .gate import WHOLE, ChangedFile, UnreadableName, judge
+    from .keys import MarkIndex
     from .universe import claiming_scope
 
     cfg = _load_repo_config(root)
     store, latest = _rescore_baseline(root)
     store.close()
-    unread = [] if claiming_scope(rel, cfg) is None else [
-        {"path": shown(rel), "reason": UNREAD_NAME_REASON, "dirty": True}]
-    return {"baseline_run": latest["id"], "baseline_commit": latest["commit"], "functions": [],
-            "note": RESCORE_NOTE, "schema": SCHEMA_VERSION, "gate": {
-                "ok": not unread, "judged": 0, "ceilings": {}, "breaches": [], "untracked": [],
-                "unread_files": unread}}
+    scope = claiming_scope(rel, cfg)
+    changes = [] if scope is None else [ChangedFile(rel, WHOLE, UnreadableName(rel, scope, True))]
+    result = judge(changes, cfg.ceiling_of, lambda: MarkIndex(()))
+    payload = {"baseline_run": latest["id"], "baseline_commit": latest["commit"], "functions": [],
+               "note": RESCORE_NOTE, "gate": gate_block(result, {})}
+    return payload, gate_exit(result)
 
 
-def _error_text(exc: CrapkitError) -> str:
-    """The CLI's `--json` error object for a refusal the server met in process."""
-    return json.dumps({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
-                                 **exc.json_fields()}, "schema": SCHEMA_VERSION}, sort_keys=True)
+def _error_result(exc: CrapkitError) -> dict:
+    """The CLI's `--json` error envelope as a tool result for a refusal met in process."""
+    text = json.dumps({"error": {"kind": exc.kind, "message": str(exc), **exc.json_fields()},
+                       **stamp((), exc.exit_code, True)}, sort_keys=True)
+    return _answer(read_outcome((), text, exc.exit_code), text)
 
 
 # JSON Schema type names to the Python shapes json.loads produces for them. A
@@ -1116,31 +1127,21 @@ def _negotiated(params: dict) -> str:
     return offered if offered in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0]
 
 
-def _structured(result: dict, full=lambda: "") -> dict:
-    """Attach the parsed object beside the text when the text is a JSON object,
-    both cut to ANSWER_CHARS when the object is longer.
+def _answer(outcome: Outcome, text: str, full=lambda: "") -> dict:
+    """The tool result for one outcome: isError is `failed`, and the object
+    stdout printed is cut to ANSWER_CHARS when longer.
 
-    The --json commands print for machines; a client on the 2025-06-18 revision
-    reads structuredContent directly. Prose, JSON arrays and error text stay
-    text-only rather than getting wrapped into shapes the tools never promised.
-    An error whose text is a JSON object, such as a failing doctor's report,
-    stays text-only and is cut the same way.
+    Every JSON object `read_outcome` returns (payloads, verdicts and error
+    envelopes alike) rides in `structuredContent` alongside the text. Prose,
+    JSON arrays and blank-stdout error text stay text-only.
     """
-    parsed = _json_object(result["content"][0]["text"])
-    if parsed is None:
+    result, document = _result(text, is_error=outcome.failed), outcome.payload
+    if document is None:
         return result
-    if _text_chars(parsed) > ANSWER_CHARS:
-        parsed = _budgeted(parsed, full)
-        result = _json_result(parsed, is_error=result["isError"])
-    return result if result["isError"] else {**result, "structuredContent": parsed}
-
-
-def _json_object(text: str) -> dict | None:
-    try:
-        parsed = json.loads(text)
-    except ValueError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    if _text_chars(document) > ANSWER_CHARS:
+        document = _budgeted(document, full)
+        result = _json_result(document, is_error=outcome.failed)
+    return {**result, "structuredContent": document}
 
 
 def _json_result(payload: dict, *, is_error: bool) -> dict:

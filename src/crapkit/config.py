@@ -1,12 +1,11 @@
 """crapkit.toml parsing. Text in, Config out; every rejection is a ConfigError (exit 3).
 
-Pure, with two exceptions, both only given a `root`. The full-suite guard reads
-pytest's own configuration in a lane's working directory, and only when the
-lane's pytest command carries a positional to judge against `testpaths`. And
-every path-valued key is read by repopath's declared entry (_PATH_KEYS), which
-gives a declared directory the letter case the directory lists where the
-filesystem opens it in another case, because git and every reader after this
-compare the text."""
+Pure, with one exception, only given a `root`: every path-valued key is read
+by repopath's declared entry (_PATH_KEYS), which gives a declared directory
+the letter case the directory lists where the filesystem opens it in another
+case, because git and every reader after this compare the text. Loading never
+lints a lane's command: coverage, verify and doctor call lane_command's lint,
+so a lane lint problem leaves every read answering."""
 from __future__ import annotations
 
 import os
@@ -19,11 +18,11 @@ from .errors import ConfigError
 from .invocation import quoted_path
 from .config_contract import admit, enum_values
 from . import lane_command
-# shell_words and shell_segments are read through this module by callers that
-# predate lane_command's tokenizer.
-from .lane_command import Step, command_steps, shell_segments, shell_words  # noqa: F401
+# shell_words, shell_segments and the lint's source suffixes are read through
+# this module by callers that predate lane_command's tokenizer and lint.
+from .lane_command import _SOURCE_SUFFIXES, shell_segments, shell_words  # noqa: F401
 from .repopath import Refused, declared, disk_spelling, file_separators
-from .repotext import plain_utf8
+from .repotext import lenient, plain_utf8
 
 # `cpp` is the whole C family, C included: lizard resolves every one of its
 # suffixes to a single CLikeReader, so a `c` label beside this one could never
@@ -31,12 +30,10 @@ from .repotext import plain_utf8
 # could assign to one of them.
 SUPPORTED_LANGUAGES = frozenset(enum_values("scope", "languages"))
 SUPPORTED_PARSERS = frozenset(enum_values("lane", "parser"))
+# The one lane role the schema admits: such a lane runs only by name, into a
+# run of kind held_out that no agent reader picks.
+HELD_OUT, = enum_values("lane", "role")
 DEFAULT_TARGET = 6
-
-# Only what a vitest command line can carry: this tuple guards istanbul lane
-# commands against a positional file filter, and no .swift or .go path appears
-# in one.
-_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".py")
 
 
 class Scope(NamedTuple):
@@ -47,6 +44,11 @@ class Scope(NamedTuple):
     # Code no test can reach (production-only scripts, generated shims): scored
     # cc-only, and no lane has to claim it.
     coverage_optional: bool = False
+    ccn_max: int | None = None
+    coverage_min: float | None = None
+    crap_goal: float | None = None
+    ccn_goal: int | None = None
+    coverage_goal: float | None = None
 
 
 class Lane(NamedTuple):
@@ -72,75 +74,13 @@ class Lane(NamedTuple):
     # Root-relative paths the command reads. Declared, they let --reuse-unchanged
     # reuse the lane while none of them changed; () keeps the whole-tree rule.
     inputs: tuple[str, ...] = ()
-
-
-# pytest options that read the NEXT token as their value. `-n 8` is eight
-# workers, not a test path, and refusing it sent two reporters (#19, #22) down a
-# dead end whose only exit was the attached form. Attached values (`-n8`,
-# `--numprocesses=8`) carry their own value and appear nowhere in this set.
-_PYTEST_VALUE_FLAGS = frozenset({
-    "-c", "-k", "-m", "-n", "-o", "-p", "-r", "-W",
-    "--basetemp", "--confcutdir", "--cov", "--cov-config", "--cov-context",
-    "--cov-report", "--deselect", "--dist", "--durations", "--ignore",
-    "--ignore-glob", "--import-mode", "--junitxml", "--log-file", "--maxfail",
-    "--numprocesses", "--rootdir", "--timeout",
-})
+    role: str = ""  # "" or HELD_OUT; it rides in the reuse proof's lane-table digest
 
 
 # Lane commands run under shell=True: sh on POSIX, cmd.exe on Windows. The one
 # flag every reader of a lane command asks; lane_command reads the line in the
 # dialect it names, and admin and verifying say which shell runs the lane.
 SHELL_IS_CMD = os.name == "nt"
-
-
-def _quote_hint(step: Step) -> str:
-    """The usual reason a Windows lane trips the guard: a value in single
-    quotes, which cmd.exe hands the runner one word per space. Only a step
-    cmd.exe read keeps a ' in its words: a `bash -c` payload is read with sh's
-    quotes, and telling its author to switch to double quotes sent a lane past
-    the guard."""
-    if step.cmd and any("'" in word for word in step.words):
-        return " (cmd.exe does not treat ' as a quote: write the value in double quotes)"
-    return ""
-
-
-def _looks_like_a_test_path(tok: str) -> bool:
-    """The shapes a pytest positional actually takes: a path or a node id."""
-    return "/" in tok or "\\" in tok or "::" in tok or tok.endswith(".py")
-
-
-def _consumes_next(flag: str, following: str) -> bool:
-    """Does `flag` read `following` as its value rather than leave it positional?"""
-    if "=" in flag:
-        return False  # --cov-report=json:x.json already holds its value
-    if flag in _PYTEST_VALUE_FLAGS:
-        return True
-    # An unknown plugin flag takes its value the same way, so a bare word after
-    # one belongs to it. A path is the one token that outranks the guess.
-    return not _looks_like_a_test_path(following)
-
-
-def _flag_value_positions(tokens: list[str]) -> set[int]:
-    """Indexes of the tokens a flag in front of them swallows."""
-    return {i + 1 for i, tok in enumerate(tokens[:-1])
-            if tok.startswith("-") and _consumes_next(tok, tokens[i + 1])}
-
-
-def _tokens_after_pytest(tokens: list[str]) -> list[str]:
-    """What pytest itself parses: everything past the `pytest` token, or nothing
-    when the word only appears inside another token (`tox -e pytest-lane`)."""
-    for i, tok in enumerate(tokens):
-        if tok.endswith("pytest"):
-            return tokens[i + 1:]
-    return []
-
-
-def _narrowing_arguments(tokens: list[str]) -> list[str]:
-    """The positionals left once flags and their values are accounted for. A
-    `key=value` token is never one: it is an ini override or an attached value."""
-    values = _flag_value_positions(tokens)
-    return [tok for i, tok in enumerate(tokens)
-            if i not in values and not tok.startswith("-") and "=" not in tok]
 
 
 # Where pytest keeps `testpaths`, in the order pytest picks its inifile, as
@@ -154,6 +94,20 @@ _PYTEST_INI_FILES = (("pytest.ini", "pytest", True), (".pytest.ini", "pytest", F
                      ("pyproject.toml", "", False), ("tox.ini", "pytest", False),
                      ("setup.cfg", "tool:pytest", False))
 PYTEST_CONFIG_FILES = tuple(name for name, _, _ in _PYTEST_INI_FILES)
+# pytest reads the four INI files through iniconfig, which reads past a leading
+# UTF-8 byte-order mark from 2.3.1 on, and pyproject.toml through tomllib, which
+# refuses one, so pytest refuses that file. Reading pyproject.toml past the mark
+# would name testpaths no pytest run uses. An older iniconfig refuses the INI
+# files with a mark too, and a lane on one then fails at pytest whatever
+# crapkit read from it.
+_READ_PAST_A_BOM = frozenset(name for name, section, _ in _PYTEST_INI_FILES if section)
+
+
+def pytest_config_text(name: str, data: bytes) -> str:
+    """One pytest config file's bytes as pytest's reader for that file reads
+    them. init and the full-suite guard both read through here, so they never
+    read one file two ways."""
+    return lenient(data) if name in _READ_PAST_A_BOM else plain_utf8(data)
 
 
 def _split_testpaths(value) -> tuple[str, ...]:
@@ -206,7 +160,7 @@ def _toml_testpaths(text: str) -> tuple[str, ...] | None:
 def _pytest_text(directory: str | os.PathLike, name: str) -> str | None:
     """Read one candidate file without confusing absence with an empty file."""
     try:
-        return plain_utf8((Path(directory) / name).read_bytes())
+        return pytest_config_text(name, (Path(directory) / name).read_bytes())
     except OSError:
         return None
 
@@ -244,117 +198,6 @@ def _as_testpath(token: str, base: Path | None = None) -> str:
     return disk_spelling(base, spelled) if base is not None and spelled else spelled
 
 
-def _declared_testpaths(positionals: list[str], lane_dir: Path | None) -> set[str]:
-    """The configured `testpaths` entries in the guard's spelling, or an empty
-    set when there is nothing to judge. pytest's files are opened only when
-    there is a positional to judge and a directory to read them in, so the
-    common lane costs a read-only command no file read."""
-    if not positionals or lane_dir is None:
-        return set()
-    return {_as_testpath(path, lane_dir) for path in pytest_testpaths_at(lane_dir)}
-
-
-def _outside_testpaths(positionals: list[str], lane_dir: Path | None) -> list[str]:
-    """The positionals that narrow the run: all of them, unless together they
-    name every configured `testpaths` entry, in which case the entries drop out
-    and only the extras are left. `pytest tests` under `testpaths = ["tests"]`
-    collects exactly what a bare `pytest` collects, and refusing it sent a
-    maintainer to `full_suite = false` on a lane that runs the whole suite;
-    `pytest tests` under `testpaths = ["tests", "integration"]` collects half
-    of what a bare `pytest` does, which is the narrowing this guard exists to
-    refuse, so one entry of several is not enough."""
-    declared = _declared_testpaths(positionals, lane_dir)
-    if not declared <= {_as_testpath(tok, lane_dir) for tok in positionals}:
-        return positionals
-    # An empty `declared` is a subset of anything and drops nothing below.
-    return [tok for tok in positionals if _as_testpath(tok, lane_dir) not in declared]
-
-
-def _validate_coveragepy_command(name: str, command: str, lane_dir: Path | None = None) -> None:
-    # Subset coverage under a suite with cross-file pollution is run-order-dependent;
-    # a full-suite lane refuses positional narrowing. Scoped suites opt out with
-    # full_suite = false, an explicit and reviewable decision. Every chained
-    # step is read, a `bash -c` payload's included: a second pytest run
-    # narrows just as much as the first.
-    for step in command_steps(command).steps:
-        _refuse_pytest_narrowing(name, step, lane_dir)
-
-
-def _refuse_pytest_narrowing(name: str, step: Step, lane_dir: Path | None = None) -> None:
-    """One command's argv. A segment that runs no pytest has nothing to narrow,
-    and a positional equal to a configured testpaths entry narrows nothing.
-
-    Two exits, not one. A scoped suite opts out with `full_suite = false`. A
-    suite that cannot collect all its testpaths in one process has no full-suite
-    command to write at all, and taking the opt-out on a single narrowed lane
-    leaves its other testpaths unmeasured with nothing saying so, which is why
-    the message names the multi-lane pattern rather than only the flag.
-    """
-    positionals = _narrowing_arguments(_tokens_after_pytest(list(step.words)))
-    for tok in _outside_testpaths(positionals, lane_dir):
-        raise ConfigError(
-            f"lane {name!r}: positional argument '{tok}' narrows a full-suite coverage run; "
-            f"drop it, attach it to the flag it belongs to (-n8, --numprocesses=8), "
-            f"or set full_suite = false deliberately{_quote_hint(step)}; a suite whose "
-            f"testpaths cannot be collected in one process needs one lane per testpath, "
-            f"each with full_suite = false and its own artifact")
-
-
-def _asks_for_coverage(tokens: list[str]) -> bool:
-    return any(t == "--coverage" or t.startswith("--coverage") for t in tokens)
-
-
-def _first_filter_position(tokens: list[str]) -> int:
-    # Only tokens after the test runner's `run` subcommand can be positional file
-    # filters; the runner script path itself (node scripts/run-vitest.mjs ...) is not.
-    return tokens.index("run") + 1 if "run" in tokens else 0
-
-
-# vitest options that read the NEXT token as their value. A source path after one
-# of these is that value — the config file, an exclude glob, a reporter module —
-# not a positional filter. Unlike the pytest guard this list is the whole licence:
-# a filter here has to end in a source suffix already, so guessing that an unknown
-# flag swallows one would retire the check instead of sharpening it.
-_VITEST_VALUE_FLAGS = frozenset({
-    "-c", "-t", "--config", "--coverage.exclude", "--coverage.extension",
-    "--coverage.include", "--coverage.provider", "--coverage.reporter",
-    "--coverage.reportsDirectory", "--diff", "--dir", "--environment",
-    "--exclude", "--globalSetup", "--outputFile", "--pool", "--project",
-    "--reporter", "--root", "--setupFiles", "--shard", "--snapshotEnvironment",
-    "--testNamePattern", "--typecheck.tsconfig", "--workspace",
-})
-
-
-def _is_file_filter(tok: str, preceding: str) -> bool:
-    if tok.startswith("-"):
-        return False  # a flag (e.g. --coverage.exclude=**/*.test.ts) is never a positional filter
-    if preceding in _VITEST_VALUE_FLAGS:
-        return False
-    return tok.endswith(_SOURCE_SUFFIXES)
-
-
-def _validate_istanbul_command(name: str, command: str) -> None:
-    # The measured vitest trap: any file filter passed beside --coverage silently
-    # narrows the coverage include set. A lane command is fixed configuration, so
-    # the combination is a config error, not a runtime surprise. Each chained
-    # step is its own argv: a script path in a post-run step is that step's,
-    # and a vitest run after `npm run build`, or inside `sh -c`, is still a
-    # vitest run.
-    for step in command_steps(command).steps:
-        _refuse_istanbul_filter(name, list(step.words))
-
-
-def _refuse_istanbul_filter(name: str, tokens: list[str]) -> None:
-    """One command's argv. A segment that asks for no coverage narrows none."""
-    if not _asks_for_coverage(tokens):
-        return
-    for i in range(_first_filter_position(tokens), len(tokens)):
-        if _is_file_filter(tokens[i], tokens[i - 1]):
-            raise ConfigError(
-                f"lane {name!r}: file filter '{tokens[i]}' combined with --coverage silently narrows "
-                f"the coverage include set; drop the filter or use a dedicated config")
-
-
 class Config(NamedTuple):
     target: int = DEFAULT_TARGET
 
@@ -369,6 +212,40 @@ class Config(NamedTuple):
         rule for every command holding a Config; a scope nothing declared is
         judged at the repo ceiling."""
         return self.scope_targets.get(scope, self.target)
+
+    def _named_scope(self, scope: str) -> Scope | None:
+        return next((s for s in self.scopes if s.name == scope), None)
+
+    def _scope_threshold(self, scope: str, field: str):
+        found = self._named_scope(scope)
+        own = None if found is None else getattr(found, field)
+        return getattr(self, field) if own is None else own
+
+    def _coverage_threshold(self, scope: str, field: str) -> float | None:
+        found = self._named_scope(scope)
+        if found is not None and found.coverage_optional:
+            return None
+        return self._scope_threshold(scope, field)
+
+    def ccn_max_of(self, scope: str) -> int | None:
+        """Per-scope or repo-wide maximum CCN limit, or None when off."""
+        return self._scope_threshold(scope, "ccn_max")
+
+    def coverage_min_of(self, scope: str) -> float | None:
+        """Per-scope or repo-wide minimum coverage %, or None when off or cc-only."""
+        return self._coverage_threshold(scope, "coverage_min")
+
+    def crap_goal_of(self, scope: str) -> float | None:
+        """Per-scope or repo-wide steering CRAP goal, or None when off."""
+        return self._scope_threshold(scope, "crap_goal")
+
+    def ccn_goal_of(self, scope: str) -> int | None:
+        """Per-scope or repo-wide steering CCN goal, or None when off."""
+        return self._scope_threshold(scope, "ccn_goal")
+
+    def coverage_goal_of(self, scope: str) -> float | None:
+        """Per-scope or repo-wide steering coverage goal %, or None when off or cc-only."""
+        return self._coverage_threshold(scope, "coverage_goal")
 
     @property
     def ceilings(self) -> dict[str, int]:
@@ -400,6 +277,14 @@ class Config(NamedTuple):
         return tuple(s.name for s in self.scopes if s.name not in covered)
 
     @property
+    def visible_lanes(self) -> tuple[Lane, ...]:
+        """The lanes agents may see, in declaration order: every lane without
+        role = "held_out". A bare `coverage` and every `verify` run these;
+        `lane_less_scopes` still counts every lane, so a scope only a held-out
+        lane measures loads and scores no-lane on a bare run."""
+        return tuple(lane for lane in self.lanes if lane.role != HELD_OUT)
+
+    @property
     def scope_paths(self) -> dict[str, tuple[str, ...]]:
         """Every scope's declared paths, by name — what a lane's scopes resolve to."""
         return {s.name: s.paths for s in self.scopes}
@@ -413,6 +298,9 @@ class Config(NamedTuple):
     ratchet_file: str = "crapkit-ratchet.tsv"
     alert_command: str = ""
     scoped_tests: tuple[tuple[str, str], ...] = ()
+    # [crapkit.step_coverage], read like scoped_tests. Absent is off, and no
+    # default turns it on: init never writes it, doctor never asks for it.
+    step_coverage: tuple[tuple[str, str], ...] = ()
     mutation_command: str = ""  # the suite run once per mutant; nonzero = killed, 5 = no verdict
     mutation_timeout_seconds: int = 300  # past it a mutant counts as killed, reported as timed_out
     mutation_workers: int = 1  # one retained detached worktree per worker
@@ -433,12 +321,16 @@ class Config(NamedTuple):
     # Only the scopes that wrote one, so a scope with nothing to say costs a
     # payload no key. A plain dict, because these end up in --json output.
     scope_notes: dict[str, tuple[str, ...]] = {}
+    ccn_max: int | None = None
+    coverage_min: float | None = None
+    crap_goal: float | None = None
+    ccn_goal: int | None = None
+    coverage_goal: float | None = None
 
 
 def load_config_text(text: str, *, root: str | os.PathLike | None = None) -> Config:
-    """`root` is the directory crapkit.toml sits in. Given, it lets the
-    full-suite guard read pytest's `testpaths` where each lane runs; absent, a
-    positional in a pytest command is judged from the command alone."""
+    """`root` is the directory crapkit.toml sits in. Given, scope and lane
+    paths are read in the letter case the directories list there."""
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -476,15 +368,36 @@ def _path(key: str, raw: str, root: str | os.PathLike | None = None, owner: str 
         raise ConfigError(f"{owner}{quoted_path(raw)} {exc}") from None
 
 
+def _optional_float(value) -> float | None:
+    return None if value is None else float(value)
+
+
+def _refuse_cc_only_coverage_thresholds(name: str, row: dict) -> None:
+    if not row.get("coverage_optional", False):
+        return
+    for key in ("coverage_min", "coverage_goal"):
+        if key in row:
+            raise ConfigError(
+                f"scope {name!r}: {key} cannot be set when coverage_optional = true; "
+                "a cc-only scope has no coverage to measure")
+
+
 def _parse_scope(row: dict, root: str | os.PathLike | None = None) -> Scope:
+    name = row["name"]
+    _refuse_cc_only_coverage_thresholds(name, row)
     languages = tuple(row.get("languages", ()))
     scope_target = row.get("target")
-    return Scope(name=row["name"],
-                 paths=tuple(_path("scope.paths", p, root, f"scope {row.get('name')!r}: path ")
+    return Scope(name=name,
+                 paths=tuple(_path("scope.paths", p, root, f"scope {name!r}: path ")
                              for p in row["paths"]),
                  languages=languages,
                  target=scope_target,
-                 coverage_optional=row.get("coverage_optional", False))
+                 coverage_optional=row.get("coverage_optional", False),
+                 ccn_max=row.get("ccn_max"),
+                 coverage_min=_optional_float(row.get("coverage_min")),
+                 crap_goal=_optional_float(row.get("crap_goal")),
+                 ccn_goal=row.get("ccn_goal"),
+                 coverage_goal=_optional_float(row.get("coverage_goal")))
 
 
 def _parse_scopes(rows, root: str | os.PathLike | None = None
@@ -513,22 +426,6 @@ def _expanded(command: str) -> str:
     file, once, as the Lane is built (lane_command.expand_launchers), so every
     reader of the command sees the one the shell will run."""
     return lane_command.expand_launchers(command)
-
-
-def _validate_lane_command(parser: str, full_suite: bool, name: str, command: str,
-                           lane_dir: Path | None = None) -> None:
-    if parser == "istanbul":
-        _validate_istanbul_command(name, command)
-    if parser == "coveragepy" and full_suite:
-        _validate_coveragepy_command(name, command, lane_dir)
-
-
-def _lane_dir(root: str | os.PathLike | None, cwd: str) -> Path | None:
-    """Where the lane's command runs, which is where pytest picks its inifile;
-    None without a root, and then no file is read."""
-    if root is None:
-        return None
-    return Path(root) / cwd if cwd else Path(root)
 
 
 # What Windows refuses in a file name: these characters, the control
@@ -586,24 +483,21 @@ def _parse_lane(row: dict, scope_names: set, root: str | os.PathLike | None = No
     unknown_scopes = set(lane_scopes) - scope_names
     if unknown_scopes:
         raise ConfigError(f"lane {row.get('name')!r} references undeclared scope(s) {sorted(unknown_scopes)}")
-    full_suite = row.get("full_suite", True)
-    cwd = _path("lane.cwd", row.get("cwd", ""))
-    command = _expanded(row["command"])
-    _validate_lane_command(parser, full_suite, row.get("name", "?"), command,
-                           _lane_dir(root, cwd))
-    return Lane(name=row["name"], command=command,
+    return Lane(name=row["name"], command=_expanded(row["command"]), parser=parser,
+                scopes=lane_scopes, cwd=_path("lane.cwd", row.get("cwd", "")),
+                full_suite=row.get("full_suite", True),
                 artifact=_lane_output(row.get("name"), "artifact", row["artifact"]),
-                parser=parser, scopes=lane_scopes,
-                cwd=cwd, path_prefix=_path("lane.path_prefix", row.get("path_prefix", ""), root),
+                path_prefix=_path("lane.path_prefix", row.get("path_prefix", ""), root),
                 env=tuple(sorted(row.get("env", {}).items())),
-                full_suite=full_suite, container_ok=row.get("container_ok", False),
+                container_ok=row.get("container_ok", False),
                 results_artifact=_lane_output(row.get("name"), "results_artifact",
                                               row.get("results_artifact", "")),
                 timeout_seconds=row.get("timeout_seconds", 0),
                 no_progress_seconds=row.get("no_progress_seconds", 0),
                 retries=row.get("retries", 0),
                 retest_command=_expanded(row.get("retest_command", "")),
-                inputs=_lane_inputs(row, root))
+                inputs=_lane_inputs(row, root),
+                role=row.get("role", ""))
 
 
 def _lane_output(name, key: str, raw: str) -> str:
@@ -663,11 +557,30 @@ def _refuse_second(earlier: Lane | None, lane: Lane) -> None:
                       f"log .crapkit/lane-{lane.name}.log; rename one")
 
 
-def _scoped_tests(main: dict) -> tuple[tuple[str, str], ...]:
-    """Each scope's test-scoped template, by scope name, with its launcher
-    token expanded; `{files}` stays for test-scoped to fill in."""
+def _scope_templates(main: dict, table: str) -> tuple[tuple[str, str], ...]:
+    """Each scope's template in [crapkit.<table>], by scope name, with its
+    launcher token expanded; `{files}` stays for the command to fill in."""
     return tuple(sorted((name, _expanded(template))
-                        for name, template in main.get("scoped_tests", {}).items()))
+                        for name, template in main.get(table, {}).items()))
+
+
+def _refuse_goal_over_limit(scope: str, goal_key: str, goal, limit_key: str, limit) -> None:
+    if goal is not None and limit is not None and goal > limit:
+        raise ConfigError(f"scope {scope!r}: {goal_key} ({goal}) cannot exceed {limit_key} ({limit})")
+
+
+def _refuse_goal_below_limit(scope: str, goal_key: str, goal, limit_key: str, limit) -> None:
+    if goal is not None and limit is not None and goal < limit:
+        raise ConfigError(f"scope {scope!r}: {goal_key} ({goal}) cannot be below {limit_key} ({limit})")
+
+
+def _validate_thresholds(config: Config) -> None:
+    for scope in config.scopes:
+        name = scope.name
+        _refuse_goal_over_limit(name, "crap_goal", config.crap_goal_of(name), "target", config.ceiling_of(name))
+        _refuse_goal_over_limit(name, "ccn_goal", config.ccn_goal_of(name), "ccn_max", config.ccn_max_of(name))
+        _refuse_goal_below_limit(
+            name, "coverage_goal", config.coverage_goal_of(name), "coverage_min", config.coverage_min_of(name))
 
 
 def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
@@ -677,7 +590,7 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
     lanes = [lane._replace(log_max_bytes=main.get("log_max_bytes", 16777216))
              for lane in _unique_lanes(raw.get("lane", []), scope_names, root)]
     _reject_shared_artifacts(lanes, root)
-    return Config(
+    config = Config(
         target=main.get("target", DEFAULT_TARGET),
         scopes=scopes,
         exclude_globs=tuple(_path("exclude.globs", glob)
@@ -689,7 +602,8 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
         lanes=tuple(lanes),
         ratchet_file=_path("crapkit.ratchet_file", main.get("ratchet_file", "crapkit-ratchet.tsv")),
         alert_command=main.get("alert_command", ""),
-        scoped_tests=_scoped_tests(main),
+        scoped_tests=_scope_templates(main, "scoped_tests"),
+        step_coverage=_scope_templates(main, "step_coverage"),
         mutation_command=_expanded(main.get("mutation_command", "")),
         mutation_timeout_seconds=main.get("mutation_timeout_seconds", 300),
         mutation_workers=main.get("mutation_workers", 1),
@@ -703,4 +617,11 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
         log_max_bytes=main.get("log_max_bytes", 16777216),
         notes=tuple(main.get("notes", ())),
         scope_notes=scope_notes,
+        ccn_max=main.get("ccn_max"),
+        coverage_min=_optional_float(main.get("coverage_min")),
+        crap_goal=_optional_float(main.get("crap_goal")),
+        ccn_goal=main.get("ccn_goal"),
+        coverage_goal=_optional_float(main.get("coverage_goal")),
     )
+    _validate_thresholds(config)
+    return config

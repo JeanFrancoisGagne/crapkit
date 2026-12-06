@@ -1,4 +1,4 @@
-"""The TypeScript reader's template mask and its one refusal, read exactly.
+"""The TypeScript reader's template mask and expression-arrow generic calls, read exactly.
 
 Inside `${...}` a `/` after an operator or an opening bracket starts a regex
 literal (ECMA-262 11.8.5, the goal symbol InputElementRegExp), so a `{` inside
@@ -28,13 +28,88 @@ def test_a_template_s_slash_is_read_as_regex_or_division_by_what_precedes_it(exp
     assert rows("src/f.ts", code) == [("f ( s )", 1, 5, 2)]
 
 
-def test_an_arrow_body_with_a_less_than_before_a_comma_is_refused_by_name(capsys):
-    assert rows("src/x.ts", "export const pair = [(a: number) => a < 1, 2];\n") == []
+def test_an_arrow_body_with_a_less_than_before_a_comma_is_scored_without_refusal(capsys):
+    assert rows("src/x.ts", "export const pair = [(a: number) => a < 1, 2];\n") == [
+        ("(anonymous)", 1, 1, 1)]
+    assert capsys.readouterr().err == ""
 
-    assert capsys.readouterr().err.splitlines()[-1] == (
-        "crapkit:   lizard failed on src/x.ts: src/x.ts:1: expression-arrow body has '<' before "
-        "a comma; lizard cannot distinguish type arguments from an expression separator here; "
-        "wrap that arrow body in parentheses or a block")
+
+@pytest.mark.parametrize("path, code, expected", [
+    # unclosed `<` at EOF and instantiation expression right at EOF
+    ("src/eof_cmp.ts", "export const f = (x: number) => a < b", [("f ( x )", 1, 1, 1)]),
+    ("src/eof_inst.ts", "export const f = (x: number) => pair<T, U>", [("f ( x )", 1, 1, 1)]),
+    # parenthesized generic arrow and angle-bracket assertion at child-state start (last_token is None)
+    ("src/paren_gen.ts", "export const f = x => (<T,>(y: T) => y);\n",
+     [("(anonymous)", 1, 1, 1), ("f", 1, 1, 1)]),
+    ("src/paren_cast.ts", "export const f = (x: number) => (<number>x);\n", [("f ( x )", 1, 1, 1)]),
+    # prefix keyword before `<` does not open a type-argument list
+    ("src/void_cast.ts", "export const f = (x: number) => void <number>x;\n", [("f ( x )", 1, 1, 1)]),
+    # index access before `<` opens a type-argument list
+    ("src/index_call.ts", "export const f = (x: number) => arr[0]<T, U>(x);\n", [("f ( x )", 1, 1, 1)]),
+    # newline followed by `>` stays a comparison; comment with newline ends an instantiation expression
+    ("src/nl_gt.ts", "export const f = (x: number) => a < b >\n> c;\n", [("f ( x )", 1, 1, 1)]),
+    ("src/comment_nl.ts", "export const f = (x: number) => a < b, c > /* end\n*/ d;\n",
+     [("f ( x )", 1, 1, 1)]),
+    ("src/line_comment_nl.ts", "export const f = (x: number) => a < b, c > // end\nd;\n",
+     [("f ( x )", 1, 1, 1)]),
+    # object type with `;` inside `{...}`, tuple type `[...]`, template literal type `${...}`
+    ("src/obj_type.ts", "export const f = (x: number) => g<{ a: number; b: string }>(x);\n",
+     [("f ( x )", 1, 1, 1)]),
+    ("src/tuple_type.ts", "export const f = (x: number) => g<[string, number]>(x);\n",
+     [("f ( x )", 1, 1, 1)]),
+    ("src/tpl_type.ts", "export const f = (x: number) => g<`a-${T}`, U>(x);\n",
+     [("f ( x )", 1, 1, 1)]),
+    # unclosed `(` inside `<...>` when `>` arrives, binary op inside `<...>`, closing JSX tag
+    ("src/unclosed_paren.ts", "export const f = (x: number) => a < (b > c);\n", [("f ( x )", 1, 1, 1)]),
+    ("src/binop_abort.ts", "export const pair = [(a: number) => a < b && c > 0, (b: number) => b];\n",
+     [("(anonymous)", 1, 1, 2), ("(anonymous)", 1, 1, 1)]),
+    ("src/jsx_close_abort.tsx", "export const f = (x: number) => a < b</div>;\n",
+     [("f ( x )", 1, 1, 1)]),
+    # comparison starting with a literal inside an object literal property arrow
+    ("src/obj_lit_cmp.ts",
+     "export const h = { cmp: (a: number) => 1 < a, next: (b: number) => b };\n",
+     [("cmp ( a )", 1, 1, 1), ("next ( b )", 1, 1, 1)]),
+])
+def test_type_argument_lookahead_edge_cases_score_cleanly(path, code, expected, capsys):
+    assert rows(path, code) == expected
+    assert capsys.readouterr().err == ""
+
+
+def test_onboarding_walkthrough_scores_generic_arrow_file_cleanly(tmp_path, capsys):
+    """Fixture repo using `x => convert<string, number>(x)`: coverage, hook-precommit
+    and worklist all succeed and list `pick`."""
+    import json
+    import subprocess
+    from crapkit.cli import main
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                        "-c", "commit.gpgsign=false", *args],
+                       cwd=tmp_path, check=True, capture_output=True)
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\nworklist_floor = 1\n\n[[scope]]\nname = "src"\npaths = ["src"]\n'
+        'languages = ["typescript"]\ncoverage_optional = true\n', encoding="utf-8")
+    (tmp_path / ".gitignore").write_text(".crapkit/\n", encoding="utf-8")
+    (tmp_path / "src" / "pick.ts").write_text(
+        "export const pick = (x: number) => convert<string, number>(x);\n", encoding="utf-8")
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+
+    assert main(["coverage", "--repo", str(tmp_path)]) == 0
+    assert "could not be tokenized" not in capsys.readouterr().err
+
+    (tmp_path / "src" / "pick.ts").write_text(
+        "export const pick = (x: number) => convert<string, number>(x) || x;\n", encoding="utf-8")
+    git("add", "src/pick.ts")
+    assert main(["hook-precommit", "--repo", str(tmp_path)]) == 0
+    assert "UNREAD" not in capsys.readouterr().out
+
+    assert main(["worklist", "--json", "--repo", str(tmp_path)]) == 0
+    items = json.loads(capsys.readouterr().out)["active"]
+    assert [item["function"] for item in items] == ["pick ( x )"]
 
 
 @pytest.mark.parametrize("code, masked", [

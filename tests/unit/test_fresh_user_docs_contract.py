@@ -136,9 +136,19 @@ def _live_item() -> dict:
 def test_the_sample_payload_carries_every_envelope_key_the_command_emits():
     sample = _sample_payload()
 
-    assert set(sample) == {"schema", "empty", "item", "run_id", "commit",
+    assert set(sample) == {"schema", "status", "exit", "empty", "item", "run_id", "commit",
                            "skipped_no_lane", "stale", "scored_changes", "commands",
-                           "shallow"}
+                           "shallow", "lanes"}
+
+
+def test_step_4_tells_the_agent_to_read_the_lane_before_trusting_a_line():
+    """The onboarding change: the sample's lane verdict, and the sentence that
+    says to read `lanes.<name>.fresh` before trusting uncovered lines."""
+    block = _section(_doc(README), "### 4. Take the top item")
+    lane = _sample_payload()["lanes"]
+
+    assert lane and all(set(v) == {"fresh", "changed", "git_error", "state"} for v in lane.values())
+    assert "`lanes.<name>.fresh`" in block and "uncovered_lines" in block
 
 
 def test_the_sample_item_carries_every_key_the_payload_builder_returns():
@@ -221,6 +231,50 @@ def test_the_provider_step_reads_the_major_and_shows_the_one_npm_installs():
     assert '"@vitest/coverage-v8@5"' in step, "no worked example for vitest 5"
 
 
+def test_the_provider_step_shows_the_fail_doctor_prints():
+    """Step 2 starts from doctor's FAIL, not from a failed coverage run: the
+    line on the page is the one provider_findings writes for the page's repo,
+    vitest 5.0.1 under a package-lock.json at the root (mission-9-03)."""
+    from types import MappingProxyType
+
+    from crapkit.config import Lane
+    from crapkit.doctor import NodeInstall, provider_findings
+    from crapkit.scaffold import npm_package
+
+    lane = Lane(name="js", command="npm run test -- --coverage", artifact="a.json", parser="istanbul",
+                scopes=("src",))
+    install = NodeInstall(False, ("node_modules",), MappingProxyType({"vitest": npm_package({"version": "5.0.1"})}),
+                          "package-lock.json", ".")
+    (fail,) = provider_findings(lane, "vitest", install, False)
+    step = _provider_step()
+
+    assert f"FAIL {fail.text}" in step.splitlines()
+    assert "$ crapkit doctor" in step and "doctor: 1 problem(s), 1 warning above" in step
+
+
+def test_the_which_version_row_points_at_doctors_major_mismatch_warn():
+    """A provider forced in past ERESOLVE, or left behind by a vitest upgrade,
+    gets a doctor WARN with the install line (mission-9-04); the row keeps its
+    worked example and says so. docs/lanes.md shows the line doctor prints."""
+    from types import MappingProxyType
+
+    from crapkit.config import Lane
+    from crapkit.doctor import NodeInstall, provider_findings
+    from crapkit.scaffold import npm_package
+
+    row = _row_starting(_provider_step(), "Which version?")
+    lane = Lane(name="js", command="npm run test -- --coverage", artifact="a.json", parser="istanbul",
+                scopes=("src",))
+    packages = MappingProxyType({"vitest": npm_package({"version": "5.0.1"}),
+                                 "@vitest/coverage-v8": npm_package({"version": "4.1.0"})})
+    (warn,) = provider_findings(lane, "vitest", NodeInstall(False, ("node_modules",), packages,
+                                                             "package-lock.json", "."), False)
+
+    assert "`npm ls vitest`" in row and '"@vitest/coverage-v8@5"' in row
+    assert "`crapkit doctor` WARN that prints the install line at your vitest major" in row
+    assert f"WARN {warn.text}" in _doc("docs/lanes.md").splitlines()
+
+
 def test_the_failed_lane_step_says_it_stores_nothing():
     """Measured: with every lane failing, `coverage` exits 5 before it opens a
     store, so `.crapkit/crap.sqlite` is never created and the run ids below
@@ -298,7 +352,7 @@ def _packet_keys(monkeypatch) -> set[str]:
                          ("_brief_versions", {"crapkit": "0"})):
         monkeypatch.setattr(queue, name, lambda *a, _v=answer, **k: _v)
     for module, name in ((crapkit.coupling_cache, "load_coupling"),
-                         (crapkit.dup, "twins_in"), (crapkit.marks_history, "file_log")):
+                         (crapkit.dup, "twins_in"), (crapkit.marks_history, "file_revisions")):
         monkeypatch.setattr(module, name, lambda *a, **k: [])
     store = SimpleNamespace(read_rows=lambda *a, **k: [row],
                             read_scored=lambda *a, **k: [row],

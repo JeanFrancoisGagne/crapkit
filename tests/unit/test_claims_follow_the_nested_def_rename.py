@@ -117,7 +117,7 @@ def test_brief_lists_the_old_claim_among_the_defs_attempts(upgraded, capsys):
 def test_claims_release_takes_the_name_crapkit_prints_now(upgraded, capsys, name):
     code, out, _ = run(upgraded, capsys, "claims", "release", PATH, name, "--json")
 
-    assert (code, json.loads(out)) == (0, {"released": 1, "schema": 1})
+    assert (code, json.loads(out)) == (0, {"exit": 0, "released": 1, "schema": 2, "status": "ok"})
 
 
 def test_claims_release_still_takes_the_name_the_claim_was_handed_out_under(upgraded, capsys):

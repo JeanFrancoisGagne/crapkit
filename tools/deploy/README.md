@@ -29,9 +29,12 @@ A Linux run builds `crapkit-deploy:<image>` (default `core`) or reuses it when
 its label says it was built from the same Dockerfile, context files and pins.
 It then exports the tree under test (`export.py`: a git bundle plus a tarball
 of the files git shows) into `<out>/in`, and runs `tests/deploy` in a fresh
-container as uid 1000 with `--network none`. Inside, `entry.sh` builds the
-candidate wheel and sdist (`candidate.py`) before pytest starts. The source
-tree is never in an image, so a crapkit change rebuilds nothing.
+container as uid 1000 with `--network none`. Inside, `entry.sh` runs
+`candidate.py` before pytest starts. Without `--prebuilt` it stamps the tree
+one patch past the newest release and builds the candidate wheel and sdist
+from `tree.tar`; with `--prebuilt DIR` it installs DIR's own files and builds
+nothing (see Run a release candidate's files). The source tree is never in an
+image, so a crapkit change rebuilds nothing.
 
 The other flags:
 
@@ -44,6 +47,7 @@ The other flags:
 | `--cache local` or `gha` | where BuildKit keeps its layer cache; `gha` reads and writes the GitHub Actions cache on a docker-container builder |
 | `--builder NAME` | the buildx builder; the default is the daemon's own when it runs the pinned BuildKit, else `crapkit-deploy` running the pinned BuildKit image |
 | `--shard PART/PARTS` | runs one part of the selection, kit tests included, so PARTS machines split it: in test-id order, every PARTS-th test from the PART-th. ci.yml's `deploy-linux` runs `--shard 1/2` and `--shard 2/2` on two runners at once, because one runner took 6 to 9 minutes for the push set's tests and the push budget is 10 minutes a job |
+| `--prebuilt DIR` | installs DIR's wheel and sdist, each checked against DIR's `SHA256SUMS`, instead of building the tree (Run a release candidate's files) |
 | `--out DIR` | where the output below lands |
 
 `--harness core` (the default) or `--harness full` adds the harnesses that
@@ -62,6 +66,105 @@ Output lands in `.crapkit/deploy-out/` (`--out` moves it):
 | `versions-<image>.txt` | what each tool in a new image prints, held to `pins.toml` |
 | `build-<image>.log` | the whole build log; a failed build prints its path and last 30 lines |
 | `latest-drift.txt` | `full-latest` only: each harness whose newest release prints other than its pin |
+
+## Run a release candidate's files
+
+The kit's own build is not the release's: `candidate.py` builds with
+`--no-isolation` against pinned setuptools, and `release.py` builds isolated.
+To run the cells on the exact bytes a release ships, put its wheel, its sdist
+and a `SHA256SUMS` file in one directory and pass it:
+
+    python -m build --outdir release-files                     # or the draft release's files
+    (cd release-files && sha256sum -- * > SHA256SUMS)
+    python tools/deploy/run.py --prebuilt release-files --packet deploy-kit
+
+On Windows and macOS add `--native`. `run.py` copies the directory to
+`<out>/in/prebuilt`, and `entry.sh` (or the native run) passes it to
+`candidate.py --prebuilt`, which builds nothing and stamps nothing. Before
+any cell starts it reads `SHA256SUMS`, one `<64 hex digits>  <file name>`
+line per file (a `*` before the name, a UTF-8 BOM and CRLF line ends read the
+same), copies each file into the candidate's `dist/`, and checks each copy's
+sha256. The tree under test must already carry the release's version, as
+`release.py bump` leaves it. `candidate.json` records `source` (`built` or
+`prebuilt`) and `artifacts` (each file name with its sha256) on both paths.
+
+Each refusal exits 1 before any cell runs, with one of these lines:
+
+| Refusal | Means |
+|---|---|
+| `candidate: refused: DIR holds no SHA256SUMS` | the directory has no `SHA256SUMS` file |
+| `candidate: refused: SHA256SUMS line N is not a 64-hex sha256 and a file name: 'LINE'` | a line is not in sha256sum's form |
+| `candidate: refused: SHA256SUMS names FILE, which DIR lacks` | a listed file is missing |
+| `candidate: refused: DIR holds FILE, which SHA256SUMS does not name` | an extra file sits in the directory |
+| `candidate: refused: DIR must hold one wheel and one sdist; SHA256SUMS names FILES` | two wheels, no sdist, or another kind of file |
+| `candidate: refused: FILE: SHA256SUMS says EXPECTED, the file hashes to OBSERVED` | a byte changed |
+| `candidate: refused: WHEEL holds no readable METADATA Version` | the wheel is not a zip or has no `*.dist-info/METADATA` |
+| `candidate: refused: WHEEL: its file name says A, its METADATA says Version B` | the wheel's name and its metadata disagree |
+| `candidate: refused: WHEEL is crapkit A, but the staged tree's pyproject.toml says B` | the files are not the tree under test's version |
+| `candidate: refused: the staged tree is crapkit A, not above wheelhouse.lock's newest release B: ...` | the tree is at or below the newest release; pre-built files are never stamped, so pip would not see them as an upgrade |
+
+`run.py` itself stops before any build when `--prebuilt` names no directory,
+and refuses a directory inside `--out`, which a run empties first.
+
+## Release runs
+
+`release.py run deploy VERSION` dispatches deploy.yml's release cadence with
+four inputs: `cadence=release`, `tree` (the tag commit's git tree id),
+`release_id` (the GitHub release id of the candidate's draft) and `files`
+(sha256 over the sorted `<file name> <sha256>` lines of the draft's wheel and
+sdist, the rule release.py's `files_digest` and `pypi_digest` share). The run
+is named `deploy release TREE FILES`.
+
+On such a dispatch the scope job sets its `prebuilt` output to
+`.crapkit/release-files` and fills the `{prebuilt}` placeholder in
+`tests/deploy/MAP.toml` `[jobs]` with `--prebuilt .crapkit/release-files`: it
+ends every release entry's `runs` line, and the `calibrate-all` entry's
+`command`, since `calibrate.py` takes the same flag. On a push, nightly,
+weekly or pull-request run, and on a release dispatch with neither
+`release_id` nor `files`, it fills `{prebuilt}` with nothing, and the cells
+build the candidate from the tree as before. A release dispatch that sends
+only one of the two fails the scope job, so no run is named for files it did
+not install:
+
+```
+deploy scope: a release dispatch sends files and release_id together; this one sent files='...' and release_id=''
+```
+
+The `fetch` job runs only when `prebuilt` is set. It is the one job whose token
+has `contents: write`, the permission GitHub asks before it lists a draft, and
+it checks out nothing. It downloads the draft's assets by the release id,
+computes the digest over them, fails unless it equals `files`, and uploads the
+two files as the workflow artifact `release-files` (kept 7 days). Every job
+after it needs `fetch`: the jobs that run `run.py` (linux, arm, windows, macos
+and host), the tool job and the action cell jobs. Each job that runs a cell
+script, `run.py` or the tool job's `calibrate.py`, downloads `release-files`,
+computes the digest again in its "check the release files" step, writes the
+`SHA256SUMS` that `candidate.py --prebuilt` reads, and only then runs the
+cells. A red `fetch` therefore starts no job after it.
+
+So no job builds a wheel on a draft's run, with one exception: the action
+cells `gha-action-container-job`, `gha-action-tag-upgrade` and
+`gha-action-windows`. `action.yml` installs the action's own checkout with
+`pip install -e "$GITHUB_ACTION_PATH"`, the code a user's `uses:` line pins,
+and `published-action-tag` covers the tag once it is pushed. The tool job's
+`lock-drift` entry installs no crapkit.
+
+`fetch`'s log ends with the line that names both digests:
+
+```
+deploy files: crapkit-0.9.0-py3-none-any.whl, crapkit-0.9.0.tar.gz in .crapkit/release-files hash to FOUND, and the release dispatched this run for WANTED
+```
+
+To rerun one red job of a release run, rerun only that job; a rerun downloads
+`release-files` from the same run while the artifact lasts:
+
+    gh run view RUN_ID --repo github.com/JeanFrancoisGagne/crapkit       # each job with its id
+    gh run rerun RUN_ID --job JOB_ID --repo github.com/JeanFrancoisGagne/crapkit
+
+`release.py run deploy VERSION` reruns every failed job of a red run that began
+within 3 days. To run one entry by hand on a draft's files, download them the
+way `fetch` does, write `SHA256SUMS` and pass `--prebuilt` (Run a release
+candidate's files).
 
 ## Native runs
 
@@ -119,6 +222,7 @@ limits:
 | `CRAPKIT_DEPLOY_REPO` | run.py | The repository every image is tagged under, `crapkit-deploy` when unset. A second checkout building other pins on the same Docker daemon sets its own, so neither replaces the other's tags. `lock.py manifest --image` then takes `<repo>:<image>`. |
 | `CRAPKIT_DEPLOY_TOOLCHAIN_ROOT` | toolchain.py, `run.py --native` | The native toolchain's root, in place of the OS default above, so two checkouts on one machine each keep their own pins. |
 | `CRAPKIT_DEPLOY_BASETEMP` | `run.py --native` | pytest's basetemp for native runs. pytest empties it when it starts, so two native runs at once on the default `C:\dt` wipe each other. |
+| `CRAPKIT_DEPLOY_WHEEL_CACHE` | lock.py, run.py | The wheel cache `lock.py fetch` and run.py's image builds read every wheelhouse file through, in place of `crapkit-deploy-wheels` beside the toolchain root's OS default above, so a host downloads each file once per lock change. `lock.py --prune-cache` removes it once no fetch has read it for `--idle-days` (14 by default). Two runs at once can share one cache: each downloads into its own folder. Each fetch removes the cached files its lock does not name, so a second checkout at another lock on the same machine sets its own cache, or each run removes the other's wheels and both download them again. |
 
 ## Images
 
@@ -130,8 +234,8 @@ linux/arm64:
 |---|---|
 | `cells` | Debian trixie (snapshot.debian.org), uv, CPython 3.10 (below the floor, for the refusal cell) to 3.14 and the 3.15.0rc2 prerelease, Node 22, git, pipx, prek, libfaketime, the npm fixture cache, the runner venv, the wheelhouse |
 | `cells-arm64` | cells, built for linux/arm64 with the aarch64 binaries and wheel rows (the weekly lin-arm64 cell) |
-| `core` | cells + Claude Code (and floors 2.1.139, 2.1.138), Codex (and floors 0.131.0, 0.121.0), the Cursor agent |
-| `full` | core + Gemini CLI, OpenCode, Copilot CLI, Cline, Continue, Crush, Amp, oh-my-pi, Junie, Goose, Aider, both Agent SDKs |
+| `core` | cells + Claude Code (and floors 2.1.139, 2.1.138), Codex (and floors 0.131.0, 0.121.0), the Cursor agent, oh-my-pi and the Bun its launcher runs |
+| `full` | core + Gemini CLI, OpenCode, Copilot CLI, Cline, Continue, Crush, Amp, Junie, Goose, Aider, both Agent SDKs |
 | `full-latest` | full + every harness again at its newest release, first on PATH (the weekly latest-harnesses cells, with `--online`) |
 | `ci` | cells + act, actions/checkout and actions/setup-python at their pinned SHAs, a runner tool-cache Python |
 | `gui` | full + xvfb, VS Code, Zed |
@@ -209,6 +313,70 @@ from fresh containers with the same verdicts: 48 pass and 1 skips (a
 Windows-only path test) in 16 to 63 s per run. Natively on Windows, 49 pass
 in 75 to 100 s. The offline upgrade test (crapkit 0.7.6 adopted, then pip
 upgraded to the candidate under `--network none`) takes 8 to 27 s.
+
+## Host cells
+
+An adapter cell drives one of four hosts: Claude Code, Codex, the Cursor agent
+or oh-my-pi. It gets that host ready with one call to `kit/hosts.py`, fresh or
+upgraded from the last release, and all four live in the `core` image, so a
+push run of an adapter cell never builds `full`:
+
+```python
+from kit import gitmirror, hosts
+
+host = hosts.prepare(box, "codex", "upgrade", gitmirror.make(box))
+box.run([host.command, "--version"], expect=0)
+```
+
+`hosts.HOSTS` holds the pins.toml keys `claude-code`, `codex`, `cursor-agent`
+and `omp`, and `hosts.STATES` holds `fresh` and `upgrade`. Any other value
+raises a `ValueError` that names the allowed ones. The two states are two
+sandboxes inside one pinned image, not two images, so a crapkit release
+rebuilds nothing.
+
+- `fresh`: the host's pinned CLI on PATH, its config as the sandbox wrote it,
+  and no crapkit on PATH or in that config.
+- `upgrade`: crapkit N-1 (`wheels.n_minus_1()`, never a literal) installed
+  offline into a venv from the wheelhouse and put first on PATH. The mirror
+  moves to N-1's tag, and the host is wired from N-1's own README and
+  `docs/harnesses.md`, read at that tag. The mirror is required here.
+
+| Host | What `upgrade` wires | `Host.config` |
+|---|---|---|
+| `claude-code` | README "The Claude Code plugin": `claude plugin marketplace add` and `claude plugin install crapkit@crapkit` from the mirror, so N-1's hook wiring comes with it | `$CLAUDE_CONFIG_DIR/settings.json` |
+| `codex` | README "Codex": `codex plugin marketplace add` at N-1's tag, then `codex plugin add crapkit@crapkit` | `$CODEX_HOME/config.toml` |
+| `cursor-agent` | `docs/harnesses.md` "Cursor": the `mcpServers` block in `~/.cursor/mcp.json`, then `cursor-agent mcp enable crapkit` in the repo | `~/.cursor/mcp.json` |
+| `omp` | crapkit on PATH, and `docs/harnesses.md` "oh-my-pi": the `mcpServers` block in `~/.omp/agent/mcp.json`, the user-level file omp reads | `$PI_CODING_AGENT_DIR/mcp.json` |
+
+`repo=` names the repository the Cursor and oh-my-pi blocks pass to `--repo`;
+the sandbox root stands in when a cell gives none. Every file `prepare` writes
+is under the sandbox's HOME or root, which the kit's own test holds it to.
+A host's line that N-1's pages do not carry fails the cell naming the page and
+heading. That is a docs bug in N-1 to report, not a cell to patch.
+
+`tests/deploy/test_host_images.py` holds 16 smoke cells, packet
+`release-bytes-07`: `lin-host-<host>-<state>` on the push cadence in `core`,
+and `win-host-<host>-<state>` natively on Windows on the nightly cadence
+(`nightly-windows-a` runs the packet). Each one checks that the host prints its
+pinned version offline. A fresh cell also checks that crapkit is absent. An
+upgrade cell checks that `crapkit --version` names N-1 and the host's config
+names crapkit, then that the candidate installs over N-1. There is no macOS
+host cell. To run the Linux half twice from fresh containers:
+
+    python tools/deploy/run.py --packet release-bytes-07 --repeat 2
+
+Moving oh-my-pi and Bun into `core` makes it larger. Measured on
+2026-10-04 on the 24-core Windows machine above, with other builds running
+on it. "Warm" changed entry.sh, as in the Measured table:
+
+| Image | On disk | Compressed | Cold (`--no-cache`) | Warm |
+|---|---|---|---|---|
+| `core` with oh-my-pi | 8.84 GB | 2.44 GB | 457 s | 14.1 s |
+
+The last `core` built on that machine before the move took 5.78 GB on disk and
+1.55 GB compressed (`docker image ls`). `full` stays at 14.2 GB on disk: it is
+built on `core`, which now holds the oh-my-pi tree that `full`'s own stage
+used to hold.
 
 ## The GitHub Actions cache
 

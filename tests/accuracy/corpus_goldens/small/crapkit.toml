@@ -44,13 +44,14 @@ languages = ["typescript", "tsx", "javascript", "vue"]
 [[scope]]
 name = "native"
 paths = ["src/native"]
-languages = ["cpp", "objectivec", "swift", "go", "rust", "java", "zig"]
+languages = ["cpp", "objectivec", "swift", "go", "rust", "java", "zig", "csharp", "php",
+             "kotlin", "scala"]
 coverage_optional = true
 
 [[scope]]
 name = "scripts"
 paths = ["src/scripts"]
-languages = ["shell", "powershell"]
+languages = ["shell", "powershell", "ruby", "lua"]
 coverage_optional = true
 target = 8
 

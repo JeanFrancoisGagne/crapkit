@@ -131,12 +131,13 @@ def _fields(line: str) -> list[str]:
 
 
 def _is_comment(line: str) -> bool:
-    return line.startswith("#") and "\t" not in line
+    return line.startswith("#") and ("\t" not in line or line.startswith("#scope\t"))
 
 
 def read_tsv(text: str) -> tuple[list[str], list[dict]]:
     """(comment lines, rows as dicts by the header). Physical rows split at LF,
-    one trailing CR removed; a `#` line without a tab is a comment."""
+    one trailing CR removed; a `#` line without a tab is a comment, and so is
+    a marks file's `#scope` stamp line."""
     lines = _physical_rows(text)
     comments = list(filter(_is_comment, lines))
     body = [_fields(line) for line in lines if not _is_comment(line)]
@@ -166,6 +167,14 @@ def _numbered(name: str, group: list[dict]) -> list[tuple[dict, str]]:
     return [(row, f"{name}#{number}") for number, row in enumerate(ordered, start=1)]
 
 
+def _split_ordinal(key_name: str) -> tuple[str, int]:
+    """A ratchet key_name as (long_name, 1-based ordinal); bare names #1."""
+    head, sep, tail = key_name.rpartition("#")
+    if not sep or not tail.isdigit() or int(tail) < 1:
+        return key_name, 1
+    return head, int(tail)
+
+
 class Roster:
     """(path, long name, start) -> the kit's handle, from one run's rows."""
 
@@ -183,10 +192,21 @@ class Roster:
             self.by_start[(path, int(row["start"]))] = handle
             self.by_name[(path, row["long_name"])].append(handle)
 
-    def key(self, path: str, long_name: str = "", start=None) -> Key:
-        """The key for a function a surface names by line, by name, or both."""
+    def _key_name_handle(self, path: str, key_name: str) -> str | None:
+        base, ordinal = _split_ordinal(key_name)
+        named = self.by_name.get((path, base), [])
+        return named[ordinal - 1] if ordinal <= len(named) else None
+
+    def key(self, path: str, long_name: str = "", start=None, *,
+            key_name: str | None = None) -> Key:
+        """The key for a function a surface names by line, by name, or by key name."""
         if start is not None and (path, int(start)) in self.by_start:
             return path, self.by_start[(path, int(start))]
+        if key_name:
+            handle = self._key_name_handle(path, key_name)
+            if handle is not None:
+                return path, handle
+            raise KeyError(f"no single function {key_name!r} at {path}:{start} in the roster")
         named = self.by_name.get((path, long_name), [])
         if len(named) == 1:
             return path, named[0]
@@ -245,6 +265,17 @@ def _walk(node, section: str, found: list) -> None:
         _walk(child, name, found)
 
 
+def _json_key(roster: Roster, row: dict) -> Key:
+    start = row.get("start")
+    key_name = row.get("key_name")
+    try:
+        return roster.key(row["path"], _function_of(row), start, key_name=key_name)
+    except KeyError:
+        if start is None and key_name and row.get("kind") == "added_mark":
+            return row["path"], key_name
+        raise
+
+
 def from_json(payload, roster: Roster) -> Surface:
     """Every function row anywhere in a --json payload or MCP structuredContent.
     A field reads bare and as `section.field` (`gate_violations.crap`)."""
@@ -252,8 +283,7 @@ def from_json(payload, roster: Roster) -> Surface:
     _walk(payload, "", found)
     surface: Surface = {}
     for section, row in found:
-        key = roster.key(row["path"], _function_of(row), row.get("start"))
-        _put(surface, key, _scalars(row), section)
+        _put(surface, _json_key(roster, row), _scalars(row), section)
     return surface
 
 
@@ -348,7 +378,8 @@ def from_html(text: str, roster: Roster) -> Surface:
 
 
 _PR_ROW = re.compile(r"^\| `(?P<path>.+):(?P<start>\d+)` \| `(?P<long_name>.+)` \| "
-                     r"(?P<ccn>\d+) \| (?P<risk>[\d.]+) \| (?P<remedy>.+) \|$")
+                     r"(?P<ccn>\d+) \| (?P<cov>\d+%|-) \| (?P<crap>[\d.]+|-) \| "
+                     r"(?P<risk>[\d.]+) \| (?P<remedy>.+) \|$")
 _PR_GATE = re.compile(r"^- gate: `(?P<path>.+):(?P<start>\d+)` `(?P<long_name>.+)` ccn "
                       r"(?P<ccn>\d+), cov (?P<cov>\d+)%, crap (?P<crap>[\d.]+) -> (?P<remedy>\S+)$")
 
@@ -402,8 +433,9 @@ def from_store(db: Path, run_id: int) -> Surface:
 # --- surfaces that name no function ------------------------------------------
 
 def error_envelope(payload: dict) -> Surface:
-    """The --json error object: {"error": {"exit", "kind", "message"}, "schema": 1}."""
-    return {("", "error"): {**payload["error"], "schema": payload.get("schema")}}
+    """The --json error envelope: {"error": {"kind", "message"}, "exit", "schema": 2, "status": "error"}."""
+    return {("", "error"): {**payload["error"], "exit": payload.get("exit"),
+                            "schema": payload.get("schema"), "status": payload.get("status")}}
 
 
 def mcp_result(result: dict, roster: Roster) -> Surface:

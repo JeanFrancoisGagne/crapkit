@@ -9,6 +9,7 @@ import json
 import os
 import posixpath
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..config import load_config_text
@@ -17,14 +18,12 @@ from ..gitpaths import readable, shown
 from ..invocation import _self, quoted_path
 from ..merge import UNREAD_ADVICE
 from ..named import first_few
+from ..payload import SCHEMA_VERSION, stamp
 from ..repopath import on_a_share, rooted, typed, typed_path
 from ..rootfind import find_root
 from ..store import SnapshotStore
 from ..repotext import marks_text, os_text, repo_text
 from ..universe import claiming_scope, left_out_lines, scan_files
-
-
-SCHEMA_VERSION = 1  # bumped whenever a --json field is removed or retyped
 
 
 def _positive_top(command: str, top: int) -> int:
@@ -292,14 +291,63 @@ def _repo_out_path(root: Path, out: str, flag: str = "--out") -> Path:
     return path
 
 
+def _can_create_in(folder: Path) -> bool:
+    """Create and immediately delete a probe file so Windows NTFS deny-write
+    ACLs (which `os.access` ignores) refuse before analysis runs."""
+    probe = folder / f".crapkit-probe-{os.getpid()}-{os.urandom(6).hex()}"
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_TEMPORARY", 0)
+    try:
+        fd = os.open(probe, flags, 0o600)
+    except OSError:
+        return False
+    try:
+        os.close(fd)
+    finally:
+        probe.unlink(missing_ok=True)
+    return True
+
+
+def _folder_writable(folder: Path) -> bool:
+    """Whether `folder` allows creating a file."""
+    return os.access(folder, os.W_OK | os.X_OK) and _can_create_in(folder)
+
+
+def _file_writable(path: Path) -> bool:
+    """Whether an existing target file can be opened for writing without
+    truncating or altering its bytes."""
+    try:
+        fd = os.open(path, os.O_WRONLY)
+    except OSError:
+        return False
+    os.close(fd)
+    return True
+
+
+def _check_out_parent(path: Path, out: str, flag: str) -> None:
+    """Refuse when the nearest existing ancestor of `path` is not a writable
+    directory."""
+    ancestors = (path.parent, *path.parent.parents)
+    ancestor = next(filter(os.path.lexists, ancestors), ancestors[-1])
+    if not os.path.isdir(ancestor):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"{quoted_path(ancestor)} is not a directory")
+    if not _folder_writable(ancestor):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"folder {quoted_path(ancestor)} is not writable")
+
+
 def _out_target(root: Path, out: str, flag: str) -> Path:
     """The file `flag` names, or the refusal of one crapkit cannot write: a
-    relative path that climbs out of the tree, or a directory, which ended in
-    a PermissionError traceback at exit 1 after the run was stored."""
+    relative path that climbs out of the tree, a directory, a path through a
+    non-directory, an unwritable ancestor folder, or a read-only target."""
     named = typed_path(out)
     path = named if rooted(named) else _inside_the_tree(root, named, out)
-    if path.is_dir():
+    if os.path.isdir(path):
         raise ConfigError(f"{flag} {quoted_path(out)} is a directory; name a file to write")
+    _check_out_parent(path, out, flag)
+    if os.path.isfile(path) and not _file_writable(path):
+        raise ConfigError(f"{flag} {quoted_path(out)} cannot be written: "
+                          f"file {quoted_path(path)} is not writable")
     return path
 
 
@@ -320,10 +368,28 @@ def _refuse_unwritable_outputs(root: Path, outputs: dict[str, str | None]) -> No
             _out_target(root, out, flag)
 
 
+# The one payload a command hands `cli.parser.main`, which prints it with
+# `flush_json` once the command's exit code is known and empties it on every
+# way out of main. One slot, because stdout holds one object.
+_queued: list[dict] = []
+
+
 def _print_json(payload: dict) -> None:
     """Every machine-readable payload leaves through here, so a wrapper can pin
-    the shape it parses and fail loudly when the shape moves."""
-    print(json.dumps({**payload, "schema": SCHEMA_VERSION}, sort_keys=True))
+    the shape it parses and fail loudly when the shape moves. It queues the
+    payload; main prints it after the command returns. A second payload in one
+    command is a bug, since stdout holds one object, so it raises naming both."""
+    if _queued:
+        raise RuntimeError(f"one command queued two JSON payloads, and stdout holds one: "
+                           f"{_queued[0]!r}, then {payload!r}")
+    _queued.append(dict(payload))
+
+
+def flush_json(exit_code: int, raised: bool, argv: Sequence[str] = ()) -> None:
+    """Print the queued object stamped with its schema 2 envelope, called once
+    by main when the command has ended."""
+    if _queued:
+        print(json.dumps({**_queued.pop(), **stamp(argv, exit_code, raised)}, sort_keys=True))
 
 
 def _analysis_tools():
@@ -351,6 +417,17 @@ def _load_repo_config(root: Path):
     if not config_path.is_file():
         raise ConfigError(no_config(root))
     return load_config_text(repo_text(config_path, "crapkit.toml"), root=root)
+
+
+def _lane_lint_pointer(root: Path, cfg) -> None:
+    """One stderr line when a visible lane's command has a problem coverage and
+    verify refuse, naming no lane, so a read answers as usual and still points
+    at the command that names it. stdout and the exit code stay the read's."""
+    from ..lane_command import lint
+
+    if any(finding.severity == "fail" for lane in cfg.visible_lanes for finding in lint(lane, root)):
+        print(f"crapkit: a lane command has a problem that stops coverage and verify; "
+              f"`{_self()} doctor` names it", file=sys.stderr)
 
 
 def no_config(root: Path) -> str:
@@ -476,35 +553,29 @@ def _load_ratchet_or_die(ratchet_path: Path, name: str) -> list:
     return _ratchet_or_die(_marks_file_text(ratchet_path), name)
 
 
-def _dirty_tag(dirty: bool) -> str:
-    return "  [dirty]" if dirty else ""
-
-
 def _gate_line(v, unmeasured: bool = False) -> str:
-    """One gate violation, however it was decided; verify and `rescore --gate`
-    report the same finding, so they must read the same. `unmeasured` prints
-    `cov -` for a cov no measurement stands behind: the GATE line said 0% where
-    the rescore table under it said `-` and `coverage not measured`."""
-    cov = "-" if unmeasured else f"{v.cov:.0%}"
-    return (f"  GATE  crap {v.crap:8.1f}  ccn {v.ccn:>3} cov {cov}  "
-            f"{v.path}:{v.start}  {v.long_name}  -> {v.remedy}{_dirty_tag(v.dirty)}")
+    """One gate violation as verify's gate_violation row prints it; `rescore
+    --gate` passes `unmeasured` to print `cov -` for a cov no measurement
+    stands behind."""
+    from ..verify import gate_line
 
-
-def _unread_line(path: str, reason: str, dirty: bool = False) -> str:
-    """One changed file a gate refused because no reader could read it; every
-    gate prints it the same way."""
-    return f"  UNREAD  {path}: {reason}{_dirty_tag(dirty)}"
+    return gate_line(v, v.dirty, unmeasured)
 
 
 def _print_unread(unread: dict[str, str], what: str, file=None) -> None:
     """The changed files a gate refuses, `what` saying which ("staged",
-    "changed"), and what to do; nothing when every file was read."""
+    "changed"), and what to do; nothing when every file was read. Each file's
+    line is verify's unread_file row."""
+    from ..gate import Unread
+    from ..verify import lines_of
+
     if not unread:
         return
     print(f"crapkit gate: {len(unread)} {what} file(s) could not be read, so no function in "
           "them was judged:", file=file)
-    for path, reason in sorted(unread.items()):
-        print(_unread_line(path, reason), file=file)
+    files = [Unread(path, reason) for path, reason in sorted(unread.items())]
+    for line in lines_of("unread_file", files):
+        print(line, file=file)
     print(UNREAD_ADVICE, file=file)
 
 
