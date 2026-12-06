@@ -4,8 +4,8 @@
 #scope	native	analysis cpp=13 csharp=13 go=13 java=13 kotlin=13 objectivec=13 php=13 rust=13 scala=13 swift=13 zig=13; coverage cc-only
 #scope	py	analysis python=14; coverage coveragepy=1
 #scope	scripts	analysis lua=13 powershell=13 ruby=13 shell=13; coverage cc-only
-#scope	vendor	analysis cpp=13 go=13 java=13 javascript=13 objectivec=13 powershell=13 python=14 rust=13 shell=13 swift=13 tsx=13 typescript=13 vue=13 zig=13; coverage cc-only
-#scope	web	analysis javascript=13 tsx=13 typescript=13 vue=13; coverage istanbul=1
+#scope	vendor	analysis cpp=13 go=13 java=13 javascript=14 objectivec=13 powershell=13 python=14 rust=13 shell=13 swift=13 tsx=14 typescript=14 vue=13 zig=13; coverage cc-only
+#scope	web	analysis javascript=14 tsx=14 typescript=14 vue=13; coverage istanbul=1
 path	long_name	crap
 src/native/matcher.rs	weight kind : & str	7.0000
 src/py/bom.py	count_words( text )	12.0000
@@ -25,8 +25,6 @@ src/web/arrows.js	dispatch ( event )	8.1250
 src/web/arrows.js	down ( x )	12.0000
 src/web/arrows.js	up ( x )	12.0000
 src/web/esm.mjs	retry ( fn , times )	12.0000
-src/web/nullish.ts	firstSet ( a , b , c )	13.1250
-src/web/nullish.ts	withDefaults ( options port host null )	8.1250
 vendor/cjson/cJSON_Utils.c	apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive)	37.0000
 vendor/cjson/cJSON_Utils.c	compare_json( cJSON * a , cJSON * b , const cJSON_bool case_sensitive)	19.0000
 vendor/cjson/cJSON_Utils.c	compare_pointers( const unsigned char * name , const unsigned char * pointer , const cJSON_bool case_sensitive)	17.0000

@@ -534,7 +534,9 @@ def test_verify_names_the_lane_whose_failures_it_could_not_check(counted, capsys
     code, out, err = run(["verify", "--reuse-artifacts", "--json"], counted, capsys)
 
     assert code == 5, out + err
-    assert json.loads(out)["error"] == {"exit": 5, "kind": "tool", "message": unread_refusal()}
+    doc = json.loads(out)
+    assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 5)
+    assert doc["error"] == {"kind": "tool", "message": unread_refusal()}
     assert f"lane 'unit' reused {JUNIT} and cannot check it" in err, err
     assert runs(counted) == stored
 

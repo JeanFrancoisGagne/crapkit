@@ -194,8 +194,11 @@ def test_worklist_scope_nobody_declared_is_a_configuration_error(repo: Path):
 
     assert res.returncode == 3, (res.returncode, res.stdout, res.stderr)
     assert "no scope named 'nope'" in res.stderr and "core, extra, empty" in res.stderr
-    error = json.loads(res.stdout)["error"]
-    assert (error["exit"], error["kind"]) == (3, "config"), "under --json the refusal is one object"
+    doc = json.loads(res.stdout)
+    error = doc["error"]
+    assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (
+        2, "error", 3, "config"), "under --json the refusal is one object"
+    assert "exit" not in error
     assert error["message"] == "no scope named 'nope'; declared: core, extra, empty"
 
 

@@ -517,3 +517,56 @@ def test_stamp_conflict_scopes_returns_running_scopes_for_whole_file_refusal():
     assert scoped.whole is False
     assert scoped.refuses is True
     assert scoped.scopes == frozenset({"web"})
+
+
+MALFORMED_REASONS = (
+    "path\tlong_name\tcrap\treason\tdate\n"
+    "malformed_only_two\tcolumns\n"
+)
+
+
+@pytest.mark.parametrize("writer", ["move", "move-function", "seed", "prune", "verify-tighten"])
+def test_malformed_reasons_refuses_exit_3_before_publishing_marks(tmp_path, writer, monkeypatch):
+    """Every marks writer validates crapkit-reasons.tsv before publishing
+    crapkit-ratchet.tsv: a malformed sidecar exits 3 with marks_changed=False."""
+    from crapkit.cli import main
+
+    monkeypatch.delenv("CRAPKIT_OVERRIDE_REASON", raising=False)
+    repo, cfg, sha = _init_repo(tmp_path, {"calc/base.py": LEGACY_PY})
+    stamp = running_stamp(cfg)
+    prior = [RatchetEntry("calc/base.py", "legacy( x )", 12.0)]
+    (repo / MARKS).write_text(dump_ratchet(prior, stamp=stamp, key_version=1, file_name=MARKS),
+                              encoding="utf-8", newline="\n")
+    (repo / REASONS_FILE).write_text(MALFORMED_REASONS, encoding="utf-8", newline="\n")
+    sha = _commit_all(repo, "marks and malformed reasons")
+
+    if writer == "move":
+        argv = ["ratchet", "move", "calc/base.py", "calc/moved.py"]
+    elif writer == "move-function":
+        (repo / "calc" / "base.py").write_text(
+            LEGACY_PY.replace("def legacy(x):", "def renamed(x):"),
+            encoding="utf-8", newline="\n",
+        )
+        argv = ["ratchet", "move", "--function", "calc/base.py", "legacy( x )", "renamed"]
+    elif writer == "seed":
+        _store_run(repo, sha, stamp, [_row("calc", "calc/base.py", "legacy( x )", 8.0)])
+        argv = ["ratchet", "seed"]
+    elif writer == "prune":
+        _store_run(repo, sha, stamp, [])
+        argv = ["ratchet", "prune"]
+    else:
+        _store_run(repo, sha, stamp, [_row("calc", "calc/base.py", "legacy( x )", 12.0)])
+        (repo / "calc" / "base.py").write_text("def legacy(x):\n    return x\n",
+                                               encoding="utf-8", newline="\n")
+        _commit_all(repo, "repay legacy so verify tightens")
+        argv = ["verify"]
+
+    marks_before = (repo / MARKS).read_bytes()
+    reasons_before = (repo / REASONS_FILE).read_bytes()
+
+    code = main([*argv, "--repo", str(repo)])
+
+    assert code == 3
+    assert (repo / MARKS).read_bytes() == marks_before
+    assert (repo / REASONS_FILE).read_bytes() == reasons_before
+

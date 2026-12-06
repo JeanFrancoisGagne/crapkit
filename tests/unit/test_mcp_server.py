@@ -22,6 +22,7 @@ from cli_inproc_repo import repo, template_repo  # noqa: F401
 from crapkit import mcp_server
 from crapkit.mcp_server import TOOLS, build_argv, serve, tool_listing
 from hang_guard import HANG_SECONDS
+from name_bytes import NOT_UTF8_NAMES
 from path_spellings import msys
 
 
@@ -361,9 +362,9 @@ def test_gate_maps_to_rescore_path_gate_json():
 
 
 def test_a_breach_is_a_result_with_ok_false_not_a_tool_error(monkeypatch, tmp_path):
-    verdict = json.dumps({"baseline_run": 1, "functions": [],
+    verdict = json.dumps({"baseline_run": 1, "exit": 6, "functions": [],
                           "gate": {"ok": False, "judged": 1, "breaches": [{"path": "src/a.py"}]},
-                          "schema": 1})
+                          "schema": 2, "status": "fail"})
     calls = _cli_answers(monkeypatch, 6, verdict, "  GATE  crap 8.0 ...")
     replies = _serve(monkeypatch, tmp_path, [_call(1, "check_gate", {"path": "src/a.py"})])
 
@@ -376,8 +377,8 @@ def test_a_breach_is_a_result_with_ok_false_not_a_tool_error(monkeypatch, tmp_pa
 
 
 def test_a_clean_edit_is_a_result_with_ok_true(monkeypatch, tmp_path):
-    _cli_answers(monkeypatch, 0, json.dumps({"gate": {"ok": True, "judged": 1, "breaches": []},
-                                             "schema": 1}))
+    _cli_answers(monkeypatch, 0, json.dumps({"exit": 0, "gate": {"ok": True, "judged": 1, "breaches": []},
+                                             "schema": 2, "status": "ok"}))
     replies = _serve(monkeypatch, tmp_path, [_call(1, "check_gate", {"path": "src/a.py"})])
 
     call = replies[1]["result"]
@@ -402,15 +403,16 @@ def test_the_other_exits_stay_tool_errors(monkeypatch, tmp_path, exit_code, line
 
 UNREAD_NAME = {"path": "src/caf\\xe9.py", "reason": "its name is not UTF-8, and crapkit reads every "
                "path as UTF-8: rename it (git mv) to a UTF-8 name"}
-NAME_REFUSAL = json.dumps({"error": {"exit": 3, "kind": "config", "unread_files": [UNREAD_NAME],
+NAME_REFUSAL = json.dumps({"error": {"kind": "config", "unread_files": [UNREAD_NAME],
                                      "message": "src/caf\\xe9.py is named in bytes that are not UTF-8"},
-                           "schema": 1})
+                           "exit": 3, "schema": 2, "status": "error"})
 
 
 @pytest.mark.parametrize("tool, arguments, stdout", [
     ("get_function_brief", {"path": "src/caf\udce9.py", "name": "f"}, NAME_REFUSAL),
     ("check_gate", {"path": "src/a.py"},
-     json.dumps({"error": {"exit": 3, "kind": "config", "message": "no crapkit.toml"}, "schema": 1})),
+     json.dumps({"error": {"kind": "config", "message": "no crapkit.toml"},
+                 "exit": 3, "schema": 2, "status": "error"})),
     ("check_gate", {"path": "src/a.py"}, "not json"),
     ("check_gate", {"path": "src/a.py"}, NAME_REFUSAL),
 ], ids=["brief-has-no-verdict", "gate-refusal-naming-no-file", "gate-refusal-not-json",
@@ -425,12 +427,15 @@ def test_every_other_refusal_stays_a_tool_error(monkeypatch, tmp_path, tool, arg
     call = replies[1]["result"]
     assert call["isError"] is True, call
     assert call["content"][0]["text"] == stdout
-    assert "structuredContent" not in call
+    if stdout.startswith("{"):
+        assert call["structuredContent"] == json.loads(stdout)
+    else:
+        assert "structuredContent" not in call
 
 
 def test_exit_six_is_a_verdict_only_for_the_gate_tool(monkeypatch, tmp_path):
     """No other tool exits 6; if one ever did, that is still a failure."""
-    _cli_answers(monkeypatch, 6, json.dumps({"runs": [], "schema": 1}))
+    _cli_answers(monkeypatch, 6, json.dumps({"exit": 6, "runs": [], "schema": 2, "status": "error"}))
     replies = _serve(monkeypatch, tmp_path, [_call(1, "list_runs", {})])
 
     assert replies[1]["result"]["isError"] is True
@@ -478,7 +483,7 @@ def test_a_repo_below_the_root_spawns_the_cli_on_the_root_above_it(monkeypatch, 
     the root configuration that claims the workspace: the CLI is spawned with
     `--repo` at that root, never at the workspace."""
     (tmp_path / "web" / "src").mkdir(parents=True)
-    calls = _cli_answers(monkeypatch, 0, json.dumps({"runs": [], "schema": 1}))
+    calls = _cli_answers(monkeypatch, 0, json.dumps({"exit": 0, "runs": [], "schema": 2, "status": "ok"}))
     replies = _serve(monkeypatch, tmp_path,
                      [_call(1, "list_runs", {"repo": str(tmp_path / "web" / "src")})])
 
@@ -662,7 +667,7 @@ def test_a_message_with_an_id_and_no_method_is_an_invalid_request(monkeypatch, t
 ], ids=["non-ascii-name", "top-10-to-the-30", "repo-empty"])
 def test_values_at_the_edge_of_their_type_reach_the_cli_as_given(monkeypatch, tmp_path,
                                                                  arguments, argv):
-    calls = _cli_answers(monkeypatch, 0, json.dumps({"schema": 1}))
+    calls = _cli_answers(monkeypatch, 0, json.dumps({"exit": 0, "schema": 2, "status": "ok"}))
     tool = "get_function_brief" if "path" in arguments else "list_worklist"
     replies = _serve(monkeypatch, tmp_path, [_call(1, tool, arguments)])
 
@@ -678,7 +683,7 @@ def test_a_repo_in_a_git_bash_or_wsl_spelling_serves_the_checkout_it_names(monke
     r"""A model on Windows writes `/c/Users/...`, the shell spelling it sees in
     its own transcript. Read as `C:\c\Users\...`, the call named no
     directory and got the no-config answer for a measured checkout."""
-    calls = _cli_answers(monkeypatch, 0, json.dumps({"runs": [], "schema": 1}))
+    calls = _cli_answers(monkeypatch, 0, json.dumps({"exit": 0, "runs": [], "schema": 2, "status": "ok"}))
     spelled = msys(tmp_path, mount)
     replies = _serve(monkeypatch, tmp_path, [_call(1, "list_runs", {"repo": spelled})])
 
@@ -689,10 +694,9 @@ def test_a_repo_in_a_git_bash_or_wsl_spelling_serves_the_checkout_it_names(monke
 # --- check_config answers the vitest provider FAIL as it answers any FAIL ------------
 #
 # Through `_call_tool` with the CLI run in this process, the way `_run_cli`
-# reads a spawned one: stdout, then `read_outcome`, then `_answer`. Until
-# schema-2-07 a doctor FAIL answers isError true with no structuredContent, the
-# line in the text payload's `problems`; schema-2-07 flips
-# test_check_config_answers_the_provider_fail with its own rows.
+# reads a spawned one: stdout, then `read_outcome`, then `_answer`. A doctor
+# FAIL stamps status fail at exit 1 and answers isError false with
+# structuredContent, so an agent reads `problems` as data.
 
 def _in_process_cli(tool, arguments, repo):
     import contextlib
@@ -750,9 +754,10 @@ def _problems(result: dict) -> list[str]:
 def test_check_config_answers_the_provider_fail(repo, probes_answer_offline):
     result = _check_config(_vitest_without_provider(repo))
 
-    assert result["isError"] is True, result
-    assert "structuredContent" not in result
-    assert [line for line in _problems(result)
+    assert result["isError"] is False, result
+    assert result["structuredContent"]["status"] == "fail"
+    assert result["structuredContent"]["exit"] == 1
+    assert [line for line in result["structuredContent"]["problems"]
             if line.startswith("lane 'unit' runs vitest 5.0.1 and no coverage provider is installed")]
 
 
@@ -764,5 +769,69 @@ def test_the_provider_fail_and_the_pytest_cov_fail_get_the_same_answer(repo, tem
     provider, plugin = _check_config(_vitest_without_provider(repo)), _check_config(pytest_repo)
 
     assert [line for line in _problems(plugin) if "cannot import pytest_cov" in line], _problems(plugin)
-    assert (provider["isError"], provider.get("structuredContent")) == \
-        (plugin["isError"], plugin.get("structuredContent"))
+    assert (provider["isError"], provider["structuredContent"]["status"],
+            provider["structuredContent"]["exit"]) == (
+        plugin["isError"], plugin["structuredContent"]["status"],
+        plugin["structuredContent"]["exit"]) == (False, "fail", 1)
+
+
+def _no_spawn(monkeypatch):
+    """Fail if the server spawns the CLI instead of answering in process."""
+    def _boom(*_a, **_k):
+        raise AssertionError("the CLI was spawned for a non-UTF-8 path")
+    monkeypatch.setattr(mcp_server, "run_owned", _boom)
+
+
+_MINIMAL_TOML = (
+    '[crapkit]\ntarget = 6\n\n'
+    '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n\n'
+    '[[lane]]\nname = "unit"\ncommand = "python -c pass"\n'
+    'artifact = "coverage/unit.xml"\nparser = "cobertura"\nscopes = ["src"]\n'
+)
+
+
+def _unreadable_repo(tmp_path: Path, toml: str = _MINIMAL_TOML) -> Path:
+    (tmp_path / "crapkit.toml").write_text(toml, encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "caf\udce9.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    return tmp_path
+
+
+@NOT_UTF8_NAMES
+@pytest.mark.parametrize("tool_name", ["get_function_brief", "get_function_history"])
+def test_unread_name_answer_attaches_structured_error_envelope(monkeypatch, tmp_path, tool_name):
+    """Non-UTF-8 paths refused in process carry the schema 2 error envelope in structuredContent."""
+    _no_spawn(monkeypatch)
+    root = _unreadable_repo(tmp_path)
+
+    result = mcp_server._call_tool(root, tool_name, {"path": "src/caf\udce9.py", "name": "f"})
+
+    envelope = json.loads(result["content"][0]["text"])
+    assert result["isError"] is True, result
+    assert result["structuredContent"] == envelope
+    assert (envelope["schema"], envelope["status"], envelope["exit"]) == (2, "error", 3)
+    assert envelope["error"]["kind"] == "config"
+    assert "src/caf\\xe9.py" in envelope["error"]["message"]
+    assert envelope["error"]["unread_files"][0]["path"] == "src/caf\\xe9.py"
+
+
+@NOT_UTF8_NAMES
+@pytest.mark.parametrize("toml, expected_exit, expected_kind", [
+    ("[crapkit\n", 3, "config"),
+    (_MINIMAL_TOML, 1, "state"),
+], ids=["unparseable-config", "no-scored-run"])
+def test_unread_name_gate_crapkit_error_attaches_structured_error_envelope(
+        monkeypatch, tmp_path, toml, expected_exit, expected_kind):
+    """check_gate on a non-UTF-8 path returns the schema 2 error envelope in structuredContent
+    when loading config or the baseline store raises CrapkitError in process."""
+    _no_spawn(monkeypatch)
+    root = _unreadable_repo(tmp_path, toml=toml)
+
+    result = mcp_server._call_tool(root, "check_gate", {"path": "src/caf\udce9.py"})
+
+    envelope = json.loads(result["content"][0]["text"])
+    assert result["isError"] is True, result
+    assert result["structuredContent"] == envelope
+    assert (envelope["schema"], envelope["status"], envelope["exit"]) == (2, "error", expected_exit)
+    assert envelope["error"]["kind"] == expected_kind
+    assert isinstance(envelope["error"]["message"], str) and envelope["error"]["message"]

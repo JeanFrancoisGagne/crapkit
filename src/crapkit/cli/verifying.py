@@ -624,15 +624,18 @@ def _write_marks_if_changed(saved, prior: list[RatchetEntry], updated: list[Ratc
     """
     from ..keys import MarkIndex, carried_keys, rows_by_key
     from ..ratchet import ratchet_delta, running_stamp
-    from ..ratchetfile import ReasonsFile, reasons_path
+    from ..ratchetfile import ReasonsFile, _lf, reasons_path
 
     if saved.blank:
         return None
     text = saved.measured(updated, running_stamp(cfg), marked_scopes(prior, cfg), keys=key_version)
-    if not saved.publish(text):
+    if _lf(text) == _lf(saved.text):
         return None
-    ReasonsFile.read(reasons_path(saved.path)).follow(
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    reasons_text = sidecar.follow_text(
         prior, updated, carried_keys(rows_by_key(scored), MarkIndex(prior).keys()))
+    saved.publish(text)
+    sidecar.publish(reasons_text)
     return ratchet_delta(prior, updated, scored)
 
 
@@ -1311,6 +1314,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                                           scored, store, entries=ratchet)
     allow_carry = key_version != 0
 
+    from .scoring import _unmeasured_scopes
+
     behind = _RunsBehind(store, git, baseline)
     found = lane_results.baseline_failures(baseline, provenance, behind)
     verdict = evaluate(fresh=scored, changed_ranges=ranges, ratchet=ratchet,
@@ -1319,7 +1324,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
                        allow_carry=allow_carry,
                        baseline_rows=baseline_rows,
-                       lane_drops=_lane_drops(cfg.visible_lanes, baseline, provenance))
+                       lane_drops=_lane_drops(cfg.visible_lanes, baseline, provenance),
+                       unmeasured_scopes=_unmeasured_scopes(cfg, provenance))
     verdict = verdict._replace(
         suppressions=_added_suppressions(
             patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)),

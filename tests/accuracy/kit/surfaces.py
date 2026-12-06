@@ -433,8 +433,9 @@ def from_store(db: Path, run_id: int) -> Surface:
 # --- surfaces that name no function ------------------------------------------
 
 def error_envelope(payload: dict) -> Surface:
-    """The --json error object: {"error": {"exit", "kind", "message"}, "schema": 1}."""
-    return {("", "error"): {**payload["error"], "schema": payload.get("schema")}}
+    """The --json error envelope: {"error": {"kind", "message"}, "exit", "schema": 2, "status": "error"}."""
+    return {("", "error"): {**payload["error"], "exit": payload.get("exit"),
+                            "schema": payload.get("schema"), "status": payload.get("status")}}
 
 
 def mcp_result(result: dict, roster: Roster) -> Surface:

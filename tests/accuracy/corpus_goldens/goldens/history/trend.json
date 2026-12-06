@@ -1,7 +1,8 @@
 {
+ "exit": 0,
  "runs": [
   {
-   "avg": 4.0648,
+   "avg": 3.9788,
    "by_scope": {
     "legacy": {
      "crap_load": 32.0,
@@ -10,8 +11,8 @@
      "over_target": 1
     },
     "native": {
-     "crap_load": 115.0,
-     "functions": 37,
+     "crap_load": 123.0,
+     "functions": 40,
      "grade": "B",
      "over_target": 1
     },
@@ -28,26 +29,27 @@
      "over_target": 0
     },
     "vendor": {
-     "crap_load": 1134.0,
-     "functions": 304,
+     "crap_load": 1151.0,
+     "functions": 313,
      "grade": "B",
      "over_target": 12
     },
     "web": {
-     "crap_load": 142.48,
-     "functions": 29,
-     "grade": "F",
-     "over_target": 7
+     "crap_load": 139.73,
+     "functions": 32,
+     "grade": "D",
+     "over_target": 5
     }
    },
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
-   "crap_load": 1768.21,
+   "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
+   "crap_load": 1790.46,
    "created_at": "<created_at>",
-   "functions": 435,
-   "over_target": 33,
+   "functions": 450,
+   "over_target": 31,
    "run_id": 2
   }
  ],
- "schema": 1,
+ "schema": 2,
+ "status": "ok",
  "target": 6
 }

@@ -56,7 +56,8 @@ def _coverage(**failures) -> dict:
 
 def _failed_coverage(payload: dict):
     """A coverage that exited 5 with this payload, as the comment reads it."""
-    return read_outcome(["coverage", "--json"], json.dumps(payload), 5)
+    doc = payload if "schema" in payload else {**payload, "exit": 5, "schema": 2, "status": "error"}
+    return read_outcome(["coverage", "--json"], json.dumps(doc), 5)
 
 
 def _assert_plain(text: str) -> None:
@@ -86,8 +87,8 @@ def test_a_coloured_junit_refusal_reaches_the_comment_as_plain_text():
 
 
 def test_an_error_object_with_colour_is_quoted_plain():
-    coverage = {"error": {"exit": 5, "kind": "tool", "message": "\x1b[1;31mlizard is not importable\x1b[0m\n"},
-                "schema": 1}
+    coverage = {"error": {"kind": "tool", "message": "\x1b[1;31mlizard is not importable\x1b[0m\n"},
+                "exit": 5, "schema": 2, "status": "error"}
 
     assert _builder().coverage_line(_failed_coverage(coverage)) == (
         "`crapkit coverage` exited 5: lizard is not importable.")
@@ -98,8 +99,11 @@ def test_the_base_reason_is_quoted_plain(tmp_path):
     """action.yml writes `head -n 1` of the base run's stderr into
     crapkit-base.reason, and the verdict line quotes it."""
     verify = tmp_path / "verify.json"
-    verify.write_text(json.dumps({"ok": True, "run_id": 2, "baseline_run": 1, "changed_files": 0}),
-                      encoding="utf-8")
+    verify.write_text(
+        json.dumps({"baseline_run": 1, "changed_files": 0, "exit": 0, "ok": True,
+                    "run_id": 2, "schema": 2, "status": "ok"}),
+        encoding="utf-8",
+    )
     (tmp_path / "base.sha").write_text("", encoding="utf-8")
     (tmp_path / "base.reason").write_text(
         f"lane failed at the fork point abc123: crapkit: lane 'bad' FAILED: {_COLOURED_TAIL}", encoding="utf-8")

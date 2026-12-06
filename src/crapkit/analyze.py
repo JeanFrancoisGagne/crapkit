@@ -19,8 +19,11 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     import lizard
     from lizard_languages import get_reader_for as _lizard_reader_for
     from lizard_languages.python import PythonReader as _PythonReader
+    from lizard_languages.typescript import TypeScriptReader as _TypeScriptReader
 
+    from .lizardclike import CLikeReader as _CLikeReader
     from .lizardclike import register as _register_clike
+    from .lizardcsharp import register as _register_csharp
     from .lizardgolike import register as _register_golike
     from .lizardjava import register as _register_java
     from .lizardkotlin import register as _register_kotlin
@@ -33,7 +36,7 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     from .lizardshell import register as _register_shell
     from .lizardswift import register as _register_swift
     from .lizardtypescript import LizardExtension as _TypeScriptExpressions
-    from .lizardtypescript import mask_templates, reads_templates, uses_type_syntax
+    from .lizardtypescript import mask_regexes, mask_templates, reads_templates, uses_type_syntax
 
 from .cache import partition_by_cache, updated_cache
 from .errors import InternalCheckError, ToolError
@@ -55,20 +58,23 @@ from .keys import bare_name
 # `super.init(...)`, `r.get()` and `#fileID` as declarations and hides the
 # functions after them, `.kt` and `.kts` to one that lists no expression-bodied
 # function (lizard #493), `.rb` to one that lists no endless method and counts
-# no `unless`, `.lua` to one that names every colon method after its table, and
+# no `unless`, `.lua` to one that names every colon method after its table,
+# `.cs` to one that refuses expression-bodied switch members, drops
+# switch-expression arms and misnames property-getter branches, and
 # `.sh` and `.ps1` resolve to nothing at all, which lizard answers with
 # CLikeReader rather than a failure. In lizard's Java, Swift and
 # JavaScript-family readers a `//` comment runs on into the next line after
-# a backslash, as only C's does. All twelve registrations belong HERE, at the
+# a backslash, as only C's does. All thirteen registrations belong HERE, at the
 # module scope of the module a ProcessPoolExecutor child imports, or spawned
 # workers measure with the readers lizard shipped and report plausible wrong
 # numbers.
 #
 # lizardshell and lizardpowershell already register themselves on import, and
 # lizardrust, lizardpython, lizardgolike, lizardclike, lizardjava, lizardswift,
-# lizardkotlin, lizardruby, lizardlua and lizardlinecomment deliberately do not
+# lizardkotlin, lizardruby, lizardlua, lizardcsharp and lizardlinecomment
+# deliberately do not
 # (rebinding a name in another package's namespace is not something an import
-# should do quietly). Calling all twelve keeps the wiring readable in one place
+# should do quietly). Calling all thirteen keeps the wiring readable in one place
 # and costs nothing: each is idempotent. lizardlinecomment goes last: its probe
 # then checks the Java and Swift readers that lizardjava and lizardswift put in
 # place, which inherit the comment rule from lizard's.
@@ -83,6 +89,7 @@ _register_swift()
 _register_kotlin()
 _register_ruby()
 _register_lua()
+_register_csharp()
 _register_line_comments()
 
 _POOL_THRESHOLD = 16
@@ -107,7 +114,9 @@ _POOL_THRESHOLD = 16
 # a coverage.py function region starts at the start_line the report writes.
 # Version 14 raises python to 14: the Python reader ends an f-string where PEP 701
 # ends it, so a same-quote nested f-string no longer hides the defs after it.
-ANALYSIS_VERSION = 14
+# Version 15 raises typescript, tsx and javascript to 14: `??`, `??=` and `?.`
+# each count once in ccn and 0 in cognitive, and regex literals read as one token.
+ANALYSIS_VERSION = 15
 # 13: 0.8.1's one bump from 11; 12 was an unreleased step. The
 #                       nesting column reads crapkit's cognitive pass in every
 #                       language, and that pass charges each language's own structures,
@@ -185,9 +194,9 @@ FIRST_ANALYSIS_VERSION = 13
 # One number per key of languages.LANGUAGE_EXTENSIONS (tests/unit/test_analysis_versions.py
 # holds the two equal and pins the values).
 ANALYSIS_VERSIONS = {
-    "typescript": 13,
-    "tsx": 13,
-    "javascript": 13,
+    "typescript": 14,
+    "tsx": 14,
+    "javascript": 14,
     "python": 14,
     "swift": 13,
     "go": 13,
@@ -1062,7 +1071,13 @@ def _install_decoder() -> None:
 # test_reader_registration holds every claimed suffix to a declared reader. The
 # reader also keys the analysis cache (`_analysis_key`), so an entry that moves
 # an admitted suffix to another reader misses the records the old one wrote.
-_SUFFIX_READERS: dict[str, type] = {}
+_SUFFIX_READERS: dict[str, type] = {
+    ".hh": _CLikeReader,
+    ".hxx": _CLikeReader,
+    ".ipp": _CLikeReader,
+    ".mts": _TypeScriptReader,
+    ".cts": _TypeScriptReader,
+}
 
 
 def _reader_for(path: str):
@@ -1096,7 +1111,7 @@ class _Analyzer(lizard.FileAnalyzer):
         if order:
             return _unread_utf16(filename, order)
         if reads_templates(lizard.get_reader_for(filename)):
-            code = mask_templates(code)
+            code = mask_templates(mask_regexes(code))
         return super().analyze_source_code(filename, code)
 
 

@@ -89,12 +89,16 @@ def readme_at(box, version: str) -> Path:
 
 def upgrade_cli(box, repo: Path) -> None:
     """docs/upgrading.md for a pip install with the coverage extra, then the
-    measure-and-reseed block, committed."""
+    measure-and-reseed block, committed. `refused_then_accepted_at` added
+    `calc/route.py` after the marks file was last committed, so the reseed
+    passes `--reason` for those new untested functions and commits the sidecar."""
     box.script(gitsurf.inline(UPGRADE_DOC, "Upgrading crapkit", 'python -m pip install --upgrade "crapkit[py]"'),
                expect=0)
     for line in docsnip.commands(docsnip.fence(UPGRADE_DOC, "Analysis version 11", contains="ratchet prune")):
+        if line == "crapkit ratchet seed":
+            line = 'crapkit ratchet seed --reason "reseed after upgrading from 0.7.6"'
         box.script(line, cwd=repo, expect=0)
-    box.run(["git", "add", "crapkit-ratchet.tsv"], cwd=repo, expect=0)
+    box.run(["git", "add", "crapkit-ratchet.tsv", "crapkit-reasons.tsv"], cwd=repo, expect=0)
     box.run(["git", "commit", "-q", "-m", "reseed under the new reader"], cwd=repo, env=box.commit_env(), expect=0)
 
 

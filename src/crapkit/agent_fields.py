@@ -9,12 +9,11 @@ tool and the command it runs describe a field one way. FIELDS lists the same
 declarations one row per field: dots into objects, `[]` into the items of an
 array, `*` for any key of a map.
 
-JSON schema 1 keeps every existing field's meaning, and a release may add
-fields. ADDED names each field a release added since 0.8.0, and a payload takes
-such a field's entry from there (schema_of). tests/unit/test_agent_fields.py prints every
-payload over a real repo and fails on a key no declaration names, on a value
-whose type its declaration does not allow, a null included, and on an added
-field docs/agent-json.md does not name.
+JSON schema 2 stamps every payload with `schema` (2), `status` (`ok`, `fail` or
+`error`) and `exit` (the process exit code), and puts error details under
+`error` (`kind`, `message`, optional `unread_files`) when a command raises.
+ADDED names each field added since 0.8.0; CHANGED_IN_2 registers each change of
+meaning in schema 2 with its docs/upgrading.md explanation.
 """
 from __future__ import annotations
 
@@ -65,8 +64,8 @@ _SHALLOW = ("true when this checkout is a shallow clone: {counts} count only the
             "clone holds; set fetch-depth: 0 on the checkout or run git fetch --unshallow for "
             "the real counts")
 _UNMEASURED = ("true when no measurement stands behind cov: flag no-lane (no lane covers the "
-               "scope) or cc-only (the scope asks for no coverage). cov 0.0 and "
-               "est_uncovered_paths are then stand-ins, not a count of paths no test walks")
+               "scope), cc-only (the scope asks for no coverage), or a scope whose lane failed "
+               "or --lane left out. cov and est_uncovered_paths are then null")
 _UNREAD = ("changed files no reader could read, so none of their functions was judged; any "
            "entry fails the gate (exit 6, or for a file whose name is not UTF-8 the exit-3 "
            "refusal, which check_gate answers as this verdict)")
@@ -144,8 +143,8 @@ _ADDED = (
                "--enforce refuses to judge the debt policy there (exit 4)"),
     AgentField("rescore --gate --json", "functions[].unmeasured", ("boolean",),
                "true when no measurement stands behind cov: the baseline run holds no row this "
-               "function joins by name (it was added or renamed since), or its scope has no lane "
-               "or asks for none. cov 0.0 is then a stand-in"),
+               "function joins by name (it was added or renamed since), its scope has no lane "
+               "or asks for none, or its scope's lane did not measure it. cov is then null"),
     *_unread_fields("rescore --gate --json", "gate.unread_files",
                     "always true here: the gate judges the working tree's changes since HEAD"),
     *_unread_fields(ERROR_OBJECT, "error.unread_files", _UNREAD_DIRTY, _REFUSED_NAMES),
@@ -365,12 +364,15 @@ def _lanes_schema(payload: str) -> dict:
 
 # The scorer's remedy vocabulary, said once: a structured result carrying a value
 # its outputSchema does not list is rejected whole by a validating client.
-_REMEDIES = ("decompose", "split-lines", "add-tests", "ok")
+_REMEDIES = ("decompose", "split-lines", "add-tests", "run-coverage", "ok")
 _REMEDY_DESCRIPTION = ("decompose (ccn over ceiling), split-lines (another function shares its "
                        "source lines, or a Python def's body starts on the line its signature "
                        "ends, where coverage.py reads it as the def statement, so coverage cannot "
                        "tell them apart and no test lowers the score until they sit on separate "
-                       "lines), add-tests (coverage short) or ok (nothing left to do)")
+                       "lines), add-tests (coverage short), run-coverage (nothing measured the "
+                       "row, and a coverage run would: a function added or renamed since the "
+                       "run, or a scope whose lane failed or --lane left out) or ok (nothing "
+                       "left to do)")
 _REMEDY = {"type": "string", "description": _REMEDY_DESCRIPTION, "enum": _REMEDIES}
 
 # Every function row carries it (docs/agent-json.md), so every row schema says so once.
@@ -383,10 +385,13 @@ _OCCURRENCE = {"type": "integer", "description": (
 _COV_DESCRIPTION = ("branch coverage inside the span, 0.0 to 1.0; statement coverage when the "
                     "span has no branches, and invoked-or-not (1.0 or 0.0) when it has no "
                     "statements; Python and/or add to ccn but coverage.py records no branch arc "
-                    "for them; 0.0 on an untested, excluded, no-lane or cc-only row")
+                    "for them; 0.0 on an untested or excluded row; null when nothing measured "
+                    "the row (no-lane, cc-only, a failed or skipped lane, or a function added "
+                    "or renamed since the run)")
 _CRAP_DESCRIPTION = "ccn^2 x (1 - cov)^3 + ccn, or ccn on a cc-only or excluded row"
 _CEILING_DESCRIPTION = "the highest CRAP a function may carry, and so also the highest ccn"
-_UNCOVERED_PATHS_DESCRIPTION = "(1 - cov) x ccn rounded half to even, so 2.5 reads 2"
+_UNCOVERED_PATHS_DESCRIPTION = ("(1 - cov) x ccn rounded half to even, so 2.5 reads 2; "
+                                "null when nothing measured the row")
 
 
 def _unread_files_schema(payload: str, key: str) -> dict:
@@ -440,7 +445,7 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
                'description': 'Sonar-spec cognitive complexity, reporting only, never gated'},
  'nloc': {'type': 'integer', 'description': 'non-comment lines of code'},
  'nesting': {'type': 'integer', 'description': 'maximum nesting depth'},
- 'cov': {'type': 'number', 'description': _COV_DESCRIPTION},
+ 'cov': {'type': ('number', 'null'), 'description': _COV_DESCRIPTION},
  'flag': {'type': 'string',
           'description': 'measured, untested, excluded, no-lane or cc-only: whether a lane '
                          'artifact could measure this span',
@@ -454,7 +459,7 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
  'est_splits': {'type': 'integer',
                 'description': '0 when ccn <= target, else ceil(ccn / target): roughly how many '
                                'functions this must become'},
- 'est_uncovered_paths': {'type': 'integer',
+ 'est_uncovered_paths': {'type': ('integer', 'null'),
                          'description': _UNCOVERED_PATHS_DESCRIPTION + ': decision paths no '
                                         'test walks'},
  'uncovered_lines': {'type': ('array', 'null'),
@@ -495,7 +500,7 @@ _WORKLIST_ITEM = {'type': 'object',
                                         'on an inventory-only run',
                          'enum': (*_FLAGS, None)},
                 'remedy': {'type': ('string', 'null'),
-                           'description': 'decompose, split-lines, add-tests or ok, as the run '
+                           'description': 'decompose, split-lines, add-tests, run-coverage or ok, as the run '
                                           'judged it; null on an inventory-only run. A row a '
                                           'lane measures reaches get_next_item unless its remedy '
                                           'is ok. After a crapkit.toml ceiling edit no run has '
@@ -520,10 +525,21 @@ _WORKLIST_ITEM = {'type': 'object',
                                           'pass it to get_function_brief as name'}}}
 
 
-_NEXT_ITEM = {
+_ENVELOPE = {
     "schema": {
         "type": "integer",
-        "description": "payload schema version, 1"},
+        "description": "payload schema version, 2"},
+    "status": {
+        "type": "string",
+        "enum": ("ok", "fail", "error"),
+        "description": ("outcome of the command: ok (exit 0), fail (nonzero verdict exit "
+                        "carrying its payload), or error (the command raised or returned an "
+                        "error exit)")},
+    "exit": {
+        "type": "integer",
+        "description": "process exit code of the command"}}
+
+_NEXT_ITEM = {
     "run_id": {
         "type": "integer",
         "description": ("id of the run these numbers come from: the newest trusted run (a "
@@ -592,9 +608,6 @@ _NEXT_ITEM = {
 
 
 _WORKLIST = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "run_id": {
         "type": "integer",
         "description": ("id of the run these numbers come from: the newest trusted run (a "
@@ -634,9 +647,6 @@ _WORKLIST = {
 
 
 _RUNS = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "runs": {
         "type": "array",
         "description": ("the runs, oldest first: the plain command lists every run in the "
@@ -681,9 +691,6 @@ _RUNS = {
 
 
 _TREND = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "target": {
         "type": "integer",
         "description": ("the [crapkit] target: the default ceiling, "
@@ -741,9 +748,6 @@ _TREND = {
 
 
 _BRIEF = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "run_id": {
         "type": "integer",
         "description": ("id of the run these numbers come from: the newest trusted run (a "
@@ -767,7 +771,7 @@ _BRIEF = {
         "value get_next_item prints")},
     "remedy": {
         "type": "string",
-        "description": ("decompose, split-lines, add-tests or ok: the branch the "
+        "description": ("decompose, split-lines, add-tests, run-coverage or ok: the branch the "
         "session takes; scored.remedy carries the same value"),
         "enum": _REMEDIES},
     "target": {
@@ -816,7 +820,7 @@ _BRIEF = {
                 "type": "integer",
                 "description": "parameter count"},
             "cov": {
-                "type": "number",
+                "type": ("number", "null"),
                 "description": _COV_DESCRIPTION},
             "flag": {
                 "type": "string",
@@ -850,7 +854,7 @@ _BRIEF = {
         "type": "integer",
         "description": "0 when ccn <= target, else ceil(ccn / target)"},
     "est_uncovered_paths": {
-        "type": "integer",
+        "type": ("integer", "null"),
         "description": _UNCOVERED_PATHS_DESCRIPTION},
     "uncovered_lines": {
         "type": ("array", "null"),
@@ -1118,9 +1122,6 @@ _BRIEF = {
 
 
 _EXPLAIN = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "path": {
         "type": "string",
         "description": "the file asked about"},
@@ -1234,14 +1235,11 @@ _EXPLAIN = {
 
 
 _DOCTOR = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "problems": {
         "type": "array",
         "description": ("FAIL findings as sentences naming the fix, among them a vitest lane "
         "whose node_modules holds no coverage provider or no vitest, with the install line; "
-        "non-empty is exit 1 and the result carries isError true"),
+        "non-empty is exit 1 with status fail"),
         "items": {
             "type": "string"}},
     "warnings": {
@@ -1350,9 +1348,6 @@ _DOCTOR = {
 
 
 _COUPLING = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "window_months": {
         "type": "integer",
         "description": ("months of git history the pairs were counted over, back from "
@@ -1382,9 +1377,6 @@ _COUPLING = {
 
 
 _DUPLICATION = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "run_id": {
         "type": "integer",
         "description": "the newest run whose rows were compared"},
@@ -1429,9 +1421,6 @@ _DUPLICATION = {
 
 
 _RATCHET_REPORT = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "open": {
         "type": "integer",
         "description": "marks open on disk, working tree included: an uncommitted seed counts"},
@@ -1479,9 +1468,6 @@ _RATCHET_REPORT = {
 
 
 _RESCORE_GATE = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "baseline_run": {
         "type": "integer",
         "description": "id of the run whose coverage was reused"},
@@ -1518,7 +1504,7 @@ _RESCORE_GATE = {
                     "type": "integer",
                     "description": "complexity measured fresh from the working tree"},
                 "cov": {
-                    "type": "number",
+                    "type": ("number", "null"),
                     "description": "from the baseline run: " + _COV_DESCRIPTION},
                 "flag": {
                     "type": "string",
@@ -1577,7 +1563,7 @@ _RESCORE_GATE = {
                             "type": "integer",
                             "description": "fresh complexity"},
                         "cov": {
-                            "type": "number",
+                            "type": ("number", "null"),
                             "description": "from the baseline run: " + _COV_DESCRIPTION},
                         "crap": {
                             "type": "number",
@@ -1606,9 +1592,6 @@ _RESCORE_GATE = {
 
 
 _CLAIMS = {
-    "schema": {
-        "type": "integer",
-        "description": "payload schema version, 1"},
     "open": {
         "type": "integer",
         "description": "number of open claims"},
@@ -1642,7 +1625,6 @@ _CLAIMS = {
 
 
 # The payloads only the CLI prints, and the CLI variants of the ones above.
-_SCHEMA = {"type": "integer", "description": "payload schema version, 1"}
 
 
 def _strings(description: str) -> dict:
@@ -1657,7 +1639,6 @@ def _added_strings(payload: str, key: str) -> dict:
 def _run_summary(payload: str) -> dict:
     """What inventory --json prints, and coverage --json prints under the same keys."""
     return {
-        "schema": _SCHEMA,
         "run_id": {"type": "integer", "description": "the run this command wrote"},
         "commit": {"type": "string", "description": "the commit the run measured, full sha"},
         "db": {"type": "string", "description": "absolute path of the snapshot store"},
@@ -1697,9 +1678,9 @@ _COVERAGE = {
     "crap_load": {"type": "number",
                   "description": ("sum of crap over the functions over_target is counted over, "
                                   "two decimals")},
-    "grade": {"type": "string", "enum": ("A+", "A", "B", "C", "D", "F"),
+    "grade": {"type": ("string", "null"), "enum": ("A+", "A", "B", "C", "D", "F", None),
               "description": ("the letter for over-ceiling density over the same functions; A+ "
-                              "only at zero")},
+                              "only at zero; null when no function was judged")},
     "by_scope": {
         "type": "object", "description": "scope name to that scope's totals and grade",
         "additionalProperties": {
@@ -1757,7 +1738,8 @@ _GATE_FIELDS = {
     "long_name": {"type": "string", "description": "the function's long name"},
     "start": {"type": "integer", "description": "first line"},
     "ccn": {"type": "integer", "description": "the complexity the gate judged"},
-    "cov": {"type": "number", "description": "coverage this run measured, 0.0 to 1.0"},
+    "cov": {"type": ("number", "null"),
+            "description": "coverage this run measured, 0.0 to 1.0; null when nothing measured the row"},
     "crap": {"type": "number", "description": "the score"},
     "remedy": _REMEDY,
     "key_name": {"type": "string",
@@ -1832,7 +1814,6 @@ _FINDING = {
         **_FINDING_FIELDS}}
 
 _VERIFY = {
-    "schema": _SCHEMA,
     "ok": {"type": "boolean",
            "description": ("the verdict after allowed overrides and flake retests; it agrees "
                            "with the stored run and the exit code")},
@@ -1883,7 +1864,6 @@ _VERIFY = {
     "untracked_in_scope": _added_strings("verify --json", "untracked_in_scope")}
 
 _MUTATE = {
-    "schema": _SCHEMA,
     "mutants": _count("mutants run, after --max-mutants"),
     "killed": _count("mutants the suite failed on, timed_out and no_verdict included"),
     "survived": _count("mutants the suite passed on; killed + survived is mutants"),
@@ -1902,18 +1882,15 @@ _MUTATE = {
                                "sorted; they grew no mutants")}
 
 _VERSION = {
-    "schema": _SCHEMA,
     **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty",
                                                 "analysis_version")}}
 
 _ERROR = {
-    "schema": _SCHEMA,
     "error": {
-        "type": "object", "description": "why the command died",
+        "type": "object", "description": "why the command died; present only when the command raised",
         "properties": {
-            "exit": {"type": "integer", "description": "the exit code, 1, 3, 4 or 5"},
-            "kind": {"type": "string", "enum": ("state", "config", "git", "tool"),
-                     "description": "state (1), config (3), git (4) or tool (5)"},
+            "kind": {"type": "string", "enum": ("state", "config", "git", "tool", "internal"),
+                     "description": "state (1), config (3), git (4), tool (5) or internal (5)"},
             "message": {"type": "string",
                         "description": "the stderr line without its `crapkit: ` prefix"},
             "unread_files": {
@@ -1924,7 +1901,6 @@ _ERROR = {
                                          for name in ("path", "reason", "dirty")}}}}}}
 
 _OVERRIDES = {
-    "schema": _SCHEMA,
     "overrides": {
         "type": "array", "description": "every override the store holds, oldest first",
         "items": {"type": "object", "description": "one exempted gate violation",
@@ -1939,15 +1915,13 @@ _OVERRIDES = {
                                  "description": "the --override reason"}}}}}
 
 _RUNS_PRUNE = {
-    "schema": _SCHEMA,
     "pruned_runs": _count("runs deleted"),
     "kept_runs": _count("runs kept"),
     "freed_bytes": _count("bytes the VACUUM gave back")}
 
-_CLAIMS_RELEASE = {"schema": _SCHEMA, "released": _count("claims this call closed")}
+_CLAIMS_RELEASE = {"released": _count("claims this call closed")}
 
 _CLEAN = {
-    "schema": _SCHEMA,
     "dry_run": {"type": "boolean", "description": "true under --dry-run: nothing was removed"},
     "test_runs": {
         "type": "object",
@@ -1989,7 +1963,6 @@ _WORKLIST_BATCHES = {
                       "files": _strings("the files those functions sit in")}}}}
 
 _BRIEF_BATCH = {
-    "schema": _SCHEMA,
     "run_id": _BRIEF["run_id"],
     "commit": _BRIEF["commit"],
     "stale": _STALE,
@@ -2002,14 +1975,15 @@ _BRIEF_BATCH = {
         "description": "one brief per queue item, in queue order",
         "items": {"type": "object", "description": "one function's brief, as brief --json has it",
                   "properties": {
-                      **{key: value for key, value in _BRIEF.items() if key != "schema"},
+                      **_BRIEF,
                       **{key: schema_of("brief --batch", f"packets[].{key}")
                          for key in ("shallow", "scored_changes", "unmeasured")}}}}}
 
 
-# Every agent JSON payload by the command that prints it. The MCP tools serve
-# the ones MCP_TOOLS names as their outputSchema properties.
-PAYLOADS: dict[str, dict] = {
+# Every agent JSON payload by the command that prints it. Each inherits the
+# schema 2 envelope (schema, status, exit) here, so a payload declared later
+# carries those rows with no edit.
+_RAW_PAYLOADS: dict[str, dict] = {
     "next-item": _NEXT_ITEM,
     "worklist --json": _WORKLIST,
     "worklist --batches --json": _WORKLIST_BATCHES,
@@ -2036,6 +2010,41 @@ PAYLOADS: dict[str, dict] = {
     VERSION: _VERSION,
     ERROR_OBJECT: _ERROR,
 }
+
+PAYLOADS: dict[str, dict] = {name: {**_ENVELOPE, **props} for name, props in _RAW_PAYLOADS.items()}
+
+
+def output_schema(payload: str) -> dict:
+    """Output schema properties for an MCP tool: its payload plus the error envelope key."""
+    return {**PAYLOADS[payload], "error": _ERROR["error"]}
+
+
+class SchemaChange(NamedTuple):
+    payload: str
+    key: str
+    summary: str
+
+
+# Register of schema 2's breaking changes of meaning, one entry per (payload, key)
+# with the docs/upgrading.md row that explains it. "*" names every declared payload.
+CHANGED_IN_2: tuple[SchemaChange, ...] = (
+    SchemaChange("*", "schema", "bumped from 1 to 2 on every JSON payload"),
+    SchemaChange("*", "status", "added on every JSON payload: ok, fail or error"),
+    SchemaChange("*", "exit", "added on every JSON payload: process exit code"),
+    SchemaChange(ERROR_OBJECT, "error.exit", "moved from inside error to top-level exit"),
+    SchemaChange("doctor --json", "problems",
+                 "non-empty FAIL findings stamp status fail at exit 1 and check_config answers isError false"),
+    SchemaChange("coverage --json", "grade",
+                 "null when no function was judged, where schema 1 printed A+"),
+    SchemaChange("*", "cov",
+                 "null when nothing measured the row, where schema 1 printed 0.0"),
+    SchemaChange("next-item", "est_uncovered_paths",
+                 "null when nothing measured the row, where schema 1 printed ccn"),
+    SchemaChange("brief --json", "est_uncovered_paths",
+                 "null when nothing measured the row, where schema 1 printed ccn"),
+    SchemaChange("*", "remedy",
+                 "run-coverage where add-tests rested on an unmeasured row a coverage run would measure"),
+)
 
 
 def _types(schema: dict) -> tuple[str, ...]:

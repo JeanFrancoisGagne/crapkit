@@ -977,8 +977,8 @@ def _looks_like_a_test_path(tok: str) -> bool:
 
 def _consumes_next(flag: str, following: str) -> bool:
     """Does `flag` read `following` as its value rather than leave it positional?"""
-    if "=" in flag:
-        return False  # --cov-report=json:x.json already holds its value
+    if flag == "--" or "=" in flag:
+        return False  # `--` ends options (or separates npm script args); `=val` holds its own
     if flag in _PYTEST_VALUE_FLAGS:
         return True
     # An unknown plugin flag takes its value the same way, so a bare word after
@@ -1041,7 +1041,7 @@ def _outside_testpaths(positionals: list[str], lane_dir: Path | None) -> list[st
 # Only what a vitest command line can carry: this tuple guards a step that
 # spells vitest against a positional file filter, and no .swift or .go path
 # appears in one.
-_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".py")
+_SOURCE_SUFFIXES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py")
 
 # vitest options that read the NEXT token as their value. A source path after one
 # of these is that value — the config file, an exclude glob, a reporter module —

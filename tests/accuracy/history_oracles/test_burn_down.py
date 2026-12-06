@@ -34,7 +34,7 @@ pytestmark = pytest.mark.process
 
 # Keys of `ratchet report --json` that are not burn-down numbers: `shallow` is a
 # fact about the clone, checked on its own below.
-NOT_BURN_DOWN = ("schema", "policy_violations", "shallow")
+NOT_BURN_DOWN = ("schema", "status", "exit", "policy_violations", "shallow")
 
 
 def said(root: Path, *flags: str) -> tuple[int, dict]:

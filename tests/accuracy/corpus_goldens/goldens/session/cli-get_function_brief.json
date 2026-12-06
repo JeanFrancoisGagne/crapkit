@@ -13,11 +13,12 @@
   "scoped_tests": "crapkit test-scoped src/py/grades.py",
   "verify": "crapkit verify"
  },
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
  "coupling": [],
  "duplication_twins": [],
  "est_splits": 2,
  "est_uncovered_paths": 3,
+ "exit": 0,
  "file_functions": [
   {
    "ccn": 4,
@@ -138,7 +139,7 @@
  },
  "remedy": "decompose",
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored": {
   "ccn": 8,
   "ccn_mod": 8,
@@ -162,6 +163,7 @@
  "shallow": false,
  "source": "def curve(scores, mode, floor, ceiling, skip_none):\n    result = []\n    for score in scores:\n        if score is None and skip_none:\n            continue\n        if score is None:\n            score = floor\n        if mode == \"sqrt\":\n            score = int((score / 100) ** 0.5 * 100)\n        elif mode == \"flat\":\n            score = score + 5\n        if score > ceiling:\n            score = ceiling\n        result.append(score)\n    return result",
  "stale": false,
+ "status": "ok",
  "target": 6,
  "uncovered_lines": [
   22,
@@ -170,7 +172,7 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 14,
+  "analysis_version": 15,
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

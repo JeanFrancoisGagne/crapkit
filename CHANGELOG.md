@@ -99,6 +99,11 @@
 - ruby: endless methods (def f(x) = expr) are scored, through crapkit's own correction of lizard's Ruby reader. The same correction counts `unless` and each `in` arm of a `case ... in` in `ccn`, leaves `ensure` out, and keeps a method open through a `case` or `until` block. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C168)
 - scala joins as a cc-only language; a match or a partial function counts once, as a switch does. List `scala` in a scope's `languages` and its `.scala` methods score on complexity alone. A `match` with three cases gates at `ccn` 2, where lizard's modified count read 1, and a `try` with three catch cases gates at 4, as Java's three `catch` clauses do. A `?`, the `do` of `while c do`, an end marker's word and the `case` of a `for` generator decide nothing, and a Scala 3 body with no braces holds every line indented inside it, so a structure there nests as it does in braces. `crapkit mutate` refuses `.scala` files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C170)
 - lua: colon methods (function M:foo()) keep their own names, through crapkit's own correction of lizard's Lua reader. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C177)
+- C++ headers .hh, .hxx and .ipp now score under cpp, on by default with no config change; run `crapkit coverage` then `crapkit ratchet seed` to sign baseline header functions over target. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C203)
+- ESM TypeScript .mts and .cts files now score under typescript. (accuracy change C204)
+- csharp: switch expressions and property accessors are scored, through crapkit's own correction of lizard's C# reader. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C209)
+- typescript: an arrow body with a generic call, such as `x => pair<T,U>(x)`, is scored; crapkit no longer refuses the file.
+- TypeScript and JavaScript count `??`, `??=` and each `?.` as one decision, as Swift does, and a `?` inside a regex as none; TS and JS scopes reseed after upgrading (analysis version 15). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-15) (accuracy change C211)
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
@@ -111,13 +116,18 @@
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
+- Breaking: JSON payloads move to `schema: 2`; every payload carries `status` (`ok`, `fail` or `error`) and `exit` (the process exit code), and a failed command prints an error envelope with `exit` at the top level instead of inside `error` (accuracy change C206); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
+- `crapkit.payload.read_outcome` reads the schema 2 stamp (`status` and `exit`), gains `Outcome.status`, and refuses a schema 1 payload (`crapkit before 0.9.0`) or an exit-code mismatch by name. [Public Python API](docs/public-api.md)
+- Breaking: `doctor --json` stamps a FAIL finding `status: "fail"` (exit 1), and every MCP tool sets `isError` only when the command could not answer (`status: "error"` or no JSON); `check_config` FAIL findings answer `isError: false` with `structuredContent`, and an `isError` result from a `--json` tool carries the error envelope in `structuredContent` (accuracy change C207); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
+- Breaking: a run that judged no function reports `grade: null` in `coverage --json` and `no grade` in text, the Action comment and the HTML report instead of `A+` (accuracy change C212); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
+- Breaking: rows nothing measured (`no-lane`, `cc-only`, a failed or `--lane`-skipped scope, or an added/renamed function in `rescore`/`check_gate`) now print `cov: null` and `est_uncovered_paths: null` instead of `0.0` and `ccn`, and a row a coverage run would measure gets the remedy `run-coverage` where it read `add-tests` (accuracy change C214); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
 - docs/lanes.md shows how to combine two coverage.py runs into one artifact when several lanes measure one file.
-- The snapshot store records which coverage scored each function (`cov_reason` and `cov_floor`); runs stored before 0.9.0 report it as not recorded. (accuracy change C201)
+- The snapshot store records which coverage scored each function (`cov_reason` and `cov_floor`); runs stored before 0.9.0 report it as not recorded. (accuracy change C216)
 - crapkit reads scored exports and portable baselines that carry an 18th `criterion` column and header-named `namespace.name` extension columns, refusing malformed files with exit 3 naming the file, line, column, found value and fix. [Scored export shapes](docs/portable-records.md#scored-export-shapes)
-- `coverage --export` and `verify --emit-baseline` write an 18th column, `criterion` (`branch`, `statement`, `invoked`, or empty when unmeasured or floored); upgrade 0.8.x readers before sharing 0.9.0 exports or portable baselines (accuracy change C204). [Scored export shapes](docs/portable-records.md#scored-export-shapes)
+- `coverage --export` and `verify --emit-baseline` write an 18th column, `criterion` (`branch`, `statement`, `invoked`, or empty when unmeasured or floored); upgrade 0.8.x readers before sharing 0.9.0 exports or portable baselines (accuracy change C219). [Scored export shapes](docs/portable-records.md#scored-export-shapes)
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->

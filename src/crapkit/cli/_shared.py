@@ -9,6 +9,7 @@ import json
 import os
 import posixpath
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..config import load_config_text
@@ -17,14 +18,12 @@ from ..gitpaths import readable, shown
 from ..invocation import _self, quoted_path
 from ..merge import UNREAD_ADVICE
 from ..named import first_few
+from ..payload import SCHEMA_VERSION, stamp
 from ..repopath import on_a_share, rooted, typed, typed_path
 from ..rootfind import find_root
 from ..store import SnapshotStore
 from ..repotext import marks_text, os_text, repo_text
 from ..universe import claiming_scope, left_out_lines, scan_files
-
-
-SCHEMA_VERSION = 1  # bumped whenever a --json field is removed or retyped
 
 
 def _positive_top(command: str, top: int) -> int:
@@ -386,13 +385,11 @@ def _print_json(payload: dict) -> None:
     _queued.append(dict(payload))
 
 
-def flush_json(exit_code: int, raised: bool) -> None:
-    """Print the queued object, called once by main when the command has ended:
-    the payload a command returned with, or the error object main queued in
-    its place when the command raised under --json. `exit_code` and `raised`
-    are that ending, handed to the one place that prints the object."""
+def flush_json(exit_code: int, raised: bool, argv: Sequence[str] = ()) -> None:
+    """Print the queued object stamped with its schema 2 envelope, called once
+    by main when the command has ended."""
     if _queued:
-        print(json.dumps({**_queued.pop(), "schema": SCHEMA_VERSION}, sort_keys=True))
+        print(json.dumps({**_queued.pop(), **stamp(argv, exit_code, raised)}, sort_keys=True))
 
 
 def _analysis_tools():

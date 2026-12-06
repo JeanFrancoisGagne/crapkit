@@ -67,7 +67,7 @@ def test_a_queued_payload_prints_once_after_the_command_returns_0(run):
     code, out, _ = run(_queues({"answer": 42}), "--json")
 
     assert code == 0
-    assert _objects(out) == [{"answer": 42, "schema": SCHEMA_VERSION}]
+    assert _objects(out) == [{"answer": 42, "exit": 0, "schema": SCHEMA_VERSION, "status": "ok"}]
     assert run.seen == [""], "nothing reached stdout while the command ran"
 
 
@@ -75,7 +75,7 @@ def test_a_nonzero_return_prints_the_payload_once_and_main_returns_the_code(run)
     code, out, _ = run(_queues({"findings": 3}, code=6), "--json")
 
     assert code == 6
-    assert _objects(out) == [{"findings": 3, "schema": SCHEMA_VERSION}]
+    assert _objects(out) == [{"exit": 6, "findings": 3, "schema": SCHEMA_VERSION, "status": "error"}]
     assert run.seen == [""]
 
 
@@ -87,8 +87,8 @@ def test_a_raise_after_queuing_prints_only_the_error_object(run):
     code, out, err = run(command, "--json")
 
     assert code == 5
-    assert _objects(out) == [{"error": {"exit": 5, "kind": "tool", "message": "every lane failed"},
-                               "schema": SCHEMA_VERSION}]
+    assert _objects(out) == [{"error": {"kind": "tool", "message": "every lane failed"},
+                              "exit": 5, "schema": SCHEMA_VERSION, "status": "error"}]
     assert "crapkit: every lane failed" in err
     assert run.seen == [""]
 
@@ -100,8 +100,8 @@ def test_a_raise_before_queuing_prints_the_error_object(run):
     code, out, _ = run(command, "--json")
 
     assert code == 1
-    assert _objects(out) == [{"error": {"exit": 1, "kind": "state", "message": "no snapshot"},
-                               "schema": SCHEMA_VERSION}]
+    assert _objects(out) == [{"error": {"kind": "state", "message": "no snapshot"},
+                              "exit": 1, "schema": SCHEMA_VERSION, "status": "error"}]
 
 
 def test_a_raise_without_json_prints_nothing_on_stdout(run):
@@ -152,7 +152,7 @@ def test_a_second_main_never_prints_what_the_first_one_queued(run, capsys):
 
     _, out, _ = run(_queues({"second": "call"}), "--json")
 
-    assert _objects(out) == [{"second": "call", "schema": SCHEMA_VERSION}]
+    assert _objects(out) == [{"exit": 0, "schema": SCHEMA_VERSION, "second": "call", "status": "ok"}]
     assert run.seen == ["", ""], "neither call printed while its command ran"
 
 

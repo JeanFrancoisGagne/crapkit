@@ -33,7 +33,10 @@ def test_the_comment_is_built_whatever_bytes_a_changed_name_holds(tmp_path, reco
     rows = [{"path": name, "function": f"row_{i}", "ccn": 7, "risk": 7, "remedy": "decompose"}
             for i, name in enumerate(["src/app.py", *([path] if path else [])])]
     worklist = tmp_path / "worklist.json"
-    worklist.write_text(json.dumps({"active": rows}), encoding="utf-8")
+    worklist.write_text(
+        json.dumps({"active": rows, "exit": 0, "schema": 2, "status": "ok"}),
+        encoding="utf-8",
+    )
     out = tmp_path / "comment.md"
 
     done = subprocess.run([sys.executable, str(ROOT / "tools/action/comment.py"),

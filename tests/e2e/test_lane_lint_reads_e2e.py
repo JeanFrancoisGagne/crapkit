@@ -194,6 +194,26 @@ def test_a_script_that_runs_vitest_draws_the_file_filter_refusal(repo: Path):
     assert read.returncode == 0 and _pointed(read), read.stderr
 
 
+@pytest.mark.parametrize("command", [
+    "python -m pytest -- tests",
+    "npm run py -- tests",
+], ids=["pytest-dashdash", "npm-script-dashdash"])
+def test_dashdash_does_not_hide_a_narrowing_pytest_positional(repo: Path, command: str):
+    """`--` ends options (or separates npm script arguments) and must not swallow
+    a bare positional like `tests`."""
+    (repo / "package.json").write_text(json.dumps({"scripts": {"py": "pytest"}}), encoding="utf-8")
+    bad = _lane("bad", command)
+    (repo / "crapkit.toml").write_text(SCOPE + GOOD + bad, encoding="utf-8")
+
+    cov = run_cli(repo, "coverage", timeout=300)
+    doc = run_cli(repo, "doctor")
+
+    assert cov.returncode == 3 and NARROWS in cov.stderr, cov.stderr
+    assert doc.returncode == 1
+    assert any(line.lstrip().startswith("FAIL") and NARROWS in line
+               for line in doc.stdout.splitlines()), doc.stdout
+
+
 # --- structural errors still stop every command ---------------------------------
 
 

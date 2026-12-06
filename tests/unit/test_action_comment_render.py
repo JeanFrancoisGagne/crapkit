@@ -2,8 +2,8 @@
 
 tools/action/comment.py reads crapkit's JSON and nothing else, so an older
 crapkit's payload, a skipped step's empty file and a push with no changed-file
-list all render; a missing count reads 0, a missing score `-` and a missing
-grade `?`. The sentences are quoted whole, since a reviewer acts on them.
+list all render; a missing count reads 0, a missing score `-` and a missing or
+null grade `no grade (nothing scored)`. The sentences are quoted whole, since a reviewer acts on them.
 """
 import argparse
 import importlib.util
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from crapkit.payload import read_outcome
+from crapkit.payload import read_outcome, stamp
 
 BUILDER = Path(__file__).resolve().parents[2] / "tools" / "action" / "comment.py"
 
@@ -29,15 +29,19 @@ def builder():
 
 def read(command: str, payload, exit_code: int = 0):
     """What a step's file holds as the comment reads it: None is an empty file."""
-    return read_outcome([command, "--json"], "" if payload is None else json.dumps(payload), exit_code)
+    argv = [command, "--json"]
+    if payload is None:
+        return read_outcome(argv, "", exit_code)
+    doc = payload if "schema" in payload else {**payload, **stamp(argv, exit_code, False)}
+    return read_outcome(argv, json.dumps(doc), exit_code)
 
 
-def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_a_question_mark():
+def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_nothing_scored():
     c = builder()
 
     assert (c.scored_line({"ceilings": {"default": 6}}), c.scored_line({"grade": "B"}),
             c.coverage_line(read("coverage", None))) == (
-        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, grade ?.",
+        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, no grade (nothing scored).",
         "0 functions in 0 files, 0 over the ceiling, CRAP load 0, grade B.",
         "`crapkit coverage` wrote no run summary.")
 
@@ -58,7 +62,8 @@ _NO_SUMMARY = ("it printed no run summary, so it crashed or was killed before sc
 @pytest.mark.parametrize("stdout, reason", [
     ("", _NO_SUMMARY),
     ('{"functions": 3, "lane_fail', _NO_SUMMARY),
-    ('{"functions": 3}', "the summary names no failed lane; read the job log"),
+    ('{"exit": 5, "functions": 3, "schema": 2, "status": "error"}',
+     "the summary names no failed lane; read the job log"),
 ], ids=["empty", "truncated", "no-lane-named"])
 def test_a_failed_coverage_names_what_it_can(stdout, reason):
     assert builder().coverage_failure(read_outcome(["coverage", "--json"], stdout, 5)) == reason
@@ -102,7 +107,7 @@ WORKLIST = {"active": [
     {"path": "a.py", "start": 1, "function": "f( )", "ccn": 9, "risk": 3.0},
     {"path": "b.py", "start": 5, "function": "g( )", "ccn": 7, "risk": 2.0, "remedy": "add-tests"},
     {"path": "c.py", "start": 9, "function": "h( )", "ccn": 6, "risk": 1.0, "remedy": "ok"},
-]}
+], "exit": 0, "schema": 2, "status": "ok"}
 
 
 def test_the_comment_keeps_the_changed_files_rows_capped_at_top():

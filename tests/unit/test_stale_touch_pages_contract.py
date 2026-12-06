@@ -447,11 +447,11 @@ def test_the_readme_says_what_scored_changes_and_stale_each_answer():
 
 
 def test_agents_names_the_batch_envelope_the_command_builds():
-    line = next(ln for ln in _page("AGENTS.md").splitlines() if ln.startswith('`{"schema": 1, "run_id"'))
+    line = next(ln for ln in _page("AGENTS.md").splitlines() if ln.startswith('`{"schema": 2, "status"'))
     named = set(re.findall(r'"(\w+)":', line)) - {"refresh"}
     envelope = _queue().RunFreshness(False, []).envelope()
 
-    assert named == {"schema", "run_id", "commit", "packets", *envelope}
+    assert named == {"schema", "status", "exit", "run_id", "commit", "packets", *envelope}
     assert envelope["commands"] == {"refresh": "crapkit coverage --reuse-unchanged"}
 
 
@@ -593,7 +593,8 @@ _ACTION_NAMES_ITS_DIFF = hasattr(_comment_builder(), "_scope_lines")
 def test_the_readme_says_what_the_comment_prints_when_the_base_diff_fails():
     builder = _comment_builder()
     coverage, verify, worklist = (read_outcome([command, "--json"], stdout, 0) for command, stdout in (
-        ("coverage", ""), ("verify", ""), ("worklist", '{"active": [], "dormant_top": []}')))
+        ("coverage", ""), ("verify", ""),
+        ("worklist", '{"active": [], "dormant_top": [], "exit": 0, "schema": 2, "status": "ok"}')))
     text = builder.body(coverage, verify, worklist, [], 5,
                         changed_error="fatal: Invalid symmetric difference expression\n")
     readme = _prose(_page("README.md"))

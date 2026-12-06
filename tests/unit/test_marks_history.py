@@ -1317,7 +1317,7 @@ def _agent_fields(root: Path) -> None:
     _verifies' commit that deletes it and adds knotty's mark."""
     import test_agent_fields as fields
 
-    (root / "src" / "b.ts").write_text(fields.ARROW, encoding="utf-8")
+    (root / "src" / "b.ts").write_bytes(fields.UNREAD_TS)
     commit_all(root, "an unread file")
     (root / "src" / "b.ts").unlink()
     fields._write_marks(root)

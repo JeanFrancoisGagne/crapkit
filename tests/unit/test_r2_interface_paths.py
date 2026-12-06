@@ -238,7 +238,10 @@ def test_action_comment_selects_exact_nul_framed_paths(tmp_path):
     rows = [{"path": path, "function": f"selected_{i}", "ccn": 7, "risk": 7,
              "remedy": "decompose"} for i, path in enumerate([*names, "unrelated.py"])]
     worklist = tmp_path / "worklist.json"
-    worklist.write_text(json.dumps({"active": rows}), encoding="utf-8")
+    worklist.write_text(
+        json.dumps({"active": rows, "exit": 0, "schema": 2, "status": "ok"}),
+        encoding="utf-8",
+    )
     out = tmp_path / "comment.md"
     done = subprocess.run([sys.executable, str(ROOT / "tools/action/comment.py"),
                            "--changed-z", str(changed), "--worklist", str(worklist),

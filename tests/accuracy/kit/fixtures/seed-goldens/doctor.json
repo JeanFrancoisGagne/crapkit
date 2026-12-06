@@ -1,5 +1,6 @@
 {
- "analysis_version": 14,
+ "analysis_version": 15,
+ "exit": 1,
  "lanes": [
   {
    "artifact": ".crapkit/cov/py.json",
@@ -35,7 +36,8 @@
   "1 tracked file(s) match a scope language but no scope path: src/__init__.py - add a [[scope]] claiming them, or an [exclude] glob (docs/configuration.md)"
  ],
  "resources": "<resources>",
- "schema": 1,
+ "schema": 2,
+ "status": "fail",
  "store": {
   "path": ".crapkit/crap.sqlite",
   "present": true,

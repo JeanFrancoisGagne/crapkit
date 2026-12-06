@@ -391,6 +391,65 @@ provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+### New languages and file extensions
+
+0.9.0 grows the language map to 20 languages and 37 file extensions. Neither the new
+extensions nor the six new languages raise any analysis number, and no already-scored
+function moves.
+
+- **New extensions of existing languages are on by default** with no `crapkit.toml` change:
+  - `typescript` now scores `.mts` and `.cts` through `TypeScriptReader` with template
+    masking and typed expression-arrow parsing enabled, joining istanbul coverage like
+    `.ts`. `crapkit init` also excludes `**/*.config.cts` by default.
+  - `cpp` now scores `.hh`, `.hxx` and `.ipp` headers
+    ([`cpp` gotchas](configuration.md#per-language-gotchas)).
+  - If your repo already holds functions over the ceiling in those extensions, `crapkit
+    verify` prints the unmarked-over-ceiling warning for them until the next seed.
+- **Six new cc-only languages are opt-in per scope**: `csharp` (`.cs`), `php` (`.php`),
+  `kotlin` (`.kt`, `.kts`, with `**/*.gradle.kts` excluded by `init`), `ruby` (`.rb`),
+  `lua` (`.lua`) and `scala` (`.scala`). Existing scopes do not score them until you add
+  the language to a scope's `languages = [...]`. `crapkit doctor` prints a `WARN` naming
+  tracked files in unlisted languages by extension and the languages to add. Adding a
+  language to an existing scope causes no metric-stamp conflict; its functions over the
+  ceiling print as unmarked until seeded. Read each language's reader limits before opting
+  a scope in: [`csharp`](configuration.md#per-language-gotchas),
+  [`php`](configuration.md#per-language-gotchas),
+  [`kotlin`](configuration.md#per-language-gotchas),
+  [`ruby`](configuration.md#per-language-gotchas),
+  [`lua`](configuration.md#per-language-gotchas) and
+  [`scala`](configuration.md#per-language-gotchas).
+
+After upgrading from 0.8.1 in a repo whose `typescript` or `cpp` scopes already hold
+`.mts`, `.cts`, `.hh`, `.hxx` or `.ipp` files over the ceiling, run:
+
+```sh
+crapkit doctor
+crapkit coverage
+crapkit verify
+crapkit ratchet seed
+crapkit verify
+```
+
+`crapkit doctor` names any tracked files in unlisted languages. `crapkit ratchet seed`
+signs functions that were already in the repo at the baseline commit with no `--reason`,
+and the second `crapkit verify` lists each added mark as held at the baseline commit and
+exits 0. Commit `crapkit-ratchet.tsv` once `verify` passes. When you later add a new
+language to a scope's `languages = [...]`, run `crapkit coverage`, then `crapkit ratchet
+seed`, and commit the updated config and marks file.
+
+### Analysis version 15
+
+In TypeScript, TSX and JavaScript, `??`, `??=` and each `?.` now count as one decision
+each in `ccn` (and `0` in `cognitive`), and a regular expression literal reads as one
+token so a `?` or `(?` group inside it adds nothing to `ccn` or `cognitive`. Because
+`??`, `?.` and a regex's `?` now count as the CRAP formula's decisions do, the
+`typescript`, `tsx` and `javascript` analysis numbers rise from `13` to `14` and the
+analysis version rises from `14` to `15`.
+
+For a repository with TypeScript, TSX or JavaScript scopes, reseed those scopes after
+upgrading: run `crapkit coverage`, then `crapkit ratchet seed --scope NAME` per TS, TSX or
+JS scope, and commit `crapkit-ratchet.tsv`. Scopes that read no TypeScript, TSX or
+JavaScript keep their marks and stamps.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
@@ -454,6 +513,26 @@ is refused where 0.8.x let it run.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
+### JSON schema 2
+
+Every `--json` payload (and `next-item`, `brief --batch` and `--version --json`) moves to
+`schema: 2` and stamps its own outcome at the top level. A wrapper reads `status` (`ok`,
+`fail` or `error`) and `exit` instead of inferring failure from the presence of an `error`
+key; for `verify --json`'s replaced per-kind keys, see
+[verify --json drops the 0.8.1 per-kind keys](#verify---json-drops-the-081-per-kind-keys).
+
+| Key | Change in schema 2 |
+|---|---|
+| `schema` | Bumped from `1` to `2` on every JSON payload. |
+| `status` | Added to every JSON payload: `ok` (exit 0), `fail` (nonzero verdict exit carrying its payload) or `error` (raised or returned an error exit). |
+| `exit` | Added to every JSON payload: the process exit code. |
+| `error.exit` | Moved out of `error` to top-level `exit`; `error` now holds `kind`, `message` and optional `unread_files`, and appears only when the command raised. |
+| `check_config` (`doctor --json` `problems`) | A `doctor` FAIL finding (non-empty `problems`, exit 1) stamped `status: "error"` and answered `isError: true` with no `structuredContent`; it now stamps `status: "fail"` and `check_config` answers `isError: false` with the payload as `structuredContent`. |
+| MCP `isError` results | Every MCP tool sets `isError: true` only when `status` is `"error"` (or the command printed no JSON) and carries the schema 2 error envelope in `structuredContent`; argument refusals and the no-config pointer stay text-only `isError: true` results with no envelope. |
+| `grade` | Was `A+` on an empty run that judged no function; now `null` in `coverage --json` (`no grade: nothing scored` in text, `no grade (nothing scored)` in the Action comment, `no grade` in the HTML report). A reader treats `null` as "nothing scored", never as a pass. |
+| `cov` | Was `0.0` on unmeasured rows (`no-lane`, `cc-only`, a scope whose lane failed or `--lane` left out, and a function added or renamed since the run in `rescore`/`check_gate`); now `null` in `next-item`, `brief`, `worklist`, `rescore`, `check_gate`, `verify` `gate_violation` items and `explain` history (`-` in worklist and rescore text, `not measured` in brief text; a row measured at 0% keeps `0.0`). A reader treats `null` as "not measured", never as 0%. |
+| `est_uncovered_paths` | Was `ccn` on unmeasured rows (computed from the 0.0 stand-in); now `null` in `next-item` and `brief` whenever `unmeasured` is `true` (`est_splits` keeps its value). A reader treats `null` as "not measured", never as 0%. |
+| `remedy` | Gains `run-coverage` where `add-tests` rested on an unmeasured row a coverage run would measure (an added or renamed function in `rescore`/`check_gate`, or a scope whose lane failed or `--lane` left out); `no-lane` and `cc-only` rows keep their remedy, and `decompose`, `split-lines` and `ok` never change. A reader treats `run-coverage` as "run coverage before writing tests", never as 0% coverage. |
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
@@ -746,7 +825,7 @@ Git filenames retain their literal identity through scoring and output. Coverage
 paths still have to name the measured tree. Use the documented
 [CLI path rules](configuration.md#file-paths-and-root-discovery) and
 [portable record reader](portable-records.md) when automating around exports.
-JSON stays at `schema: 1`; consumers must accept added fields.
+0.9.0 moved JSON payloads to `schema: 2` ([JSON schema 2](#json-schema-2)); consumers still accept added fields.
 
 ### What 0.8.1 changes in saved state
 
@@ -1062,8 +1141,9 @@ some of its paths as the text typed. 0.8.1 reads each one the way git spells a p
 ([the rules](configuration.md#file-paths-and-root-discovery)). Three of those changes
 can move what an existing config scores. None of them moves the analysis version or
 asks for a re-seed of its own: the re-seed for [analysis version
-13](#analysis-version-13) is the one 0.8.1 asks for, and [analysis version
-14](#analysis-version-14) the one 0.9.0 asks for in Python scopes. Before upgrading, run
+13](#analysis-version-13) is the one 0.8.1 asks for, [analysis version
+14](#analysis-version-14) the one 0.9.0 asks for in Python scopes, and [analysis version
+15](#analysis-version-15) the one 0.9.0 asks for in TypeScript, TSX and JavaScript scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.

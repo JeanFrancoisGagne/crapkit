@@ -9,6 +9,7 @@ import argparse
 import os
 import posixpath
 import re
+import sqlite3
 import sys
 from collections.abc import Callable
 from functools import lru_cache, partial
@@ -188,8 +189,15 @@ def _marker_texts(root: Path) -> dict[str, str]:
     the lane; `testpaths` inside it says whether one lane can measure them all."""
     from ..scaffold import PYTEST_MARKERS
 
-    return {name: config.pytest_config_text(name, (root / name).read_bytes())
-            for name in PYTEST_MARKERS if (root / name).is_file()}
+    texts: dict[str, str] = {}
+    for name in PYTEST_MARKERS:
+        if not (root / name).is_file():
+            continue
+        try:
+            texts[name] = config.pytest_config_text(name, (root / name).read_bytes())
+        except OSError as exc:
+            print(f"crapkit: init skipped {name}: {exc.strerror or exc}", file=sys.stderr)
+    return texts
 
 
 
@@ -246,7 +254,10 @@ def _read_package(path: Path, what: str) -> NpmPackage:
     from .. import repotext
     from ..scaffold import npm_package
 
-    return npm_package(repotext.repo_json(path, what))
+    try:
+        return npm_package(repotext.repo_json(path, what))
+    except OSError as exc:
+        raise ConfigError(f"{what} cannot be read ({exc.strerror or exc})") from None
 
 
 def _package_object(root: Path, rel: str) -> NpmPackage | None:
@@ -1383,7 +1394,8 @@ def _node_install(lane_dir: Path, names, root: Path) -> NodeInstall:
             break
         unreadable += _settle(directory / "node_modules", names, top, settled, modules)
     in_repo = _up_to(here, top)
-    return NodeInstall(pnp, tuple(modules), _found(settled), _nearest_lockfile(in_repo),
+    return NodeInstall(pnp, tuple(modules), _found(settled),
+                       _nearest_lockfile(_up_to(here, top, to_git=True)),
                        _package_dir(in_repo, top), tuple(unreadable))
 
 
@@ -1411,10 +1423,15 @@ def _found(settled: dict) -> MappingProxyType:
     return MappingProxyType({name: package for name, package in settled.items() if package})
 
 
-def _up_to(here: Path, top: Path) -> list[Path]:
-    """The lane's directory and each one above it, up to the repo root."""
+def _up_to(here: Path, top: Path, *, to_git: bool = False) -> list[Path]:
+    """The lane's directory and each one above it, up to `top`, or up to the
+    enclosing git top when `to_git` is set."""
     chain = [here, *here.parents]
-    return chain[:chain.index(top) + 1] if top in chain else [here]
+    if top not in chain:
+        return [here]
+    end = next((d for d in (top, *top.parents)[:MAX_LEVELS]
+                if (d / ".git").exists()), top) if to_git else top
+    return chain[:chain.index(end) + 1]
 
 
 def _nearest_lockfile(directories: list[Path]) -> str | None:
@@ -1624,12 +1641,17 @@ def _doctor_unmeasured(root: Path, cfg, files: list[str]) -> list[Finding]:
     """
     from ..doctor import unmeasured_directories
 
-    store = _store_if_any(root)
-    run = _newest_coverage_run(store) if store else None
-    if run is None:
-        return []
-    counts = store.count_by_path(run["id"], flag="untested",
-                                 skip_scopes=cfg.coverage_optional_scopes)
+    try:
+        store = _store_if_any(root)
+        run = _newest_coverage_run(store) if store else None
+        if run is None:
+            return []
+        counts = store.count_by_path(run["id"], flag="untested",
+                                     skip_scopes=cfg.coverage_optional_scopes)
+    except (sqlite3.Error, OSError) as exc:
+        return [Finding("WARN", f".crapkit/crap.sqlite cannot be opened ({exc}); doctor skipped "
+                                "store checks - restore or remove .crapkit/crap.sqlite, then "
+                                f"run `{_self()} coverage`")]
     return [Finding("WARN", f"{g.directory}: {g.functions} function(s) all flagged untested "
                             f"while {g.example_test} exists - tests exist but no lane "
                             "measures them")
@@ -1655,11 +1677,14 @@ def _doctor_unread(root: Path, cfg, files: list[str]) -> list[Finding]:
 
 def _newest_scored_paths(root: Path) -> set[str] | None:
     """The paths the newest coverage run scored a function in; None with no such run."""
-    store = _store_if_any(root)
-    run = _newest_coverage_run(store) if store else None
-    if run is None:
+    try:
+        store = _store_if_any(root)
+        run = _newest_coverage_run(store) if store else None
+        if run is None:
+            return None
+        return {path for path, *_ in store.count_by_path(run["id"], flag="untested")}
+    except (sqlite3.Error, OSError):
         return None
-    return {path for path, *_ in store.count_by_path(run["id"], flag="untested")}
 
 
 def _scoped_files(root: Path, cfg, files: list[str]) -> set[str]:
@@ -2096,13 +2121,20 @@ def _version_report() -> dict:
 
 def _store_report(root: Path) -> dict:
     path = _store_path(root)
-    present = path.is_file()
-    return {"path": ".crapkit/crap.sqlite", "present": present,
-            "size_bytes": path.stat().st_size if present else 0}
+    try:
+        present = path.is_file()
+        size = path.stat().st_size if present else 0
+    except OSError:
+        present, size = False, 0
+    return {"path": ".crapkit/crap.sqlite", "present": present, "size_bytes": size}
 
 
-def _newest_run_report(store: SnapshotStore | None, held_out: bool = True) -> dict | None:
-    runs = store.list_runs(held_out=held_out) if store else []
+def _newest_run_report(root: Path, held_out: bool = True) -> dict | None:
+    try:
+        store = _store_if_any(root)
+        runs = store.list_runs(held_out=held_out) if store else []
+    except (sqlite3.Error, OSError):
+        return None
     if not runs:
         return None
     return {"id": runs[-1]["id"], "kind": runs[-1]["kind"],
@@ -2198,7 +2230,7 @@ def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMa
 
     return {"analysis_version": ANALYSIS_VERSION,
             "lanes": _lane_reports(root, cfg, packages),
-            "newest_run": _newest_run_report(_store_if_any(root), held_out),
+            "newest_run": _newest_run_report(root, held_out),
             "problems": _at_level(findings, "FAIL"),
             "resources": _resource_policy(cfg),
             "store": _store_report(root),
@@ -2262,13 +2294,13 @@ def _lane_durations(root: Path, cfg) -> tuple[tuple[float, ...], tuple[str, ...]
     return tuple(known), tuple(unknown)
 
 
-def _doctor_tune(root: Path, cfg) -> int:
+def _doctor_tune(root: Path, cfg, declared=()) -> int:
     """Advisory only: knob lines from this machine's cpu count and whatever lane
     durations are already on disk. Nothing is written and nothing is executed."""
     from ..doctor import shared_coverage_data, suggest_knobs, tune_lines
     from ..resources import available_cpus
 
-    for finding in _doctor_stamps(root, cfg.lanes):
+    for finding in _doctor_stamps(root, cfg.lanes, declared):
         print(f"{finding.level} {finding.text}", file=sys.stderr)
     cpus, _ = available_cpus()
     knobs = suggest_knobs(cpus=cpus, lanes=len(cfg.lanes), shared=shared_coverage_data(cfg.lanes))
@@ -2962,13 +2994,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return _doctor_plugin(args.plugin_root)
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)  # a config that does not parse already exits 3 here
-    if args.tune:
-        return _doctor_tune(root, cfg)
-    raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
-    packages = _doctor_packages(root)  # read once, for the text lines and --json alike
     # --visible-only lints and lists what agents read (check_config sends it);
     # plain doctor keeps every lane and run, held-out ones included.
     shown = cfg._replace(lanes=cfg.visible_lanes) if args.visible_only else cfg
+    if args.tune:
+        return _doctor_tune(root, shown, cfg.lanes)
+    raw = tomllib.loads(repo_text(root / "crapkit.toml", "crapkit.toml"))
+    packages = _doctor_packages(root)  # read once, for the text lines and --json alike
     findings = _doctor_findings(root, cfg, raw, ls_files(root), args.show_files, packages, shown)
     _emit_doctor(root, shown, findings, args.json, packages, held_out=not args.visible_only)
     return 1 if _at_level(findings, "FAIL") else 0

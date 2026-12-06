@@ -1,5 +1,5 @@
 {
- "baseline_commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "baseline_commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
  "baseline_run": 3,
  "changed_files": 3,
  "changed_paths": [
@@ -7,7 +7,7 @@
   "src/py/fresh.py",
   "src/py/grades.py"
  ],
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
  "committed_findings": 0,
  "counts": {
   "diff_uncovered_count": 13,
@@ -15,6 +15,7 @@
  },
  "dirty_failures": [],
  "dirty_findings": 2,
+ "exit": 6,
  "findings": [
   {
    "ccn": 9,
@@ -437,34 +438,6 @@
    "exit_code": null,
    "fails": false,
    "held_at_baseline": true,
-   "key_name": "firstSet ( a , b , c )",
-   "kind": "added_mark",
-   "long_name": "firstSet ( a , b , c )",
-   "mark": 13.125,
-   "overridable": false,
-   "path": "src/web/nullish.ts",
-   "reason": null,
-   "rule": "marks added on this branch"
-  },
-  {
-   "dirty": false,
-   "exit_code": null,
-   "fails": false,
-   "held_at_baseline": true,
-   "key_name": "withDefaults ( options port host null )",
-   "kind": "added_mark",
-   "long_name": "withDefaults ( options port host null )",
-   "mark": 8.125,
-   "overridable": false,
-   "path": "src/web/nullish.ts",
-   "reason": null,
-   "rule": "marks added on this branch"
-  },
-  {
-   "dirty": false,
-   "exit_code": null,
-   "fails": false,
-   "held_at_baseline": true,
    "key_name": "apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive)",
    "kind": "added_mark",
    "long_name": "apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive)",
@@ -681,15 +654,16 @@
  "lanes_without_results": [],
  "ok": false,
  "ratchet_changes": null,
- "ratchet_sha256": "80d7e3461e79e02407a8322d0368ab3471a7cab2d44b4b69b529b9ee1c590db0",
+ "ratchet_sha256": "00ddf1406892bcb725b40300373750b917877ba4442bbe5220dfc34eee50a6b2",
  "ratchet_source": "tree",
  "ratchet_source_commit": null,
- "ratchet_source_sha256": "80d7e3461e79e02407a8322d0368ab3471a7cab2d44b4b69b529b9ee1c590db0",
+ "ratchet_source_sha256": "00ddf1406892bcb725b40300373750b917877ba4442bbe5220dfc34eee50a6b2",
  "retried_passes": [],
  "run_id": 4,
- "schema": 1,
+ "schema": 2,
+ "status": "fail",
  "tool_versions": {
-  "analysis_version": "14",
+  "analysis_version": "15",
   "crapkit": "<crapkit>",
   "lizard": "1.24.0"
  },

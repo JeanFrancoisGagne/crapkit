@@ -2,7 +2,8 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+ "exit": 0,
  "packets": [
   {
    "attempts": [],
@@ -20,11 +21,11 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
-   "est_uncovered_paths": 38,
+   "est_uncovered_paths": null,
    "file_functions": [
     {
      "ccn": 1,
@@ -195,7 +196,7 @@
     "ccn_mod": 38,
     "ccn_std": 38,
     "cognitive": 82,
-    "cov": 0.0,
+    "cov": null,
     "crap": 38.0,
     "end": 326,
     "flag": "cc-only",
@@ -218,7 +219,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": 15,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -240,11 +241,11 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
-   "est_uncovered_paths": 37,
+   "est_uncovered_paths": null,
    "file_functions": [
     {
      "ccn": 2,
@@ -644,7 +645,7 @@
     "ccn_mod": 37,
     "ccn_std": 37,
     "cognitive": 82,
-    "cov": 0.0,
+    "cov": null,
     "crap": 37.0,
     "end": 1036,
     "flag": "cc-only",
@@ -667,7 +668,7 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/cjson/cJSON_Utils.c; parser = \"cobertura\" reads cpp: declare its lane (docs/lanes.md#cobertura) and delete coverage_optional to measure it",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": 15,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -688,7 +689,7 @@
     "scoped_tests": "crapkit test-scoped src/py/nested.py",
     "verify": "crapkit verify"
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 0,
@@ -825,7 +826,7 @@
    ],
    "unmeasured": false,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": 15,
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -833,8 +834,9 @@
   }
  ],
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

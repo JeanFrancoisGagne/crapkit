@@ -20,6 +20,7 @@ from cli_inproc_repo import add_knotty, commit_all, git, repo, seed_artifacts, t
 import pytest
 
 from crapkit import gate
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.cli import main, verifying
 from lizard import version as LIZARD_VERSION
 from crapkit.ratchetfile import RatchetFile
@@ -41,7 +42,7 @@ paths = ["cc"]
 languages = ["typescript"]
 coverage_optional = true
 """
-REFUSED_ARROW = "export const handlers = {\n  pick: ({ x }) => new Set<string>([x]).has(x),\n};\n"
+UNREAD_TS = "export const handlers = {\n  pick: (x: number) => x,\n};\n".encode("utf-16-le")
 ENCODINGS = {
     "utf-8": lambda text: text.encode("utf-8"),
     "utf-16-le-bom": lambda text: b"\xff\xfe" + text.encode("utf-16-le"),
@@ -57,14 +58,16 @@ def run(argv, repo, capsys) -> tuple[int, str, str]:
 
 def marks_text(*rows: tuple[str, str, str]) -> str:
     """The marks file as crapkit writes it: stamp, key format, header, rows sorted."""
-    lines = [f"# crapkit-analysis=13 lizard={LIZARD_VERSION}", "# crapkit-keys=1", "path\tlong_name\tcrap"]
+    lines = [f"# crapkit-analysis={ANALYSIS_VERSIONS['typescript']} lizard={LIZARD_VERSION}",
+             "# crapkit-keys=1", "path\tlong_name\tcrap"]
     return "\n".join(lines + ["\t".join(row) for row in sorted(rows)]) + "\n"
 
 
 def legacy_marks_text(*rows: tuple[str, str, str]) -> str:
     """A marks file a release before 0.8.1 wrote, then edited by hand: no
     key-format line, and each mark as typed (7.5, not 7.5000)."""
-    lines = [f"# crapkit-analysis=13 lizard={LIZARD_VERSION}", "path\tlong_name\tcrap"]
+    lines = [f"# crapkit-analysis={ANALYSIS_VERSIONS['typescript']} lizard={LIZARD_VERSION}",
+             "path\tlong_name\tcrap"]
     return "\n".join(lines + ["\t".join(row) for row in rows]) + "\n"
 
 
@@ -236,7 +239,7 @@ def assert_nothing_granted(repo, before: bytes) -> None:
 def test_a_marked_rise_beside_an_unread_file_exits_6_before_any_side_effect(marked, capsys):
     before = committed(marked, ("src/app.ts", KNOTTY, "7.3333"))
     grow(marked)
-    (marked / "src" / "handlers.ts").write_bytes(REFUSED_ARROW.encode("utf-8"))
+    (marked / "src" / "handlers.ts").write_bytes(UNREAD_TS)
     git(marked, "add", "src/handlers.ts")
 
     code, out, err = run(["hook-precommit"], marked, capsys)

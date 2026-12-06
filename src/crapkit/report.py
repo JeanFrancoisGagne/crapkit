@@ -207,17 +207,18 @@ def _scope_row(name: str, block: dict) -> str:
             f'<td>{_grade_chip(block["grade"])}</td></tr>')
 
 
-def _grade_chip(grade: str) -> str:
-    return f'<span class="chip {_grade_tone(grade)}">{_esc(grade)}</span>'
+def _grade_chip(grade: str | None) -> str:
+    label = "no grade" if grade is None else _esc(grade)
+    return f'<span class="chip {_grade_tone(grade)}">{label}</span>'
 
 
-def _grade_tone(grade: str) -> str:
-    """One letter, one colour. `score.grade` answers A+, A, B, C, D or F: green
-    through B, amber at C, red at D and F."""
+def _grade_tone(grade: str | None) -> str:
+    """One letter, one colour. `score.grade` answers A+, A, B, C, D, F or None:
+    green through B, amber at C or None, red at D and F."""
+    if grade is None or grade.startswith("C"):
+        return "w"
     if grade.startswith(("A", "B")):
         return "o"
-    if grade.startswith("C"):
-        return "w"
     return "a"
 
 

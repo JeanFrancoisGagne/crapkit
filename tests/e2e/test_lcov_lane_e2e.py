@@ -125,4 +125,6 @@ def test_sf_keys_from_another_checkout_are_refused_with_exit_5(tmp_path, path_pr
     assert "lane 'rust' FAILED" in res.stderr
     assert WRONG_TREE_FIX in " ".join(res.stderr.split())
     assert f"{elsewhere}{SHAPES}" in res.stderr, "the key is quoted as the tracefile spelled it"
-    assert json.loads(res.stdout)["error"]["exit"] == 5
+    doc = json.loads(res.stdout)
+    assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 5)
+    assert "exit" not in doc["error"]

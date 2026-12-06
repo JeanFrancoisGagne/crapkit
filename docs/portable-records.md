@@ -98,4 +98,4 @@ filename. Encoding preserves fields, but it cannot make a filename valid on a
 filesystem that rejects it.
 
 Older crapkit versions cannot read encoded rows. Upgrade readers before sharing
-exports containing these filenames. JSON payloads keep `schema: 1`.
+exports containing these filenames. JSON payloads use `schema: 2` ([The `schema` field](agent-json.md#the-schema-field)).
