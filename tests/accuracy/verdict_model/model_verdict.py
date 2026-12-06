@@ -491,11 +491,32 @@ def _tightened(key, mark, fresh, ceiling, previous, jump) -> dict:
     return {key: min(mark, mark_value(crap))}
 
 
-# --- seed and prune (docs/ratchet.md:157-213, 406-425) ------------------------------------
+# --- seed and prune (docs/ratchet.md:157-213, 406-429) ------------------------------------
 
-def seed(marks: dict, fresh: dict, ceiling: int) -> tuple[dict, int, int]:
+def seed_needs_reason(marks: dict, fresh: dict, ceiling: int,
+                      held: set | frozenset | None) -> frozenset:
+    """Added marks on functions the marks file's newest committed revision did
+    not hold (docs/ratchet.md:411-429). Before any marks commit (`held` is
+    None) every function counts as held, so none needs `--reason`."""
+    if held is None:
+        return frozenset()
+    return frozenset(key for key, crap in fresh.items()
+                     if crap > ceiling and key not in marks and key not in held)
+
+
+def seed(marks: dict, fresh: dict, ceiling: int,
+         held: set | frozenset | None = None,
+         reason: str | None = None) -> tuple[dict, int, int]:
     """Mark every function over its ceiling at its score; a mark only lowers.
-    Returns the marks, how many were added, how many tightened."""
+    Returns the marks, how many were added, how many tightened.
+
+    When `held` names the keys at the marks file's newest committed revision
+    and any newly added mark sits outside `held` without a valid `--reason`,
+    seed refuses (exit 3) and leaves `marks` unchanged (docs/ratchet.md:411-429)."""
+    valid_reason = (reason is not None and bool(reason.strip())
+                    and not any(ch in reason for ch in ("\t", "\n", "\r")))
+    if seed_needs_reason(marks, fresh, ceiling, held) and not valid_reason:
+        return dict(marks), 0, 0
     out, added, lowered = dict(marks), 0, 0
     for key, crap in fresh.items():
         if crap <= ceiling:

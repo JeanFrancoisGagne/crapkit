@@ -240,7 +240,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 090/integration met at 4,713.
 # Catching init file write OSErrors in cli/admin.py (lanes-visible-10) added 1,
 # and the landing into 090/integration met at 4,714.
-SRC_DEFS = 4714
+# Validating crapkit-reasons.tsv before marks publish via ReasonsFile.follow_text
+# (m5-comment-fixture-09 repair) added 1, for 4,715.
+SRC_DEFS = 4715
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
