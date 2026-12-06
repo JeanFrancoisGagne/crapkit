@@ -167,6 +167,7 @@ $ crapkit next-item
 | `unmeasured` | bool | `true` when no measurement stands behind `cov`: `flag` is `no-lane` or `cc-only`, or the scope's lane failed or `--lane` left it out. `cov` and `est_uncovered_paths` are then `null` (`est_splits` keeps its value). `false` for `measured`, `untested` and `excluded`: an `untested` row was measured at 0.0 by a lane whose artifact never reached it, and an `excluded` row's artifact measured the file and was told to leave the function out. |
 | `uncovered_lines` | array or **null** | See below. |
 | `uncovered_lines_note` | string | Present **only** when `uncovered_lines` is null. |
+| `fields` | object | Since 0.9.0. Present **only** when the run stored at least one extender record field ([Public Python API](public-api.md#record-fields)); absent when no extender stored values. Maps each stored `namespace.name` (sorted) to its typed value (`string`, `number`, `integer`, `boolean` or `null` when compute returned none). |
 
 ### `uncovered_lines`: null is not `[]`
 
@@ -533,6 +534,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
 | `duplication_twins` | array | no | Near-duplicate functions, each with `similarity` and `contained` plus its location. Empty is normal. |
 | `uncovered_lines` | array | **yes** | Same null-vs-empty contract as `next-item`. |
 | `uncovered_lines_note` | string | conditional | Present only when `uncovered_lines` is null. |
+| `fields` | object | conditional | Since 0.9.0. Present **only** when the run stored at least one extender record field ([Public Python API](public-api.md#record-fields)); absent otherwise. Maps each stored `namespace.name` to its typed value (`string`, `number`, `integer`, `boolean` or `null`). Carried on each packet in `brief --batch` as well. |
 
 Since 0.4.5 `lane`, `target` and `commands.scoped_tests` all describe one scope: the one
 whose declared `paths` entry sits deepest on this file, which is the rule the run scored it
@@ -818,7 +820,7 @@ value. The entry adds no field: `brief`'s `carried_from` names the key the mark 
 under. `handle` is the short name form `brief`, `explain` and `claims release` take:
 the bare identifier; `NAME#N` in file order when one file gives that long name to several functions, starting at `NAME#1`; the full long name when functions with different signatures share an identifier; or `(anonymous)#N` for a function lizard could not name. A handle is not a ratchet key: the first twin's mark is keyed with no suffix and the second's `long_name#2`, and `ratchet_mark` already reports each twin's own mark. The five run fields are `null` on an inventory-only run, which scored no
 verdict. `cov` is also `null` on any unmeasured row (`no-lane`, `cc-only`, or a scope whose lane failed or `--lane` left out), and a failed or left-out scope turns `add-tests` into `run-coverage` (`no-lane` and `cc-only` keep their remedy). Since 0.9.0, `criterion` names which coverage counter scored `cov` (`branch`, `statement` or `invoked`), and is `null` when no counter scored the row: beside `measured` an older crapkit stored the run, beside `untested` the artifact was silent or a shared-span/def-line floor applied, beside `excluded` the artifact left the function out, beside `no-lane` or `cc-only` no lane measured the scope, and on an inventory-only run. `worklist` still ranks on complexity times churn, never on `crap`: `next-item` is
-the queue ordered by score, and `brief` the whole packet.
+the queue ordered by score, and `brief` the whole packet. Since 0.9.0, when the ranked run stored extender record fields ([Public Python API](public-api.md#record-fields)), each entry in `active[]`, `dormant_top[]` and `--batches` `entries[]` also carries `fields`, mapping each stored `namespace.name` to its typed value (`string`, `number`, `integer`, `boolean` or `null`); the key is absent when the run stored no record fields.
 
 `floor` orders the list and withholds no debt. A function the ranked run scored over its
 ceiling is listed whatever its ccn. An inventory-only run has no such verdict to read, and

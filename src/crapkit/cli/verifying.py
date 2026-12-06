@@ -320,7 +320,16 @@ def _over_before(store: SnapshotStore, cfg, commits: tuple[str, ...]) -> dict[tu
     return found
 
 
-def _emit_baseline(root: Path, baseline: dict, rows: list, rel: str | None) -> None:
+def _baseline_fields(store: SnapshotStore, baseline: dict) -> dict:
+    """The baseline's extension fields: the `--baseline-tsv` file's own, or the stored run's."""
+    fields = baseline.get("fields")
+    if fields is not None:
+        return fields
+    return store.read_fields(baseline["id"]) if baseline.get("id") is not None else {}
+
+
+def _emit_baseline(root: Path, baseline: dict, rows: list, rel: str | None,
+                   fields: dict | None = None) -> None:
     """Write the baseline this run used as a portable file, before the verdict:
     a run that ends in a failure still owes the operator its basis. The file
     names the tests that run failed, so a verify against it forgives the same
@@ -334,7 +343,7 @@ def _emit_baseline(root: Path, baseline: dict, rows: list, rel: str | None) -> N
         return
     _write_tsv(_repo_out_path(root, rel, "--emit-baseline"),
                baseline_tsv_lines(baseline["commit"], baseline["kind"], rows,
-                                  lane_results.portable_results(baseline)))
+                                  lane_results.portable_results(baseline), fields))
 
 
 def _verify_store(root: Path, tsv_baseline: str | None) -> SnapshotStore:
@@ -1293,7 +1302,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     judged = _judged_marks(root, saved, baseline, cfg.ratchet_file)
     _guard_ratchet_stamp(judged.marks, cfg, *_seed_hint(store, args, baseline, git))
     baseline_rows = _baseline_rows(store, baseline)
-    _emit_baseline(root, baseline, baseline_rows, args.emit_baseline)
+    _emit_baseline(root, baseline, baseline_rows, args.emit_baseline,
+                   _baseline_fields(store, baseline) if args.emit_baseline else None)
     claimed = _claimed_names(root, cfg, dirty, git)
     if claimed:
         return _stopped(args, root, cfg, claimed, _Stop(baseline, git.head_commit(), saved, judged, untracked))

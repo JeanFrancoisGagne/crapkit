@@ -209,7 +209,8 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     _record_twin_index(root, store, run_id)
 
     if args.export:
-        _write_tsv(_repo_out_path(root, args.export, "--export"), tsv_lines(rows))
+        _write_tsv(_repo_out_path(root, args.export, "--export"),
+                   tsv_lines(rows, store.read_fields(run_id)))
 
     summary = {
         "run_id": run_id,
@@ -642,10 +643,10 @@ def _select_lanes(cfg, requested):
     return lanes
 
 
-def _export_scored(root: Path, export: str, scored) -> None:
+def _export_scored(root: Path, export: str, scored, fields=None) -> None:
     from ..score import scored_tsv_lines
 
-    _write_tsv(_repo_out_path(root, export, "--export"), scored_tsv_lines(scored))
+    _write_tsv(_repo_out_path(root, export, "--export"), scored_tsv_lines(scored, fields))
 
 
 def _flag_counts(scored) -> dict[str, int]:
@@ -851,7 +852,7 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     _store_record_fields(root, store, run_id, run.scored)
     _record_twin_index(root, store, run_id)
     if args.export:
-        _export_scored(root, args.export, run.scored)
+        _export_scored(root, args.export, run.scored, store.read_fields(run_id))
     _emit_coverage_findings(root, args, run.scored, cfg)
 
     summary = {**_coverage_summary(run_id, run, cfg, shape, db_path), "dirty": dirty}

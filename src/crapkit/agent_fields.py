@@ -132,19 +132,36 @@ _CRITERION_DESCRIPTION = (
     "silent or a shared-span/def-line floor applied, beside flag excluded the artifact "
     "left the function out, and beside flag no-lane or cc-only no lane measured the scope"
 )
+_RECORD_FIELDS_DESCRIPTION = (
+    "since 0.9.0: extender-registered per-row record fields keyed by namespace.name, "
+    "with null where a field computed no value; present only when the run stored at "
+    "least one record field"
+)
+_RECORD_FIELDS_VALUE = {
+    "type": ("string", "number", "integer", "boolean", "null"),
+    "description": "one stored record field value",
+}
+_RECORD_FIELDS_SCHEMA = {
+    "type": "object",
+    "description": _RECORD_FIELDS_DESCRIPTION,
+    "additionalProperties": _RECORD_FIELDS_VALUE,
+}
 
 
 _ADDED = (
     AgentField("worklist --json", "shallow", ("boolean",),
                _SHALLOW.format(counts="commits, authors and the churn the ranking reads")),
     AgentField("worklist --json", "active[].criterion", ("string", "null"), _CRITERION_DESCRIPTION),
+    AgentField("worklist --json", "active[].fields", ("object",), _RECORD_FIELDS_DESCRIPTION),
     AgentField("next-item", "shallow", ("boolean",),
                _SHALLOW.format(counts="commits, authors and the churn the ranking reads")),
     AgentField("next-item", "item.criterion", ("string", "null"), _CRITERION_DESCRIPTION),
+    AgentField("next-item", "item.fields", ("object",), _RECORD_FIELDS_DESCRIPTION),
     AgentField("next-item", "item.unmeasured", ("boolean",), _UNMEASURED),
     AgentField("brief --json", "shallow", ("boolean",),
                _SHALLOW.format(counts="churn and gate_rule.mark_age_days")),
     AgentField("brief --json", "scored.criterion", ("string", "null"), _CRITERION_DESCRIPTION),
+    AgentField("brief --json", "fields", ("object",), _RECORD_FIELDS_DESCRIPTION),
     AgentField("brief --json", "unmeasured", ("boolean",), _UNMEASURED),
     *(AgentField(payload, "scored_changes", ("integer", "null"), _SCORED_CHANGES)
       for payload in ("worklist --json", "next-item", "brief --json")),
@@ -343,13 +360,18 @@ ADDED = (
     *_lane_verdict_fields("brief --json", "lane."),
     *_lane_verdict_fields("brief --batch", "packets[].lane."),
     AgentField("next-item", "items[].criterion", ("string", "null"), _CRITERION_DESCRIPTION),
+    AgentField("next-item", "items[].fields", ("object",), _RECORD_FIELDS_DESCRIPTION),
     AgentField("next-item", "items[].unmeasured", ("boolean",), _UNMEASURED),
-    *_copied("worklist --json", (*_RANKED, "active[].criterion"), "worklist --batches --json"),
+    *_copied("worklist --json", (*_RANKED, "active[].criterion", "active[].fields"),
+             "worklist --batches --json"),
     AgentField("worklist --batches --json", "batches[].entries[].criterion",
                ("string", "null"), _CRITERION_DESCRIPTION),
+    AgentField("worklist --batches --json", "batches[].entries[].fields",
+               ("object",), _RECORD_FIELDS_DESCRIPTION),
     *_copied("brief --json", ("shallow", "scored_changes"), "brief --batch"),
     *_copied("worklist --json", ("commands.refresh",), "brief --batch"),
-    *_copied("brief --json", ("shallow", "scored_changes", "unmeasured", "scored.criterion"),
+    *_copied("brief --json",
+             ("shallow", "scored_changes", "unmeasured", "scored.criterion", "fields"),
              "brief --batch", "packets[]."),
     *_copied("rescore --gate --json", ("functions[].criterion", "functions[].unmeasured"),
              "rescore --json"),
@@ -492,6 +514,7 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
                           'description': 'present only when uncovered_lines is null: the reason '
                                          'and the move (stale artifact, no test imports the file, '
                                          'coverage_optional scope)'},
+ 'fields': _RECORD_FIELDS_SCHEMA,
  'unmeasured': _UNMEASURED_SCHEMA}
 
 _WORKLIST_ITEM = {'type': 'object',
@@ -544,7 +567,8 @@ _WORKLIST_ITEM = {'type': 'object',
                 'handle': {'type': 'string',
                            'description': 'short name form: the bare identifier, or '
                                           '(anonymous)#N for a function lizard could not name; '
-                                          'pass it to get_function_brief as name'}}}
+                                          'pass it to get_function_brief as name'},
+                'fields': _RECORD_FIELDS_SCHEMA}}
 
 
 _ENVELOPE = {
@@ -889,6 +913,7 @@ _BRIEF = {
         "type": "string",
         "description": ("present only when uncovered_lines is null: the reason and the move "
         "(stale artifact, no test imports the file, coverage_optional scope)")},
+    "fields": _RECORD_FIELDS_SCHEMA,
     "file_functions": {
         "type": "array",
         "description": ("every scored function in the same file: where an extracted helper "
