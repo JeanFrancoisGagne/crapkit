@@ -315,7 +315,7 @@ def _plugin(root: Path, version: str) -> Path:
     (root / ".claude-plugin" / "plugin.json").write_text(
         json.dumps({"name": "crapkit", "version": version}), encoding="utf-8")
     (root / "hooks").mkdir()
-    handler = {"type": "command", "command": "crapkit", "args": ["claude-hook", "--protocol", "1"]}
+    handler = {"type": "command", "command": "crapkit", "args": ["claude-hook", "--protocol", "2"]}
     (root / "hooks" / "hooks.json").write_text(
         json.dumps({"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [handler]}]}}), encoding="utf-8")
     return root

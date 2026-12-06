@@ -642,6 +642,10 @@ win-step-coverage-vitest-fresh = { packet = "unowned", cadence = "nightly", os =
 lin-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
 lin-step-neutral-upgrade = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
 win-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-claude-p1-fresh = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
+lin-claude-p1-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
+lin-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
+lin-claude-p2-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
 win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }

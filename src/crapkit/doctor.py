@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from functools import cache
@@ -788,32 +788,134 @@ def _version_gap(where: str, version: str, cli_version: str, cli_where: str,
             + _repair(_behind(version, cli_version), repairs))
 
 
-def _protocol_behind(odd: list[str], supported: str) -> str | None:
-    """"plugin" when every protocol the hooks ask for is older than the one
-    this CLI answers, "cli" when every one is newer, else None."""
-    sides = {_behind(protocol, supported) for protocol in odd}
+def _supported_set(supported: str | Collection[str]) -> frozenset[str]:
+    return frozenset({supported}) if isinstance(supported, str) else frozenset(supported)
+
+
+def _protocol_order(protocol: str) -> tuple[bool, tuple[int, ...], str]:
+    parsed = _plain(protocol)
+    return parsed is None, parsed or (), protocol
+
+
+def _sorted_protocols(protocols: Collection[str]) -> list[str]:
+    return sorted(protocols, key=_protocol_order)
+
+
+def _compare_protocol(protocol: str, low: tuple[int, ...], high: tuple[int, ...]) -> str | None:
+    parsed = _plain(protocol)
+    if parsed is None:
+        return None
+    if parsed < low:
+        return "plugin"
+    return "cli" if parsed > high else None
+
+
+def _supported_bounds(supported: frozenset[str]) -> tuple[tuple[int, ...], tuple[int, ...]] | None:
+    parsed = [v for v in map(_plain, supported) if v is not None]
+    return (min(parsed), max(parsed)) if parsed and len(parsed) == len(supported) else None
+
+
+def _protocol_behind(odd: list[str], supported: frozenset[str]) -> str | None:
+    """"plugin" when every odd protocol is older than all supported protocols,
+    "cli" when every odd one is newer, else None."""
+    bounds = _supported_bounds(supported)
+    if bounds is None:
+        return None
+    sides = {_compare_protocol(protocol, *bounds) for protocol in odd}
     return sides.pop() if len(sides) == 1 else None
 
 
-def _protocol_gap(where: str, protocols: tuple[str, ...] | None, supported: str,
-                  repairs: _Repairs) -> str | None:
-    """One line when the hook asks for a protocol this CLI does not answer,
+def _protocol_gap(where: str, protocols: tuple[str, ...] | None,
+                  supported: str | Collection[str], repairs: _Repairs) -> str | None:
+    """One line when a hook asks for a protocol this CLI does not answer,
     naming the side that is behind and the commands that move it.
 
     A handler naming no `--protocol` at all is not a gap: argparse defaults it,
-    and the default is the supported one. `None` is the other thing entirely, a
-    plugin whose hooks file is missing or unreadable, and its line names how
-    the file comes back.
+    and the default is supported. `None` is a plugin whose hooks file is missing
+    or unreadable, and its line names how the file comes back.
     """
     if protocols is None:
         return (f"crapkit doctor: the plugin at {where} has no readable hooks/hooks.json; "
                 f"{repairs.hooks}, and {repairs.reload} before relying on its advisory hook.")
-    odd = sorted(set(protocols) - {supported})
+    accepted = _supported_set(supported)
+    odd = _sorted_protocols(set(protocols) - accepted)
     if not odd:
         return None
+    answered = ", ".join(_sorted_protocols(accepted))
     return (f"crapkit doctor: the plugin at {where} asks for hook protocol {', '.join(odd)}; "
-            f"this crapkit answers {supported}, so `claude-hook` exits 0 silent on every edit. "
-            + _repair(_protocol_behind(odd, supported), repairs))
+            f"this crapkit answers {answered}, so `claude-hook` exits 0 silent on every edit. "
+            + _repair(_protocol_behind(odd, accepted), repairs))
+
+
+def _deprecated_protocol(where: str, protocols: tuple[str, ...] | None,
+                         supported: str | Collection[str], repairs: _Repairs) -> str | None:
+    """One note line when a plugin still uses protocol 1 over a CLI that also answers protocol 2."""
+    accepted = _supported_set(supported)
+    if protocols is None or not ({"1", "2"} <= accepted) or "1" not in protocols:
+        return None
+    return (f"crapkit doctor: note: the plugin at {where} uses hook protocol 1, which is kept "
+            f"for one minor release; move to `--protocol 2` ({repairs.plugin}, and {repairs.reload}).")
+
+
+class HookEntry(NamedTuple):
+    """One registered hook matcher: its event name and matcher pattern."""
+    event: str
+    matcher: str
+
+
+def _wildcard_matcher(matcher: str) -> bool:
+    return matcher in ("", "*", ".*")
+
+
+def _matcher_tokens(matcher: str) -> tuple[str, ...]:
+    return tuple(tok for tok in matcher.split("|") if tok)
+
+
+def _regex_matches_token(pattern: str, token: str) -> bool:
+    try:
+        return re.fullmatch(pattern, token) is not None
+    except re.error:
+        return False
+
+
+def _regex_overlaps(pattern: str, tokens: tuple[str, ...]) -> bool:
+    return any(_regex_matches_token(pattern, tok) for tok in tokens)
+
+
+def _matchers_overlap(left: str, right: str) -> bool:
+    """Whether two Claude Code hook matchers can fire on the same tool."""
+    if _wildcard_matcher(left) or _wildcard_matcher(right):
+        return True
+    left_tokens, right_tokens = _matcher_tokens(left), _matcher_tokens(right)
+    if set(left_tokens) & set(right_tokens):
+        return True
+    return _regex_overlaps(left, right_tokens) or _regex_overlaps(right, left_tokens)
+
+
+def _overlapping_matcher(entry: HookEntry, plugin_entries: tuple[HookEntry, ...]) -> str | None:
+    """First plugin matcher on the same event that `entry` overlaps, or None."""
+    for registered in plugin_entries:
+        if registered.event == entry.event and _matchers_overlap(entry.matcher, registered.matcher):
+            return registered.matcher
+    return None
+
+
+def duplicate_settings_hooks(settings_path: str, entries: tuple[HookEntry, ...],
+                             plugin_entries: tuple[HookEntry, ...]) -> list[str]:
+    """One line per hand-registered `crapkit claude-hook` entry in `settings_path`
+    whose matcher overlaps a matcher the plugin registers."""
+    lines: list[str] = []
+    for entry in entries:
+        overlap = _overlapping_matcher(entry, plugin_entries)
+        if overlap is None:
+            continue
+        shown = entry.matcher or "*"
+        lines.append(
+            f"crapkit doctor: {settings_path} registers a hand-written `crapkit claude-hook` "
+            f"hook on {entry.event} ({shown}), which overlaps the plugin's {overlap} hook as a "
+            f"duplicate; remove the duplicate entry from {settings_path}."
+        )
+    return lines
 
 
 _NOT_A_ROOT = ("crapkit doctor: the plugin at {where} has no .claude-plugin/plugin.json, so it is "
@@ -870,7 +972,8 @@ def stale_copy(*, where: str, version: str | None, source: str, source_version: 
 
 
 def plugin_handshake(*, where: str, version: str | None, cli_version: str, cli_where: str,
-                     protocols: tuple[str, ...] | None, supported: str, harness: str = "claude",
+                     protocols: tuple[str, ...] | None, supported: str | Collection[str],
+                     harness: str = "claude",
                      cli_upgrade: str = "python -P -m pip install --upgrade crapkit",
                      scopes: tuple[InstallScope, ...] = USER_SCOPE,
                      in_place: InPlace | None = None,
@@ -894,8 +997,10 @@ def plugin_handshake(*, where: str, version: str | None, cli_version: str, cli_w
         return [_no_manifest(install, cli_version, manifest_fault)]
     repairs = _Repairs(_plugin_fix(install, cli_version), _PLUGIN_UPDATE[harness][2], cli_upgrade,
                        _restore(install, cli_version, "hooks/hooks.json"))
-    return [line for line in (_version_gap(where, version, cli_version, cli_where, repairs),
-                              _protocol_gap(where, protocols, supported, repairs)) if line]
+    lines = (_version_gap(where, version, cli_version, cli_where, repairs),
+             _protocol_gap(where, protocols, supported, repairs),
+             _deprecated_protocol(where, protocols, supported, repairs))
+    return [line for line in lines if line]
 
 
 # --- where a check passes without judging anything ------------------------------

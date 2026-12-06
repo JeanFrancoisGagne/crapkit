@@ -3091,10 +3091,14 @@ def _roots_lines(roots: tuple[_Found, ...]) -> list[str]:
     return list(dict.fromkeys(line for each in roots for line in _plugin_lines(each.root)))
 
 
+def _is_plugin_note(line: str) -> bool:
+    return line.startswith("crapkit doctor: note:")
+
+
 def _print_problems(lines: list[str]) -> int:
     for line in lines:
         print(line)
-    return 1 if lines else 0
+    return 1 if any(not _is_plugin_note(line) for line in lines) else 0
 
 
 def _spawn_failure() -> list[str]:
@@ -3113,25 +3117,108 @@ def _spawn_failure() -> list[str]:
     return []
 
 
+def _is_claude_hook_handler(handler: dict) -> bool:
+    """Whether `handler` invokes `crapkit claude-hook`."""
+    try:
+        words = _handler_words(handler)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return "claude-hook" in words
+
+
+def _group_matches(handlers: list, only_claude_hook: bool) -> bool:
+    valid = [h for h in handlers if isinstance(h, dict)]
+    if not only_claude_hook:
+        return bool(valid)
+    return any(_is_claude_hook_handler(h) for h in valid)
+
+
+def _entry_from_group(event: str, group, only_claude_hook: bool):
+    from ..doctor import HookEntry
+
+    if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+        return None
+    if not _group_matches(group["hooks"], only_claude_hook):
+        return None
+    matcher = group.get("matcher", "")
+    return HookEntry(event, matcher if isinstance(matcher, str) else "")
+
+
+def _event_hook_entries(event: str, groups, only_claude_hook: bool) -> list:
+    if not isinstance(groups, list):
+        return []
+    return [entry for group in groups
+            if (entry := _entry_from_group(event, group, only_claude_hook)) is not None]
+
+
+def _hooks_entries(hooks: dict | None, *, only_claude_hook: bool = False) -> tuple:
+    """Unique `(event, matcher)` HookEntry items from a hooks JSON object."""
+    if not isinstance(hooks, dict) or not isinstance(hooks.get("hooks"), dict):
+        return ()
+    entries = [entry for event, groups in hooks["hooks"].items()
+               for entry in _event_hook_entries(event, groups, only_claude_hook)]
+    return tuple(dict.fromkeys(entries))
+
+
+def _settings_dirs(root: Path) -> list[Path]:
+    project_dirs = [Path(scope.project) / ".claude" for scope in _install_scopes(root) if scope.project]
+    return [_plugins_dir().parent, Path.cwd() / ".claude", *project_dirs]
+
+
+def _unique_existing_files(candidates: list[Path]) -> list[Path]:
+    seen: set[str] = set()
+    files: list[Path] = []
+    for path in candidates:
+        key = os.path.normcase(os.path.realpath(path))
+        if path.is_file() and key not in seen:
+            seen.add(key)
+            files.append(path)
+    return files
+
+
+def _claude_settings_files(root: Path) -> list[Path]:
+    """Claude settings files to inspect for hand-registered hooks, deduplicated."""
+    return _unique_existing_files(
+        [directory / name for directory in _settings_dirs(root) for name in ("settings.json", "settings.local.json")]
+    )
+
+
+def _duplicate_settings_hooks(root: Path) -> list[str]:
+    """One line per hand-registered `crapkit claude-hook` entry in Claude settings
+    files whose matcher overlaps a matcher the plugin registers."""
+    from ..doctor import duplicate_settings_hooks, plugin_harness
+
+    if plugin_harness(str(root), os.environ.get("CODEX_HOME")) != "claude":
+        return []
+    plugin_entries = _hooks_entries(_plugin_json(root / "hooks" / "hooks.json"))
+    if not plugin_entries:
+        return []
+    lines: list[str] = []
+    for path in _claude_settings_files(root):
+        entries = _hooks_entries(_plugin_json(path), only_claude_hook=True)
+        lines.extend(duplicate_settings_hooks(str(path), entries, plugin_entries))
+    return lines
+
+
 def _plugin_lines(root: Path) -> list[str]:
     """Every disagreement between the plugin at `root` and the crapkit its
     hooks spawn, each repair spelled for the harness that installed the plugin,
     each scope that holds it, and the installer that owns the launcher; then an
-    install whose files the marketplace has moved past at one version, and the
-    Claude Code floor."""
+    install whose files the marketplace has moved past at one version, the
+    Claude Code floor, and duplicate hand-registered settings hooks."""
     from ..doctor import plugin_handshake, plugin_harness
     from ..launchers import upgrade_command
-    from .claude_hook import PROTOCOL
+    from .claude_hook import PROTOCOLS
 
     executable, cli_version = _spawned_cli()
     handshake = plugin_handshake(where=str(root), version=_manifest_version(root),
                                  cli_version=cli_version, cli_where=executable,
-                                 protocols=_hook_protocols(root), supported=PROTOCOL,
+                                 protocols=_hook_protocols(root), supported=PROTOCOLS,
                                  harness=plugin_harness(str(root), os.environ.get("CODEX_HOME")),
                                  cli_upgrade=upgrade_command(executable, _shell_quote),
                                  scopes=_install_scopes(root), in_place=_in_place(root),
                                  manifest_fault=_manifest_fault(root))
-    return handshake + _stale_copy(root) + _claude_code_floor(root)
+    return handshake + _stale_copy(root) + _claude_code_floor(root) + _duplicate_settings_hooks(root)
 
 
 def _same_bytes(a: Path, b: Path) -> bool:

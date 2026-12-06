@@ -22,6 +22,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = ("README.md", "docs/agent-json.md", "CHANGELOG.md")
 MANIFEST = "plugin/hooks/hooks.json"
+# CHANGELOG.md's 0.4.7 upgrade note is historical shipped release text; 0.4.7
+# shipped with protocol 1 before 0.9.0 moved the plugin to protocol 2.
+HISTORICAL_COMMANDS = {"CHANGELOG.md": "crapkit claude-hook --protocol 1"}
 
 # The changelog's copy sits inside a list item, so the fence is indented and the
 # closing fence carries the same indent. JSON ignores that whitespace.
@@ -85,7 +88,7 @@ def test_the_snippet_runs_what_the_shipped_manifest_runs(page, number, block):
 
     hook = _only(entry["hooks"], "hook")
     assert hook["type"] == "command"
-    assert hook["command"] == command
+    assert hook["command"] == HISTORICAL_COMMANDS.get(page, command)
     assert hook["timeout"] == timeout
 
 

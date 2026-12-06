@@ -54,12 +54,20 @@ def _lines(**kw) -> list[str]:
 # --- a protocol this CLI does not answer ------------------------------------------------
 
 def test_a_plugin_asking_a_newer_protocol_names_the_cli_upgrade(tmp_path, capsys):
-    code, lines = check(plugin(tmp_path / "p", protocol="2"), capsys)
+    code, lines = check(plugin(tmp_path / "p", protocol="3"), capsys)
 
     assert code == 1
-    assert lines == [f"crapkit doctor: the plugin at {tmp_path / 'p'} asks for hook protocol 2; "
-                     "this crapkit answers 1, so `claude-hook` exits 0 silent on every edit. The "
+    assert lines == [f"crapkit doctor: the plugin at {tmp_path / 'p'} asks for hook protocol 3; "
+                     "this crapkit answers 1, 2, so `claude-hook` exits 0 silent on every edit. The "
                      f"CLI is behind; upgrade it with `{UPGRADE}`."]
+
+
+def test_a_protocol_2_plugin_over_a_protocol_1_only_cli_names_the_cli_upgrade():
+    (line,) = _lines(protocols=("2",), supported="1")
+
+    assert line == ("crapkit doctor: the plugin at /plugins/crapkit asks for hook protocol 2; "
+                    "this crapkit answers 1, so `claude-hook` exits 0 silent on every edit. The "
+                    f"CLI is behind; upgrade it with `{UPGRADE}`.")
 
 
 def test_a_plugin_asking_an_older_protocol_names_the_plugin_update():

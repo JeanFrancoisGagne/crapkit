@@ -37,6 +37,8 @@ run_cli = cli_runner(spawn=True)
 
 PY = sys.executable
 GOLDENS = Path(__file__).resolve().parent.parent / "goldens" / "claude_hook"
+GOLDENS_P2 = Path(__file__).resolve().parent.parent / "goldens" / "claude_hook_p2"
+STEP_GOLDENS = Path(__file__).resolve().parent.parent / "goldens" / "step"
 
 # ccn 2, under the ceiling of 6: what the fixture repos commit.
 CLEAN = "def grade(n):\n    if n > 1:\n        return n + 1\n    return n\n"
@@ -294,15 +296,18 @@ FIXTURES = {
 NEEDS = {"any_byte_names": ANY_BYTE_NAMES}
 
 
-def _goldens() -> list[dict]:
-    files = sorted(GOLDENS.glob("*.json"))
-    assert files, f"no protocol goldens under {GOLDENS}"
+def _goldens(directory: Path = GOLDENS) -> list[dict]:
+    files = sorted(directory.glob("*.json"))
+    assert files, f"no protocol goldens under {directory}"
     return [json.loads(p.read_text(encoding="utf-8")) for p in files]
 
 
-CASES = _goldens()
+CASES = _goldens(GOLDENS)
 PARAMS = [pytest.param(g, id=g["case"], marks=[NEEDS[g["needs"]]] if "needs" in g else [])
           for g in CASES]
+CASES_P2 = _goldens(GOLDENS_P2)
+PARAMS_P2 = [pytest.param(g, id=g["case"], marks=[NEEDS[g["needs"]]] if "needs" in g else [])
+             for g in CASES_P2]
 
 
 def _resolved(value, repo: str):
@@ -603,8 +608,9 @@ _STRICT = pytest.mark.skipif(os.environ.get("CRAPKIT_STRICT_TIMING") != "1",
 BUDGETS = {"no_toml": (500.0, 40.0), "scoped_breach": (2000.0, 140.0), "marked_rise": (2000.0, 190.0)}
 
 
-def _case(name: str) -> dict:
-    return next(g for g in CASES if g["case"] == name)
+def _case(name: str, protocol: str = "1") -> dict:
+    pool = CASES_P2 if protocol == "2" else CASES
+    return next(g for g in pool if g["case"] == name)
 
 
 def _best_ms(call, reps: int = 5) -> float:
@@ -620,8 +626,8 @@ def _best_ms(call, reps: int = 5) -> float:
     return min(runs)
 
 
-def _warm_ms(name: str, tmp_path: Path) -> float:
-    golden = _case(name)
+def _warm_ms(name: str, tmp_path: Path, protocol: str = "1") -> float:
+    golden = _case(name, protocol)
     repo = _built(golden, tmp_path)
     return _best_ms(lambda: run_hook(golden, repo, tmp_path, env_extra=_timing_overrides()))
 
@@ -661,12 +667,13 @@ def _budget_miss(name: str, warm: float, hard: float, floor: float) -> str:
             f"python -c pass took {floor:.2f} ms here in the same test")
 
 
+@pytest.mark.parametrize("protocol", ["1", "2"])
 @pytest.mark.parametrize("name", sorted(BUDGETS))
-def test_the_warm_path_stays_inside_the_ci_budget(name: str, tmp_path):
+def test_the_warm_path_stays_inside_the_ci_budget(name: str, protocol: str, tmp_path):
     hard, _ = BUDGETS[name]
     _excuse_a_saturated_box()
 
-    warm = _warm_ms(name, tmp_path)
+    warm = _warm_ms(name, tmp_path, protocol)
 
     assert warm < hard, _budget_miss(name, warm, hard, _floor_ms())
 
@@ -713,5 +720,117 @@ def test_the_warm_path_costs_little_more_than_starting_python(name: str, tmp_pat
     plus the one `git cat-file --batch` that reads the HEAD blob.
     """
     _, allowed = BUDGETS[name]
+    floor = _floor_ms()
 
-    assert _warm_ms(name, tmp_path) - _floor_ms() < allowed
+    for protocol in ("1", "2"):
+        work = tmp_path / f"p{protocol}"
+        work.mkdir()
+        assert _warm_ms(name, work, protocol) - floor < allowed
+
+
+# --- protocol 2: goldens, exit-0 context JSON, and 3-step session parity ------
+
+def test_protocol_2_goldens_cover_every_protocol_1_golden():
+    p1_names = sorted(p.name for p in GOLDENS.glob("*.json"))
+    p2_names = sorted(p.name for p in GOLDENS_P2.glob("*.json"))
+
+    assert p2_names == p1_names
+
+
+@pytest.mark.parametrize("golden", PARAMS_P2)
+def test_protocol_2_golden_draws_exit_0_and_step_packet_json(golden: dict, tmp_path):
+    """Every protocol-2 golden exits 0 (never 2); advice and unjudged cases print
+    the two-key additionalContext JSON matching the step golden packet byte for byte,
+    and silent/refusal cases print empty stdout."""
+    done = run_hook(golden, _built(golden, tmp_path), tmp_path)
+
+    assert done.returncode == 0, golden["why"]
+    assert done.stderr.splitlines() == golden["expect"]["stderr"], golden["why"]
+    expected = golden["expect"].get("stdout")
+    if expected is None:
+        assert done.stdout == "", golden["why"]
+    else:
+        assert done.stdout.count("\n") == 1, golden["why"]
+        actual = json.loads(done.stdout)
+        assert actual == expected, golden["why"]
+        if "step_golden_txt" in golden:
+            step_text = (STEP_GOLDENS / golden["step_golden_txt"]).read_text(encoding="utf-8").rstrip("\n")
+            assert actual["additionalContext"] == step_text
+            assert actual["hookSpecificOutput"]["additionalContext"] == step_text
+
+def test_protocol_2_claude_code_breach_exits_0_with_step_packet_json_on_stdout(tmp_path):
+    """Protocol 2 answers Claude Code on exit 0 with the two-key JSON object on
+    stdout whose additionalContext matches `crapkit step`'s packet byte for byte."""
+    p1 = _case("scoped_breach")
+    repo_hook = _built(p1, tmp_path / "hook")
+    repo_step = _built(p1, tmp_path / "step")
+    p2 = {**p1, "argv": ["claude-hook", "--protocol", "2"]}
+
+    done = run_hook(p2, repo_hook, tmp_path / "hook")
+    step_done = run_cli(repo_step, "step", "--session", p1["payload"]["session_id"],
+                        "--path", "calc/grade.py", timeout=300, encoding="utf-8",
+                        errors="replace", env_extra=_child_overrides())
+
+    assert (done.returncode, done.stderr) == (0, "")
+    assert step_done.returncode == 0
+    assert done.stdout.count("\n") == 1
+    obj = json.loads(done.stdout)
+    expected_text = step_done.stdout.rstrip("\n")
+    assert obj == {
+        "additionalContext": expected_text,
+        "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": expected_text},
+    }
+
+
+def test_protocol_2_three_step_session_matches_crapkit_step_session(tmp_path):
+    """The 3-step session golden from protocol-2-step-04 sent through
+    `claude-hook --protocol 2` produces the same three packets as `crapkit step --session`."""
+    import shutil
+
+    step_goldens = Path(__file__).resolve().parent.parent / "goldens" / "step"
+    demo_fixture = Path(__file__).resolve().parent.parent.parent / "tools" / "demo" / "fixture"
+    golden = json.loads((step_goldens / "session_3_steps.json").read_text(encoding="utf-8"))
+    session = golden["session"]
+    rel = golden["path"]
+
+    def make_demo(dest: Path) -> tuple[Path, str]:
+        shutil.copytree(demo_fixture, dest)
+        write(dest, "crapkit.toml", TOML)
+        write(dest, ".gitignore", ".crapkit/\n")
+        git(dest, "init", "-q", "-b", "main")
+        commit(dest)
+        return dest, (dest / rel).read_text(encoding="utf-8")
+
+    def sprawl(branches: int) -> str:
+        body = "".join(f"    if n == {i}:\n        n += {i}\n" for i in range(1, branches + 1))
+        return f"def sprawl(n):\n{body}    return n\n"
+
+    repo_hook, base = make_demo(tmp_path / "hook_demo")
+    repo_step, _ = make_demo(tmp_path / "step_demo")
+    for item in golden["steps"]:
+        source = base + "\n" + sprawl(item["branches"])
+        write(repo_hook, rel, source)
+        write(repo_step, rel, source)
+        payload = {
+            "session_id": session,
+            "cwd": str(repo_hook),
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Edit",
+            "tool_input": {"file_path": str(repo_hook / rel)},
+            "tool_response": {"filePath": str(repo_hook / rel), "success": True},
+        }
+        hook_done = run_cli(tmp_path, "claude-hook", "--protocol", "2",
+                            stdin=json.dumps(payload), timeout=300, encoding="utf-8",
+                            errors="replace", env_extra=_child_overrides())
+        step_done = run_cli(repo_step, "step", "--session", session, "--path", rel,
+                            timeout=300, encoding="utf-8", errors="replace",
+                            env_extra=_child_overrides())
+
+        assert (hook_done.returncode, hook_done.stderr) == (0, ""), item["label"]
+        assert step_done.returncode == 0, item["label"]
+        obj = json.loads(hook_done.stdout)
+        expected_text = step_done.stdout.rstrip("\n")
+        assert obj == {
+            "additionalContext": expected_text,
+            "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": expected_text},
+        }, item["label"]
