@@ -332,3 +332,37 @@ takes it out once the repo is adopted. Each agent reads its own MCP key and fiel
 nothing in another's, without an error: [Wiring crapkit into your agent](harnesses.md)
 gives the block for each of 27. The server's contract is in
 [agent-json.md](agent-json.md#mcp-server).
+
+## Any other host
+
+Any editor, runner or agent harness with an edit hook can get per-step complexity advice
+without a dedicated adapter by calling the neutral `crapkit step` command:
+
+```
+crapkit step --json --path FILE --session ID
+```
+
+`crapkit step` is advisory, never blocks, and writes nothing to the repository or snapshot
+store. Exit 0 means crapkit answered (advice, unjudged or silent); exit 2 is a usage error,
+and exit 3 means `crapkit.toml` could not be read (printing the schema 2 error envelope
+under `--json`).
+
+Parse stdout as one JSON object carrying `schema`, `status`, `exit`, `event`, `session`,
+`outcome` and `roots`:
+
+- Read `outcome`: `"silent"` means nothing to say (including files under no `crapkit.toml`,
+  unscoped files, deleted files, mid-rebase trees, and pardoned functions); `"advice"` means
+  one or more changed functions need attention; `"unjudged"` means a changed file could not
+  be read or diffed.
+- Walk `roots[]`. Each entry gives its config directory (`root`), its `files[]` (`path`,
+  `scope`, `ceiling`, `state`, `reason`) and its `functions[]` (`path`, `line`, `handle`,
+  `ccn`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`).
+- On `"advice"`, show each entry in `functions[]` whose `finding` is `"over_ceiling"`,
+  `"marked_rise"` or `"unproven_rise"`. A `"carried"` entry records a signature edit
+  pardoned through its carried mark.
+- On `"unjudged"`, show each entry in `files[]` whose `state` is `"unread"` or
+  `"unreadable_name"` along with its `reason`.
+
+Without `--json`, `crapkit step --path FILE` prints plain ASCII lines when `outcome` is
+`"advice"` or `"unjudged"`, and prints nothing when `outcome` is `"silent"`. Full schema
+reference: [Step result](agent-json.md#step-result).

@@ -253,8 +253,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # overlay (+44 over 090/integration), release-date stamp parsing and doctor's
 # release-age INFO line (protocol-2-step-21) added 4, and init --skills in
 # cli/admin.py (protocol-2-step-14) added 16 (+64 total); the slot's sync with
-# 090/integration at 4,724 met at 4,788.
-SRC_DEFS = 4788
+# 090/integration at 4,724 met at 4,788. The step module and neutral CLI
+# command (protocol-2-step-03a) added 50, for 4,838.
+SRC_DEFS = 4838
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

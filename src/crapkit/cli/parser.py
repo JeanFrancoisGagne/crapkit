@@ -292,6 +292,15 @@ _STEP_COVERAGE = (
     "artifact); 3 an input refusal; 5 the template exited 0 and wrote no artifact.")
 _STEP_FILES = ("a changed file to measure (repo-relative; without --repo, read from the working "
                "directory); none measures every changed file a templated scope owns")
+_STEP_DESC = (
+    "Advisory: judges only the functions one agent step changed against their scope ceiling "
+    "and ratchet marks, and writes nothing. Exit 0 answered (advice, unjudged or silent); "
+    "2 a usage error; 3 crapkit.toml could not be read."
+)
+_STEP_PATH = (
+    "file edited in this step (repo-relative or absolute; read from the working directory); "
+    "without it, the step judges what changed in the tree"
+)
 
 
 def cmd_help(args) -> int:
@@ -583,6 +592,19 @@ def build_parser() -> argparse.ArgumentParser:
     stp.add_argument("files", nargs="*", metavar="FILE", help=_STEP_FILES)
     stp.add_argument("--repo", **_REPO_FLAG)
     stp.set_defaults(func=_Handler("step_coverage", "cmd_step_coverage"))
+
+    step_p = sub.add_parser("step", help="advisory: judge only the functions one agent step "
+                            "changed, as text or JSON", description=_STEP_DESC)
+    step_p.add_argument("--event", choices=("start", "end", "stop"), default="end",
+                        help="step event kind (default end): start opens a session, end judges "
+                             "the functions the step changed, stop closes a session")
+    step_p.add_argument("--session", default=None, metavar="ID",
+                        help="session identifier passed by the host")
+    step_p.add_argument("--path", action="extend", nargs="+", default=[], metavar="P",
+                        help=_STEP_PATH)
+    step_p.add_argument("--repo", **_REPO_FLAG)
+    step_p.add_argument("--json", action="store_true", help="print the step result as JSON")
+    step_p.set_defaults(func=_Handler("stepping", "cmd_step"))
 
     ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",
                          description="Full verdict vs the baseline snapshot: gate, ratchet, new failures. "

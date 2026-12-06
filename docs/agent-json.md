@@ -1836,6 +1836,69 @@ or `i18n.logOutputEncoding` says. Churn's author count reads names the same way.
 
 ---
 
+## Step result
+
+`crapkit step --path FILE --json` judges only the functions one agent step changed against
+their scope ceiling and ratchet marks, through the gate module, and prints one schema 2
+JSON object. Any host without a dedicated adapter can call it from an edit hook.
+
+```
+crapkit step --path calc/grade.py --json
+```
+
+Sample captured on the demo fixture after adding a ccn-8 function to `calc/grade.py`:
+
+```json
+{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "finding": "over_ceiling", "handle": "sprawl( n )", "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": null, "status": "ok"}
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `event` | string | Step event kind: `"start"`, `"end"` or `"stop"`. `"start"` and `"stop"` answer `"silent"`. |
+| `session` | string or null | Session identifier passed with `--session`, or `null` when omitted. |
+| `outcome` | string | `"silent"` when there is nothing to advise, `"advice"` when a changed function needs attention, `"unjudged"` when a changed file could not be read or diffed. |
+| `roots` | array | One object per config root whose files this step considered, in path order. Empty when no `crapkit.toml` sits above any path or a root is mid-rebase or mid-merge. |
+
+### `roots[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `root` | string | Directory holding the `crapkit.toml` that judged these files. |
+| `files` | array | Files considered under this root. |
+| `functions` | array | Changed functions reported under this root. |
+
+### `files[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `path` | string | Root-relative path of the file, with any non-UTF-8 byte spelled `\xNN`. |
+| `scope` | string or null | Configured scope that claims the file; `null` when skipped. |
+| `ceiling` | integer or null | The scope's CRAP ceiling; `null` when skipped. |
+| `state` | string | `"judged"`, `"unread"` (reader refusal or git failure), `"unreadable_name"` (claimed non-UTF-8 path) or `"skipped"` (`"unscoped"` or `"deleted"`). |
+| `reason` | string or null | Why the file went unjudged or skipped; `null` when `"judged"`. |
+
+### `functions[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `path` | string | Root-relative path of the file holding the function. |
+| `line` | integer | 1-based start line of the function. |
+| `handle` | string | The function's ratchet key name (`#N` for a twin). |
+| `ccn` | integer | Cyclomatic complexity of the function. |
+| `finding` | string | `"over_ceiling"`, `"marked_rise"`, `"unproven_rise"` or `"carried"`. |
+| `mark` | number or null | Ratchet mark covering the function; `null` for `"over_ceiling"`. |
+| `base_ccn` | integer or null | The function's ccn at HEAD for `"unproven_rise"`; `null` when new at HEAD or for other findings. |
+| `carried_from` | string or null | Old ratchet key a carried mark moved from after a signature edit; `null` otherwise. |
+| `mark_ambiguity` | string or null | Why no mark carried to this function when twins or multiple candidates blocked carry; `null` otherwise. |
+
+| Exit | Means | Output |
+|---|---|---|
+| `0` | crapkit answered (`silent`, `advice` or `unjudged`) | One schema 2 JSON object under `--json`; plain text lines without `--json` (empty when `silent`). |
+| `2` | Usage error (unknown flag or invalid `--event`) | argparse message on stderr. |
+| `3` | `crapkit.toml` could not be read (or `--path` missing) | Error line on stderr; schema 2 error envelope on stdout under `--json`. |
+
+---
+
 ## `claude-hook`
 
 The one command on this page your agent runs for you: Claude Code runs it after every Edit

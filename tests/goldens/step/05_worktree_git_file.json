@@ -1,0 +1,22 @@
+{
+  "case": "worktree_git_file",
+  "why": "Linked worktree whose .git is a file and carries no crapkit.toml: walk stops at .git, silent.",
+  "fixture": "worktree_git_file",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "wt/calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "05_worktree_git_file.json"
+}

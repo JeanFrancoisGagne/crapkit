@@ -239,3 +239,18 @@ The command a refusal or note tells its reader to run next. It names `crapkit` w
 
 **Typed path**:
 A path a message quotes back the way the reader typed it, in single quotes with one backslash where they typed one. A lane or scope name keeps its repr.
+
+### Steering
+
+**Step**:
+One agent edit event judged through the gate module (`crapkit.step.run` and `crapkit step`). A step takes an event kind (`start`, `end` or `stop`), a working directory, an optional session id and edited paths, groups each path under its nearest `crapkit.toml`, skips unconfigured paths without starting git and mid-rebase roots, and returns a `StepResult` without blocking or writing a run.
+
+**Step result**:
+The structured answer `step.run` returns and `crapkit step --json` prints: `event`, `session`, `outcome` (`silent`, `advice` or `unjudged`), and `roots[]`, where each root holds its config `root`, its `files[]` (`path`, `scope`, `ceiling`, `state`, `reason`) and its `functions[]` (`path`, `line`, `handle`, `ccn`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`).
+
+**Advisory**:
+Mid-session feedback printed after an edit lands (`crapkit step` or `claude-hook`), naming changed functions over their ceiling, marked rises, or unjudged files. It blocks nothing; `hook-precommit` and `verify` remain the enforcement gates.
+_Avoid_: gate, block (the edit is already on disk)
+
+**Host adapter**:
+A thin CLI layer that translates one agent host's hook payload into a `StepEvent`, calls `step.run`, and delivers the returned `StepResult` through that host's channel and exit code. Every host without an adapter calls `crapkit step` directly.

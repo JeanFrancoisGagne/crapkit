@@ -1,0 +1,36 @@
+{
+  "case": "marked_comment_edit",
+  "why": "Comment edit inside a straddling marked function with unchanged ccn: silent.",
+  "fixture": "marked_comment_edit",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "27_marked_comment_edit.json"
+}

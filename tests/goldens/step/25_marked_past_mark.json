@@ -1,0 +1,48 @@
+{
+  "case": "marked_past_mark",
+  "why": "Marked function whose ccn alone exceeds its mark: advice, finding marked_rise.",
+  "fixture": "marked_past_mark",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "event": "end",
+    "exit": 0,
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 8,
+            "finding": "marked_rise",
+            "handle": "sprawl( n )",
+            "line": 1,
+            "mark": 7.0,
+            "mark_ambiguity": null,
+            "path": "calc/grade.py"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok"
+  },
+  "claude_hook_golden": "25_marked_past_mark.json"
+}

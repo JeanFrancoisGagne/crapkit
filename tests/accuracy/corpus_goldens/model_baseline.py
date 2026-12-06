@@ -1,6 +1,6 @@
 """Which stored run `verify` compares against, written from the README, never from crapkit's code.
 
-doc: README.md:1501-1530 sha256=7f5557010eafb657cd12fe9309214b790a9754819cb173db18d7282a8c4f958d
+doc: README.md:1502-1531 sha256=7f5557010eafb657cd12fe9309214b790a9754819cb173db18d7282a8c4f958d
 doc: docs/agent-json.md:1683-1683 sha256=e101b28f68ca42499bb427e79bb96e06aed9ad2640ed30e02d9836ae032c705c
 
 The input is the store's runs table read with sqlite3: id, kind and

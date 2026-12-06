@@ -1985,6 +1985,69 @@ _BRIEF_BATCH = {
                          for key in ("shallow", "scored_changes", "unmeasured")}}}}}
 
 
+_STEP_FILE = {
+    "type": "object",
+    "description": "one path the step considered under this config root",
+    "properties": {
+        "path": {"type": "string",
+                 "description": ("root-relative path of the file, each byte that is not UTF-8 "
+                                 "spelled \\xNN")},
+        "scope": {"type": ("string", "null"),
+                  "description": "the configured scope that claims the file; null when skipped"},
+        "ceiling": {"type": ("integer", "null"),
+                    "description": "the scope's CRAP ceiling; null when skipped"},
+        "state": {"type": "string",
+                  "enum": ("judged", "unread", "unreadable_name", "skipped"),
+                  "description": "judged, unread, unreadable_name or skipped"},
+        "reason": {"type": ("string", "null"),
+                   "description": ("why the file went unjudged or skipped (reader refusal, git "
+                                   "error, rename sentence, unscoped or deleted); null when judged")}}}
+
+_STEP_FUNCTION = {
+    "type": "object",
+    "description": "one changed function the gate reported on a judged file",
+    "properties": {
+        "path": _FINDING_PATH,
+        "line": {"type": "integer", "description": "1-based start line of the function"},
+        "handle": {"type": "string",
+                   "description": "the function's ratchet key name (#N for a twin)"},
+        "ccn": {"type": "integer", "description": "cyclomatic complexity of the function"},
+        "finding": {"type": "string",
+                    "enum": ("over_ceiling", "marked_rise", "unproven_rise", "carried"),
+                    "description": "over_ceiling, marked_rise, unproven_rise or carried"},
+        "mark": {"type": ("number", "null"),
+                 "description": "the ratchet mark covering this function; null for over_ceiling"},
+        "base_ccn": {"type": ("integer", "null"),
+                     "description": ("the function's ccn at HEAD for an unproven_rise; null when "
+                                     "new at HEAD or for other findings")},
+        "carried_from": {"type": ("string", "null"),
+                         "description": ("the key a carried mark was recorded under before a "
+                                         "signature edit; null when the mark is under the "
+                                         "function's own key or absent")},
+        "mark_ambiguity": {"type": ("string", "null"), "description": _AMBIGUITY}}}
+
+_STEP = {
+    "event": {"type": "string", "enum": ("start", "end", "stop"),
+              "description": "the step event kind: start, end or stop"},
+    "session": {"type": ("string", "null"),
+                "description": "session identifier passed with --session; null when omitted"},
+    "outcome": {"type": "string", "enum": ("silent", "advice", "unjudged"),
+                "description": ("silent when there is nothing to advise, advice when a changed "
+                                "function needs attention, unjudged when a changed file could not "
+                                "be read or diffed")},
+    "roots": {
+        "type": "array",
+        "description": "each config root whose files this step considered, in path order",
+        "items": {
+            "type": "object",
+            "description": "one config root and its judged files and function findings",
+            "properties": {
+                "root": {"type": "string", "description": "directory holding the crapkit.toml"},
+                "files": {"type": "array", "items": _STEP_FILE,
+                          "description": "files considered under this root"},
+                "functions": {"type": "array", "items": _STEP_FUNCTION,
+                              "description": "changed functions reported under this root"}}}}}
+
 # Every agent JSON payload by the command that prints it. Each inherits the
 # schema 2 envelope (schema, status, exit) here, so a payload declared later
 # carries those rows with no edit.
@@ -2012,6 +2075,7 @@ _RAW_PAYLOADS: dict[str, dict] = {
     "doctor --json": _DOCTOR,
     "clean --json": _CLEAN,
     "mutate --json": _MUTATE,
+    "step --json": _STEP,
     VERSION: _VERSION,
     ERROR_OBJECT: _ERROR,
 }
