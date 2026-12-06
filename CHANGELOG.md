@@ -155,6 +155,7 @@
 - `crapkit init --skills` installs the three crapkit skills into `.agents/skills` for hosts without Claude Code's plugin manager, and refuses to overwrite a skill you edited.
 - `crapkit step` judges the functions one agent step changed and prints the result as text or JSON, for any host's hook to call.
 - claude-hook and `crapkit step` keep bounded step state under `.crapkit/steps/`, keyed by session id. The hook no longer writes under the git dir.
+- `crapkit step` prints the step packet: changed functions highest CRAP first with coverage and history, the rows left out, the byte size and a recipe, within 2,000 bytes. On protocol 2 it replaces the advisory body.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

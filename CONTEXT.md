@@ -246,7 +246,10 @@ A path a message quotes back the way the reader typed it, in single quotes with 
 One agent edit event judged through the gate module (`crapkit.step.run` and `crapkit step`). A step takes an event kind (`start`, `end` or `stop`), a working directory, an optional session id and edited paths, groups each path under its nearest `crapkit.toml`, skips unconfigured paths without starting git and mid-rebase roots, and returns a `StepResult` without blocking or writing a run.
 
 **Step result**:
-The structured answer `step.run` returns and `crapkit step --json` prints: `event`, `session`, `outcome` (`silent`, `advice` or `unjudged`), and `roots[]`, where each root holds its config `root`, its `files[]` (`path`, `scope`, `ceiling`, `state`, `reason`) and its `functions[]` (`path`, `line`, `handle`, `ccn`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`).
+The structured answer `step.run` returns and `crapkit step --json` prints: `event`, `session`, `step`, `outcome` (`silent`, `advice` or `unjudged`), `coverage_source` (`last_run` or `none`), `store` (`null` or a `StoreUnavailable` reason), `cap_bytes` (`2000`), and `roots[]`, where each root holds its config `root`, its `files[]` (`path`, `scope`, `ceiling`, `state`, `reason`) and its `functions[]` (`path`, `line`, `handle`, `ccn`, `crap`, `cov`, `crap_bounds`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`, `history`).
+
+**Step packet**:
+The bounded text `crapkit step` prints and `crapkit.step.render_text` renders purely from the step result JSON: the advisory head line, visible changed functions highest CRAP first (with last-run coverage or CRAP bounds and step history), the count of rows left out, the coverage source, the four-line recipe, and the exact UTF-8 byte length within `cap_bytes` (2,000 bytes). A harness that wants its own wording renders the step result JSON itself.
 
 **Advisory**:
 Mid-session feedback printed after an edit lands (`crapkit step` or `claude-hook`), naming changed functions over their ceiling, marked rises, or unjudged files. It blocks nothing; `hook-precommit` and `verify` remain the enforcement gates.

@@ -10,6 +10,8 @@
     ]
   },
   "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
     "event": "end",
     "exit": 0,
     "outcome": "unjudged",
@@ -31,6 +33,7 @@
     "schema": 2,
     "session": "sess-1",
     "status": "ok",
-    "step": null
+    "step": null,
+    "store": null
   }
 }

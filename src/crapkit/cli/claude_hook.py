@@ -3,8 +3,9 @@ into a `StepEvent`, call `step.run`, and print protocol 1's advisory lines.
 
 The hook never blocks and never says it did. Module scope stays stdlib-only so
 unmeasured edits pay nothing until a path reaches judging, and the catch-all
-turns any failure into exit 0 and silence. The snapshot store is never opened;
-the hook writes bounded step state under `.crapkit/steps/` and nothing else.
+turns any failure into exit 0 and silence. The snapshot store is opened
+read-only and never migrated; the hook writes bounded step state under
+`.crapkit/steps/` and nothing else.
 """
 from __future__ import annotations
 

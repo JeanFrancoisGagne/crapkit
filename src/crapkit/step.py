@@ -6,7 +6,8 @@ importing `step` costs nothing until a path actually reaches judging.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from contextlib import closing
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -22,6 +23,9 @@ FILE_STATES = ("judged", "unread", "unreadable_name", "skipped")
 FINDINGS = ("over_ceiling", "marked_rise", "unproven_rise", "carried", "back_under")
 _GATE_FINDINGS = ("over_ceiling", "marked_rise", "unproven_rise", "carried")
 HISTORY_STATUSES = ("new", "changed", "same", "back_under")
+COVERAGE_SOURCES = ("last_run", "none")
+STORE_STATES = ("missing", "needs-migration", "unreadable")
+CAP_BYTES = 2000
 
 STEP_STATE_DIR = (".crapkit", "steps")
 STATE_VERSION = 1
@@ -43,6 +47,14 @@ def valid_session(session: Any) -> str | None:
     """Return `session` when it matches `[A-Za-z0-9_-]{1,128}`, else None."""
     usable = isinstance(session, str) and 0 < len(session) <= _SESSION_MAX
     return session if usable and set(session) <= _SESSION_CHARS else None
+
+
+@dataclass(frozen=True)
+class StepBounds:
+    """CRAP range from ccn alone: `low` at 100% coverage and `high` at 0% coverage."""
+
+    low: float
+    high: float
 
 
 @dataclass(frozen=True)
@@ -96,6 +108,9 @@ class StepFunction:
     carried_from: str | None = None
     mark_ambiguity: str | None = None
     history: StepHistory = StepHistory()
+    crap: float | None = None
+    cov: float | None = None
+    crap_bounds: StepBounds | None = None
 
 
 @dataclass(frozen=True)
@@ -116,16 +131,24 @@ class StepResult:
     outcome: str
     roots: tuple[StepRoot, ...] = ()
     step: int | None = None
+    coverage_source: str = "none"
+    store: str | None = None
+    cap_bytes: int = CAP_BYTES
 
     def to_dict(self) -> dict[str, Any]:
-        return {"event": self.event, "outcome": self.outcome,
+        return {"cap_bytes": self.cap_bytes, "coverage_source": self.coverage_source,
+                "event": self.event, "outcome": self.outcome,
                 "roots": [_root_dict(item) for item in self.roots],
-                "session": self.session, "step": self.step}
+                "session": self.session, "step": self.step, "store": self.store}
 
 
 def _file_dict(item: StepFile) -> dict[str, Any]:
     return {"ceiling": item.ceiling, "path": item.path, "reason": item.reason,
             "scope": item.scope, "state": item.state}
+
+
+def _bounds_dict(bounds: StepBounds | None) -> dict[str, float] | None:
+    return None if bounds is None else {"high": bounds.high, "low": bounds.low}
 
 
 def _was_dict(was: StepWas | None) -> dict[str, int] | None:
@@ -138,6 +161,7 @@ def _history_dict(history: StepHistory) -> dict[str, Any]:
 
 def _function_dict(item: StepFunction) -> dict[str, Any]:
     return {"base_ccn": item.base_ccn, "carried_from": item.carried_from, "ccn": item.ccn,
+            "cov": item.cov, "crap": item.crap, "crap_bounds": _bounds_dict(item.crap_bounds),
             "finding": item.finding, "handle": item.handle, "history": _history_dict(item.history),
             "line": item.line, "mark": item.mark, "mark_ambiguity": item.mark_ambiguity,
             "path": item.path}
@@ -346,19 +370,35 @@ def _path_bytes_judged(path: Path, session: str) -> bool:
 
 
 def run(event: StepEvent) -> StepResult:
-    """Judge one step event against each affected root's config, marks and session state."""
+    """Judge one step event against each affected root's config, marks, store and session."""
     if event.kind != "end" or not event.paths:
         return StepResult(event=event.kind, session=event.session, outcome="silent", roots=(), step=None)
     usable = valid_session(event.session)
     judged = [_judge_root(root, rels, usable) for root, rels in _group_by_root(event.paths, event.cwd)]
     roots = tuple(item[0] for item in judged)
+    cov_source, store_reason = _merge_coverage_state(judged)
     return StepResult(event=event.kind, session=event.session,
-                      outcome=_outcome(roots), roots=roots, step=_max_step(judged))
+                      outcome=_outcome(roots), roots=roots, step=_max_step(judged),
+                      coverage_source=cov_source, store=store_reason, cap_bytes=CAP_BYTES)
 
 
-def _max_step(judged: list[tuple[StepRoot, int | None]]) -> int | None:
+def _max_step(judged: list[tuple[StepRoot, int | None, str, str | None]]) -> int | None:
     ordinals = [item[1] for item in judged if item[1] is not None]
     return max(ordinals) if ordinals else None
+
+
+def _first_store_reason(reasons: set[str]) -> str | None:
+    for preferred in ("needs-migration", "unreadable", "missing"):
+        if preferred in reasons:
+            return preferred
+    return None
+
+
+def _merge_coverage_state(judged: list[tuple[StepRoot, int | None, str, str | None]]) -> tuple[str, str | None]:
+    """Combine per-root coverage sources and store errors into top-level StepResult fields."""
+    cov_source = "last_run" if any(item[2] == "last_run" for item in judged) else "none"
+    reasons = {item[3] for item in judged if item[3] is not None}
+    return cov_source, _first_store_reason(reasons)
 
 
 def _place_path(raw: str, cwd: Path) -> Path:
@@ -410,23 +450,27 @@ def _config(root: Path):
 
 
 def _judge_root(root: Path, rels: tuple[str, ...],
-                session: str | None) -> tuple[StepRoot, int | None]:
-    """Judge every path belonging to one config root and apply session history."""
+                session: str | None) -> tuple[StepRoot, int | None, str, str | None]:
+    """Judge every path belonging to one config root, apply session history and last-run coverage."""
     cfg = _config(root)
     files: list[StepFile] = []
     functions: list[StepFunction] = []
-    live: dict[str, dict[str, tuple[int, int]]] = {}
+    live: dict[str, dict[str, tuple[int, int, StepBounds]]] = {}
     digests: dict[str, str] = {}
+    records_by_file: dict[str, tuple[str, list]] = {}
     for rel in rels:
-        step_file, found, live_map, raw = _judge_file_with_state(root, cfg, rel)
+        step_file, found, live_map, raw, scope_recs = _judge_file_with_state(root, cfg, rel)
         files.append(step_file)
         functions.extend(found)
         if step_file.state == "judged":
             live[rel] = live_map
+            if scope_recs is not None:
+                records_by_file[rel] = scope_recs
         if raw is not None:
             digests[rel] = _sha256(raw)
     final_fns, step_num = _apply_session(root, session, tuple(files), functions, live, digests)
-    return StepRoot(root=root.as_posix(), files=tuple(files), functions=final_fns), step_num
+    enriched, cov_source, store_reason = _overlay_last_run(root, cfg, final_fns, records_by_file)
+    return StepRoot(root=root.as_posix(), files=tuple(files), functions=enriched), step_num, cov_source, store_reason
 
 
 def _judged_paths(files: tuple[StepFile, ...]) -> tuple[str, ...]:
@@ -490,17 +534,13 @@ def _with_history(fn: StepFunction,
 
 
 def _replace_history(fn: StepFunction, history: StepHistory) -> StepFunction:
-    return StepFunction(
-        path=fn.path, line=fn.line, handle=fn.handle, ccn=fn.ccn, finding=fn.finding,
-        mark=fn.mark, base_ccn=fn.base_ccn, carried_from=fn.carried_from,
-        mark_ambiguity=fn.mark_ambiguity, history=history,
-    )
+    return replace(fn, history=history)
 
 
 def _back_under_rows(judged_paths: tuple[str, ...],
                      prev_by_path: dict[str, tuple[int, dict[str, dict[str, Any]]] | None],
                      current: list[StepFunction],
-                     live: dict[str, dict[str, tuple[int, int]]]) -> list[StepFunction]:
+                     live: dict[str, dict[str, tuple[int, int, StepBounds]]]) -> list[StepFunction]:
     """Functions that had an advisory finding on the previous step for their file and do not now."""
     active = {(fn.path, fn.handle) for fn in current if fn.finding in _ADVISORY_FINDINGS}
     rows: list[StepFunction] = []
@@ -514,15 +554,16 @@ def _back_under_rows(judged_paths: tuple[str, ...],
 
 def _path_back_under(path: str, previous: tuple[int, dict[str, dict[str, Any]]],
                      active: set[tuple[str, str]],
-                     live_map: dict[str, tuple[int, int]]) -> list[StepFunction]:
+                     live_map: dict[str, tuple[int, int, StepBounds]]) -> list[StepFunction]:
     prev_step, by_handle = previous
     rows: list[StepFunction] = []
     for handle, old in by_handle.items():
         if (path, handle) not in active:
-            line, ccn = live_map.get(handle, (old["line"], 0))
+            line, ccn, bounds = live_map.get(handle, (old["line"], 0, StepBounds(0.0, 0.0)))
             rows.append(StepFunction(
                 path=path, line=line, handle=handle, ccn=ccn, finding="back_under",
                 history=StepHistory(status="back_under", was=StepWas(ccn=old["ccn"], step=prev_step)),
+                crap_bounds=bounds,
             ))
     return rows
 
@@ -535,23 +576,25 @@ def _state_rows(functions: list[StepFunction]) -> list[dict[str, Any]]:
 
 def _judge_file(root: Path, cfg, rel: str) -> tuple[StepFile, tuple[StepFunction, ...]]:
     """Judge one file under `root` through the gate module."""
-    step_file, found, _, _ = _judge_file_with_state(root, cfg, rel)
+    step_file, found, _, _, _ = _judge_file_with_state(root, cfg, rel)
     return step_file, found
 
 
-def _judge_file_with_state(root: Path, cfg, rel: str) -> tuple[StepFile, tuple[StepFunction, ...],
-                                                               dict[str, tuple[int, int]], bytes | None]:
-    """Judge one file under `root`, returning its live function map and bytes for step state."""
+def _judge_file_with_state(root: Path, cfg, rel: str) -> tuple[
+    StepFile, tuple[StepFunction, ...], dict[str, tuple[int, int, StepBounds]],
+    bytes | None, tuple[str, list] | None,
+]:
+    """Judge one file under `root`, returning live bounds, raw bytes and scope records."""
     from .universe import assign_files, claimed_unreadable
 
     claimed = claimed_unreadable([rel], cfg)
     if claimed:
-        return _refused_name(cfg, *claimed[0]), (), {}, None
+        return _refused_name(cfg, *claimed[0]), (), {}, None, None
     if not (root / rel).exists():
-        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="deleted"), (), {}, None
+        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="deleted"), (), {}, None, None
     in_scope = assign_files([rel], cfg)
     if not any(in_scope.values()):
-        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="unscoped"), (), {}, None
+        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="unscoped"), (), {}, None, None
     return _judge_scoped(root, cfg, in_scope, rel)
 
 
@@ -569,8 +612,10 @@ def _refused_name(cfg, path: str, scope: str) -> StepFile:
                     reason=_UNREADABLE_NAME_REASON)
 
 
-def _judge_scoped(root: Path, cfg, in_scope: dict, rel: str) -> tuple[StepFile, tuple[StepFunction, ...],
-                                                                      dict[str, tuple[int, int]], bytes | None]:
+def _judge_scoped(root: Path, cfg, in_scope: dict, rel: str) -> tuple[
+    StepFile, tuple[StepFunction, ...], dict[str, tuple[int, int, StepBounds]],
+    bytes | None, tuple[str, list] | None,
+]:
     """Read diff, source and marks for one in-scope file and judge it with `gate.judge`."""
     from .gate import judge
     from .invariants import check_advisory
@@ -579,25 +624,33 @@ def _judge_scoped(root: Path, cfg, in_scope: dict, rel: str) -> tuple[StepFile, 
     ceiling = cfg.ceiling_of(scope)
     records, raw, ranges = _read(root, rel)
     if isinstance(ranges, _Unknown):
-        return StepFile(path=rel, scope=scope, ceiling=ceiling, state="unread", reason=ranges.reason), (), {}, None
+        return StepFile(path=rel, scope=scope, ceiling=ceiling, state="unread", reason=ranges.reason), (), {}, None, None
     change = _change(cfg, scope, rel, records, ranges)
     result = judge([change], cfg.ceiling_of,
                    lambda: _marks_for(root / cfg.ratchet_file, rel, records),
                    _base_ccn(root, ranges))
     check_advisory(_records_of(result, _BREACH_KINDS), ceiling, in_scope, cfg.ceiling_of)
     step_file, found = _file_outcome(rel, scope, ceiling, result)
-    live_map = _live_map(records) if step_file.state == "judged" else {}
-    return step_file, found, live_map, raw
+    if step_file.state != "judged":
+        return step_file, found, {}, raw, None
+    return step_file, found, _live_map(records, change.content), raw, (scope, list(records))
 
 
-def _live_map(records) -> dict[str, tuple[int, int]]:
-    """Map each analyzed function's ratchet key in a judged file to `(start_line, ccn)`."""
+def _step_bounds(bound) -> StepBounds:
+    return StepBounds(low=float(bound.low), high=float(bound.high))
+
+
+def _live_map(records, gate_fns) -> dict[str, tuple[int, int, StepBounds]]:
+    """Map each analyzed function's ratchet key in a judged file to `(start, ccn, bounds)`."""
     if not isinstance(records, (list, tuple)) or not records:
         return {}
     from .keys import key_names, key_of
 
     names = key_names(records)
-    return {key_of(names, rec)[1]: (rec.start, rec.ccn) for rec in records}
+    return {
+        key_of(names, rec)[1]: (rec.start, rec.ccn, _step_bounds(fn.bound))
+        for rec, fn in zip(records, gate_fns)
+    }
 
 
 def _file_outcome(rel: str, scope: str, ceiling: int,
@@ -636,6 +689,7 @@ def _step_function(rel: str, kind: str, breach) -> StepFunction:
         base_ccn=breach.base_ccn if kind == "unproven_rise" else None,
         carried_from=breach.carried_from,
         mark_ambiguity=breach.mark_ambiguity if kind == "over_ceiling" else None,
+        crap_bounds=_step_bounds(breach.function.bound),
     )
 
 
@@ -823,3 +877,373 @@ def _proved_entries(text: str, records) -> tuple[list, bool]:
     except ValueError:
         return [], False
     return entries, version != 0
+
+
+# --- last-run coverage overlay ------------------------------------------------
+
+
+def _overlay_last_run(
+    root: Path, cfg, functions: tuple[StepFunction, ...],
+    records_by_file: dict[str, tuple[str, list]],
+) -> tuple[tuple[StepFunction, ...], str, str | None]:
+    """Overlay the last trusted run's coverage onto `functions` via a read-only store open."""
+    if not functions:
+        return functions, "none", None
+    from .store import SnapshotStore, StoreUnavailable, default_baseline
+
+    try:
+        store = SnapshotStore.read_only(root / ".crapkit" / "crap.sqlite")
+    except StoreUnavailable as exc:
+        return functions, "none", exc.reason
+    with closing(store):
+        latest = default_baseline(store)
+        if latest is None:
+            return functions, "none", None
+        scored_map = _scored_overlay_map(store, latest, cfg, functions, records_by_file)
+    return tuple(_apply_scored(fn, scored_map.get((fn.path, fn.handle))) for fn in functions), "last_run", None
+
+
+def _apply_scored(fn: StepFunction, hit: tuple[float, float] | None) -> StepFunction:
+    return fn if hit is None else replace(fn, crap=hit[0], cov=hit[1], crap_bounds=None)
+
+
+def _record_identity(rel: str, rec) -> tuple[str, str, int, int, int]:
+    return (rel, rec.long_name, rec.start, rec.occurrence, rec.end)
+
+
+def _inventory_and_handles(
+    paths: list[str], records_by_file: dict[str, tuple[str, list]],
+) -> tuple[list, dict[tuple[str, str, int, int, int], str]]:
+    """Build inventory rows for `paths` and map each record's identity to its ratchet handle."""
+    from .keys import key_names, key_of
+    from .snapshot import build_inventory_rows
+
+    by_scope: dict[str, list] = {}
+    handle_of: dict[tuple[str, str, int, int, int], str] = {}
+    for rel in paths:
+        scope, records = records_by_file[rel]
+        by_scope.setdefault(scope, []).extend(records)
+        names = key_names(records)
+        for rec in records:
+            handle_of[_record_identity(rel, rec)] = key_of(names, rec)[1]
+    return build_inventory_rows(by_scope), handle_of
+
+
+def _carried_old_names(functions: tuple[StepFunction, ...]) -> dict[tuple[str, str], str]:
+    from .keys import split_ordinal
+
+    return {(fn.path, fn.handle): split_ordinal(fn.carried_from)[0]
+            for fn in functions if fn.carried_from is not None}
+
+
+def _rename_for_carry(row, handle_of: dict, carried: dict[tuple[str, str], str]):
+    handle = handle_of[_record_identity(row.path, row)]
+    old = carried.get((row.path, handle))
+    return row if old is None else row._replace(long_name=old)
+
+
+def _baseline_rows(store, run_id: int, paths: list[str]) -> list:
+    rows = [r for path in paths for r in store.read_scored_file(run_id, path)]
+    rows.sort(key=lambda r: (r.scope, r.path, r.start, r.end, r.long_name))
+    return rows
+
+
+def _lane_scopes(latest: dict) -> set[str]:
+    return {s for prov in latest["lanes"].values() for s in prov.get("scopes", ())}
+
+
+def _joined_scores(inv_rows: list, scored: list, unjoined: set, handle_of: dict) -> dict[tuple[str, str], tuple[float, float]]:
+    from .score import unjoined as unjoined_flag
+
+    out: dict[tuple[str, str], tuple[float, float]] = {}
+    for orig, row in zip(inv_rows, scored):
+        if row not in unjoined and not unjoined_flag(row.flag):
+            out[(orig.path, handle_of[_record_identity(orig.path, orig)])] = (row.crap, row.cov)
+    return out
+
+
+def _scored_overlay_map(
+    store, latest: dict, cfg, functions: tuple[StepFunction, ...],
+    records_by_file: dict[str, tuple[str, list]],
+) -> dict[tuple[str, str], tuple[float, float]]:
+    """Map `(path, handle)` to `(crap, cov)` for every joined function in `latest`."""
+    from .score import overlay_stale_coverage
+
+    paths = sorted({fn.path for fn in functions if fn.path in records_by_file})
+    inv_rows, handle_of = _inventory_and_handles(paths, records_by_file)
+    carried = _carried_old_names(functions)
+    renamed = [_rename_for_carry(r, handle_of, carried) for r in inv_rows]
+    unjoined: set = set()
+    scored = overlay_stale_coverage(
+        renamed, _baseline_rows(store, latest["id"], paths),
+        lane_scopes=_lane_scopes(latest), target=cfg.target, scope_targets=cfg.scope_targets,
+        cc_only_scopes=cfg.coverage_optional_scopes, baseline_run_id=latest["id"],
+        unjoined=unjoined,
+    )
+    return _joined_scores(inv_rows, scored, unjoined, handle_of)
+
+
+# --- pure step packet renderer ------------------------------------------------
+
+
+def render_text(result: StepResult | dict[str, Any]) -> str:
+    """Render a step result JSON object into the bounded step packet text.
+
+    Pure over the result JSON: opens no file, starts no process and reads no
+    store. Orders changed functions highest CRAP first, drops rows once the
+    packet would pass `cap_bytes`, counts omitted rows, and prints its own
+    UTF-8 byte length.
+    """
+    doc = result.to_dict() if isinstance(result, StepResult) else result
+    if doc.get("outcome") == "silent":
+        return ""
+    cap = int(doc.get("cap_bytes", CAP_BYTES))
+    visible, ceilings, unjudged = _packet_parts(doc)
+    if not visible and not unjudged:
+        return ""
+    if not visible:
+        return _render_unjudged_packet(unjudged, cap)
+    return _render_advice_packet(doc, visible, ceilings, unjudged, cap)
+
+
+def _invocation_cmd() -> str:
+    from .invocation import _self
+
+    return _self()
+
+
+def _doc_fn_visible(fn: dict[str, Any]) -> bool:
+    finding = fn.get("finding")
+    if finding == "back_under":
+        return True
+    status = (fn.get("history") or {}).get("status", "new")
+    return finding in _ADVISORY_FINDINGS and status != "same"
+
+
+def _packet_sort_key(fn: dict[str, Any]) -> tuple[float, int, str, int, str]:
+    crap = fn.get("crap")
+    bounds = fn.get("crap_bounds")
+    score = float(crap) if crap is not None else (
+        float(bounds["high"]) if bounds is not None else float(fn["ccn"])
+    )
+    return (-score, -int(fn["ccn"]), str(fn["path"]), int(fn["line"]), str(fn["handle"]))
+
+
+def _packet_parts(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, int], list[dict[str, Any]]]:
+    """Collect visible function rows (highest CRAP first), file ceilings, and unjudged files."""
+    visible: list[dict[str, Any]] = []
+    ceilings: dict[str, int] = {}
+    unjudged: list[dict[str, Any]] = []
+    for root in doc.get("roots", ()):
+        _collect_root_files(root, ceilings, unjudged)
+        visible.extend(fn for fn in root.get("functions", ()) if _doc_fn_visible(fn))
+    visible.sort(key=_packet_sort_key)
+    return visible, ceilings, unjudged
+
+
+def _collect_root_files(
+    root: dict[str, Any], ceilings: dict[str, int], unjudged: list[dict[str, Any]],
+) -> None:
+    for item in root.get("files", ()):
+        if item.get("ceiling") is not None:
+            ceilings.setdefault(item["path"], int(item["ceiling"]))
+        if item.get("state") in ("unread", "unreadable_name"):
+            unjudged.append(item)
+
+
+def _place_suffix(items: list[dict[str, Any]]) -> str:
+    paths = sorted({fn["path"] for fn in items})
+    return f" in {paths[0]}" if len(paths) == 1 else f" across {len(paths)} files"
+
+
+_HEAD_PHRASES = (
+    ("marked_rise", "marked function(s) rose past their ratchet mark"),
+    ("unproven_rise", "marked function(s) rose in ccn and may pass their ratchet mark"),
+)
+
+
+def _of_kind(visible: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
+    return [fn for fn in visible if fn["finding"] == kind]
+
+
+def _packet_head(visible: list[dict[str, Any]], ceilings: dict[str, int]) -> str:
+    """Advisory head line, opening with `head_line` for unmarked ceiling breaches."""
+    over = _of_kind(visible, "over_ceiling")
+    if over:
+        ceiling = ceilings.get(over[0]["path"], 0)
+        return f"{head_line(len(over), ceiling)}{_place_suffix(over)}"
+    for kind, phrase in _HEAD_PHRASES:
+        items = _of_kind(visible, kind)
+        if items:
+            return f"crapkit advisory: {len(items)} {phrase}{_place_suffix(items)}"
+    return f"crapkit advisory: {len(visible)} function(s) back under ceiling{_place_suffix(visible)}"
+
+
+def _row_ccn(fn: dict[str, Any]) -> str:
+    if fn.get("finding") != "unproven_rise":
+        return str(fn["ccn"])
+    before = "new" if fn.get("base_ccn") is None else fn["base_ccn"]
+    return f"{before} -> {fn['ccn']}"
+
+
+def _row_score(fn: dict[str, Any]) -> str:
+    crap, cov = fn.get("crap"), fn.get("cov")
+    if crap is not None and cov is not None:
+        return f"cov {cov:.0%}  crap {crap:.1f}"
+    bounds = fn.get("crap_bounds")
+    if bounds is not None:
+        return f"crap {bounds['low']:.1f}..{bounds['high']:.1f}"
+    return ""
+
+
+def _row_mark(fn: dict[str, Any]) -> str:
+    mark = fn.get("mark")
+    if mark is None:
+        return ""
+    carried = "" if fn.get("carried_from") is None else f" (carried from {fn['carried_from']})"
+    return f"  mark {mark:.4f}{carried}"
+
+
+def _row_history(fn: dict[str, Any]) -> str:
+    hist = fn.get("history") or {}
+    status, was = hist.get("status", "new"), hist.get("was")
+    if was is None:
+        if status == "new":
+            return "  new"
+        return "  back under" if status == "back_under" else ""
+    if status == "back_under":
+        return f"  back under (was {was['ccn']} at step {was['step']})"
+    return f"  was {was['ccn']} at step {was['step']}"
+
+
+def _format_row(fn: dict[str, Any]) -> tuple[str, ...]:
+    score = _row_score(fn)
+    mid = f"  {score}" if score else ""
+    line = (f"  ccn {_row_ccn(fn)}{mid}  {fn['path']}:{fn['line']}  "
+            f"{fn['handle']}{_row_mark(fn)}{_row_history(fn)}")
+    ambiguity = fn.get("mark_ambiguity")
+    return (line,) if ambiguity is None else (line, f"    {ambiguity}")
+
+
+def _coverage_line(doc: dict[str, Any], visible: list[dict[str, Any]], cmd: str) -> str:
+    if doc.get("coverage_source") == "last_run":
+        if any(fn.get("crap") is None for fn in visible):
+            return "coverage: last run (functions absent from it show CRAP bounds)"
+        return "coverage: last run"
+    store = doc.get("store")
+    if store == "needs-migration":
+        return f"coverage: none (store needs migration; run `{cmd} coverage`)"
+    if store == "unreadable":
+        return f"coverage: none (store unreadable; run `{cmd} coverage`)"
+    return f"coverage: none (run `{cmd} coverage` for CRAP with coverage)"
+
+
+def _recipe_lines(cmd: str) -> tuple[str, ...]:
+    return (
+        "recipe:",
+        "  - Make failing tests pass first.",
+        "  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).",
+        f"  - New debt needs `{cmd} ratchet seed --reason TEXT`, which the pull request shows its reviewer.",
+        "  - Add no assertion-free tests, one-line wrappers, or weakened tests.",
+    )
+
+
+def _solve_byte_count(base_len: int) -> int:
+    """Unique fixed point `n` where `n == base_len + len(str(n))`."""
+    digits = 1
+    while True:
+        candidate = base_len + digits
+        if len(str(candidate)) == digits:
+            return candidate
+        digits += 1
+
+
+def _finalize_packet(lines: list[str], left_out: int, cap: int) -> str:
+    prefix = "\n".join(lines) + ("\n" if lines else "")
+    tail = f" bytes ({left_out} left out, cap {cap})"
+    nbytes = _solve_byte_count(len(f"{prefix}packet: {tail}".encode("utf-8")))
+    return f"{prefix}packet: {nbytes}{tail}"
+
+
+def _rest_lines(left_out: int) -> list[str]:
+    return [f"  ... {left_out} more row(s) left out"] if left_out > 0 else []
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    """Trim `text` so its UTF-8 encoding fits within `max_bytes` bytes."""
+    limit = max(0, max_bytes - 3)
+    kept: list[str] = []
+    used = 0
+    for ch in text:
+        size = len(ch.encode("utf-8"))
+        if used + size > limit:
+            break
+        kept.append(ch)
+        used += size
+    return "".join(kept) + ("..." if max_bytes >= 3 else "")
+
+
+def _fit_head(head: str, tail_lines: list[str], total: int, cap: int) -> str:
+    """Shorten `head` only when even a zero-row packet would exceed `cap`."""
+    empty_packet = _finalize_packet([head, *_rest_lines(total), *tail_lines], total, cap)
+    excess = len(empty_packet.encode("utf-8")) - cap
+    if excess <= 0:
+        return head
+    target = max(0, len(head.encode("utf-8")) - excess)
+    return _truncate_utf8(head, target)
+
+
+def _unjudged_line(item: dict[str, Any]) -> str:
+    return f"crapkit advisory: {item['path']} could not be judged: {item['reason']}"
+
+
+def _append_unjudged_fit(body: list[str], unjudged: list[dict[str, Any]],
+                         tail_lines: list[str], left_out: int, cap: int) -> None:
+    for item in unjudged:
+        line = _unjudged_line(item)
+        trial = _finalize_packet([*body, line, *tail_lines], left_out, cap)
+        if len(trial.encode("utf-8")) <= cap:
+            body.append(line)
+
+
+def _render_advice_packet(
+    doc: dict[str, Any], visible: list[dict[str, Any]],
+    ceilings: dict[str, int], unjudged: list[dict[str, Any]], cap: int,
+) -> str:
+    cmd = _invocation_cmd()
+    tail_lines = [_coverage_line(doc, visible, cmd), *_recipe_lines(cmd)]
+    total = len(visible)
+    head = _fit_head(_packet_head(visible, ceilings), tail_lines, total, cap)
+    kept: list[str] = []
+    shown = 0
+    for fn in visible:
+        row_lines = _format_row(fn)
+        rem = total - (shown + 1)
+        trial = _finalize_packet([head, *kept, *row_lines, *_rest_lines(rem), *tail_lines], rem, cap)
+        if len(trial.encode("utf-8")) > cap:
+            break
+        kept.extend(row_lines)
+        shown += 1
+    left_out = total - shown
+    body = [head, *kept, *_rest_lines(left_out)]
+    _append_unjudged_fit(body, unjudged, tail_lines, left_out, cap)
+    return _finalize_packet([*body, *tail_lines], left_out, cap)
+
+
+def _render_unjudged_packet(unjudged: list[dict[str, Any]], cap: int) -> str:
+    """Bounded packet when a step has unjudged files and no advisory function rows."""
+    lines: list[str] = []
+    for idx, item in enumerate(unjudged):
+        line = _unjudged_line(item)
+        rem = len(unjudged) - (idx + 1)
+        trial = _finalize_packet([*lines, line, *_rest_lines(rem)], rem, cap)
+        if len(trial.encode("utf-8")) <= cap:
+            lines.append(line)
+            continue
+        if not lines:
+            excess = len(trial.encode("utf-8")) - cap
+            lines.append(_truncate_utf8(line, max(0, len(line.encode("utf-8")) - excess)))
+            continue
+        break
+    left_out = len(unjudged) - len(lines)
+    return _finalize_packet([*lines, *_rest_lines(left_out)], left_out, cap)

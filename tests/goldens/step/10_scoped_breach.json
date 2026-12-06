@@ -10,6 +10,8 @@
     ]
   },
   "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
     "event": "end",
     "exit": 0,
     "outcome": "advice",
@@ -29,6 +31,12 @@
             "base_ccn": null,
             "carried_from": null,
             "ccn": 8,
+            "cov": null,
+            "crap": null,
+            "crap_bounds": {
+              "high": 72.0,
+              "low": 8.0
+            },
             "finding": "over_ceiling",
             "handle": "sprawl( n )",
             "history": {
@@ -47,7 +55,8 @@
     "schema": 2,
     "session": "sess-1",
     "status": "ok",
-    "step": 1
+    "step": 1,
+    "store": "missing"
   },
   "claude_hook_golden": "10_scoped_breach.json"
 }

@@ -2026,6 +2026,19 @@ _STEP_HISTORY = {
     },
 }
 
+_STEP_CRAP_BOUNDS = {
+    "type": ("object", "null"),
+    "description": ("CRAP range from ccn alone (low at 100% coverage, high at 0% coverage) when "
+                    "last-run coverage is unavailable for this function; null when crap is known "
+                    "from the last run"),
+    "properties": {
+        "low": {"type": "number", "description": "lowest possible CRAP (ccn at 100% coverage)"},
+        "high": {"type": "number",
+                 "description": ("highest possible CRAP (untested CRAP at 0% coverage, or ccn in "
+                                 "a cc-only scope)")},
+    },
+}
+
 _STEP_FUNCTION = {
     "type": "object",
     "description": "one changed function the gate reported on a judged file",
@@ -2035,6 +2048,13 @@ _STEP_FUNCTION = {
         "handle": {"type": "string",
                    "description": "the function's ratchet key name (#N for a twin)"},
         "ccn": {"type": "integer", "description": "cyclomatic complexity of the function"},
+        "crap": {"type": ("number", "null"),
+                 "description": ("CRAP computed from fresh ccn over the last trusted run's "
+                                 "coverage; null when no run covers this function")},
+        "cov": {"type": ("number", "null"),
+                "description": ("coverage (0.0 to 1.0) from the last trusted run; null when no "
+                                "run covers this function")},
+        "crap_bounds": _STEP_CRAP_BOUNDS,
         "finding": {"type": "string",
                     "enum": ("over_ceiling", "marked_rise", "unproven_rise", "carried", "back_under"),
                     "description": "over_ceiling, marked_rise, unproven_rise, carried or back_under"},
@@ -2062,6 +2082,15 @@ _STEP = {
                 "description": ("silent when there is nothing to advise, advice when a changed "
                                 "function needs attention, unjudged when a changed file could not "
                                 "be read or diffed")},
+    "coverage_source": {"type": "string", "enum": ("last_run", "none"),
+                        "description": ("last_run when coverage came from the store's newest "
+                                        "trusted run; none when no run or store was available")},
+    "store": {"type": ("string", "null"),
+              "enum": ("missing", "needs-migration", "unreadable", None),
+              "description": ("StoreUnavailable reason (missing, needs-migration or unreadable) "
+                              "when the read-only store open failed; null otherwise")},
+    "cap_bytes": {"type": "integer",
+                  "description": "byte cap (2000) the step packet text renderer enforces"},
     "roots": {
         "type": "array",
         "description": "each config root whose files this step considered, in path order",

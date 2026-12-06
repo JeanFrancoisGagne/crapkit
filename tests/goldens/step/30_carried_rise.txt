@@ -1,0 +1,9 @@
+crapkit advisory: 1 marked function(s) rose past their ratchet mark in calc/grade.py
+  ccn 8  crap 8.0..8.0  calc/grade.py:1  classify( a , b , c = None )  mark 7.0000 (carried from classify( a , b ))  new
+coverage: none (run `crapkit coverage` for CRAP with coverage)
+recipe:
+  - Make failing tests pass first.
+  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).
+  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.
+  - Add no assertion-free tests, one-line wrappers, or weakened tests.
+packet: 612 bytes (0 left out, cap 2000)

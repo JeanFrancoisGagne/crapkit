@@ -1851,15 +1851,15 @@ ccn-12 breach (`new`), step 2 trims it to ccn 8 (`changed`, `was` 12 at step 1),
 brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 
 ```json
-{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 12, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "new", "was": null}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 1}
+{"cap_bytes": 2000, "coverage_source": "none", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 12, "cov": null, "crap": null, "crap_bounds": {"high": 156.0, "low": 12.0}, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "new", "was": null}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 1, "store": "missing"}
 ```
 
 ```json
-{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "changed", "was": {"ccn": 12, "step": 1}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 2}
+{"cap_bytes": 2000, "coverage_source": "none", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "cov": null, "crap": null, "crap_bounds": {"high": 72.0, "low": 8.0}, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "changed", "was": {"ccn": 12, "step": 1}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 2, "store": "missing"}
 ```
 
 ```json
-{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 4, "finding": "back_under", "handle": "sprawl( n )", "history": {"status": "back_under", "was": {"ccn": 8, "step": 2}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 3}
+{"cap_bytes": 2000, "coverage_source": "none", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 4, "cov": null, "crap": null, "crap_bounds": {"high": 20.0, "low": 4.0}, "finding": "back_under", "handle": "sprawl( n )", "history": {"status": "back_under", "was": {"ccn": 8, "step": 2}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 3, "store": "missing"}
 ```
 
 | Key | Type | Meaning |
@@ -1868,6 +1868,9 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 | `session` | string or null | Session identifier passed with `--session`, or `null` when omitted. |
 | `step` | integer or null | 1-based ordinal of this step in the session (persisted under `.crapkit/steps/<session>.json`, last 20 steps kept); `null` when no usable session id (`[A-Za-z0-9_-]{1,128}`) was given or no config root was judged. |
 | `outcome` | string | `"silent"` when there is nothing to advise (including when every finding has `history.status` `"same"`), `"advice"` when a changed function needs attention or dropped back under, `"unjudged"` when a changed file could not be read or diffed. |
+| `coverage_source` | string | `"last_run"` when coverage was overlaid from the store's newest trusted run (never a held-out run); `"none"` when no store or run was available. |
+| `store` | string or null | `StoreUnavailable` reason (`"missing"`, `"needs-migration"` or `"unreadable"`) when the read-only store open failed; `null` otherwise. |
+| `cap_bytes` | integer | Byte cap (`2000`) enforced by `crapkit.step.render_text` on the rendered step packet text. The JSON keeps every row. |
 | `roots` | array | One object per config root whose files this step considered, in path order. Empty when no `crapkit.toml` sits above any path or a root is mid-rebase or mid-merge. |
 
 ### `roots[]`
@@ -1896,6 +1899,9 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 | `line` | integer | 1-based start line of the function. |
 | `handle` | string | The function's ratchet key name (`#N` for a twin). |
 | `ccn` | integer | Cyclomatic complexity of the function. |
+| `crap` | number or null | `ccn^2 * (1 - cov)^3 + ccn` (or `ccn` on a `cc-only` row) computed from fresh `ccn` over the last trusted run's coverage; `null` when no run covers this function. |
+| `cov` | number or null | Branch coverage in the span, `0.0` to `1.0` (statement coverage when the span has no branches, invoked-or-not with no statements; Python `and`/`or` add to `ccn` with no branch arc), from the last trusted run; `null` when no run covers this function. |
+| `crap_bounds` | object or null | `{"low": L, "high": H}` from `gate.CrapBound` (`low` at 100% coverage, `high` at 0% coverage or `ccn` in a cc-only scope) when `crap` is `null`; `null` when `crap` is known. |
 | `finding` | string | `"over_ceiling"`, `"marked_rise"`, `"unproven_rise"`, `"carried"` or `"back_under"`. |
 | `mark` | number or null | Ratchet mark covering the function; `null` for `"over_ceiling"` and `"back_under"`. |
 | `base_ccn` | integer or null | The function's ccn at HEAD for `"unproven_rise"`; `null` when new at HEAD or for other findings. |
@@ -1903,16 +1909,49 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 | `mark_ambiguity` | string or null | Why no mark carried to this function when twins or multiple candidates blocked carry; `null` otherwise. |
 | `history` | object | Step-relative history (`status` and `was`) for this function in the session. |
 
+### `crap_bounds`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `low` | number | Lowest possible CRAP (`ccn` at 100% coverage). |
+| `high` | number | Highest possible CRAP (untested CRAP at 0% coverage, or `ccn` in a cc-only scope). |
+
 ### `history`
 
 | Key | Type | Meaning |
 |---|---|---|
-| `status` | string | `"new"` on first appearance (or with no session), `"changed"` when ccn moved since the last judged step, `"same"` when ccn is unchanged (omitted from plain-text `crapkit step`), or `"back_under"` once when a previously over-ceiling function drops back under its ceiling. |
+| `status` | string | `"new"` on first appearance (or with no session), `"changed"` when ccn moved since the last judged step, `"same"` when ccn is unchanged (omitted from the rendered step packet), or `"back_under"` once when a previously over-ceiling function drops back under its ceiling. |
 | `was` | object or null | `{"ccn": N, "step": K}` naming the ccn and 1-based step ordinal last recorded for this function; `null` when `status` is `"new"`. |
+
+### Step packet
+
+Without `--json`, `crapkit step` passes the step result JSON to the pure renderer
+`crapkit.step.render_text` ([public API](public-api.md#crapkitsteprender_text)). The packet
+opens with the advisory head line, lists visible changed functions highest CRAP first
+(omitting `history.status == "same"` and `carried` rows), prints the count of rows left out
+once the text would pass `cap_bytes` (2,000 UTF-8 bytes), states the coverage source
+(`last run`, or `none` naming `crapkit coverage` when no run exists or the store needs a
+migration), ends with the four-line recipe, and prints its exact UTF-8 byte length:
+
+> ```
+> crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py
+>   ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  new
+> coverage: none (run `crapkit coverage` for CRAP with coverage)
+> recipe:
+>   - Make failing tests pass first.
+>   - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).
+>   - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.
+>   - Add no assertion-free tests, one-line wrappers, or weakened tests.
+> packet: 529 bytes (0 left out, cap 2000)
+> ```
+
+A harness that wants its own wording calls `crapkit step --json`, reads every row from
+`roots[].functions[]` (the JSON is never truncated), and applies `cap_bytes` in its own
+renderer. Protocol 1 (`crapkit claude-hook --protocol 1`) keeps its existing text.
 
 | Exit | Means | Output |
 |---|---|---|
-| `0` | crapkit answered (`silent`, `advice` or `unjudged`) | One schema 2 JSON object under `--json`; plain text lines without `--json` (empty when `silent`). |
+| `0` | crapkit answered (`silent`, `advice` or `unjudged`) | One schema 2 JSON object under `--json`; the bounded step packet without `--json` (empty when `silent`). |
 | `2` | Usage error (unknown flag or invalid `--event`) | argparse message on stderr. |
 | `3` | `crapkit.toml` could not be read (or `--path` missing) | Error line on stderr; schema 2 error envelope on stdout under `--json`. |
 
