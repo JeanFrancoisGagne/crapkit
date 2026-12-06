@@ -241,7 +241,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Catching init file write OSErrors in cli/admin.py (lanes-visible-10) added 1,
 # and the landing into 090/integration met at 4,714.
 # JSON schema 2 (schema-2-05) added 3, and the sync met at 4,717.
-SRC_DEFS = 4731
+SRC_DEFS = 4732
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

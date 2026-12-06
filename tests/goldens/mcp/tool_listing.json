@@ -2647,7 +2647,7 @@
                   "number",
                   "null"
                 ],
-                "description": "how long the lane took last time, null when it never ran"
+                "description": "how long the lane took last time (its recorded stamp duration, or the JUnit report's wall seconds when unstamped); null when the duration is unknown"
               },
               "toolchain": {
                 "type": "object",

@@ -235,11 +235,12 @@ def test_action_comment_selects_exact_nul_framed_paths(tmp_path):
     names = [" leading.py", "line\u2028break.py", "src/a\rb.py", "src/a\nb.py", "src/a\\b.py"]
     changed = tmp_path / "changed"
     changed.write_bytes(("\0".join(names) + "\0").encode("utf-8"))
-    rows = [{"path": path, "function": f"selected_{i}", "ccn": 7, "risk": 7,
-             "remedy": "decompose"} for i, path in enumerate([*names, "unrelated.py"])]
+    rows = [{"path": path, "start": 1, "function": f"selected_{i}", "handle": f"selected_{i}",
+             "ccn": 7, "cov": None, "crap": 7.0, "risk": 7, "remedy": "decompose",
+             "ratchet_mark": None} for i, path in enumerate([*names, "unrelated.py"])]
     worklist = tmp_path / "worklist.json"
     worklist.write_text(
-        json.dumps({"active": rows, "exit": 0, "schema": 2, "status": "ok"}),
+        json.dumps({"active": rows, "shallow": False, "exit": 0, "schema": 2, "status": "ok"}),
         encoding="utf-8",
     )
     out = tmp_path / "comment.md"

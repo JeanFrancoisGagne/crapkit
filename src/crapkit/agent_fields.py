@@ -1361,7 +1361,9 @@ _DOCTOR = {
                 "refusal": schema_of("doctor --json", "lanes[].refusal"),
                 "seconds": {
                     "type": ("number", "null"),
-                    "description": "how long the lane took last time, null when it never ran"},
+                    "description": ("how long the lane took last time (its recorded stamp "
+                                    "duration, or the JUnit report's wall seconds when "
+                                    "unstamped); null when the duration is unknown")},
                 "toolchain": {
                     **schema_of("doctor --json", "lanes[].toolchain"),
                     "properties": {
@@ -1725,15 +1727,22 @@ _COVERAGE = {
                 "parser": {"type": "string", "description": "the artifact parser"},
                 "scopes": _strings("the scopes the lane measures"),
                 "results_artifact_sha256": {
-                    "type": "string",
-                    "description": "digest of the junit read; present when the lane declares a "
-                                   "results_artifact"},
-                "failures": _strings("the failing test ids the junit names; present with "
-                                     "results_artifact_sha256"),
-                "tests_total": _count("tests the junit counts; present with "
-                                      "results_artifact_sha256"),
-                "tests_skipped": _count("tests it counts skipped; present with "
-                                        "results_artifact_sha256"),
+                    "type": ("string", "null"),
+                    "description": "digest of the junit read; null when the lane recorded no "
+                                   "readable results"},
+                "failures": {
+                    "type": ("array", "null"),
+                    "description": "the failing test ids the junit names; [] when none failed; "
+                                   "null when the lane recorded no readable results",
+                    "items": {"type": "string"}},
+                "tests_total": {
+                    "type": ("integer", "null"),
+                    "description": "tests the junit counts; null when the lane recorded no "
+                                   "readable results"},
+                "tests_skipped": {
+                    "type": ("integer", "null"),
+                    "description": "tests it counts skipped; null when the lane recorded no "
+                                   "readable results"},
                 "rerun_reason": {"type": "string",
                                  "description": ("under --reuse-unchanged: empty when the "
                                                  "artifact was reused, else why the lane "
@@ -2093,6 +2102,16 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
                  "now {languages: {language: number}, readers: {parser: number}} narrowed to each row's language(s) and lane reader, where schema 1 printed one integer"),
     SchemaChange(VERSION, "analysis_version",
                  "now {languages: {language: number}, readers: {parser: number}}, where schema 1 printed one integer"),
+    SchemaChange("coverage --json", "lanes.*.tests_total",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("coverage --json", "lanes.*.tests_skipped",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("coverage --json", "lanes.*.failures",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("coverage --json", "lanes.*.results_artifact_sha256",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("doctor --json", "lanes[].seconds",
+                 "declared number or null; reads recorded stamp duration or JUnit wall seconds, null when unknown"),
 )
 
 

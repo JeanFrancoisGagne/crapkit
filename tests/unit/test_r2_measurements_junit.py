@@ -48,6 +48,6 @@ def test_explicit_reuse_keeps_coverage_but_drops_incomplete_junit(tmp_path, caps
     lane = lane_over(tmp_path, f'<testsuite tests="10">{CASE}</testsuite>')
     outcome = run_lane(tmp_path, lane, reuse_artifact=True)
     assert outcome.coverage
-    assert "tests_total" not in outcome.provenance
-    assert "failures" not in outcome.provenance
+    assert outcome.provenance["tests_total"] is None
+    assert outcome.provenance["failures"] is None
     assert "test count" in capsys.readouterr().err

@@ -87,5 +87,8 @@ def test_undeclared_latin1_bytes_are_an_unparseable_report_not_a_traceback(tmp_p
 
     with pytest.raises(ToolError, match="unparseable junit report"):
         _results_summary(tmp_path, LANE)
-    assert _results_provenance(tmp_path, LANE, reuse_artifact=True) == {}
+    assert _results_provenance(tmp_path, LANE, reuse_artifact=True) == {
+        "failures": None, "tests_total": None, "tests_skipped": None,
+        "results_artifact_sha256": None,
+    }
     assert "reused junit.xml and cannot check it: unparseable junit report" in capsys.readouterr().err
