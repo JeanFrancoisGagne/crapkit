@@ -30,7 +30,8 @@
     ],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": null
   },
   "claude_hook_golden": "12_broken_syntax.json"
 }

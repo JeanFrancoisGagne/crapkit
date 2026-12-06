@@ -31,6 +31,10 @@
             "ccn": 8,
             "finding": "over_ceiling",
             "handle": "sprawl( n )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
             "line": 1,
             "mark": null,
             "mark_ambiguity": null,
@@ -42,7 +46,8 @@
     ],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": 1
   },
   "claude_hook_golden": "13_untracked_breach.json"
 }

@@ -16,7 +16,8 @@
     "roots": [],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": null
   },
   "claude_hook_golden": "04_no_toml.json"
 }

@@ -65,7 +65,8 @@ NEEDS = {"any_byte_names": ANY_BYTE_NAMES}
 def _goldens() -> list[dict]:
     files = sorted(GOLDENS.glob("*.json"))
     assert files, f"no step goldens under {GOLDENS}"
-    return [json.loads(p.read_text(encoding="utf-8")) for p in files]
+    docs = [json.loads(p.read_text(encoding="utf-8")) for p in files]
+    return [doc for doc in docs if "steps" not in doc]
 
 
 CASES = _goldens()
@@ -327,17 +328,91 @@ def test_step_two_runs_print_identical_bytes(tmp_path):
     assert first.stdout == second.stdout
 
 
+def _sprawl(branches: int, note: str = "") -> str:
+    comment = f"    # {note}\n" if note else ""
+    body = "".join(f"    if n == {i}:\n        n += {i}\n" for i in range(1, branches + 1))
+    return f"def sprawl(n):\n{comment}{body}    return n\n"
+
+
+def _demo_repo(path: Path) -> tuple[Path, str]:
+    shutil.copytree(DEMO_FIXTURE, path)
+    ch.write(path, "crapkit.toml", ch.TOML)
+    ch.write(path, ".gitignore", ".crapkit/\n")
+    ch.git(path, "init", "-q", "-b", "main")
+    ch.commit(path)
+    base = (path / "calc" / "grade.py").read_text(encoding="utf-8")
+    return path, base
+
+
+def test_session_3_steps_golden_json_text_and_stateless_agreement(tmp_path):
+    """Golden 3-step session on the demo fixture: step 1 new (ccn 12), step 2
+    changed (ccn 8, was 12 at step 1), step 3 back under (ccn 4, was 8 at step 2).
+    Checks JSON exactness, lizard ccn agreement, stateless step equality, and
+    plain-text single-print per measurement."""
+    golden = json.loads((GOLDENS / "session_3_steps.json").read_text(encoding="utf-8"))
+    repo_json, base = _demo_repo(tmp_path / "demo_json")
+    repo_text, _ = _demo_repo(tmp_path / "demo_text")
+    session = golden["session"]
+    rel = golden["path"]
+
+    printed_blocks: list[str] = []
+    for item in golden["steps"]:
+        source = base + "\n" + _sprawl(item["branches"])
+        ch.write(repo_json, rel, source)
+        ch.write(repo_text, rel, source)
+
+        # JSON run with session
+        done = run_cli(repo_json, "step", "--json", "--session", session, "--path", rel,
+                       timeout=300, encoding="utf-8", errors="replace", env_extra=_child_overrides())
+        assert done.returncode == 0, done.stderr
+        actual = _normalize(json.loads(done.stdout), repo_json)
+        assert actual == item["expect"], item["label"]
+
+        # Direct lizard ccn hand-check
+        analysis = lizard.analyze_file.analyze_source_code(rel, source)
+        by_line = {fn.start_line: fn.cyclomatic_complexity for fn in analysis.function_list}
+        fn_row = actual["roots"][0]["functions"][0]
+        assert by_line[fn_row["line"]] == fn_row["ccn"]
+
+        # Stateless step --json equality on active findings
+        stateless = run_cli(repo_json, "step", "--json", "--path", rel,
+                            timeout=300, encoding="utf-8", errors="replace", env_extra=_child_overrides())
+        assert stateless.returncode == 0, stateless.stderr
+        stateless_doc = json.loads(stateless.stdout)
+        active_stateful = [
+            (f["path"], f["line"], f["handle"], f["ccn"], f["finding"])
+            for f in actual["roots"][0]["functions"] if f["finding"] != "back_under"
+        ]
+        active_stateless = [
+            (f["path"], f["line"], f["handle"], f["ccn"], f["finding"])
+            for f in stateless_doc["roots"][0]["functions"]
+        ]
+        assert active_stateful == active_stateless
+
+        # Plain-text run with session
+        text_done = run_cli(repo_text, "step", "--session", session, "--path", rel,
+                            timeout=300, encoding="utf-8", errors="replace", env_extra=_child_overrides())
+        assert text_done.returncode == 0, text_done.stderr
+        assert text_done.stdout.isascii()
+        if text_done.stdout.strip():
+            printed_blocks.append(text_done.stdout)
+
+    assert len(printed_blocks) == 3
+    assert "new" in printed_blocks[0]
+    assert "was 12 at step 1" in printed_blocks[1]
+    assert "back under" in printed_blocks[2]
+    loc = re.compile(r"calc/grade\.py:\d+")
+    for block in printed_blocks:
+        assert len(loc.findall(block)) == 1
+
+
 def test_demo_fixture_walkthrough(tmp_path):
     """Onboarding walkthrough on tools/demo/fixture: edit calc/grade.py past the
-    ceiling, run `crapkit step --path calc/grade.py` for the head line, then add
-    `--json` and read the function row."""
-    repo = tmp_path / "demo"
-    shutil.copytree(DEMO_FIXTURE, repo)
-    ch.write(repo, "crapkit.toml", ch.TOML)
-    ch.git(repo, "init", "-q", "-b", "main")
-    ch.commit(repo)
-    with open(repo / "calc" / "grade.py", "a", encoding="utf-8", newline="\n") as fh:
-        fh.write("\n" + ch.BREACH)
+    ceiling, run `crapkit step --path calc/grade.py` for the head line, add
+    `--json` to read the function row, and confirm 5 edits leaving ccn unchanged
+    produce 1 block through `crapkit step --session`, not 5."""
+    repo, base = _demo_repo(tmp_path / "demo")
+    ch.write(repo, "calc/grade.py", base + "\n" + ch.BREACH)
 
     text = run_cli(repo, "step", "--path", "calc/grade.py", timeout=300,
                    encoding="utf-8", errors="replace", env_extra=_child_overrides())
@@ -352,3 +427,15 @@ def test_demo_fixture_walkthrough(tmp_path):
     row = doc["roots"][0]["functions"][0]
     assert (row["path"], row["handle"], row["ccn"], row["finding"]) == (
         "calc/grade.py", "sprawl( n )", 8, "over_ceiling")
+
+    # 5 edits leaving ccn unchanged print 1 block in session mode, not 5
+    blocks = []
+    for edit in range(1, 6):
+        ch.write(repo, "calc/grade.py", base + "\n" + _sprawl(7, note=f"edit {edit}"))
+        res = run_cli(repo, "step", "--session", "walkthrough", "--path", "calc/grade.py",
+                      timeout=300, encoding="utf-8", errors="replace", env_extra=_child_overrides())
+        assert res.returncode == 0, res.stderr
+        if res.stdout.strip():
+            blocks.append(res.stdout)
+    assert len(blocks) == 1
+    assert "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py" in blocks[0]

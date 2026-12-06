@@ -277,7 +277,7 @@ def test_a_command_run_outside_any_git_repo_is_silent(tmp_path):
     the module's silence contract is built around."""
     payload = dict(BASH_EVENT, cwd=str(tmp_path))
 
-    assert claude_hook._command_paths(payload, claude_hook._Memory(None)) == []
+    assert claude_hook._command_paths(payload, None) == []
 
 
 def test_a_cwd_that_is_not_a_directory_names_no_top(tmp_path):
@@ -288,7 +288,7 @@ def test_a_cwd_that_is_not_a_directory_names_no_top(tmp_path):
 
 def test_a_non_command_event_takes_no_fallback_judgement():
     assert claude_hook._command_paths({"hook_event_name": "PostToolUse",
-                                       "tool_input": {}}, claude_hook._Memory(None)) == []
+                                       "tool_input": {}}, None) == []
 
 
 @pytest.mark.parametrize("tool", ["Bash", "Shell"])
@@ -311,7 +311,7 @@ def test_the_fallback_caps_the_files_it_judges(monkeypatch, tmp_path):
     monkeypatch.setattr(gitio, "status_entries", lambda top: records)
     monkeypatch.setattr(claude_hook, "_fresh", lambda path, cutoff: True)
 
-    assert len(_fresh_python(tmp_path, claude_hook._Memory(None))) == 25
+    assert len(_fresh_python(tmp_path, None)) == 25
 
 
 # --- rungs 2 and 3: the root -------------------------------------------------

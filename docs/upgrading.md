@@ -532,6 +532,14 @@ can be deleted while no crapkit command runs. The checkout's `.crapkit/measureme
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->
+### Step state under `.crapkit/steps/`
+
+`claude-hook` and `crapkit step --session ID` keep bounded per-session state under
+`.crapkit/steps/<session_id>.json` inside each judged config root (the last 20 steps per
+session plus the sha256 of judged files; sessions idle for 7 days are pruned when another
+session writes). To clear step state, delete `.crapkit/steps/`. The hook no longer writes
+under the git directory: any 0.8.1 session-memory directory left under
+`<git dir>/crapkit/claude-hook/` is unused and can be deleted.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

@@ -2003,6 +2003,29 @@ _STEP_FILE = {
                    "description": ("why the file went unjudged or skipped (reader refusal, git "
                                    "error, rename sentence, unscoped or deleted); null when judged")}}}
 
+_STEP_WAS = {
+    "type": ("object", "null"),
+    "description": ("the ccn and 1-based step ordinal last recorded for this function in the "
+                    "session; null when new"),
+    "properties": {
+        "ccn": {"type": "integer", "description": "cyclomatic complexity last recorded for this function"},
+        "step": {"type": "integer", "description": "1-based step ordinal when that ccn was last recorded"},
+    },
+}
+
+_STEP_HISTORY = {
+    "type": "object",
+    "description": "step-relative history of this function in the session",
+    "properties": {
+        "status": {"type": "string",
+                   "enum": ("new", "changed", "same", "back_under"),
+                   "description": ("new on first appearance, changed when ccn moved, same when ccn "
+                                   "matches the previous step, or back_under once when a previously "
+                                   "over-ceiling function drops back under")},
+        "was": _STEP_WAS,
+    },
+}
+
 _STEP_FUNCTION = {
     "type": "object",
     "description": "one changed function the gate reported on a judged file",
@@ -2013,8 +2036,8 @@ _STEP_FUNCTION = {
                    "description": "the function's ratchet key name (#N for a twin)"},
         "ccn": {"type": "integer", "description": "cyclomatic complexity of the function"},
         "finding": {"type": "string",
-                    "enum": ("over_ceiling", "marked_rise", "unproven_rise", "carried"),
-                    "description": "over_ceiling, marked_rise, unproven_rise or carried"},
+                    "enum": ("over_ceiling", "marked_rise", "unproven_rise", "carried", "back_under"),
+                    "description": "over_ceiling, marked_rise, unproven_rise, carried or back_under"},
         "mark": {"type": ("number", "null"),
                  "description": "the ratchet mark covering this function; null for over_ceiling"},
         "base_ccn": {"type": ("integer", "null"),
@@ -2024,13 +2047,17 @@ _STEP_FUNCTION = {
                          "description": ("the key a carried mark was recorded under before a "
                                          "signature edit; null when the mark is under the "
                                          "function's own key or absent")},
-        "mark_ambiguity": {"type": ("string", "null"), "description": _AMBIGUITY}}}
+        "mark_ambiguity": {"type": ("string", "null"), "description": _AMBIGUITY},
+        "history": _STEP_HISTORY}}
 
 _STEP = {
     "event": {"type": "string", "enum": ("start", "end", "stop"),
               "description": "the step event kind: start, end or stop"},
     "session": {"type": ("string", "null"),
                 "description": "session identifier passed with --session; null when omitted"},
+    "step": {"type": ("integer", "null"),
+             "description": ("1-based ordinal of this step in the session; null when no usable "
+                             "session id was given or no config root was judged")},
     "outcome": {"type": "string", "enum": ("silent", "advice", "unjudged"),
                 "description": ("silent when there is nothing to advise, advice when a changed "
                                 "function needs attention, unjudged when a changed file could not "

@@ -4,8 +4,7 @@ into a `StepEvent`, call `step.run`, and print protocol 1's advisory lines.
 The hook never blocks and never says it did. Module scope stays stdlib-only so
 unmeasured edits pay nothing until a path reaches judging, and the catch-all
 turns any failure into exit 0 and silence. The snapshot store is never opened;
-the one write is the session memory under the git directory, beside the Bash
-file choice that stays here until moved out.
+the hook writes bounded step state under `.crapkit/steps/` and nothing else.
 """
 from __future__ import annotations
 
@@ -42,22 +41,15 @@ _SHELL_TOOLS = frozenset({"Bash", "Shell"})
 # was not written by the command this event reports, so advising it again would
 # repeat the advisory on every later Bash call in the session. A touch or a
 # same-bytes rewrite moves an mtime into the window with no new content, so
-# `_Memory` is the second filter. Content that lands with an old mtime (`mv`,
-# `cp -p`, an unpacked archive, a write more than this long before the event)
-# is never judged here: the documented miss, and the commit gate's to catch.
+# step state's content digests are the second filter. Content that lands with an
+# old mtime (`mv`, `cp -p`, an unpacked archive, a write more than this long
+# before the event) is never judged here: the documented miss, and the commit
+# gate's to catch.
 _FRESH_WINDOW_SECONDS = 12
 
 # And its bound: PostToolUse waits this process out, so a huge dirty tree is a
 # stall, not a license to judge everything in it.
 _MAX_COMMAND_FILES = 25
-
-# The session memory: `<git dir>/crapkit/claude-hook/<session_id>/`, one small
-# file per judged path. A session idle this long is pruned when another starts;
-# one resumed after that hears each advisory once more, and loses nothing else.
-_MEMORY_DIR = ("crapkit", "claude-hook")
-_MEMORY_DAYS = 7
-_SESSION_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
-_SESSION_MAX = 128
 
 # The closing line of each advisory that judged nothing: what to do next.
 _GIT_NEXT = "fix what git reports; until git can read this repository, no edit in it is judged"
@@ -98,39 +90,36 @@ def _advise(args, stream) -> int:
 
 def _advisory(payload: dict) -> list[str]:
     """Every advisory line this event earns: translate edited or Bash-picked
-    files into a `StepEvent`, call `step.run`, record judged content in session
-    memory, and render protocol 1's lines."""
+    files into a `StepEvent`, call `step.run`, and render protocol 1's lines."""
     from .. import step
 
-    memory = _memory(payload)
-    paths = _event_paths(payload, memory)
+    reader = step.StepState.reader(payload.get("session_id"))
+    paths = _event_paths(payload, reader)
     if not paths:
         return []
     event = step.StepEvent(
         kind="end",
         cwd=_event_cwd(payload),
-        session=memory.session,
+        session=reader.session,
         paths=tuple(os.path.abspath(path) for path in paths),
     )
-    result = step.run(event)
-    _remember_judged(result, memory)
-    return _render_protocol_1(result)
+    return _render_protocol_1(step.run(event))
 
 
-def _event_paths(payload: dict, memory: _Memory) -> list[Path]:
+def _event_paths(payload: dict, reader=None) -> list[Path]:
     """Edited files after suffix screening, or the Bash fallback's fresh Python files."""
     edited = _edited_files(payload)
     if edited:
         return _measured(payload, edited)
-    return _command_paths(payload, memory)
+    return _command_paths(payload, reader)
 
 
-def _command_paths(payload: dict, memory: _Memory) -> list[Path]:
+def _command_paths(payload: dict, reader=None) -> list[Path]:
     """Fresh unjudged *.py files under the shell event's git worktree, or []."""
     if not _command_event(payload):
         return []
     top = _worktree_top(_native_path(payload.get("cwd")))
-    return [] if top is None else _fresh_python(top, memory)
+    return [] if top is None else _fresh_python(top, reader)
 
 
 def _event_cwd(payload: dict) -> Path:
@@ -143,31 +132,6 @@ def _is_git_unjudged(item) -> bool:
     """Whether an `unread` StepFile came from git failing to report changes."""
     reason = item.reason or ""
     return reason.startswith((f"git diff HEAD -- {item.path}: ", f"git ls-files -- {item.path}: "))
-
-
-def _should_remember(item) -> bool:
-    """Whether an evaluated `StepFile`'s bytes belong in session memory."""
-    return item.state == "judged" or (item.state == "unread" and not _is_git_unjudged(item))
-
-
-def _remember_judged(result, memory: _Memory) -> None:
-    """Record the bytes of each judged or reader-unread file in session memory."""
-    if memory.session is None:
-        return
-    for step_root in result.roots:
-        root_path = Path(step_root.root)
-        for item in step_root.files:
-            if _should_remember(item):
-                _remember_file(root_path / item.path, memory)
-
-
-def _remember_file(path: Path, memory: _Memory) -> None:
-    """Read `path`'s bytes and record them; unreadable paths record nothing."""
-    try:
-        raw = path.read_bytes()
-    except OSError:
-        return
-    memory.remember(path, raw)
 
 
 def _render_protocol_1(result) -> list[str]:
@@ -407,23 +371,24 @@ def _worktree_top(cwd: Path) -> Path | None:
         return None
 
 
-def _fresh_python(top: Path, memory: _Memory) -> list[Path]:
+def _fresh_python(top: Path, reader=None) -> list[Path]:
     """Absolute paths of the changed *.py files this command plausibly wrote,
     at most `_MAX_COMMAND_FILES` of them."""
     cutoff = time.time() - _FRESH_WINDOW_SECONDS
     fresh: list[Path] = []
     for status, rel in _status_entries(top):
-        if _unheard(top / rel, status, rel, cutoff, memory):
+        if _unheard(top / rel, status, rel, cutoff, reader):
             fresh.append(top / rel)
         if len(fresh) == _MAX_COMMAND_FILES:
             break
     return fresh
 
 
-def _unheard(path: Path, status: str, rel: str, cutoff: float, memory: _Memory) -> bool:
+def _unheard(path: Path, status: str, rel: str, cutoff: float, reader=None) -> bool:
     """Dirty or untracked per git, on disk, with an mtime inside the window, and
     holding bytes no judgement in this session has read."""
-    return _judgeable(status, rel) and _fresh(path, cutoff) and not memory.judged(path)
+    already = reader is not None and reader.judged(path)
+    return _judgeable(status, rel) and _fresh(path, cutoff) and not already
 
 
 def _status_entries(top: Path) -> list:
@@ -448,147 +413,12 @@ def _judgeable(status: str, rel: str) -> bool:
 
 def _fresh(path: Path, cutoff: float) -> bool:
     """mtime inside the window: the first approximation of "this command wrote
-    it", which `_Memory.judged` narrows to bytes the session has not judged.
+    it", which step state narrows to bytes the session has not judged.
     A path status names but disk lacks is not fresh, whatever the record said."""
     try:
         return path.stat().st_mtime >= cutoff
     except OSError:
         return False
-
-
-# --- the session memory ------------------------------------------------------
-
-
-class _Memory:
-    """The bytes this session's judgements read: per file, the sha256 of the
-    bytes last judged there, one small file per path under the git directory.
-
-    Every judgement writes its record, a silent one included, so bytes that
-    leave and come back count as new. The Bash fallback reads it and skips a
-    fresh file whose bytes match: a touch, a same-bytes rewrite or a command
-    that writes nothing right after an Edit never repeats an advisory. An Edit
-    is always judged; it names its file, and the record only follows it.
-
-    A payload with no usable `session_id` gets no memory, and a record that
-    cannot be read or written reads as "not judged". Either way the hook
-    judges as it did before this memory existed, and no verdict changes.
-    """
-
-    __slots__ = ("session",)
-
-    def __init__(self, session: str | None) -> None:
-        self.session = session
-
-    def judged(self, path: Path) -> bool:
-        """Whether the bytes at `path` are the ones this session last judged there."""
-        slot = self._slot(path)
-        if slot is None:
-            return False
-        try:
-            return slot.read_text(encoding="ascii") == _digest(path.read_bytes())
-        except (OSError, ValueError):
-            return False
-
-    def remember(self, path: Path, raw: bytes | None) -> None:
-        """Record `raw` as the bytes judged at `path`; nothing when there are none."""
-        slot = self._slot(path) if raw is not None else None
-        if slot is not None:
-            _record(slot, _digest(raw))
-
-    def _slot(self, path: Path) -> Path | None:
-        git_dir = _git_dir(path.parent) if self.session is not None else None
-        if git_dir is None:
-            return None
-        return git_dir.joinpath(*_MEMORY_DIR, self.session, _path_key(path))
-
-
-def _memory(payload: dict) -> _Memory:
-    """The session's memory, keyed on the payload's `session_id`. Claude Code
-    sends one on every event; an id that could climb out of the memory
-    directory, or none at all, turns the memory off."""
-    session = payload.get("session_id")
-    usable = isinstance(session, str) and 0 < len(session) <= _SESSION_MAX
-    return _Memory(session if usable and set(session) <= _SESSION_CHARS else None)
-
-
-def _git_dir(start: Path) -> Path | None:
-    """The git directory above `start`, found without starting git: the first
-    `.git` directory, or the directory a `.git` file names (a linked worktree
-    or a submodule). The crapkit root sits at or under the git top, so the walk
-    from any judged file ends at the repository that tracks it."""
-    for directory in [start, *start.parents][:64]:
-        entry = directory / ".git"
-        if entry.is_dir():
-            return entry
-        if entry.is_file():
-            return _named_git_dir(entry)
-    return None
-
-
-def _named_git_dir(entry: Path) -> Path | None:
-    """The directory a `.git` file's `gitdir:` line names, relative to the file."""
-    try:
-        first = entry.read_text(encoding="utf-8").splitlines()[0]
-    except (OSError, UnicodeDecodeError, IndexError):
-        return None
-    name = first.partition("gitdir:")[2].strip()
-    return entry.parent / name if first.startswith("gitdir:") and name else None
-
-
-def _path_key(path: Path) -> str:
-    """One file name per judged path, the same whichever event spelled it: an
-    Edit's payload path and the Bash fallback's `git status` path resolve alike."""
-    import hashlib
-
-    name = os.path.normcase(os.path.realpath(path))
-    return hashlib.sha256(os.fsencode(name)).hexdigest()[:32]
-
-
-def _digest(raw: bytes) -> str:
-    import hashlib
-
-    return hashlib.sha256(raw).hexdigest()
-
-
-def _record(slot: Path, digest: str) -> None:
-    """Write one record whole, through a rename, so a parallel hook reads the
-    old record or the new one. A session directory made now prunes idle ones.
-    A write that fails loses a record and changes no verdict."""
-    started = not slot.parent.is_dir()
-    try:
-        slot.parent.mkdir(parents=True, exist_ok=True)
-        part = slot.with_name(f"{slot.name}.{os.getpid()}.part")
-        part.write_text(digest, encoding="ascii")
-        os.replace(part, slot)
-    except OSError:
-        return
-    if started:
-        _prune(slot.parent)
-
-
-def _prune(session: Path) -> None:
-    """Remove every other session directory idle past `_MEMORY_DAYS`."""
-    import shutil
-
-    cutoff = time.time() - _MEMORY_DAYS * 86400
-    for other in _sessions(session.parent):
-        if other != session and _last_write(other) < cutoff:
-            shutil.rmtree(other, ignore_errors=True)
-
-
-def _sessions(directory: Path) -> list[Path]:
-    try:
-        return list(directory.iterdir())
-    except OSError:
-        return []
-
-
-def _last_write(directory: Path) -> float:
-    """When the session last wrote a record; unknown reads as now, and stays."""
-    try:
-        return directory.stat().st_mtime
-    except OSError:
-        return time.time()
 
 
 def _deliver(payload: dict, lines: list[str]) -> int:

@@ -63,17 +63,28 @@ def _root_lines(root) -> list[str]:
                                "rose past their ratchet mark", _plain_ccn))
     lines.extend(_marked_lines(root.functions, "unproven_rise",
                                "rose in ccn and may pass their ratchet mark", _rise_ccn))
+    lines.extend(_back_under_lines(root.functions))
     lines.extend(_unjudged_lines(root.files))
     return lines
 
 
 def _by_path(functions, finding: str) -> list[tuple[str, list]]:
-    """Group functions of one finding kind by path, preserving order."""
+    """Group printable functions of one finding kind by path, omitting `same` rows."""
     grouped: dict[str, list] = {}
     for fn in functions:
-        if fn.finding == finding:
+        if fn.finding == finding and fn.history.status != "same":
             grouped.setdefault(fn.path, []).append(fn)
     return list(grouped.items())
+
+
+def _history_tag(fn) -> str:
+    """Short history marker for one row: `new`, `was N at step K`, or `back under`."""
+    status, was = fn.history.status, fn.history.was
+    if was is None:
+        return "  new" if status == "new" else ""
+    if status == "back_under":
+        return f"  back under (was {was.ccn} at step {was.step})"
+    return f"  was {was.ccn} at step {was.step}"
 
 
 def _over_lines(functions, ceilings: dict[str, int | None]) -> list[str]:
@@ -84,7 +95,7 @@ def _over_lines(functions, ceilings: dict[str, int | None]) -> list[str]:
         ceiling = ceilings.get(path) or 0
         lines.append(f"{head_line(len(items), ceiling)} in {path}")
         for fn in items:
-            lines.append(f"  ccn {fn.ccn}  {fn.path}:{fn.line}  {fn.handle}")
+            lines.append(f"  ccn {fn.ccn}  {fn.path}:{fn.line}  {fn.handle}{_history_tag(fn)}")
             if fn.mark_ambiguity is not None:
                 lines.append(f"    {fn.mark_ambiguity}")
     return lines
@@ -97,7 +108,16 @@ def _marked_lines(functions, finding: str, phrase: str, ccn_of) -> list[str]:
         for fn in items:
             carried = "" if fn.carried_from is None else f" (carried from {fn.carried_from})"
             lines.append(f"  ccn {ccn_of(fn)}  {fn.path}:{fn.line}  {fn.handle}  "
-                         f"mark {fn.mark:.4f}{carried}")
+                         f"mark {fn.mark:.4f}{carried}{_history_tag(fn)}")
+    return lines
+
+
+def _back_under_lines(functions) -> list[str]:
+    lines: list[str] = []
+    for path, items in _by_path(functions, "back_under"):
+        lines.append(f"crapkit advisory: {len(items)} function(s) back under ceiling in {path}")
+        for fn in items:
+            lines.append(f"  ccn {fn.ccn}  {fn.path}:{fn.line}  {fn.handle}{_history_tag(fn)}")
     return lines
 
 

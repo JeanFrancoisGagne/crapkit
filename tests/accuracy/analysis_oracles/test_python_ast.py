@@ -257,8 +257,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # command (protocol-2-step-03a) added 50, for 4,838. Routing claude-hook
 # protocol 1 through step.run and adding its renderer (protocol-2-step-03b)
 # added 20, for 4,858. Deleting claude-hook's judging ladder and adding
-# `_bare_name` (protocol-2-step-03c) removed 38, for 4,820.
-SRC_DEFS = 4820
+# `_bare_name` (protocol-2-step-03c) removed 38, for 4,820. Adding StepState
+# and step-relative history while removing claude-hook's git-dir session memory
+# (protocol-2-step-04) added 28, for 4,848.
+SRC_DEFS = 4848
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -257,23 +257,24 @@ def _hook():
     return claude_hook
 
 
-def _hook_remembers() -> bool:
-    return hasattr(_hook(), "_Memory")
+def _step_mod():
+    from crapkit import step
+
+    return step
 
 
-HOOK_PAGES = ("README.md", "AGENTS.md", "plugin/skills/crapkit-onboard/SKILL.md",
-              "docs/handbook.html", "docs/releases/0.8.1.md", "docs/upgrading.md")
+STEP_STATE_PAGES = ("README.md", "AGENTS.md", "docs/agent-json.md", "docs/upgrading.md")
 
 
-@pytest.mark.parametrize("page", HOOK_PAGES)
-def test_each_page_names_where_the_hook_keeps_its_session_memory(page):
-    where = ".git/" + "/".join(_hook()._MEMORY_DIR) + "/"
+@pytest.mark.parametrize("page", STEP_STATE_PAGES)
+def test_each_page_names_where_the_hook_keeps_its_step_state(page):
+    where = "/".join(_step_mod().STEP_STATE_DIR) + "/"
 
     assert where in _page(page)
 
 
 def test_the_pages_state_how_long_an_idle_session_is_kept():
-    days = _hook()._MEMORY_DAYS
+    days = _step_mod().STATE_DAYS
 
     assert f"idle for {days} days" in _prose(_page("README.md"))
     assert f"idle for {days} days" in _prose(_release())
@@ -286,9 +287,9 @@ def test_no_page_says_the_hook_writes_nothing():
                if line.startswith("| `claude-hook "))
 
     assert "writes nothing" not in row
-    assert "the one thing it writes is that session's record of judged bytes" in row
+    assert "bounded step state under `.crapkit/steps/`" in row
     assert "writes nothing" not in _page("docs/handbook.html")
-    assert "nothing in your tree was written" in _prose(_page("AGENTS.md"))
+    assert "bounded step state under `.crapkit/steps/`" in _prose(_page("AGENTS.md"))
 
 
 def _unjudged_head(path: str, unread: bool) -> str:

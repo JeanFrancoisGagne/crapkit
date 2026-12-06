@@ -30,7 +30,8 @@
     ],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": null
   },
   "claude_hook_golden": "24_claimed_non_utf8_name.json",
   "needs": "any_byte_names"

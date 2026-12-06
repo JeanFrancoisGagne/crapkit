@@ -1843,20 +1843,31 @@ their scope ceiling and ratchet marks, through the gate module, and prints one s
 JSON object. Any host without a dedicated adapter can call it from an edit hook.
 
 ```
-crapkit step --path calc/grade.py --json
+crapkit step --path calc/grade.py --session S --json
 ```
 
-Sample captured on the demo fixture after adding a ccn-8 function to `calc/grade.py`:
+Captured 3-step session on the demo fixture (`calc/grade.py`, ceiling 6): step 1 adds a
+ccn-12 breach (`new`), step 2 trims it to ccn 8 (`changed`, `was` 12 at step 1), and step 3
+brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 
 ```json
-{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "finding": "over_ceiling", "handle": "sprawl( n )", "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": null, "status": "ok"}
+{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 12, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "new", "was": null}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 1}
+```
+
+```json
+{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "changed", "was": {"ccn": 12, "step": 1}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 2}
+```
+
+```json
+{"event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 4, "finding": "back_under", "handle": "sprawl( n )", "history": {"status": "back_under", "was": {"ccn": 8, "step": 2}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 3}
 ```
 
 | Key | Type | Meaning |
 |---|---|---|
 | `event` | string | Step event kind: `"start"`, `"end"` or `"stop"`. `"start"` and `"stop"` answer `"silent"`. |
 | `session` | string or null | Session identifier passed with `--session`, or `null` when omitted. |
-| `outcome` | string | `"silent"` when there is nothing to advise, `"advice"` when a changed function needs attention, `"unjudged"` when a changed file could not be read or diffed. |
+| `step` | integer or null | 1-based ordinal of this step in the session (persisted under `.crapkit/steps/<session>.json`, last 20 steps kept); `null` when no usable session id (`[A-Za-z0-9_-]{1,128}`) was given or no config root was judged. |
+| `outcome` | string | `"silent"` when there is nothing to advise (including when every finding has `history.status` `"same"`), `"advice"` when a changed function needs attention or dropped back under, `"unjudged"` when a changed file could not be read or diffed. |
 | `roots` | array | One object per config root whose files this step considered, in path order. Empty when no `crapkit.toml` sits above any path or a root is mid-rebase or mid-merge. |
 
 ### `roots[]`
@@ -1885,11 +1896,19 @@ Sample captured on the demo fixture after adding a ccn-8 function to `calc/grade
 | `line` | integer | 1-based start line of the function. |
 | `handle` | string | The function's ratchet key name (`#N` for a twin). |
 | `ccn` | integer | Cyclomatic complexity of the function. |
-| `finding` | string | `"over_ceiling"`, `"marked_rise"`, `"unproven_rise"` or `"carried"`. |
-| `mark` | number or null | Ratchet mark covering the function; `null` for `"over_ceiling"`. |
+| `finding` | string | `"over_ceiling"`, `"marked_rise"`, `"unproven_rise"`, `"carried"` or `"back_under"`. |
+| `mark` | number or null | Ratchet mark covering the function; `null` for `"over_ceiling"` and `"back_under"`. |
 | `base_ccn` | integer or null | The function's ccn at HEAD for `"unproven_rise"`; `null` when new at HEAD or for other findings. |
 | `carried_from` | string or null | Old ratchet key a carried mark moved from after a signature edit; `null` otherwise. |
 | `mark_ambiguity` | string or null | Why no mark carried to this function when twins or multiple candidates blocked carry; `null` otherwise. |
+| `history` | object | Step-relative history (`status` and `was`) for this function in the session. |
+
+### `history`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `status` | string | `"new"` on first appearance (or with no session), `"changed"` when ccn moved since the last judged step, `"same"` when ccn is unchanged (omitted from plain-text `crapkit step`), or `"back_under"` once when a previously over-ceiling function drops back under its ceiling. |
+| `was` | object or null | `{"ccn": N, "step": K}` naming the ccn and 1-based step ordinal last recorded for this function; `null` when `status` is `"new"`. |
 
 | Exit | Means | Output |
 |---|---|---|
@@ -2041,12 +2060,12 @@ already dirty before this command ran. The cap is there because PostToolUse wait
 process out, so a large dirty tree would be a stall rather than a reason to judge all of it.
 
 The window judges an mtime, and a touch, a same-bytes rewrite or a test run right after an
-Edit moves one with no new content. So since 0.8.1 the hook also remembers what it judged:
-each judgement records the sha256 of the bytes it read, per session and per file, under
-`<git dir>/crapkit/claude-hook/<session_id>/`, and a fresh file whose bytes match that record
-is skipped. An advisory is said once per content per session. A payload with no usable
-`session_id` gets no memory and judges as before; a session idle for seven days is pruned
-when another starts. The working tree stays byte-identical. Source that lands with an old
+Edit moves one with no new content. The hook writes bounded step state under
+`.crapkit/steps/` (`.crapkit/steps/<session_id>.json`, last 20 steps kept per session) and
+nothing else: each judgement records the sha256 of the bytes it read per file, and a `Bash`
+event skips a fresh file whose bytes match that record. A payload with no usable
+`session_id` (`[A-Za-z0-9_-]{1,128}`) gets no state and answers as a first step; a session
+idle for 7 days is pruned when another session writes. Source that lands with an old
 mtime is never judged here: a command that ran longer than the window, `cp -p`, `mv`, an
 unpacked archive. That is the documented miss, and the commit gate catches it.
 And only Python is judged, because every other language stays the commit gate's business,
@@ -2086,7 +2105,7 @@ Six rungs, each exiting 0 with both streams empty. Any uncaught exception does t
 |---|---|
 | protocol | `--protocol` is anything but `1` |
 | event | stdin is not one JSON object, or not a `PostToolUse` (`postToolUse` from Cursor) naming the file it wrote or a shell tool's `tool_input.command`, or the file it names has a suffix crapkit does not measure |
-| repo | no `crapkit.toml` above the edited file; the walk up stops at any `.git` entry, so a worktree never borrows its parent's config. On a `Bash` event: no git repo above the command's `cwd`, or no changed `*.py` fresh enough to judge |
+| repo | no `crapkit.toml` above the edited file; the walk up stops at any `.git` entry, so a worktree never borrows its parent's config. On a `Bash` event: no git repo above the command's `cwd`, or no changed `*.py` fresh enough to judge (a file whose bytes match this session's `.crapkit/steps/` digest is skipped) |
 | git state | mid-rebase, mid-merge or mid-cherry-pick |
 | verdict | no scope claims the file, a reader read it and found no functions, or no changed function is over the ceiling |
 | mark | every changed function over the ceiling carries a mark that its range, ccn up to its untested CRAP, sits at or under, or that its range straddles with a ccn no higher than at HEAD. A mark carried through a signature edit counts within the same bounds, its ccn at HEAD read under the key the mark was recorded under |

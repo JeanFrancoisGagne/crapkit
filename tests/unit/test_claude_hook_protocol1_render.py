@@ -19,7 +19,7 @@ import pytest
 import crapkit
 from crapkit import invocation, step
 from crapkit.cli import claude_hook, main
-from crapkit.step import StepFile, StepFunction, StepResult, StepRoot
+from crapkit.step import StepFile, StepFunction, StepHistory, StepResult, StepRoot, StepWas
 import claude_hook_repo as repo_kit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +34,14 @@ CLOSING = ("the commit gate enforces this; decompose it, or sign it as new debt 
 def console_script(monkeypatch):
     """Pin the console-script spelling so off-PATH runs match the golden closing line."""
     monkeypatch.setattr(invocation, "_runs_here", lambda found: True)
+
+
+def _history_from_doc(raw: dict | None) -> StepHistory:
+    if not raw:
+        return StepHistory()
+    was_raw = raw.get("was")
+    was = None if was_raw is None else StepWas(ccn=was_raw["ccn"], step=was_raw["step"])
+    return StepHistory(status=raw["status"], was=was)
 
 
 def _step_result_from_doc(doc: dict) -> StepResult:
@@ -62,13 +70,15 @@ def _step_result_from_doc(doc: dict) -> StepResult:
                     base_ccn=fn["base_ccn"],
                     carried_from=fn["carried_from"],
                     mark_ambiguity=fn["mark_ambiguity"],
+                    history=_history_from_doc(fn.get("history")),
                 )
                 for fn in root["functions"]
             ),
         )
         for root in doc["roots"]
     )
-    return StepResult(event=doc["event"], session=doc["session"], outcome=doc["outcome"], roots=roots)
+    return StepResult(event=doc["event"], session=doc["session"], outcome=doc["outcome"],
+                      roots=roots, step=doc.get("step"))
 
 
 def _paired_goldens() -> list:
@@ -309,14 +319,17 @@ def test_importing_claude_hook_does_not_import_step(tmp_path):
     assert "crapkit.step" not in imported, done.stderr
 
 
-def test_remember_file_ignores_oserror(tmp_path):
-    """Unreadable paths record nothing in session memory."""
-    recorded: list[tuple[Path, bytes]] = []
+def test_advise_writes_step_state_under_crapkit_steps_not_git_dir(tmp_path, capsys):
+    """`_advise` delegates state to `step.run`, writing `.crapkit/steps/<session>.json`
+    and never touching `.git/crapkit/`."""
+    repo = repo_kit.measured(tmp_path)
+    edited = repo_kit.write(repo, "calc/grade.py", repo_kit.CLEAN + "\n\n" + repo_kit.BREACH)
+    args = argparse.Namespace(protocol="1")
 
-    class _Recorder:
-        def remember(self, path: Path, raw: bytes) -> None:
-            recorded.append((path, raw))
+    code = claude_hook._advise(args, io.StringIO(json.dumps(repo_kit.edit_event(edited))))
+    _, err = capsys.readouterr()
 
-    claude_hook._remember_file(tmp_path / "gone.py", _Recorder())
-    assert recorded == []
+    assert code == 2 and "crapkit advisory:" in err
+    assert (repo / ".crapkit" / "steps" / f"{repo_kit.SESSION}.json").is_file()
+    assert not (repo / ".git" / "crapkit").exists()
 

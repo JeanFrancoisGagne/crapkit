@@ -31,6 +31,10 @@
             "ccn": 7,
             "finding": "carried",
             "handle": "classify( a , b , c = None )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
             "line": 1,
             "mark": 7.0,
             "mark_ambiguity": null,
@@ -42,7 +46,8 @@
     ],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": 1
   },
   "claude_hook_golden": "29_carried_mark.json"
 }
