@@ -129,6 +129,7 @@
 - crapkit reads scored exports and portable baselines that carry an 18th `criterion` column and header-named `namespace.name` extension columns, refusing malformed files with exit 3 naming the file, line, column, found value and fix. [Scored export shapes](docs/portable-records.md#scored-export-shapes)
 - `coverage --export` and `verify --emit-baseline` write an 18th column, `criterion` (`branch`, `statement`, `invoked`, or empty when unmeasured or floored); upgrade 0.8.x readers before sharing 0.9.0 exports or portable baselines (accuracy change C219). [Scored export shapes](docs/portable-records.md#scored-export-shapes)
 - `crapkit next-item`, `crapkit brief --json`, `brief --batch` and the MCP tools `get_next_item` and `get_function_brief` carry `criterion` (`branch`, `statement`, `invoked`, or `null`) beside `cov`, and `brief`'s text line names it (`cov 50% (branch)`) or prints the not-recorded note when an older crapkit stored the run; both MCP tools' output schemas changed (confirm with the release Glama Sync Server step) (accuracy change C221). [next-item](docs/agent-json.md#next-item)
+- Rows measured through lcov, Cobertura, JaCoCo and Go coverprofile report `criterion` (`branch` when the artifact carries branch counters inside the function, `statement` when it carries only line hits, and `statement` always for Go; lcov `FN`/`FNDA`-only functions read `untested` with `criterion` `null`). [lcov](docs/lanes.md#lcov)
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->

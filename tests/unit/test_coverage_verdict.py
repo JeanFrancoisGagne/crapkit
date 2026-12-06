@@ -12,18 +12,23 @@ from array import array
 import ast
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 import pytest
 
-from crapkit import packet
+from cli_inproc_repo import commit_all, git
+from crapkit import coverage_format, packet
 from crapkit.analyze import analyze_source
+from crapkit.cli import main
+from crapkit.config import Lane
 from crapkit.coverage_istanbul import parse_istanbul_both_file
 from crapkit.coverage_py import parse_coveragepy_both_file
 from crapkit.score import (
     COV_FLOORS,
     CRITERIA,
+    EXPORT_COLUMNS,
     REASONS,
     FileEvidence,
     FnCoverage,
@@ -37,6 +42,7 @@ from crapkit.snapshot import InventoryRow, build_inventory_rows
 from untraced_child import untraced_env
 
 LANE = {"src"}
+CRITERION_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "criterion"
 BACKSLASH = "\\"
 INLINE_MODULE = (
     "def multi_called(a,\n"
@@ -398,6 +404,97 @@ def _build_verdict_cases(tmp_path: Path) -> list[tuple[str, ScoredRow, tuple, di
         ("packet-rejudge-marked-def-legacy", packet.rejudged(marked_legacy, 1, _refuse),
          (0.0, "untested", None, None, None), {"remedy": "split-lines"}),
     ])
+    cases.extend(_new_format_verdict_cases(tmp_path))
+    return cases
+
+
+def _score_fixture_artifact(
+    fixture: str, parser: str, artifact_name: str, rel_source: str,
+    *, scope: str, path_prefix: str = "",
+) -> dict[str, ScoredRow]:
+    root = CRITERION_FIXTURES / fixture
+    source = (root / rel_source).read_text(encoding="utf-8")
+    inv = build_inventory_rows({scope: analyze_source(rel_source, source)})
+    lane = Lane(name=parser, command="x", artifact=artifact_name, parser=parser,
+                scopes=(scope,), path_prefix=path_prefix)
+    fns, ev, _ = coverage_format._FORMATS[parser].read(lane, root, root / artifact_name)
+    ev_map = {k: [v] for k, v in ev.items()}
+    return {r.long_name: r for r in score_rows(inv, fns, lane_scopes={scope},
+                                               evidence_by_path=ev_map)}
+
+
+def _new_format_verdict_cases(tmp_path: Path) -> list[tuple[str, ScoredRow, tuple, dict]]:
+    """Recorded artifacts for lcov, Cobertura, JaCoCo and Go coverprofile through
+    each adapter's read(), the evidence join and score_rows."""
+    cases: list[tuple[str, ScoredRow, tuple, dict]] = []
+
+    # 21. lcov (recorded llvm-cov 19.1.7): BRDA+DA -> branch, DA only -> statement,
+    #     BRDA all missed -> branch at cov 0 measured.
+    lcov = _score_fixture_artifact("lcov", "lcov", "cov.lcov", "cpp/shapes.cpp", scope="cpp")
+    cases.extend([
+        ("lcov-brda-and-da-branch", lcov["if_else( bool flag)"],
+         (0.5, "measured", "branch", None, "branch"), {}),
+        ("lcov-da-only-statement", lcov["branchless( int x)"],
+         (1.0, "measured", "statement", None, "statement"), {}),
+        ("lcov-all-missed-brda-branch", lcov["untouched( int x)"],
+         (0.0, "measured", "branch", None, "branch"), {}),
+    ])
+
+    # 22. lcov FN and FNDA records alone give no evidence: untested, criterion None.
+    fn_root = tmp_path / "lcov_fn_only"
+    fn_root.mkdir()
+    fn_src = "int called_only(int x) {\n    return x;\n}\n"
+    fn_artifact = fn_root / "fn_only.lcov"
+    fn_artifact.write_text(
+        "SF:cpp/fn_only.cpp\nFN:1,called_only\nFNDA:1,called_only\nFNF:1\nFNH:1\nend_of_record\n",
+        encoding="utf-8",
+    )
+    fn_lane = Lane(name="lcov", command="x", artifact="fn_only.lcov", parser="lcov",
+                   scopes=("cpp",))
+    fn_per_file, fn_ev, _ = coverage_format._FORMATS["lcov"].read(fn_lane, fn_root, fn_artifact)
+    (fn_row,) = score_rows(
+        build_inventory_rows({"cpp": analyze_source("cpp/fn_only.cpp", fn_src)}),
+        fn_per_file, lane_scopes={"cpp"},
+        evidence_by_path={k: [v] for k, v in fn_ev.items()},
+    )
+    cases.append((
+        "lcov-fn-fnda-only-untested", fn_row,
+        (0.0, "untested", "no-evidence", None, None), {},
+    ))
+
+    # 23. Cobertura (recorded gcovr 7.2): condition-coverage -> branch, hits only -> statement.
+    cob = _score_fixture_artifact("cobertura", "cobertura", "cov.xml", "cpp/shapes.cpp",
+                                  scope="cpp")
+    cases.extend([
+        ("cobertura-condition-branch", cob["if_else( bool flag)"],
+         (0.5, "measured", "branch", None, "branch"), {}),
+        ("cobertura-lines-only-statement", cob["branchless( int x)"],
+         (1.0, "measured", "statement", None, "statement"), {}),
+    ])
+
+    # 24. JaCoCo (recorded Gradle 8.10.2 / JaCoCo 0.8.12): mb+cb>0 -> branch (including
+    #     all-missed at cov 0 measured), line counters only -> statement.
+    jac = _score_fixture_artifact("jacoco", "jacoco", "jacoco.xml", "src/main/java/Shapes.java",
+                                  scope="java", path_prefix="src/main/java")
+    cases.extend([
+        ("jacoco-branch", jac["Shapes::ifElse( boolean flag)"],
+         (0.5, "measured", "branch", None, "branch"), {}),
+        ("jacoco-all-missed-branch", jac["Shapes::untouched( int x)"],
+         (0.0, "measured", "branch", None, "branch"), {}),
+        ("jacoco-lines-only-statement", jac["Shapes::branchless( int x)"],
+         (1.0, "measured", "statement", None, "statement"), {}),
+    ])
+
+    # 25. Go coverprofile (recorded go 1.26.8): blocks give statement, never branch.
+    go = _score_fixture_artifact("gocover", "coverprofile", "cover.out", "shapes.go", scope="go")
+    cases.extend([
+        ("gocover-multi-block-partial-statement", go["IfElse flag bool"],
+         (0.8, "measured", "statement", None, "statement"), {}),
+        ("gocover-branchless-statement", go["Branchless n int"],
+         (1.0, "measured", "statement", None, "statement"), {}),
+        ("gocover-all-missed-statement", go["Untouched n int"],
+         (0.0, "measured", "statement", None, "statement"), {}),
+    ])
     return cases
 
 
@@ -546,3 +643,144 @@ def test_only_score_imports_floor_helpers_and_packet_drops_span_helpers():
     assert bad_defs == [], f"deleted helpers still defined in packet.py: {bad_defs}"
     assert not hasattr(packet, "_shares_span")
     assert not hasattr(packet, "_same_span")
+
+
+# Hand-derived criterion expectations for the four mission-1 format fixtures.
+# Each entry maps fixture name -> (rel_path, list of (long_name, brief_query, expected_criterion)).
+_FORMAT_FIXTURE_EXPECTATIONS: dict[str, tuple[str, list[tuple[str, str, str | None]]]] = {
+    "lcov": (
+        "cpp/shapes.cpp",
+        [
+            ("if_else( bool flag)", "if_else", "branch"),
+            ("logical( int a , int b)", "logical", "branch"),
+            ("ternary( int x)", "ternary", "branch"),
+            ("loop( int n)", "loop", "branch"),
+            ("branchless( int x)", "branchless", "statement"),
+            ("one_line( int x)", "one_line", "statement"),
+            ("untouched( int x)", "untouched", "branch"),
+            ("Box::method( int x)", "Box::method", "branch"),
+        ],
+    ),
+    "cobertura": (
+        "cpp/shapes.cpp",
+        [
+            ("if_else( bool flag)", "if_else", "branch"),
+            ("logical( int a , int b)", "logical", "branch"),
+            ("ternary( int x)", "ternary", "branch"),
+            ("loop( int n)", "loop", "branch"),
+            ("branchless( int x)", "branchless", "statement"),
+            ("one_line( int x)", "one_line", "statement"),
+            ("untouched( int x)", "untouched", "branch"),
+            ("Box::method( int x)", "Box::method", "branch"),
+        ],
+    ),
+    "jacoco": (
+        "src/main/java/Shapes.java",
+        [
+            ("Shapes::ifElse( boolean flag)", "Shapes::ifElse", "branch"),
+            ("Shapes::logical( int a , int b)", "Shapes::logical", "branch"),
+            ("Shapes::ternary( int x)", "Shapes::ternary", "branch"),
+            ("Shapes::loop( int n)", "Shapes::loop", "branch"),
+            ("Shapes::branchless( int x)", "Shapes::branchless", "statement"),
+            ("Shapes::oneLine( int x)", "Shapes::oneLine", "statement"),
+            ("Shapes::untouched( int x)", "Shapes::untouched", "branch"),
+            ("Shapes::withLambda( int x)", "Shapes::withLambda", "branch"),
+            ("Shapes::Box::method( int x)", "Shapes::Box::method", "branch"),
+        ],
+    ),
+    "gocover": (
+        "shapes.go",
+        [
+            ("IfElse flag bool", "IfElse", "statement"),
+            ("Logical a , b int", "Logical", "statement"),
+            ("Pick n int", "Pick", "statement"),
+            ("Loop n int", "Loop", "statement"),
+            ("Branchless n int", "Branchless", "statement"),
+            ("OneLine n int", "OneLine", "statement"),
+            ("Untouched n int", "Untouched", "statement"),
+            ("WithClosure n int", "WithClosure", "statement"),
+            (" v int", " v int", "statement"),
+            ("(b Box)Method n int", "(b Box)Method", "statement"),
+        ],
+    ),
+}
+
+
+def _export_criteria_by_name(path: Path) -> dict[str, tuple[str, str, str | None]]:
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if not ln.startswith("#")]
+    header = lines[0].split("\t")
+    assert header == list(EXPORT_COLUMNS)
+    out: dict[str, tuple[str, str, str | None]] = {}
+    for line in lines[1:]:
+        row = dict(zip(header, line.split("\t")))
+        out[row["long_name"]] = (row["cov"], row["flag"], row["criterion"] or None)
+    return out
+
+
+def _seed_fixture_repo(tmp_path: Path, name: str) -> Path:
+    dest = tmp_path / name
+    shutil.copytree(CRITERION_FIXTURES / name, dest)
+    git(dest, "init", "-q", "-b", "main")
+    commit_all(dest, f"seed {name}")
+    return dest
+
+
+def test_new_format_fixtures_export_and_brief_report_criterion(tmp_path, capsys):
+    """All four mission-1 format fixtures report their hand-derived criterion
+    through coverage --reuse-artifacts --export and brief --json in-process."""
+    for name, (rel_path, expected_rows) in _FORMAT_FIXTURE_EXPECTATIONS.items():
+        repo = _seed_fixture_repo(tmp_path, name)
+        code = main(["coverage", "--reuse-artifacts", "--export", "scored.tsv",
+                     "--repo", str(repo)])
+        cap = capsys.readouterr()
+        assert code == 0, (name, cap.err)
+        exported = _export_criteria_by_name(repo / "scored.tsv")
+        assert set(exported) == {long_name for long_name, _, _ in expected_rows}, name
+        for long_name, query, want in expected_rows:
+            cov_str, flag, exp_crit = exported[long_name]
+            assert exp_crit == want, (name, long_name, exp_crit, want)
+            assert flag == "measured", (name, long_name, flag)
+            if name == "jacoco" and long_name == "Shapes::untouched( int x)":
+                assert float(cov_str) == 0.0
+            code = main(["brief", rel_path, query, "--json", "--repo", str(repo)])
+            cap = capsys.readouterr()
+            assert code == 0, (name, query, cap.err)
+            brief = json.loads(cap.out)
+            assert brief["scored"]["criterion"] == want, (name, query, brief["scored"])
+            assert brief["scored"]["flag"] == "measured"
+
+
+def test_lcov_fn_fnda_only_reports_untested_and_null_criterion_through_cli(tmp_path, capsys):
+    """An lcov function whose only records are FN and FNDA reads untested with
+    criterion null through coverage --reuse-artifacts --export and brief --json."""
+    repo = tmp_path / "lcov_fn_cli"
+    (repo / "cpp").mkdir(parents=True)
+    (repo / "cpp" / "fn_only.cpp").write_text(
+        "int called_only(int x) {\n    return x;\n}\n", encoding="utf-8",
+    )
+    (repo / "cov.lcov").write_text(
+        "SF:cpp/fn_only.cpp\nFN:1,called_only\nFNDA:1,called_only\nFNF:1\nFNH:1\nend_of_record\n",
+        encoding="utf-8",
+    )
+    (repo / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "cpp"\npaths = ["cpp"]\n'
+        'languages = ["cpp"]\n\n[exclude]\nglobs = ["cov.lcov"]\n\n[[lane]]\n'
+        'name = "lcov"\ncommand = "llvm-cov export"\nartifact = "cov.lcov"\n'
+        'parser = "lcov"\nscopes = ["cpp"]\n',
+        encoding="utf-8",
+    )
+    git(repo, "init", "-q", "-b", "main")
+    commit_all(repo, "seed lcov fn-only")
+
+    code = main(["coverage", "--reuse-artifacts", "--export", "scored.tsv", "--repo", str(repo)])
+    cap = capsys.readouterr()
+    assert code == 0, cap.err
+    exported = _export_criteria_by_name(repo / "scored.tsv")
+    assert exported == {"called_only( int x)": ("0.0", "untested", None)}
+
+    code = main(["brief", "cpp/fn_only.cpp", "called_only", "--json", "--repo", str(repo)])
+    cap = capsys.readouterr()
+    assert code == 0, cap.err
+    brief = json.loads(cap.out)
+    assert brief["scored"]["flag"] == "untested"
+    assert brief["scored"]["criterion"] is None

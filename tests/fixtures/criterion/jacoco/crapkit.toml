@@ -1,0 +1,20 @@
+[crapkit]
+target = 6
+
+[[scope]]
+name = "java"
+paths = ["src/main/java"]
+languages = ["java"]
+
+[exclude]
+globs = ["jacoco.xml"]
+
+[[lane]]
+name = "jacoco"
+command = "./gradlew test jacocoTestReport"
+artifact = "jacoco.xml"
+parser = "jacoco"
+path_prefix = "src/main/java"
+scopes = ["java"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true
