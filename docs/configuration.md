@@ -307,7 +307,7 @@ Extensions per language:
 
 | Language | Extensions |
 |---|---|
-| `typescript` | `.ts` |
+| `typescript` | `.ts`, `.mts`, `.cts` |
 | `tsx` | `.tsx` |
 | `javascript` | `.js`, `.jsx`, `.mjs`, `.cjs` |
 | `python` | `.py` |
@@ -805,13 +805,14 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
   "**/*.gradle.kts",
 ]
 ```
 
 The three `generated` entries keep generated clients and schemas out of the queue: a
 generated tree scores like anyone else's debt, and on one monorepo a generated client at
-CRAP 90 was the first `next-item`. The three `*.config.*` entries keep runner config files
+CRAP 90 was the first `next-item`. The four `*.config.*` entries keep runner config files
 (`vitest.config.ts` and friends) out of the unclaimed-file doctor check, and `**/*.gradle.kts` keeps Gradle build scripts
 out of a kotlin scope: `app/build.gradle.kts` is build configuration. `hook-precommit`
 and `claude-hook` apply the same globs the scored corpus does, so a file the list excludes

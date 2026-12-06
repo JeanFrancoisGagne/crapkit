@@ -19,6 +19,7 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     import lizard
     from lizard_languages import get_reader_for as _lizard_reader_for
     from lizard_languages.python import PythonReader as _PythonReader
+    from lizard_languages.typescript import TypeScriptReader as _TypeScriptReader
 
     from .lizardclike import CLikeReader as _CLikeReader
     from .lizardclike import register as _register_clike
@@ -1067,6 +1068,8 @@ _SUFFIX_READERS: dict[str, type] = {
     ".hh": _CLikeReader,
     ".hxx": _CLikeReader,
     ".ipp": _CLikeReader,
+    ".mts": _TypeScriptReader,
+    ".cts": _TypeScriptReader,
 }
 
 

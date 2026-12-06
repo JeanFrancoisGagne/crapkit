@@ -13,7 +13,7 @@
   "scoped_tests": "crapkit test-scoped src/py/grades.py",
   "verify": "crapkit verify"
  },
- "commit": "d09309d38fd2306b2d4681be80ca7032a0bb1b71",
+ "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
  "coupling": [],
  "duplication_twins": [],
  "est_splits": 2,

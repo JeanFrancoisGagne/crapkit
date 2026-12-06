@@ -596,7 +596,7 @@ them; everything else scores on complexity alone.
 | Language | Files | Coverage |
 |---|---|---|
 | Python | `.py` | coverage.py |
-| TypeScript | `.ts` | istanbul |
+| TypeScript | `.ts` `.mts` `.cts` | istanbul |
 | TSX | `.tsx` | istanbul |
 | JavaScript | `.js` `.jsx` `.mjs` `.cjs` | istanbul |
 | Vue | `.vue` | istanbul, when your vitest run reports on `.vue` files |
@@ -1702,6 +1702,7 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
   "**/*.gradle.kts",
 ]
 

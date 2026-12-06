@@ -13,7 +13,7 @@
   "scoped_tests": "crapkit test-scoped src/web/arrows.js",
   "verify": "crapkit verify"
  },
- "commit": "3fcb15754a84dccefc779712b3797921e7001067",
+ "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
  "coupling": [
   {
    "confidence": 0.9231,

@@ -119,6 +119,12 @@ PATCHES = (
           "README.md 'Expression arrows in arrays and argument lists are measured "
           "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "
           "bracket and ternary-colon states)"),
+    # Stock lizard declares only .ts for TypeScriptReader and answers .mts and .cts with
+    # its CLikeReader fallback (zero functions on typed generic arrows); crapkit maps both
+    # in analyze._SUFFIX_READERS to TypeScriptReader.
+    Patch("TRIP-ESM-TS", (".mts", ".cts"), None, None,
+          "README.md Languages table: TypeScript scores .ts, .mts and .cts through "
+          "TypeScriptReader instead of lizard's CLikeReader fallback"),
     # C# runs on the stock CSharpReader, so its rows match stock lizard's except in a
     # file crapkit refuses: lizard lists `*global*` there, and crapkit lists no row.
     Patch("TRIP-CSHARP-REFUSED", (".cs",), ("row",), None,
