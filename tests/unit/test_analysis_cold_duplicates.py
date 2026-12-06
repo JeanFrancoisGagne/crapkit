@@ -41,10 +41,10 @@ def test_equal_bytes_keep_distinct_reader_and_type_modes(tmp_path):
     assert records["b.ps1"][0].long_name == "f"
 
 
-# A Python signature the file ends inside, and a TypeScript arrow the reader
-# refuses: the two ways a reader turns a file down.
+# A Python signature the file ends inside, and a C# expression-bodied switch
+# member lizard fails on: the two ways a reader turns a file down.
 REFUSED = {".py": "def cut(a,\n        b",
-           ".ts": "const f = [(x: number) => x < 2, (y: number) => y];\n"}
+           ".cs": "class C { int M(int x) => x switch { 0 => 0, _ => 1 }; }\n"}
 
 
 def _named(err: str) -> list[str]:

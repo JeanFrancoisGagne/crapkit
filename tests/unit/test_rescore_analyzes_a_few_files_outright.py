@@ -21,7 +21,7 @@ from crapkit.cli import main
 from crapkit.cli.scoring import _RESCORE_OUTRIGHT_BYTES
 from crapkit.hook import _HOOK_POOL_THRESHOLD
 
-AMBIGUOUS = "const f = [(x: number) => x < 2, (y: number) => y];\n"
+UNREADABLE_CS = "class C { int M(int x) => x switch { 0 => 0, _ => 1 }; }\n"
 
 # Every input the two paths could read differently: a BOM, CRLF endings, a cp1252
 # byte in a string and in a name, two functions with one name, and two arrow
@@ -150,10 +150,14 @@ def test_the_hooks_threshold_of_files_still_folds_into_the_cache(scored, capsys)
 
 def test_files_no_reader_can_tokenize_are_named_in_one_note(scored, capsys):
     """The note the cache path prints for its misses: one count, every file under it."""
+    toml = (scored / "crapkit.toml").read_text(encoding="utf-8")
+    (scored / "crapkit.toml").write_text(
+        toml.replace('languages = ["typescript"]', 'languages = ["typescript", "csharp"]', 1),
+        encoding="utf-8")
     files = []
     for i in range(2):
-        rel = f"src/ambiguous{i}.ts"
-        (scored / rel).write_text(f"// {i}\n" + AMBIGUOUS, encoding="utf-8")
+        rel = f"src/broken{i}.cs"
+        (scored / rel).write_text(f"// {i}\n" + UNREADABLE_CS, encoding="utf-8")
         files.append(rel)
 
     assert main(["rescore", *files, "--json", "--repo", str(scored)]) == 0

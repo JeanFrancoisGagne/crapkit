@@ -2,12 +2,11 @@
 
 Since 0.7.2 a file lizard or one of crapkit's readers refuses is scored as zero
 functions, so one refusal no longer ends a whole run. Every gate then read those
-zero records as nothing over the ceiling: a ccn-8 function in the same file as one
-TypeScript arrow the reader refuses (`convert<string, number>(x)` in an
-expression-arrow body) passed the commit hook, `rescore --gate`, the MCP tool
-`check_gate` (which runs `rescore --gate --json`) and verify, and the only sign was
-a stderr note. A gate cannot pass what it never read: each one now exits 6 and
-names the file and the reader's reason.
+zero records as nothing over the ceiling: a ccn-8 function in the same file as a
+truncated Python signature passed the commit hook, `rescore --gate`, the MCP
+tool `check_gate` (which runs `rescore --gate --json`) and verify, and the only
+sign was a stderr note. A gate cannot pass what it never read: each one now
+exits 6 and names the file and the reader's reason.
 
 Every test here drives `main`, the entry point `python -m crapkit` uses, over a
 real git repo.
@@ -16,15 +15,18 @@ from __future__ import annotations
 
 import json
 
-from cli_inproc_repo import (KNOTTY, add_knotty, commit_all, git, repo,  # noqa: F401
+from cli_inproc_repo import (KNOTTY, add_knotty, commit_all, git, repo as _ts_repo,  # noqa: F401
                              seed_artifacts, template_repo)
 
 import pytest
 
 from crapkit.cli import main
 
-ARROW = "\nexport const pick = (x: number) => convert<string, number>(x);\n"
-REASON = "expression-arrow body has '<' before a comma"
+KNOTTY_PY = ("\ndef knotty_py(n):\n"
+             + "".join(f"    if n > {i}:\n        return {i}\n" for i in range(1, 8))
+             + "    return 0\n")
+TRUNCATED = "\ndef cut(a,\n        b"
+REASON = "the Python reader reached no body for 1 def(s)"
 ADVICE = "change what the reason names so a reader can parse the file"
 MARKS = "crapkit-ratchet.tsv"
 
@@ -36,6 +38,19 @@ def run(argv: list[str], repo, capsys) -> tuple[int, str, str]:
 
 
 @pytest.fixture()
+def repo(_ts_repo):
+    """The template repo with python enabled on src and a tracked src/cut.py."""
+    toml = (_ts_repo / "crapkit.toml").read_text(encoding="utf-8")
+    (_ts_repo / "crapkit.toml").write_text(
+        toml.replace('languages = ["typescript"]', 'languages = ["typescript", "python"]', 1),
+        encoding="utf-8", newline="\n")
+    (_ts_repo / "src" / "cut.py").write_text("def clean(x):\n    return x\n",
+                                             encoding="utf-8", newline="\n")
+    commit_all(_ts_repo, "add python file")
+    return _ts_repo
+
+
+@pytest.fixture()
 def scored(repo, capsys):
     seed_artifacts(repo)
     assert main(["coverage", "--reuse-artifacts", "--repo", str(repo)]) == 0
@@ -44,53 +59,53 @@ def scored(repo, capsys):
 
 
 def refuse_app(repo, *, knotty: bool = True) -> None:
-    """src/app.ts gains knotty (ccn 8, ceiling 6) and an arrow no reader parses."""
-    if knotty:
-        add_knotty(repo)
-    with open(repo / "src" / "app.ts", "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(ARROW)
+    """src/cut.py gains knotty_py (ccn 8, ceiling 6) and a truncated signature."""
+    with open(repo / "src" / "cut.py", "a", encoding="utf-8", newline="\n") as fh:
+        if knotty:
+            fh.write(KNOTTY_PY)
+        fh.write(TRUNCATED)
 
 
 def test_the_commit_hook_refuses_a_staged_file_it_could_not_read(repo, capsys):
     refuse_app(repo)
-    git(repo, "add", "src/app.ts")
+    git(repo, "add", "src/cut.py")
 
     code, out, err = run(["hook-precommit"], repo, capsys)
 
     assert code == 6, out + err
     assert "crapkit gate: 1 staged file(s) could not be read, so no function in them was judged:" \
         in out, out
-    assert "  UNREAD  src/app.ts: " in out and REASON in out, out
+    assert "  UNREAD  src/cut.py: " in out and REASON in out, out
     assert ADVICE in out, out
 
 
 def test_the_commit_hook_refuses_an_unread_file_even_with_nothing_over_the_ceiling(repo, capsys):
     refuse_app(repo, knotty=False)
-    git(repo, "add", "src/app.ts")
+    git(repo, "add", "src/cut.py")
 
     code, out, _ = run(["hook-precommit"], repo, capsys)
 
     assert code == 6, out
-    assert "UNREAD  src/app.ts" in out, out
+    assert "UNREAD  src/cut.py" in out, out
 
 
 def test_the_env_override_grants_no_file_it_could_not_read(repo, capsys, monkeypatch):
     """The override records debt per function, and an unread file has none."""
     monkeypatch.setenv("CRAPKIT_OVERRIDE_REASON", "shipping it")
     refuse_app(repo, knotty=False)
-    git(repo, "add", "src/app.ts")
+    git(repo, "add", "src/cut.py")
 
     code, out, _ = run(["hook-precommit"], repo, capsys)
 
     assert code == 6, out
-    assert "UNREAD  src/app.ts" in out, out
-    assert "override refused: 1 unread file (src/app.ts: " in out, out
+    assert "UNREAD  src/cut.py" in out, out
+    assert "override refused: 1 unread file (src/cut.py: " in out, out
 
 
 def unread_beside_knotty(repo) -> None:
-    """src/a.ts holds only an arrow no reader parses; src/app.ts gains knotty,
+    """src/a.py holds only a truncated signature; src/app.ts gains knotty,
     a function the override could grant if nothing else stood in its way."""
-    (repo / "src" / "a.ts").write_text(ARROW, encoding="utf-8", newline="\n")
+    (repo / "src" / "a.py").write_text(TRUNCATED, encoding="utf-8", newline="\n")
     add_knotty(repo)
 
 
@@ -101,16 +116,16 @@ def test_the_env_override_refuses_before_any_side_effect_when_a_staged_file_went
     refused and the debt was signed. The refusal now comes first."""
     monkeypatch.setenv("CRAPKIT_OVERRIDE_REASON", "shipping it")
     unread_beside_knotty(repo)
-    git(repo, "add", "src/a.ts", "src/app.ts")
+    git(repo, "add", "src/a.py", "src/app.ts")
 
     code, out, err = run(["hook-precommit"], repo, capsys)
 
     assert code == 6, out + err
     assert "override granted" not in out, out
-    assert "override refused: 1 unread file (src/a.ts: " in out and REASON in out, out
+    assert "override refused: 1 unread file (src/a.py: " in out and REASON in out, out
     assert ADVICE in out, out
     assert not (repo / MARKS).exists()
-    assert git(repo, "diff", "--cached", "--name-only").split() == ["src/a.ts", "src/app.ts"]
+    assert git(repo, "diff", "--cached", "--name-only").split() == ["src/a.py", "src/app.ts"]
     assert not (repo / "alerts.log").exists()
     assert not (repo / ".crapkit" / "crap.sqlite").exists()
 
@@ -130,7 +145,7 @@ def test_verify_override_refuses_before_it_grants_when_a_changed_file_went_unrea
     assert code == 6, out + err
     assert [item for item in payload["findings"] if item["kind"] == "overridden"] == []
     assert [g["long_name"] for g in payload["findings"] if g["kind"] == "gate_violation"] == ["knotty ( n )"]
-    assert "override refused: 1 unread file (src/a.ts: " in err and REASON in err, err
+    assert "override refused: 1 unread file (src/a.py: " in err and REASON in err, err
     assert ADVICE in err, err
     assert not (scored / MARKS).exists()
     assert not (scored / "alerts.log").exists()
@@ -138,11 +153,11 @@ def test_verify_override_refuses_before_it_grants_when_a_changed_file_went_unrea
 
 @pytest.mark.parametrize("where", ["tracked", "untracked"])
 def test_rescore_gate_refuses_a_changed_file_it_could_not_read(scored, capsys, where):
-    path = "src/app.ts" if where == "tracked" else "src/a.ts"
+    path = "src/cut.py" if where == "tracked" else "src/a.py"
     if where == "tracked":
         refuse_app(scored)
     else:
-        (scored / path).write_text(KNOTTY + ARROW, encoding="utf-8", newline="\n")
+        (scored / path).write_text(KNOTTY_PY + TRUNCATED, encoding="utf-8", newline="\n")
 
     code, out, err = run(["rescore", path, "--gate"], scored, capsys)
 
@@ -157,12 +172,12 @@ def test_check_gate_reports_the_unread_file_and_not_ok(scored, capsys):
     """The MCP tool runs `rescore PATH --gate --json` and an agent reads gate.ok."""
     refuse_app(scored)
 
-    code, out, _ = run(["rescore", "src/app.ts", "--gate", "--json"], scored, capsys)
+    code, out, _ = run(["rescore", "src/cut.py", "--gate", "--json"], scored, capsys)
 
     gate = json.loads(out)["gate"]
     assert code == 6
     assert gate["ok"] is False
-    assert [(u["path"], u["dirty"]) for u in gate["unread_files"]] == [("src/app.ts", True)]
+    assert [(u["path"], u["dirty"]) for u in gate["unread_files"]] == [("src/cut.py", True)]
     assert REASON in gate["unread_files"][0]["reason"]
 
 
@@ -170,9 +185,9 @@ def test_rescore_gate_passes_an_unread_file_nothing_changed(scored, capsys):
     """The gate judges what a change touched. An unread file with no change
     against HEAD holds no changed function to judge."""
     refuse_app(scored, knotty=False)
-    commit_all(scored, "the arrow")
+    commit_all(scored, "truncated")
 
-    code, out, err = run(["rescore", "src/app.ts", "--gate", "--json"], scored, capsys)
+    code, out, err = run(["rescore", "src/cut.py", "--gate", "--json"], scored, capsys)
 
     assert code == 0, out + err
     assert json.loads(out)["gate"]["unread_files"] == []
@@ -180,7 +195,7 @@ def test_rescore_gate_passes_an_unread_file_nothing_changed(scored, capsys):
 
 def test_verify_fails_a_changed_file_it_could_not_read(scored, capsys):
     refuse_app(scored)
-    commit_all(scored, "knotty and the arrow")
+    commit_all(scored, "knotty and truncated")
 
     code, out, err = run(["verify", "--reuse-artifacts", "--json"], scored, capsys)
 
@@ -188,7 +203,7 @@ def test_verify_fails_a_changed_file_it_could_not_read(scored, capsys):
     assert code == 6, out + err
     assert payload["ok"] is False
     unread = [item for item in payload["findings"] if item["kind"] == "unread_file"]
-    assert [(u["path"], u["dirty"]) for u in unread] == [("src/app.ts", False)]
+    assert [(u["path"], u["dirty"]) for u in unread] == [("src/cut.py", False)]
     assert REASON in unread[0]["reason"]
 
 
@@ -198,13 +213,13 @@ def test_verify_prints_the_unread_file_as_a_finding(scored, capsys):
     code, out, _ = run(["verify", "--reuse-artifacts"], scored, capsys)
 
     assert code == 6
-    assert "  UNREAD  src/app.ts: " in out and REASON in out and "[dirty]" in out, out
+    assert "  UNREAD  src/cut.py: " in out and REASON in out and "[dirty]" in out, out
     assert "findings: 0 committed / 1 dirty" in out, out
 
 
 def test_verify_passes_an_unread_file_outside_the_change(scored, capsys):
     refuse_app(scored, knotty=False)
-    commit_all(scored, "the arrow")
+    commit_all(scored, "truncated")
     assert main(["coverage", "--reuse-artifacts", "--repo", str(scored)]) == 0
     capsys.readouterr()
     (scored / "web" / "ui.ts").write_text("export const n = 1;\n", encoding="utf-8")
@@ -265,13 +280,13 @@ def test_doctor_warns_about_each_file_the_newest_run_could_not_read(scored, caps
     that holds no function is not one of them."""
     refuse_app(scored, knotty=False)
     (scored / "web" / "consts.ts").write_text("export const n = 1;\n", encoding="utf-8")
-    commit_all(scored, "the arrow and a file with no function")
+    commit_all(scored, "truncated and a file with no function")
     measure(scored, capsys)
 
     unread = doctor_warnings(scored, capsys)
 
     assert len(unread) == 1, unread
-    assert unread[0].startswith("src/app.ts could not be read, so the commit gate refuses it "
+    assert unread[0].startswith("src/cut.py could not be read, so the commit gate refuses it "
                                 "when staged: "), unread
     assert REASON in unread[0] and ADVICE in unread[0], unread
 
@@ -280,10 +295,10 @@ def test_doctor_drops_a_file_fixed_since_the_run(scored, capsys):
     """doctor reads the files the newest run scored no function in, and reads
     each again: one a reader parses now is no longer named."""
     refuse_app(scored, knotty=False)
-    commit_all(scored, "the arrow")
+    commit_all(scored, "truncated")
     measure(scored, capsys)
-    text = (scored / "src" / "app.ts").read_text(encoding="utf-8")
-    (scored / "src" / "app.ts").write_text(text.replace(ARROW, "\n"), encoding="utf-8")
+    text = (scored / "src" / "cut.py").read_text(encoding="utf-8")
+    (scored / "src" / "cut.py").write_text(text.replace(TRUNCATED, "\n"), encoding="utf-8")
 
     assert doctor_warnings(scored, capsys) == []
 

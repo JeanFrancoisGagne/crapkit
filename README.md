@@ -658,13 +658,13 @@ left unnamed and array parameters out of `params`; the
 [per-language notes](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas)
 list what crapkit reads differently.
 
-Expression arrows in arrays and argument lists are measured separately. In TypeScript,
-wrap an arrow body in parentheses when it contains `<` before a comma, such as
-`x => (pair<T,U>(x))` or `x => (x < 0)`. Without that delimiter, analysis refuses
-the file because this reader cannot distinguish type arguments from an expression
-separator. A run scores the refused file as zero functions and names it, and every gate
-refuses it once a change touches it ([The gate](#the-gate)). Generic arrow parameter
-declarations remain supported.
+Expression arrows in arrays and argument lists are measured separately. In TypeScript
+(`.ts`, `.tsx`, `.mts`, `.cts`), an unparenthesized arrow body with a generic call such as
+`x => pair<T,U>(x)` or a comparison before a comma is resolved the way the TypeScript
+compiler resolves it and scored directly. Generic arrow parameter declarations remain
+supported. A file no reader can parse (such as a truncated Python signature) still scores
+as zero functions and is refused by every gate once a change touches it
+([The gate](#the-gate)).
 
 Functions on the same line have separate occurrence identifiers. Existing ratchet
 marks with ambiguous old identities require a reviewed mapping; see
@@ -699,14 +699,14 @@ commit still goes through: add tests or decompose before `verify` judges it. A m
 
 Every gate refuses a changed file no reader could read, exit 6, because it judged none of
 the functions in it: `crapkit gate: 1 staged file(s) could not be read, so no function in
-them was judged:`, then `UNREAD  src/a.ts: ...` with the reader's reason, then what to
-do. A TypeScript expression-arrow body with `<` before a comma is the common case; wrap the
-body in parentheses or a block. `claude-hook` names the same file after the edit, and an
-override grants nothing while one is in the change. `crapkit coverage` scores such a file
-as zero functions and names it on stderr, and `crapkit doctor` WARNs about each one the
-newest run could not read, so you meet the file before the commit gate refuses it. A file
-the change never touched still passes, so an old unanalyzable file blocks nothing until
-someone edits it.
+them was judged:`, then `UNREAD  src/cut.py: ...` with the reader's reason, then what to
+do. A truncated Python signature or a file saved as UTF-16 without a byte-order mark is a
+typical cause; fix what the reason names so a reader can parse it, or exclude the file.
+`claude-hook` names the same file after the edit, and an override grants nothing while one
+is in the change. `crapkit coverage` scores such a file as zero functions and names it on
+stderr, and `crapkit doctor` WARNs about each one the newest run could not read, so you
+meet the file before the commit gate refuses it. A file the change never touched still
+passes, so an old unanalyzable file blocks nothing until someone edits it.
 
 **The crapkit root can sit below the Git top.** A config in `packages/api` gates
 that package's staged files as project-relative paths such as `app/m.py`. A CI step

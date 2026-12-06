@@ -101,6 +101,7 @@
 - lua: colon methods (function M:foo()) keep their own names, through crapkit's own correction of lizard's Lua reader. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C177)
 - C++ headers .hh, .hxx and .ipp now score under cpp, on by default with no config change; run `crapkit coverage` then `crapkit ratchet seed` to sign baseline header functions over target. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C201)
 - ESM TypeScript .mts and .cts files now score under typescript. (accuracy change C202)
+- typescript: an arrow body with a generic call, such as `x => pair<T,U>(x)`, is scored; crapkit no longer refuses the file.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->

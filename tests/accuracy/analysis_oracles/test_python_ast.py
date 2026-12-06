@@ -240,7 +240,8 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # 090/integration met at 4,713.
 # Catching init file write OSErrors in cli/admin.py (lanes-visible-10) added 1,
 # and the landing into 090/integration met at 4,714.
-SRC_DEFS = 4714
+# Speculative type-argument lookahead in lizardtypescript (mission-2-19) added 14 defs.
+SRC_DEFS = 4728
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
