@@ -619,7 +619,9 @@ def _export_scored(root: Path, export: str, scored) -> None:
 
 
 def _flag_counts(scored) -> dict[str, int]:
-    flags = {"measured": 0, "untested": 0, "excluded": 0, "no-lane": 0, "cc-only": 0}
+    from ..score import FLAGS
+
+    flags = dict.fromkeys(FLAGS, 0)
     for r in scored:
         flags[r.flag] += 1
     return flags
@@ -651,7 +653,7 @@ def _coverage_summary(run_id: int, run: _ScoredRun, cfg, shape: _RunShape, db_pa
     """The run's summary, its counts and grade checked against their bounds
     before anything prints it (`invariants.check_summary`)."""
     from ..invariants import check_summary
-    from ..score import crap_load, grade, over_ceiling
+    from ..score import FLAGS, crap_load, grade, over_ceiling
 
     flags = _flag_counts(run.scored)
     judged = _judged_rows(run.scored, shape.unmeasured)
@@ -659,8 +661,7 @@ def _coverage_summary(run_id: int, run: _ScoredRun, cfg, shape: _RunShape, db_pa
     summary = {
         "run_id": run_id, "commit": run.commit, "files": run.corpus.files,
         "functions": len(run.scored), "cache_hits": run.cache_hits,
-        "measured": flags["measured"], "untested": flags["untested"],
-        "excluded": flags["excluded"], "no_lane": flags["no-lane"], "cc_only": flags["cc-only"],
+        **{flag.replace("-", "_"): flags[flag] for flag in FLAGS},
         "skipped_max_bytes": run.corpus.skipped_max_bytes, "empty_scopes": run.corpus.empty_scopes,
         "unreadable_names": _unreadable_json(run.corpus.unreadable),
         "over_target": over, "grade": grade(over, len(judged)),
@@ -701,10 +702,10 @@ _OPENINGS = {"partial": _partial_opening, HELD_OUT: _held_out_opening}
 
 def _bucket_text(summary: dict) -> str:
     """The five flags counted, zero buckets dropped: `2 measured / 1 no-lane`."""
-    buckets = [(summary["measured"], "measured"), (summary["untested"], "untested"),
-               (summary["excluded"], "excluded"), (summary["no_lane"], "no-lane"),
-               (summary["cc_only"], "cc-only")]
-    return " / ".join(f"{n} {word}" for n, word in buckets if n)
+    from ..score import FLAGS
+
+    return " / ".join(f"{n} {flag}" for flag in FLAGS
+                      if (n := summary[flag.replace("-", "_")]))
 
 
 def _ceiling_label(ceilings: dict[str, int]) -> str:

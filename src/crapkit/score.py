@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 from .covstream import REGENERATE
 from .errors import ToolError
-from .keys import require_unambiguous
+from .keys import FLAGS, require_unambiguous
 from .records import decode_record, encode_record, record_lines
 from .snapshot import InventoryRow
 

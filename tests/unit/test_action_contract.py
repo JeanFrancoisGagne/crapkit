@@ -1544,8 +1544,9 @@ def test_rows_named_by_a_finding_come_first_and_survive_the_cap():
 
 
 def test_the_findings_name_the_rows_the_table_lists_first():
-    """Every item that carries a path and a long_name: an unread file and an
-    uncovered line name a file only."""
+    """Only failing items that carry a path and a long_name: an unread file and
+    an uncovered line name a file only, and report-only items such as overridden
+    functions do not crowd failing rows out of the capped table."""
     verify = _failing_verify(
         gate_violations=[_violation()],
         unread_files=[{"path": "src/a.ts", "reason": "arrow refused"}],
@@ -1556,8 +1557,7 @@ def test_the_findings_name_the_rows_the_table_lists_first():
 
     assert _builder().named_by_findings(verify) == {
         ("app/calc.py", "route( a , b , c , d )"),
-        ("app/calc.py", "legacy_router( a , b , c , d , e )"),
-        ("app/other.py", "f( )")}
+        ("app/calc.py", "legacy_router( a , b , c , d , e )")}
     assert _builder().named_by_findings(None) == set()
 
 
@@ -1622,12 +1622,11 @@ def _recorded_verify() -> dict:
 
 
 def test_the_recorded_findings_name_the_function_the_old_lists_named():
-    """The recorded findings carry route (gate violation & changed), score_tier
-    (crossing), parse_rule (added mark & changed) and normalize_tag (changed)."""
+    """The recorded findings carry failing route (gate violation) and score_tier
+    (crossing); report-only parse_rule (added mark & changed) and normalize_tag
+    (changed) have fails=False and are not prioritized."""
     assert _builder().named_by_findings(_recorded_verify()) == {
         ("app/calc.py", "route( a , b , c , d )"),
-        ("app/calc.py", "parse_rule( a , b , c , d , e )"),
-        ("app/calc.py", "normalize_tag( tag )"),
         ("app/tiers.py", "score_tier( a , b , c , d )"),
     }
 
@@ -2813,7 +2812,8 @@ def test_displayed_cov_and_crap_match_worklist_json_and_worklist_text_and_null_d
         "[[scope]]\nname = \"app\"\npaths = [\"app\"]\nlanguages = [\"python\"]\n\n"
         "[[lane]]\nname = \"py\"\n"
         f"command = \"{sys.executable.replace(chr(92), '/')} -m pytest -q --cov=app --cov-branch --cov-report=json:cov.json\"\n"
-        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n",
+        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n"
+        "container_ok = true\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -2887,5 +2887,93 @@ def test_the_readme_fence_shows_every_kind_and_the_new_columns():
     assert "- changed functions:" in fence
     assert "- coverage suppressions:" in fence
     assert "marker `" in fence and "setting `" in fence
+    assert ":None" not in fence
+    assert "| `app/tiers.py:4` | `score_tier( a , b , c , d )` |" in fence
+
+
+def test_place_renders_bare_path_when_line_is_none():
+    """Setting-edit suppressions carry line=None; _place renders `path`, never `path:None`."""
+    item = {"kind": "suppression", "fails": False, "exit_code": None, "overridable": False,
+            "dirty": False, "rule": "coverage suppressions", "path": "pyproject.toml",
+            "line": None, "marker": "added",
+            "setting": "pyproject.toml [tool.coverage.run] omit", "text": "app/generated.py"}
+
+    bullet = _builder()._generic_bullet(item)
+
+    assert bullet == (
+        "- coverage suppressions: `pyproject.toml`: marker `added`, "
+        "setting `pyproject.toml [tool.coverage.run] omit`, text `app/generated.py`"
+    )
+    assert ":None" not in bullet
+
+
+def test_report_only_findings_do_not_crowd_failing_rows_out_of_capped_table():
+    """Report-only changed_function and added_mark items (fails=False) are not
+    returned by named_by_findings and never push failing gate_violation or
+    crossing rows out of a capped worklist table."""
+    gate = {"kind": "gate_violation", "fails": True, "exit_code": 6, "overridable": True,
+            "dirty": False, "rule": "complexity gate", "path": "app/calc.py",
+            "long_name": "bad_gate( x )", "start": 40, "ccn": 8, "cov": 0.0,
+            "crap": 72.0, "remedy": "decompose"}
+    verify = _crossing_verify(
+        gate,
+        _crossing_item(0),
+        _changed_item(0),
+        _changed_item(1),
+        _added_mark_item("app/calc.py", "marked_fn( a )"),
+    )
+    worklist = {"active": [
+        {"path": "app/calc.py", "start": 10, "function": "route0( a )", "risk": 9.0},
+        {"path": "app/calc.py", "start": 20, "function": "route1( a )", "risk": 8.0},
+        {"path": "app/calc.py", "start": 30, "function": "marked_fn( a )", "risk": 7.0},
+        {"path": "app/calc.py", "start": 40, "function": "bad_gate( x )", "risk": 2.0},
+        {"path": "pkg/core.py", "start": 3, "function": "band0( x )", "risk": 0.0},
+    ]}
+
+    named = _builder().named_by_findings(verify)
+    picked = _builder().rows(worklist, ["app/calc.py", "pkg/core.py"], 2, named)
+
+    assert named == {("app/calc.py", "bad_gate( x )"), ("pkg/core.py", "band0( x )")}
+    assert [(row["path"], row["function"]) for row in picked] == [
+        ("app/calc.py", "bad_gate( x )"),
+        ("pkg/core.py", "band0( x )"),
+    ]
+
+
+def test_rows_keep_failing_findings_whose_file_is_outside_changed():
+    """An untouched crossing or ratchet regression in a file outside the diff
+    stays in the worklist table ahead of non-failing diff rows, while other
+    untouched files stay excluded."""
+    worklist = {"active": [
+        {"path": "app/untouched.py", "start": 1, "function": "unrelated( )", "risk": 10.0},
+        {"path": "app/calc.py", "start": 10, "function": "legacy( x )", "risk": 7.0},
+        {"path": "app/calc.py", "start": 44, "function": "route( x )", "risk": 5.0},
+        {"path": "app/tiers.py", "start": 4, "function": "score_tier( x )", "risk": 0.0},
+    ]}
+    named = {("app/calc.py", "route( x )"), ("app/tiers.py", "score_tier( x )")}
+
+    picked = _builder().rows(worklist, ["app/calc.py"], 5, named)
+
+    assert [(row["path"], row["function"]) for row in picked] == [
+        ("app/calc.py", "route( x )"),
+        ("app/tiers.py", "score_tier( x )"),
+        ("app/calc.py", "legacy( x )"),
+    ]
+
+
+def test_rows_show_outside_diff_crossing_even_when_changed_files_have_no_rows():
+    """A test-only PR that triggers an untouched crossing still lists the
+    crossing function in the worklist table instead of returning empty."""
+    worklist = {"active": [
+        {"path": "app/tiers.py", "start": 4, "function": "score_tier( x )", "risk": 0.0},
+        {"path": "app/other.py", "start": 1, "function": "other( x )", "risk": 9.0},
+    ]}
+    named = {("app/tiers.py", "score_tier( x )")}
+
+    picked = _builder().rows(worklist, ["tests/test_tiers.py"], 5, named)
+
+    assert [(row["path"], row["function"]) for row in picked] == [
+        ("app/tiers.py", "score_tier( x )"),
+    ]
 
 
