@@ -445,33 +445,87 @@ def test_even_a_breach_run_never_reaches_the_store(fixture, tmp_path):
 
 
 def _tree(repo: Path) -> dict:
-    """Every file in the repo but git's own, by content. `git diff` refreshes
-    .git/index as a side effect of its stat check, and that is git's business."""
-    return {str(path.relative_to(repo)): path.read_bytes()
+    """Every file in the repo outside `.git` and `.crapkit/steps`, by content."""
+    return {path.relative_to(repo).as_posix(): path.read_bytes()
             for path in sorted(repo.rglob("*"))
-            if path.is_file() and ".git" not in path.relative_to(repo).parts}
+            if path.is_file()
+            and ".git" not in path.relative_to(repo).parts
+            and path.relative_to(repo).parts[:2] != (".crapkit", "steps")}
+
+
+def _porcelain(repo: Path) -> str:
+    return subprocess.run(["git", "status", "--porcelain"], cwd=repo, check=True,
+                          capture_output=True, text=True, encoding="utf-8").stdout
 
 
 @pytest.mark.parametrize("name", ["scoped_breach", "marked_past_mark", "marked_rise"])
 def test_a_breach_run_leaves_the_repo_byte_identical(name, tmp_path):
-    """No .crapkit/ to create, no cache.json to tear (a bare open("w") there has
-    a 33 ms window, and load_cache swallows the corruption as a silently cold
-    cache), no ratchet staging, no store. The hook reads, the marks file and
-    the HEAD blob a marked run asks for included."""
+    """Every tracked file and `git status --porcelain` output stay unchanged
+    (when `.crapkit/` is gitignored), and writes land only under `.crapkit/steps/`."""
     golden = _case(name)
     repo = _built(golden, tmp_path)
-    before = _tree(repo)
+    write(repo, ".gitignore", ".crapkit/\n")
+    git(repo, "add", ".gitignore")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "ignore")
+    before_tree = _tree(repo)
+    before_status = _porcelain(repo)
 
     done = run_hook(golden, repo, tmp_path)
 
     assert done.returncode == 2, "the run has to have done its work"
-    assert _tree(repo) == before
+    assert _tree(repo) == before_tree
+    assert _porcelain(repo) == before_status
+    written = [p.relative_to(repo).as_posix() for p in sorted((repo / ".crapkit").rglob("*")) if p.is_file()]
+    assert written and all(rel.startswith(".crapkit/steps/") for rel in written)
+    assert not (repo / ".git" / "crapkit").exists()
+
+
+def test_unignored_crapkit_shows_only_untracked_crapkit_dir(tmp_path):
+    """A config root whose `.gitignore` does not list `.crapkit/` shows the same
+    untracked `.crapkit/` that `crapkit coverage` leaves there, and nothing else."""
+    golden = _case("scoped_breach")
+    repo = _built(golden, tmp_path)
+    before_status = _porcelain(repo)
+
+    done = run_hook(golden, repo, tmp_path)
+
+    assert done.returncode == 2
+    assert _porcelain(repo) == before_status + "?? .crapkit/\n"
+
+
+def test_protocol_1_repeats_identical_advisory_on_three_edits(tmp_path):
+    """Under protocol 1, the same Edit payload sent 3 times prints 3 identical
+    advisories (0.8.1's behavior, kept for one release)."""
+    golden = _case("scoped_breach")
+    repo = _built(golden, tmp_path)
+
+    runs = [run_hook(golden, repo, tmp_path) for _ in range(3)]
+
+    assert [r.returncode for r in runs] == [2, 2, 2]
+    assert runs[0].stderr == runs[1].stderr == runs[2].stderr
+    assert runs[0].stderr.splitlines() == golden["expect"]["stderr"]
+
+
+def test_upgrade_from_081_leaves_git_dir_memory_unused_and_hook_succeeds(tmp_path):
+    """An upgrade from 0.8.1 leaves `<git dir>/crapkit/claude-hook/` unused, and
+    the first 0.9.0 hook run succeeds without failing on it."""
+    golden = _case("scoped_breach")
+    repo = _built(golden, tmp_path)
+    legacy = repo / ".git" / "crapkit" / "claude-hook" / "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f" / "old"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("0" * 64, encoding="ascii")
+
+    done = run_hook(golden, repo, tmp_path)
+
+    assert done.returncode == 2
+    assert legacy.read_text(encoding="ascii") == "0" * 64
+    assert (repo / ".crapkit" / "steps" / "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f.json").is_file()
 
 
 def test_a_touch_after_a_bash_advisory_repeats_nothing_in_the_next_process(tmp_path):
-    """The session memory outlives the process that wrote it, and lives under
-    the git directory: a second Bash event in the same session, after a touch
-    that moved no byte, is silent, and the working tree stays byte-identical."""
+    """Step state outlives the process that wrote it, under `.crapkit/steps/`:
+    a second Bash event in the same session, after a touch that moved no byte,
+    is silent, and tracked files stay byte-identical."""
     golden = _case("bash_written_breach")
     repo = _built(golden, tmp_path)
     before = _tree(repo)
@@ -485,6 +539,8 @@ def test_a_touch_after_a_bash_advisory_repeats_nothing_in_the_next_process(tmp_p
 
     assert (first.returncode, again.returncode, again.stderr) == (2, 0, "")
     assert _tree(repo) == before
+    assert (repo / ".crapkit" / "steps" / "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f.json").is_file()
+    assert not (repo / ".git" / "crapkit").exists()
 
 
 # --- latency -----------------------------------------------------------------

@@ -30,7 +30,8 @@
     ],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": 1
   },
   "claude_hook_golden": "11_comment_only_edit.json"
 }

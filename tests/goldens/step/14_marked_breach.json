@@ -30,7 +30,8 @@
     ],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": 1
   },
   "claude_hook_golden": "14_marked_breach.json"
 }

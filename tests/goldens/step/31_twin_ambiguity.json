@@ -31,6 +31,10 @@
             "ccn": 7,
             "finding": "over_ceiling",
             "handle": "classify( a , b , c = None )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
             "line": 1,
             "mark": null,
             "mark_ambiguity": "calc/grade.py: no mark carries to \"classify( a , b , c = None )\", \"classify( a , b , c = None )#2\" under the name classify: twins never carry a mark; the marks that left the file are \"classify( a , b )\"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )\" or crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )#2\"",
@@ -42,6 +46,10 @@
             "ccn": 7,
             "finding": "over_ceiling",
             "handle": "classify( a , b , c = None )#2",
+            "history": {
+              "status": "new",
+              "was": null
+            },
             "line": 17,
             "mark": null,
             "mark_ambiguity": "calc/grade.py: no mark carries to \"classify( a , b , c = None )\", \"classify( a , b , c = None )#2\" under the name classify: twins never carry a mark; the marks that left the file are \"classify( a , b )\"; ratchet move --function is the explicit form: crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )\" or crapkit ratchet move --function calc/grade.py \"classify( a , b )\" \"classify( a , b , c = None )#2\"",
@@ -53,7 +61,8 @@
     ],
     "schema": 2,
     "session": "sess-1",
-    "status": "ok"
+    "status": "ok",
+    "step": 1
   },
   "claude_hook_golden": "31_twin_ambiguity.json"
 }

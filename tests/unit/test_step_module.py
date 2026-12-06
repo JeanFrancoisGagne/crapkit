@@ -161,7 +161,9 @@ def test_session_id_outside_alphanumeric_pattern_is_accepted(tmp_path):
     result = step.run(step.StepEvent("end", repo, weird, ("calc/grade.py",)))
 
     assert result.session == weird
+    assert result.step is None
     assert result.outcome == "advice"
+    assert not (repo / ".crapkit" / "steps").exists()
 
 
 # --- path spellings, multiple roots, deletions, UTF-16, unparseable config ----
@@ -255,7 +257,7 @@ def test_unparseable_config_raises_config_error_naming_the_file(tmp_path):
 
 def test_two_runs_on_one_tree_produce_identical_bytes(tmp_path):
     repo = _repo(tmp_path / "repo")
-    event = step.StepEvent("end", repo, "s1", ("calc/grade.py",))
+    event = step.StepEvent("end", repo, None, ("calc/grade.py",))
 
     first = json.dumps(step.run(event).to_dict(), sort_keys=True)
     second = json.dumps(step.run(event).to_dict(), sort_keys=True)
