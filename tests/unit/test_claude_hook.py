@@ -1214,3 +1214,31 @@ def test_an_unread_file_keeps_its_advisory_beside_a_marks_file(tmp_path, monkeyp
 
     assert (code, err[0], err[-1]) == (2, "crapkit advisory: calc/grade.py could not be read, so no function in "
                                           "it was judged (the edit landed; nothing was blocked)", UNREAD_TAIL)
+
+
+def test_legacy_ladder_entry_points_stay_covered_until_removal(tmp_path):
+    """Exercise `_judge_paths`, `_judge_path`, and `_changed` directly while
+    the legacy ladder remains defined ahead of protocol-2-step-03c's cleanup."""
+    from crapkit.errors import GitError
+
+    repo = repo_kit.measured(tmp_path)
+    edited = repo_kit.write(repo, "calc/grade.py", repo_kit.CLEAN + "\n\n" + repo_kit.BREACH)
+    loose = tmp_path / "loose" / "a.py"
+    loose.parent.mkdir()
+    loose.write_text(repo_kit.BREACH, encoding="utf-8")
+
+    lines = claude_hook._judge_paths([loose, edited], claude_hook._Memory(None))
+    assert lines[0].startswith("crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py")
+
+    class _Diff:
+        def __init__(self, answer):
+            self.answer = answer
+
+        def result(self):
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+    assert claude_hook._changed(repo, "calc/grade.py", _Diff("")) == []
+    failed = claude_hook._changed(repo, "calc/grade.py", _Diff(GitError("fatal: bad")))
+    assert isinstance(failed, claude_hook._Unknown) and "fatal: bad" in failed.reason
