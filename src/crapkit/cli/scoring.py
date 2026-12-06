@@ -1005,14 +1005,15 @@ RESCORE_NOTE = ("coverage is the baseline run's; complexity is the working tree'
 
 
 def _rescore_row_json(r, unjoined: set, unmeasured_scopes) -> dict:
-    from ..score import published_coverage
+    from ..score import criterion, published_coverage
 
     pub = published_coverage(r, unmeasured_scopes, unjoined)
     return {
         "scope": r.scope, "path": r.path, "function": r.long_name, "start": r.start,
         "occurrence": r.occurrence,
-        "end": r.end, "ccn": r.ccn, "cov": pub.cov, "flag": r.flag, "crap": r.crap,
-        "remedy": pub.remedy, "stale_coverage": True, "unmeasured": pub.unmeasured,
+        "end": r.end, "ccn": r.ccn, "cov": pub.cov, "criterion": criterion(r),
+        "flag": r.flag, "crap": r.crap, "remedy": pub.remedy, "stale_coverage": True,
+        "unmeasured": pub.unmeasured,
     }
 
 

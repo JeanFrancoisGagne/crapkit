@@ -202,3 +202,222 @@ def test_twins_left_by_the_edit_refuse_and_the_breach_names_the_ambiguity():
     assert set(ambiguity) == {NEW, f"{NEW}#2"}
     assert all("twins never carry a mark" in text for text in ambiguity.values())
     assert f'ratchet move --function src/a.py "{OLD}" "{NEW}#2"' in ambiguity[f"{NEW}#2"]
+
+
+def _seed_criterion_repo(tmp_path, name: str, *, target: int = 6):
+    import shutil
+    from pathlib import Path
+    from cli_inproc_repo import commit_all, git
+    from crapkit.cli import main
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "criterion"
+    dest = tmp_path / name
+    shutil.copytree(fixtures / name, dest)
+    if target != 6:
+        toml = dest / "crapkit.toml"
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace("target = 6", f"target = {target}"),
+            encoding="utf-8", newline="\n",
+        )
+    git(dest, "init", "-q", "-b", "main")
+    commit_all(dest, f"seed {name}")
+    assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+    return dest
+
+
+def _rescore_json(repo, capsys, *args: str) -> tuple[int, dict]:
+    import json
+    from crapkit.cli import main
+
+    code = main(["rescore", *args, "--json", "--repo", str(repo)])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def _by_bare(functions: list[dict]) -> dict[tuple[str, str], dict]:
+    return {(r["path"], r["function"].split("(")[0].strip()): r for r in functions}
+
+
+def test_rescore_criterion_matches_store_and_oracle_across_fixtures(tmp_path, capsys):
+    """Every joined rescore row carries the baseline row's criterion, matching
+    both SnapshotStore.read_scored and the independent criterion oracle."""
+    from accuracy.criterion import oracle
+    from crapkit.score import criterion as row_criterion
+    from crapkit.store import SnapshotStore
+
+    fixture_files = {
+        "py-branch": ["src/py/branch.py", "src/py/silent.py", "src/cc_only/mod.py", "src/unlaned/mod.py"],
+        "py-statement": ["src/stmt.py"],
+        "istanbul": ["src/sample.js"],
+    }
+    expected_map = {
+        "py-branch": {
+            ("src/py/branch.py", "decide"): "branch",
+            ("src/py/branch.py", "linear"): "statement",
+            ("src/py/branch.py", "inline_fn"): None,
+            ("src/py/silent.py", "silent_fn"): None,
+            ("src/cc_only/mod.py", "optional_fn"): None,
+            ("src/unlaned/mod.py", "unlaned_fn"): None,
+        },
+        "py-statement": {
+            ("src/stmt.py", "choose"): "statement",
+            ("src/stmt.py", "plain"): "statement",
+        },
+        "istanbul": {
+            ("src/sample.js", "branching"): "branch",
+            ("src/sample.js", "straight"): "statement",
+            ("src/sample.js", "empty"): "invoked",
+            ("src/sample.js", "pairA"): None,
+            ("src/sample.js", "pairB"): None,
+        },
+    }
+
+    for name, files in fixture_files.items():
+        repo = _seed_criterion_repo(tmp_path, name)
+        capsys.readouterr()
+        store = SnapshotStore(repo / ".crapkit" / "crap.sqlite")
+        latest = store.list_runs()[0]
+        stored = store.read_scored(latest["id"])
+        store.close()
+
+        oracle_rows = [
+            {"scope": r.scope, "path": r.path, "start": str(r.start), "end": str(r.end)}
+            for r in stored
+        ]
+        oracle_expected = {
+            (r.path, r.long_name, r.start, r.occurrence): (crit or None)
+            for r, crit in zip(stored, oracle.expected_criterion(repo, oracle_rows))
+        }
+        store_expected = {
+            (r.path, r.long_name, r.start, r.occurrence): row_criterion(r)
+            for r in stored
+        }
+
+        code_plain, plain = _rescore_json(repo, capsys, *files)
+        code_gate, gated_doc = _rescore_json(repo, capsys, *files, "--gate")
+        assert code_plain == 0 and code_gate == 0
+        assert plain["functions"] == gated_doc["functions"]
+
+        for fn in plain["functions"]:
+            key = (fn["path"], fn["function"], fn["start"], fn["occurrence"])
+            assert fn["criterion"] == store_expected[key] == oracle_expected[key], (name, key)
+
+        by_bare = _by_bare(plain["functions"])
+        for bare_key, want in expected_map[name].items():
+            assert by_bare[bare_key]["criterion"] == want, (name, bare_key)
+
+
+def test_rescore_criterion_on_edits_added_renamed_shared_span_and_legacy_baseline(tmp_path, capsys):
+    """Body edit keeps baseline criterion; added, renamed, shared-span, no-lane,
+    cc-only and pre-0.9.0 baseline rows report null."""
+    import sqlite3
+    from contextlib import closing
+
+    py_repo = _seed_criterion_repo(tmp_path, "py-branch")
+    capsys.readouterr()
+    branch_py = py_repo / "src" / "py" / "branch.py"
+    branch_py.write_text(
+        "def decide(x):\n"
+        "    if x > 0:\n"
+        "        return 1\n"
+        "    if x < -10:\n"
+        "        return -2\n"
+        "    return -1\n\n\n"
+        "def linear_renamed(x):\n"
+        "    y = x + 1\n"
+        "    return y\n\n\n"
+        "def inline_fn(x): return x * 2\n\n\n"
+        "def brand_new(x):\n"
+        "    return x + 5\n",
+        encoding="utf-8", newline="\n",
+    )
+
+    files = ["src/py/branch.py", "src/cc_only/mod.py", "src/unlaned/mod.py"]
+    _, plain = _rescore_json(py_repo, capsys, *files)
+    _, gated_doc = _rescore_json(py_repo, capsys, *files, "--gate")
+    assert plain["functions"] == gated_doc["functions"]
+
+    rows = _by_bare(gated_doc["functions"])
+    assert rows[("src/py/branch.py", "decide")]["criterion"] == "branch"
+    assert rows[("src/py/branch.py", "decide")]["cov"] == 0.5
+    assert rows[("src/py/branch.py", "decide")]["unmeasured"] is False
+    assert (rows[("src/py/branch.py", "linear_renamed")]["criterion"],
+            rows[("src/py/branch.py", "linear_renamed")]["unmeasured"]) == (None, True)
+    assert (rows[("src/py/branch.py", "brand_new")]["criterion"],
+            rows[("src/py/branch.py", "brand_new")]["unmeasured"]) == (None, True)
+    assert rows[("src/py/branch.py", "inline_fn")]["criterion"] is None
+    assert (rows[("src/cc_only/mod.py", "optional_fn")]["criterion"],
+            rows[("src/cc_only/mod.py", "optional_fn")]["unmeasured"]) == (None, True)
+    assert (rows[("src/unlaned/mod.py", "unlaned_fn")]["criterion"],
+            rows[("src/unlaned/mod.py", "unlaned_fn")]["unmeasured"]) == (None, True)
+
+    # Pre-0.9.0 baseline (cov_reason IS NULL) keeps measured cov and reports criterion null.
+    with closing(sqlite3.connect(py_repo / ".crapkit" / "crap.sqlite")) as db, db:
+        db.execute("UPDATE functions SET cov_reason = NULL, cov_floor = NULL")
+    _, legacy_doc = _rescore_json(py_repo, capsys, "src/py/branch.py", "--gate")
+    legacy_decide = _by_bare(legacy_doc["functions"])[("src/py/branch.py", "decide")]
+    assert (legacy_decide["flag"], legacy_decide["cov"], legacy_decide["criterion"]) == (
+        "measured", 0.5, None)
+
+    # Editing two previously measured functions onto one shared span floors them to null.
+    js_repo = _seed_criterion_repo(tmp_path, "istanbul")
+    capsys.readouterr()
+    sample_js = js_repo / "src" / "sample.js"
+    sample_js.write_text(
+        "export function branching(x) {\n"
+        "  if (x > 0) {\n"
+        "    return 1;\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n\n"
+        "export function straight(x) { const y = x + 1; return y; } export function empty() {}\n\n"
+        "export const pairA = (x) => x + 1; export const pairB = (x) => x + 2;\n",
+        encoding="utf-8", newline="\n",
+    )
+    _, js_doc = _rescore_json(js_repo, capsys, "src/sample.js", "--gate")
+    js_rows = _by_bare(js_doc["functions"])
+    assert js_rows[("src/sample.js", "branching")]["criterion"] == "branch"
+    assert (js_rows[("src/sample.js", "straight")]["flag"],
+            js_rows[("src/sample.js", "straight")]["criterion"]) == ("untested", None)
+    assert (js_rows[("src/sample.js", "empty")]["flag"],
+            js_rows[("src/sample.js", "empty")]["criterion"]) == ("untested", None)
+
+
+def test_rescore_text_gate_lines_and_breaches_omit_criterion(tmp_path, capsys):
+    """Text table, GATE lines, gate verdict, exit code and gate.breaches[] are unchanged."""
+    from crapkit.cli import main
+
+    repo = _seed_criterion_repo(tmp_path, "py-branch", target=2)
+    capsys.readouterr()
+    branch_py = repo / "src" / "py" / "branch.py"
+    branch_py.write_text(
+        "def decide(x):\n"
+        "    if x > 0:\n"
+        "        return 1\n"
+        "    if x < -10:\n"
+        "        return -2\n"
+        "    return -1\n\n\n"
+        "def linear(x):\n"
+        "    y = x + 1\n"
+        "    return y\n\n\n"
+        "def inline_fn(x): return x * 2\n",
+        encoding="utf-8", newline="\n",
+    )
+
+    code_text = main(["rescore", "src/py/branch.py", "--gate", "--repo", str(repo)])
+    out_text = capsys.readouterr()
+    assert code_text == 6
+    assert "branch" not in out_text.out.splitlines()[1]
+    assert "(branch)" not in out_text.out and "(statement)" not in out_text.out
+    assert "(branch)" not in out_text.err and "(statement)" not in out_text.err
+    assert "crapkit gate: 1 rescored function(s) exceed the CRAP ceiling of 2:" in out_text.err
+    assert "GATE" in out_text.err
+
+    code_json, doc = _rescore_json(repo, capsys, "src/py/branch.py", "--gate")
+    assert code_json == 6
+    assert doc["gate"]["ok"] is False
+    (breach,) = doc["gate"]["breaches"]
+    assert "criterion" not in breach
+    assert (breach["ccn"], breach["cov"], breach["crap"]) == (3, 0.5, 4.125)
+    rows = _by_bare(doc["functions"])
+    assert rows[("src/py/branch.py", "decide")]["criterion"] == "branch"
+
