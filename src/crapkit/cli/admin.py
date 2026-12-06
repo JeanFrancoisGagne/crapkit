@@ -43,10 +43,34 @@ if TYPE_CHECKING:
     from ..scaffold import NpmPackage
 
 
+def _is_file(path: Path) -> bool:
+    """True when `path` is a regular file, False when missing or unreadable."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _is_dir(path: Path) -> bool:
+    """True when `path` is a directory, False when missing or unreadable."""
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def _exists(path: Path) -> bool:
+    """True when `path` exists, False when missing or unreadable."""
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
 def _present_lockfiles(root: Path) -> frozenset[str]:
     from ..scaffold import LOCKFILE_RUNNERS
 
-    return frozenset(name for name, _ in LOCKFILE_RUNNERS if (root / name).is_file())
+    return frozenset(name for name, _ in LOCKFILE_RUNNERS if _is_file(root / name))
 
 
 def _python_name() -> str:
@@ -83,10 +107,10 @@ def _venv_dirs(root: Path, scopes: tuple[str, ...]) -> list[Path]:
 def _venv_launcher(venv: Path) -> Path | None:
     """The interpreter inside this venv, or None when the directory is not a
     venv or does not carry one."""
-    if not (venv / _VENV_MARKER).is_file():
+    if not _is_file(venv / _VENV_MARKER):
         return None
     launcher = venv.joinpath(*_VENV_LAUNCHER)
-    return launcher if launcher.is_file() else None
+    return launcher if _is_file(launcher) else None
 
 
 def _imports_pytest(launcher: Path) -> bool:
@@ -181,7 +205,7 @@ def _present_markers(root: Path) -> frozenset[str]:
     from ..scaffold import PYTEST_MARKERS
     from ..toolchain import MARKERS
 
-    return frozenset(name for name in MARKERS.union(PYTEST_MARKERS) if (root / name).is_file())
+    return frozenset(name for name in MARKERS.union(PYTEST_MARKERS) if _is_file(root / name))
 
 
 def _marker_texts(root: Path) -> dict[str, str]:
@@ -191,7 +215,7 @@ def _marker_texts(root: Path) -> dict[str, str]:
 
     texts: dict[str, str] = {}
     for name in PYTEST_MARKERS:
-        if not (root / name).is_file():
+        if not _is_file(root / name):
             continue
         try:
             texts[name] = config.pytest_config_text(name, (root / name).read_bytes())
@@ -235,7 +259,7 @@ def _package_json(root: Path, caller=None) -> dict:
 
 
 def _package_files(root: Path) -> list[str]:
-    return [path for path in ls_files(root) if _tracked_manifest(path) and (root / path).is_file()]
+    return [path for path in ls_files(root) if _tracked_manifest(path) and _is_file(root / path)]
 
 
 def _tracked_manifest(path: str) -> bool:
@@ -999,7 +1023,7 @@ def _doctor_scopes(root: Path, cfg, files: list[str], show_files: bool) -> list[
 
 
 def _lane_problem(root: Path, lane) -> str | None:
-    if not launch_spec(root, lane).cwd.is_dir():
+    if not _is_dir(launch_spec(root, lane).cwd):
         return f"lane {lane.name!r}: cwd {quoted_path(lane.cwd)} does not exist"
     return None
 
@@ -1010,7 +1034,7 @@ _SCRIPT_SUFFIXES = (".py", ".mjs", ".js", ".ts", ".ps1", ".sh")
 def _missing_named_script(cwd: Path, tok: str) -> bool:
     if not tok.endswith(_SCRIPT_SUFFIXES) or tok.startswith("-") or "=" in tok:
         return False
-    return not (cwd / tok).is_file()
+    return not _is_file(cwd / tok)
 
 
 def _segment_problems(name: str, spec: LaunchSpec, tokens: list[str]) -> list[str]:
@@ -1389,7 +1413,7 @@ def _node_install(lane_dir: Path, names, root: Path) -> NodeInstall:
     unreadable, modules = [], []
     pnp = False
     for directory in (here, *here.parents):
-        if (directory / ".pnp.cjs").is_file():
+        if _is_file(directory / ".pnp.cjs"):
             pnp = True
             break
         unreadable += _settle(directory / "node_modules", names, top, settled, modules)
@@ -1403,13 +1427,13 @@ def _settle(modules: Path, names, top: Path, settled: dict, read: list) -> list[
     """Read each name not yet settled whose package.json this node_modules
     holds into `settled`, None when it cannot be read; the unreadable ones
     come back with their reasons. `read` gains each node_modules met."""
-    if not modules.is_dir():
+    if not _is_dir(modules):
         return []
     read.append(_shown(top, modules))
     problems = []
     for name in names:
         path = modules / name / "package.json"
-        if name in settled or not path.is_file():
+        if name in settled or not _is_file(path):
             continue
         try:
             settled[name] = _read_package(path, "it")
@@ -1430,7 +1454,7 @@ def _up_to(here: Path, top: Path, *, to_git: bool = False) -> list[Path]:
     if top not in chain:
         return [here]
     end = next((d for d in (top, *top.parents)[:MAX_LEVELS]
-                if (d / ".git").exists()), top) if to_git else top
+                if _exists(d / ".git")), top) if to_git else top
     return chain[:chain.index(end) + 1]
 
 
@@ -1439,13 +1463,13 @@ def _nearest_lockfile(directories: list[Path]) -> str | None:
     from ..doctor import PACKAGE_MANAGERS
 
     return next((name for directory in directories for name in PACKAGE_MANAGERS
-                 if (directory / name).is_file()), None)
+                 if _is_file(directory / name)), None)
 
 
 def _package_dir(directories: list[Path], top: Path) -> str:
     """The repo-relative directory of the package.json nearest the lane, "." for the root."""
     nearest = next((directory for directory in directories
-                    if (directory / "package.json").is_file()), top)
+                    if _is_file(directory / "package.json")), top)
     return _shown(top, nearest)
 
 
@@ -2147,7 +2171,7 @@ def _lane_report(root: Path, lane, stamps, packages: PackageMap = NO_PACKAGES) -
     stamp = stamps.entry(lane.artifact)
     found = _lane_toolchain(lane, packages)
     return {"artifact": lane.artifact,
-            "artifact_present": (root / lane.artifact).is_file(),
+            "artifact_present": _is_file(root / lane.artifact),
             "commit": stamp.get("commit"),
             "name": lane.name,
             "refusal": _lane_refusal(lane, stamps),

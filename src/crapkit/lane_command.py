@@ -150,7 +150,7 @@ class LaunchSpec(NamedTuple):
         """
         if os.sep in word or "/" in word:
             candidate = self.cwd / word
-            return str(candidate) if candidate.is_file() else None
+            return str(candidate) if _is_file(candidate) else None
         if windows:
             return self._cmd_search(word)
         return shutil.which(word, path=self.path(windows))
@@ -192,10 +192,18 @@ def _cmd_names(word: str, pathext: str) -> list[str]:
     return [word + ext for ext in extensions]
 
 
+def _is_file(path: Path) -> bool:
+    """True when `path` is a regular file, False when missing or unreadable."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def _first_file(directories: list[Path], names: list[str]) -> str | None:
     """The first directory, then the first name within it, that is a file."""
     found = (directory / name for directory in directories for name in names)
-    return next((str(path) for path in found if path.is_file()), None)
+    return next((str(path) for path in found if _is_file(path)), None)
 
 
 def launch_spec(root: Path, lane) -> LaunchSpec:
@@ -889,21 +897,21 @@ def _nearest_package_dir(root: Path, cwd: str) -> Path | None:
     `root`, that holds a package.json file; None when none does."""
     parts = [part for part in cwd.replace("\\", "/").split("/") if part not in ("", ".")]
     directories = (root.joinpath(*parts[:end]) for end in range(len(parts), -1, -1))
-    return next((d for d in directories if (d / "package.json").is_file()), None)
+    return next((d for d in directories if _is_file(d / "package.json")), None)
 
 
 def _package_at(directory: Path):
     """The scaffold.NpmPackage in `directory`, or None when it holds none or
-    the file does not read as one JSON object."""
+    the file cannot be read as one JSON object."""
     from .repotext import repo_json
     from .scaffold import npm_package
 
     path = directory / "package.json"
-    if not path.is_file():
+    if not _is_file(path):
         return None
     try:
         return npm_package(repo_json(path, "it"))
-    except ConfigError:
+    except (ConfigError, OSError):
         return None
 
 

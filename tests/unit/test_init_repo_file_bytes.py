@@ -441,3 +441,28 @@ def test_init_degrades_cleanly_on_an_unreadable_provider_package_json(tmp_path, 
     assert (root / "crapkit.toml").is_file()
     assert "node_modules/@vitest/coverage-v8/package.json: it cannot be read (Permission denied)" in out.err
     assert "no coverage provider is installed" in out.err
+
+
+@pytest.mark.parametrize("blocked_rel, expected", [
+    ("node_modules", "no node_modules at or above . holds it"),
+    ("node_modules/@vitest", "no coverage provider is installed"),
+], ids=["unsearchable-node-modules", "unsearchable-at-vitest"])
+def test_init_degrades_cleanly_on_unsearchable_node_modules_dirs(tmp_path, capsys, monkeypatch,
+                                                                 blocked_rel, expected):
+    root = _installed(_repo(tmp_path, {b"package.json": _package("Rene")}))
+    blocked = (root / blocked_rel).resolve()
+    real_is_file = Path.is_file
+
+    def deny(self):
+        resolved = self.resolve()
+        if resolved != blocked and blocked in resolved.parents:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", deny)
+
+    code, out = _init(root, capsys)
+
+    assert code == 0, out.err
+    assert (root / "crapkit.toml").is_file()
+    assert expected in out.err
