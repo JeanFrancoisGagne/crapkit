@@ -56,6 +56,7 @@ PRINTED = "Nothing was printed as a verdict."
 FLAGS = frozenset(_KEY_FLAGS)
 REMEDIES = frozenset(("decompose", "split-lines", "add-tests", "ok"))
 _ZERO_COV_FLAGS = frozenset(("untested", "excluded", "no-lane"))
+_UNMEASURED_FLAGS = frozenset(("no-lane", "cc-only"))
 # README's Flags table: no test can move these rows' number, so CRAP is ccn.
 _CCN_FLAGS = frozenset(("cc-only", "excluded"))
 _DECOMPOSE = frozenset(("decompose",))
@@ -476,17 +477,20 @@ def _splits_problem(ccn: int, ceiling: int, splits: int) -> str | None:
     return "est_splits is ceil(ccn / target) when ccn > target"
 
 
-def _paths_problem(ccn: int, cov: float, paths: int) -> str | None:
-    if 0 <= paths <= ccn and abs(paths - (1.0 - cov) * ccn) <= 0.5 + _REL:
+def _paths_problem(ccn: int, cov: float, paths: int | None, unmeasured: bool = False) -> str | None:
+    if unmeasured:
+        return None if paths is None else "est_uncovered_paths is null when nothing measured the row"
+    if paths is not None and 0 <= paths <= ccn and abs(paths - (1.0 - cov) * ccn) <= 0.5 + _REL:
         return None
     return "est_uncovered_paths is (1 - cov) * ccn rounded, from 0 to ccn"
 
 
-def check_budget(row, ceiling: int, budget: dict) -> None:
+def check_budget(row, ceiling: int, budget: dict, *, unmeasured: bool | None = None) -> None:
     """packet.budget: est_splits and est_uncovered_paths."""
     began = perf_counter_ns()
+    is_unmeasured = row.flag in _UNMEASURED_FLAGS if unmeasured is None else unmeasured
     problem = (_splits_problem(row.ccn, ceiling, budget["est_splits"])
-               or _paths_problem(row.ccn, row.cov, budget["est_uncovered_paths"]))
+               or _paths_problem(row.ccn, row.cov, budget["est_uncovered_paths"], is_unmeasured))
     if problem:
         _stop(problem, f"{row.path}:{row.long_name} (ccn {row.ccn}, cov {row.cov!r}, target "
                        f"{ceiling}, budget {budget})", PRINTED)

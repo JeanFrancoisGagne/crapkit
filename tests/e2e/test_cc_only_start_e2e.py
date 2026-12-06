@@ -236,8 +236,8 @@ def test_the_stored_rows_have_the_cc_only_shape(go_repo: Path):
     rows = rows_by_name(json.loads(res.stdout))
     assert [(rows[n]["ccn"], rows[n]["crap"], rows[n]["flag"], rows[n]["cov"], rows[n]["remedy"])
             for n in ("Classify", "Route")] == [
-        (CLASSIFY_CCN, float(CLASSIFY_CCN), "cc-only", 0.0, "ok"),
-        (ROUTE_CCN, float(ROUTE_CCN), "cc-only", 0.0, "decompose")]
+        (CLASSIFY_CCN, float(CLASSIFY_CCN), "cc-only", None, "ok"),
+        (ROUTE_CCN, float(ROUTE_CCN), "cc-only", None, "decompose")]
 
 
 def test_the_run_coverage_wrote_is_the_baseline_verify_emits(go_repo: Path):

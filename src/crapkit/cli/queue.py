@@ -19,7 +19,7 @@ from ..invocation import _self
 from ..repopath import Fragment, fragments
 from ..keys import claim_key, key_names, key_of, lookup, position, split_ordinal
 from ..named import first_few
-from ..score import CRAP_PLACES, SCORED_COLUMNS, unjoined
+from ..score import CRAP_PLACES, SCORED_COLUMNS, published_coverage
 from ..store import SnapshotStore
 from ..uncovered import lane_verdicts, load_uncovered
 from ..worklist import (NO_RATCHET, Marks, RatchetMarks, Worklist, admission, build_worklist,
@@ -100,8 +100,17 @@ def cmd_next_item(args: argparse.Namespace) -> int:
     head = _next_head(latest, skipped_no_lane, skipped_claimed + conflicts,
                       run_freshness(root, store, latest, commit), shallow_checkout(root))
     _warn_shallow(head["shallow"], "churn counts")
-    _emit_next(store, head, ranked, args.top, adm, cfg, scored, excludes, scopes, root, handles)
+    unmeasured = _run_unmeasured_scopes(cfg, latest)
+    _emit_next(store, head, ranked, args.top, adm, cfg, scored, excludes, scopes, root, handles,
+               unmeasured)
     return 0
+
+
+def _run_unmeasured_scopes(cfg, run: dict) -> frozenset[str]:
+    """Scopes a visible lane declares that RUN did not measure."""
+    from .scoring import _run_unmeasured_scopes as _scopes
+
+    return _scopes(cfg, run)
 
 
 class _Handles:
@@ -293,7 +302,8 @@ def _next_reasons(store, run_id: int, ranked: list, scored, adm, cfg,
 
 
 def _emit_next(store, head: dict, ranked, top: int, adm, cfg, scored,
-               excludes: list, scopes: list, root: Path, handles=None) -> None:
+               excludes: list, scopes: list, root: Path, handles=None,
+               unmeasured_scopes: Collection[str] = ()) -> None:
     """Only an item prints dark lines, so only an item parses the lane
     artifacts: an empty queue asks one Freshness for the `lanes` verdicts and
     reads no artifact, which was nearly all of an empty call's time. An item's
@@ -305,17 +315,20 @@ def _emit_next(store, head: dict, ranked, top: int, adm, cfg, scored,
     else:
         uncovered = load_uncovered(root, cfg)
         head.update(empty=False, lanes=uncovered.verdicts(),
-                    **_next_packets(ranked, top, adm, cfg, uncovered, handles))
+                    **_next_packets(ranked, top, adm, cfg, uncovered, handles, unmeasured_scopes))
     _print_json(head)
 
 
-def _next_packets(ranked, top: int, adm, cfg, uncovered, handles) -> dict:
+def _next_packets(ranked, top: int, adm, cfg, uncovered, handles,
+                  unmeasured_scopes: Collection[str] = ()) -> dict:
     """`items`, up to TOP packets, when top is above 1, else the one `item`."""
     if top > 1:
-        return {"items": [_next_item_payload(r, adm, cfg, uncovered, _handle(handles, r))
+        return {"items": [_next_item_payload(r, adm, cfg, uncovered, _handle(handles, r),
+                                             unmeasured_scopes)
                           for r in _claimable(ranked, top)]}
     first = _claimable(ranked, 1)[0]
-    return {"item": _next_item_payload(first, adm, cfg, uncovered, _handle(handles, first))}
+    return {"item": _next_item_payload(first, adm, cfg, uncovered, _handle(handles, first),
+                                       unmeasured_scopes)}
 
 
 def _handle(handles, row) -> str | None:
@@ -423,9 +436,11 @@ def _uncovered_fields(uncovered, row) -> dict:
     return {"uncovered_lines": uncovered.in_span(row.path, row.start, row.end)}
 
 
-def _next_item_payload(top, adm, cfg, uncovered, handle: str | None = None) -> dict:
+def _next_item_payload(top, adm, cfg, uncovered, handle: str | None = None,
+                       unmeasured_scopes: Collection[str] = ()) -> dict:
     c = adm.of(top.path)
     ceiling = cfg.ceiling_of(top.scope)
+    pub = published_coverage(top, unmeasured_scopes)
     return {
         "scope": top.scope, "path": top.path, "function": top.long_name,
         # the name form that survives the session's own edit: a start line moves,
@@ -433,14 +448,14 @@ def _next_item_payload(top, adm, cfg, uncovered, handle: str | None = None) -> d
         "handle": handle,
         "start": top.start, "end": top.end, "occurrence": position(top)[1],
         "ccn": top.ccn, "ccn_std": top.ccn_std,
-        "cov": top.cov, "flag": top.flag, "crap": top.crap, "remedy": top.remedy,
+        "cov": pub.cov, "flag": top.flag, "crap": top.crap, "remedy": pub.remedy,
         "nloc": top.nloc, "nesting": top.nesting, "cognitive": top.cognitive,
         "commits": c.commits, "authors": c.authors,
         "target": ceiling,
         # budgeting hints: pieces a decomposition needs; decision paths no test
         # walks. brief publishes these from the same helper, never a second copy
-        **packet.budget(top, ceiling),
-        **packet.measurement(top),
+        **packet.budget(top, ceiling, unmeasured=pub.unmeasured),
+        "unmeasured": pub.unmeasured,
         # est_uncovered_paths counts them; these name them, so an add-tests
         # remedy no longer costs a by-hand read of the coverage artifact
         **_uncovered_fields(uncovered, top),
@@ -718,6 +733,7 @@ class _BriefLoader:
         self.store = store
         self.latest = latest
         self.shallow = shallow
+        self.unmeasured_scopes = _run_unmeasured_scopes(cfg, latest)
         self._whole_repo: dict = {}
         self._scored_files: dict = {}
         self._file_keys: dict = {}
@@ -908,7 +924,7 @@ def _packet_context(loader, row, rows: list, mark: BriefMark) -> dict:
     scope = _packet_scope(cfg, row)
     return {
         "source": packet.function_source(loader.source(row.path), row.start, row.end),
-        "file_functions": packet.file_functions(rows),
+        "file_functions": packet.file_functions(rows, loader.unmeasured_scopes),
         "file_totals": packet.file_totals(rows, cfg.scope_targets, cfg.target),
         "gate_rule": _packet_gate(loader, row, mark),
         "lane": packet.lane_record(packet.lane_for(scope, cfg.visible_lanes),
@@ -940,15 +956,17 @@ def _brief_packet(loader, row) -> dict:
     # the handle first: a legacy-twin refusal names the run before any mark is read
     handle = keys.handles(rows, run_id=loader.latest["id"])[lookup(row)]
     mark = loader.mark(row)
+    pub = published_coverage(row, loader.unmeasured_scopes)
+    scored = {**dict(zip(SCORED_COLUMNS, row)), "cov": pub.cov, "remedy": pub.remedy}
     return {
         "run_id": loader.latest["id"], "commit": loader.latest["commit"],
         "path": row.path, "function": row.long_name,
         "handle": handle,
-        "scored": dict(zip(SCORED_COLUMNS, row)),
+        "scored": scored,
         "target": ceiling,
-        "remedy": row.remedy,
-        **packet.budget(row, ceiling),
-        **packet.measurement(row),
+        "remedy": pub.remedy,
+        **packet.budget(row, ceiling, unmeasured=pub.unmeasured),
+        "unmeasured": pub.unmeasured,
         "ratchet_mark": mark.value,
         "carried_from": mark.carried_from,
         "churn": _brief_churn(loader.churn(), row.path),
@@ -1116,16 +1134,17 @@ def _freshness_warnings(fresh: RunFreshness, latest: dict) -> list[str]:
     return lines
 
 
-def _entry_json(e) -> dict:
+def _entry_json(e, unmeasured_scopes: Collection[str] = ()) -> dict:
     """One ranked row. `flag` and `remedy` are the run's verdict on it, so a
     caller can tell a wiring gap and a finished row from real work without a
     second call; `crap` and `cov` are the numbers behind that verdict. All four
     are null on an inventory-only run."""
+    pub = published_coverage(e, unmeasured_scopes)
     return {"scope": e.scope, "path": e.path, "function": e.long_name,
             "start": e.start, "end": e.end, "ccn": e.ccn, "ccn_std": e.ccn_std,
             "nloc": e.nloc, "commits": e.commits, "authors": e.authors,
-            "weight": e.weight, "risk": e.risk, "flag": e.flag, "remedy": e.remedy,
-            "crap": e.crap, "cov": e.cov, "ratchet_mark": e.ratchet_mark,
+            "weight": e.weight, "risk": e.risk, "flag": e.flag, "remedy": pub.remedy,
+            "crap": e.crap, "cov": pub.cov, "ratchet_mark": e.ratchet_mark,
             "occurrence": e.occurrence, "handle": e.handle}
 
 
@@ -1152,18 +1171,19 @@ def _worklist_payload(wl, latest: dict, cfg, stale: bool, batches: list | None, 
     call gets them, because the cut is a second view of the same queue.
     `changed` is RunFreshness.changed: None when the run recorded no content.
     """
+    unmeasured = _run_unmeasured_scopes(cfg, latest)
     payload = {
         "run_id": latest["id"], "commit": latest["commit"],
         **RunFreshness(stale, changed).envelope(),
         "floor": cfg.worklist_floor, "churn_window_months": cfg.churn_window_months,
-        "active": [_entry_json(e) for e in wl.active],
+        "active": [_entry_json(e, unmeasured) for e in wl.active],
         # what the cap hid: distinct from the over-ceiling total `trend` carries
         "active_total": wl.active_total,
         "dormant_count": len(wl.dormant),
-        "dormant_top": [_entry_json(e) for e in wl.dormant[:10]],
+        "dormant_top": [_entry_json(e, unmeasured) for e in wl.dormant[:10]],
     }
     if batches is not None:
-        payload["batches"] = [_batch_json(b) for b in batches]
+        payload["batches"] = [_batch_json(b, unmeasured) for b in batches]
     return payload
 
 
@@ -1171,19 +1191,19 @@ def _crap_text(crap: float | None) -> str:
     return "      -" if crap is None else f"{crap:>7.1f}"
 
 
-def _cov_text(e) -> str:
-    """A dash where no number was measured: an inventory-only run, and a
-    no-lane or cc-only row, whose cov of 0.0 only stands in for one. `brief`
-    and `rescore` say the same; a 0% there read as a measured, untested row."""
-    return "   -" if e.cov is None or unjoined(e.flag) else f"{e.cov:>4.0%}"
+def _cov_text(e, unmeasured_scopes: Collection[str] = ()) -> str:
+    """A dash where no number was measured: an inventory-only run, and any
+    unmeasured row whose cov publishes as null."""
+    cov = published_coverage(e, unmeasured_scopes).cov
+    return "   -" if cov is None else f"{cov:>4.0%}"
 
 
-def _row_text(e) -> str:
+def _row_text(e, unmeasured_scopes: Collection[str] = ()) -> str:
     """One printed row: the rank, the two numbers the score is made of, the
     churn, the place, the name. `ccn_std` and `weight` stay in the JSON."""
     return (f"  risk {e.risk:>8.1f}  ccn {e.ccn:>3}  crap {_crap_text(e.crap)}  "
-            f"cov {_cov_text(e)}  {e.commits:>3}c/{e.authors}a  {e.path}:{e.start}  "
-            f"{e.long_name}{_row_marker(e)}")
+            f"cov {_cov_text(e, unmeasured_scopes)}  {e.commits:>3}c/{e.authors}a  "
+            f"{e.path}:{e.start}  {e.long_name}{_row_marker(e)}")
 
 
 def _cap_label(requested: int | None, top: int) -> str:
@@ -1205,8 +1225,9 @@ def _worklist_print(as_json: bool, wl, latest: dict, cfg, fresh: RunFreshness,
     print(f"worklist @ {latest['commit'][:11]} (run {latest['id']}, floor ccn>={cfg.worklist_floor}, "
           f"churn {cfg.churn_window_months}mo) - {len(wl.active)} of {wl.active_total} active "
           f"({cap}), {len(wl.dormant)} dormant")
+    unmeasured = _run_unmeasured_scopes(cfg, latest)
     for e in wl.active:
-        print(_row_text(e))
+        print(_row_text(e, unmeasured))
     _print_batches(batches)
 
 
@@ -1382,8 +1403,8 @@ def _split_worklist(root: Path, cfg, active: list, count: int) -> list:
     return split_batches(active, pairs[:BATCH_PAIR_LIMIT], batches=count)
 
 
-def _batch_json(b) -> dict:
-    return {"files": b.files, "entries": [_entry_json(e) for e in b.entries]}
+def _batch_json(b, unmeasured_scopes: Collection[str] = ()) -> dict:
+    return {"files": b.files, "entries": [_entry_json(e, unmeasured_scopes) for e in b.entries]}
 
 
 def _print_batches(batches: list | None) -> None:

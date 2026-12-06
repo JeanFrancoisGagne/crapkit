@@ -574,3 +574,43 @@ def test_the_mcp_tools_return_what_the_cli_prints_for_the_carried_mark(probe):
     assert (served["ratchet_mark"], served["carried_from"]) == (7.0, OLD)
     assert served["carried_from"] == brief(probe, "calc/grade.py", "classify")["carried_from"]
     assert [r["ratchet_mark"] for r in listed["active"] if r["function"] == NEW] == [7.0]
+
+
+def test_unmeasured_cc_only_row_matches_across_next_item_brief_and_mcp(tmp_path):
+    """Accuracy Check 2: next-item and brief print the same null cov and null
+    est_uncovered_paths (with est_splits unchanged), and MCP structuredContent
+    equals CLI JSON; brief text prints 'not measured' and worklist text '-'."""
+    repo = tmp_path / "unmeasured-e2e"
+    (repo / "opt").mkdir(parents=True)
+    (repo / "opt" / "big.py").write_text(ALPHA, encoding="utf-8", newline="\n")
+    (repo / ".gitignore").write_text(".crapkit/\n", encoding="utf-8", newline="\n")
+    (repo / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\nworklist_floor = 5\n\n'
+        '[[scope]]\nname = "opt"\npaths = ["opt"]\nlanguages = ["python"]\n'
+        'coverage_optional = true\n',
+        encoding="utf-8", newline="\n",
+    )
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
+                    "commit", "-q", "-m", "init"], cwd=repo, check=True)
+    _ok(repo, "coverage")
+
+    cli_next = json.loads(_ok(repo, "next-item").stdout)
+    cli_brief = json.loads(_ok(repo, "brief", "opt/big.py", "alpha", "--json").stdout)
+    brief_text = _ok(repo, "brief", "opt/big.py", "alpha").stdout
+    worklist_text = _ok(repo, "worklist").stdout
+    mcp_next, mcp_brief = _mcp(
+        repo,
+        ("get_next_item", {}),
+        ("get_function_brief", {"path": "opt/big.py", "name": "alpha"}),
+    )
+
+    assert (cli_next["item"]["cov"], cli_next["item"]["est_uncovered_paths"],
+            cli_next["item"]["est_splits"], cli_next["item"]["unmeasured"]) == (None, None, 2, True)
+    assert (cli_brief["scored"]["cov"], cli_brief["est_uncovered_paths"],
+            cli_brief["est_splits"], cli_brief["unmeasured"]) == (None, None, 2, True)
+    assert mcp_next == cli_next
+    assert mcp_brief == cli_brief
+    assert "cov not measured" in brief_text
+    assert "cov    -" in worklist_text

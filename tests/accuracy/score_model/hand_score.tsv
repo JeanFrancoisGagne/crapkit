@@ -48,6 +48,8 @@ Work budget estimates	agent-json-parse-row	ccn=11 ceiling=6 covered=2 total=3	es
 Work budget estimates	exact-multiple	ccn=12 ceiling=6 covered=1 total=1	est_splits=2 est_uncovered_paths=0	docs/agent-json.md#item-fields (line 134: ceil(12/6) = 2)
 Work budget estimates	half-tie-even	ccn=5 ceiling=6 covered=1 total=2	est_splits=0 est_uncovered_paths=2	docs/agent-json.md#item-fields (line 135: round(2.5), half-even per rulings D10)
 Work budget estimates	half-tie-odd	ccn=7 ceiling=6 covered=1 total=2	est_splits=2 est_uncovered_paths=4	docs/agent-json.md#item-fields (line 135: round(3.5) = 4 under half-even and half-up alike)
+Work budget estimates	unmeasured-no-lane	ccn=8 ceiling=6 covered=0 total=1 flag=no-lane	est_splits=2 est_uncovered_paths=null	docs/agent-json.md#item-fields (est_uncovered_paths is null when nothing measured the row; est_splits stays ceil(8/6) = 2)
+Work budget estimates	unmeasured-cc-only	ccn=5 ceiling=6 covered=0 total=1 flag=cc-only	est_splits=0 est_uncovered_paths=null	docs/agent-json.md#item-fields (est_uncovered_paths is null on a cc-only row; est_splits stays 0 at ccn <= target)
 Ceiling per row	repo-default	scope=api repo=6 own=none	ceiling=6	docs/configuration.md#crapkit (line 72: target defaults to 6, repo-wide)
 Ceiling per row	scope-own	scope=legacy repo=6 own=12	ceiling=12	docs/configuration.md#scope (line 147: a scope's target overrides the repo target)
 Ceiling per row	scope-at-default	scope=web repo=4 own=none	ceiling=4	docs/configuration.md#scope (line 147: the default is the repo target)

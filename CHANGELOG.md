@@ -115,6 +115,7 @@
 - `crapkit.payload.read_outcome` reads the schema 2 stamp (`status` and `exit`), gains `Outcome.status`, and refuses a schema 1 payload (`crapkit before 0.9.0`) or an exit-code mismatch by name. [Public Python API](docs/public-api.md)
 - Breaking: `doctor --json` stamps a FAIL finding `status: "fail"` (exit 1), and every MCP tool sets `isError` only when the command could not answer (`status: "error"` or no JSON); `check_config` FAIL findings answer `isError: false` with `structuredContent`, and an `isError` result from a `--json` tool carries the error envelope in `structuredContent` (accuracy change C202); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 - Breaking: a run that judged no function reports `grade: null` in `coverage --json` and `no grade` in text, the Action comment and the HTML report instead of `A+` (accuracy change C204); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
+- Breaking: rows nothing measured (`no-lane`, `cc-only`, a failed or `--lane`-skipped scope, or an added/renamed function in `rescore`/`check_gate`) now print `cov: null` and `est_uncovered_paths: null` instead of `0.0` and `ccn`, and a row a coverage run would measure gets the remedy `run-coverage` where it read `add-tests` (accuracy change C206); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
