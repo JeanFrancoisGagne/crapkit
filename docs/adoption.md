@@ -335,6 +335,38 @@ nothing in another's, without an error: [Wiring crapkit into your agent](harness
 gives the block for each of 27. The server's contract is in
 [agent-json.md](agent-json.md#mcp-server).
 
+## Team rollout
+
+A team lead can turn the Claude Code plugin on once for every collaborator and cloud session
+by committing `.claude/settings.json` at the repository root:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "crapkit": {
+      "source": {
+        "source": "github",
+        "repo": "JeanFrancoisGagne/crapkit"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "crapkit@crapkit": true
+  }
+}
+```
+
+- `extraKnownMarketplaces` registers the `crapkit` marketplace from GitHub
+  (`JeanFrancoisGagne/crapkit`) when someone opens and trusts the repository, without a
+  per-user marketplace add.
+- `enabledPlugins` turns `crapkit@crapkit` on once the repository is trusted, so local and
+  cloud sessions load the three skills, the MCP server and the advisory hook automatically.
+
+Each collaborator or cloud container still installs the `crapkit` CLI on `PATH`, because the
+plugin's MCP server and PostToolUse hook run that CLI. For agents that read repository skills
+and `AGENTS.md` instead of a Claude Code plugin, run `crapkit init --skills` once and commit
+`.agents/skills/` and the `<!-- crapkit:begin -->` block in `AGENTS.md`.
+
 ## Any other host
 
 Any editor, runner or agent harness with an edit or turn hook can get per-step complexity

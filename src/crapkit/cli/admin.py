@@ -823,6 +823,7 @@ def _finish_init(root: Path) -> int:
 
 
 _SKILLS_RECORD = ".crapkit-skills.json"
+_AGENTS_BLOCK_KEY = "AGENTS.md"
 
 
 def _skill_sha256(data: bytes) -> str:
@@ -953,6 +954,32 @@ def _refuse_edited_skills(edited: list[str]) -> None:
                           "- pass --overwrite-skills to replace them")
 
 
+def _in_repo(root: Path, target: Path) -> bool:
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
+def _skills_ceiling(root: Path) -> int:
+    """Configured repo CRAP ceiling, or the default when no crapkit.toml sits at `root`."""
+    if not (root / "crapkit.toml").is_file():
+        return config.DEFAULT_TARGET
+    return _load_repo_config(root).target
+
+
+def _plan_agents_md(root: Path, target: Path, record: dict, overwrite: bool):
+    """Plan the repo's AGENTS.md block when skills are installed inside `root`."""
+    if not _in_repo(root, target):
+        return None
+    from .. import agents_block
+
+    block = agents_block.render_block(_skills_ceiling(root), _display_skill_path(root, target))
+    return agents_block.plan(root / _AGENTS_BLOCK_KEY, block, record.get(_AGENTS_BLOCK_KEY),
+                             overwrite=overwrite, label=_AGENTS_BLOCK_KEY)
+
+
 def _write_skills_batch(target: Path, target_label: str, to_write: list[tuple[Path, bytes]],
                         record_path: Path, updated: dict, root: Path) -> None:
     import json
@@ -960,8 +987,9 @@ def _write_skills_batch(target: Path, target_label: str, to_write: list[tuple[Pa
     _skill_io(target_label, lambda: target.mkdir(parents=True, exist_ok=True))
     _skill_io(target_label, lambda: _probe_writable_dir(target))
     for dest, data in to_write:
-        _skill_io(target_label, lambda d=dest: d.parent.mkdir(parents=True, exist_ok=True))
-        _skill_io(target_label, lambda d=dest, b=data: d.write_bytes(b))
+        dest_label = _display_skill_path(root, dest)
+        _skill_io(dest_label, lambda d=dest: d.parent.mkdir(parents=True, exist_ok=True))
+        _skill_io(dest_label, lambda d=dest, b=data: d.write_bytes(b))
     payload = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _skill_io(target_label, lambda: record_path.write_bytes(payload))
     for dest, _ in to_write:
@@ -970,9 +998,22 @@ def _write_skills_batch(target: Path, target_label: str, to_write: list[tuple[Pa
         print("skills: nothing to do")
 
 
+def _merge_agents_plan(root: Path, agents_plan, to_write: list[tuple[Path, bytes]],
+                       updated: dict) -> None:
+    """Fold a planned AGENTS.md update into the skills batch, or refuse on edit/error."""
+    if agents_plan is None:
+        return
+    if agents_plan.status == "refused":
+        raise ConfigError(agents_plan.reason)
+    updated[_AGENTS_BLOCK_KEY] = agents_plan.sha256
+    if agents_plan.status == "write":
+        assert agents_plan.content is not None
+        to_write.append((root / _AGENTS_BLOCK_KEY, agents_plan.content))
+
+
 def _install_skills(root: Path, raw_dir: str, overwrite: bool) -> int:
-    """Install the packaged skills under `raw_dir` (default `.agents/skills`),
-    recording each file's sha256 and refusing user edits unless `overwrite`."""
+    """Install the packaged skills under `raw_dir` (default `.agents/skills`)
+    and write crapkit's block in AGENTS.md when `raw_dir` sits inside `root`."""
     packaged = _packaged_skills()
     target = _skills_target(root, raw_dir)
     target_label = _display_skill_path(root, target)
@@ -980,7 +1021,9 @@ def _install_skills(root: Path, raw_dir: str, overwrite: bool) -> int:
     record_path = target / _SKILLS_RECORD
     record = _read_skills_record(record_path, _display_skill_path(root, record_path))
     to_write, edited, updated = _plan_skills(packaged, target, record, overwrite, root)
+    agents_plan = _plan_agents_md(root, target, record, overwrite)
     _refuse_edited_skills(edited)
+    _merge_agents_plan(root, agents_plan, to_write, updated)
     if not to_write and updated == record:
         print("skills: nothing to do")
         return 0

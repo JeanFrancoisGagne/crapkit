@@ -169,6 +169,7 @@
 - A Cursor hook file: copy `plugin/cursor/hooks.json` into `.cursor/hooks.json`, and `crapkit claude-hook` answers Cursor's postToolUse hook with the step packet as additional context.
 - A pi adapter: `plugin/pi/crapkit.ts` sends the step packet as a steer message after each turn that changed code.
 - A session notice at SessionStart and in the MCP server's instructions: CRAP, this repo's ceilings and notes, tests first, within 600 bytes. `session_notice = false` turns it off.
+- `crapkit init --skills` also writes a short crapkit block in AGENTS.md between markers, and docs/adoption.md shows the committed settings that turn the plugin on for a whole team.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

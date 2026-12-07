@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from cli_inproc_repo import commit_all, git
+from crapkit import agents_block
 from crapkit.cli import admin
 from crapkit.cli.parser import main
 
@@ -73,8 +74,16 @@ def test_init_skills_installs_the_three_skills_and_leaves_config_identical(tmp_p
     for rel, data in expected.items():
         assert (skills_dir / rel).read_bytes() == data
         assert f".agents/skills/{rel}" in out
+    assert "wrote AGENTS.md" in out
+    expected_block = agents_block.render_block(6, ".agents/skills")
+    assert (repo / "AGENTS.md").read_bytes() == (
+        f"{agents_block.BEGIN_MARKER}\n{expected_block}{agents_block.END_MARKER}\n"
+    ).encode("utf-8")
     record = json.loads((skills_dir / RECORD).read_text(encoding="utf-8"))
-    assert record == {rel: _sha256(data) for rel, data in expected.items()}
+    assert record == {
+        **{rel: _sha256(data) for rel, data in expected.items()},
+        "AGENTS.md": agents_block.block_sha256(expected_block),
+    }
 
 
 def test_second_run_prints_nothing_to_do_and_leaves_files_identical(tmp_path, capsys):
@@ -83,6 +92,7 @@ def test_second_run_prints_nothing_to_do_and_leaves_files_identical(tmp_path, ca
     skills_dir = repo / ".agents" / "skills"
     before = {p.relative_to(skills_dir).as_posix(): p.read_bytes()
               for p in sorted(skills_dir.rglob("*")) if p.is_file()}
+    agents_before = (repo / "AGENTS.md").read_bytes()
 
     code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
 
@@ -92,6 +102,7 @@ def test_second_run_prints_nothing_to_do_and_leaves_files_identical(tmp_path, ca
     after = {p.relative_to(skills_dir).as_posix(): p.read_bytes()
              for p in sorted(skills_dir.rglob("*")) if p.is_file()}
     assert after == before
+    assert (repo / "AGENTS.md").read_bytes() == agents_before
 
 
 def test_matching_files_with_missing_record_rebuilds_record_and_prints_nothing_to_do(
@@ -190,10 +201,13 @@ def test_repo_path_with_space_and_non_ascii_letters(tmp_path, capsys):
     assert (repo / ".gitignore").read_bytes() == gitignore_before
     for rel, data in _skill_files().items():
         assert (repo / ".agents" / "skills" / rel).read_bytes() == data
+    assert (repo / "AGENTS.md").is_file()
+    agents_before = (repo / "AGENTS.md").read_bytes()
 
     code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
     assert code == 0, err
     assert out == "skills: nothing to do\n"
+    assert (repo / "AGENTS.md").read_bytes() == agents_before
 
 
 @FOLDER_MODES
@@ -329,6 +343,7 @@ def test_init_help_names_skills_flags_and_exit_codes(capsys):
     assert text.isascii()
     assert "--skills [DIR]" in text
     assert ".agents/skills by default" in text
+    assert "AGENTS.md" in text
     assert "--overwrite-skills" in text
     assert "exit 0" in text.lower()
     assert "exit 3" in text.lower()
@@ -337,6 +352,7 @@ def test_init_help_names_skills_flags_and_exit_codes(capsys):
 def test_walkthrough_init_then_init_skills_on_demo_fixture(tmp_path, capsys):
     repo = tmp_path / "demo"
     shutil.copytree(ROOT / "tools" / "demo" / "fixture", repo)
+    (repo / "AGENTS.md").write_text("# Demo repo\n\nExisting project instructions.\n", encoding="utf-8")
     git(repo, "init", "-q")
     commit_all(repo, "demo fixture")
 
@@ -353,3 +369,100 @@ def test_walkthrough_init_then_init_skills_on_demo_fixture(tmp_path, capsys):
         "crapkit", "crapkit-onboard", "crapkit-recover",
     ]
     assert ".agents/skills/crapkit/SKILL.md" in out
+    assert "wrote AGENTS.md" in out
+
+    diff = git(repo, "diff", "--", "AGENTS.md")
+    added = [line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    removed = [line[1:] for line in diff.splitlines() if line.startswith("-") and not line.startswith("---")]
+    assert removed == []
+    expected_block = agents_block.render_block(6, ".agents/skills").splitlines()
+    assert added == ["", agents_block.BEGIN_MARKER, *expected_block, agents_block.END_MARKER]
+
+
+def test_init_skills_reads_ceiling_from_crapkit_toml_and_updates_when_ceiling_moves(tmp_path, capsys):
+    repo = _py_repo(tmp_path / "repo")
+    assert _run(["init", "--repo", str(repo)], capsys)[0] == 0
+    toml_path = repo / "crapkit.toml"
+    toml_path.write_text(toml_path.read_text(encoding="utf-8").replace("target = 6", "target = 15", 1),
+                         encoding="utf-8")
+
+    code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    assert code == 0, err
+    assert "15" in (repo / "AGENTS.md").read_text(encoding="utf-8")
+
+    toml_path.write_text(toml_path.read_text(encoding="utf-8").replace("target = 15", "target = 9", 1),
+                         encoding="utf-8")
+    code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    assert code == 0, err
+    assert "wrote AGENTS.md" in out
+    assert "9" in (repo / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_edited_agents_md_between_markers_refuses_and_overwrite_replaces(tmp_path, capsys):
+    repo = _py_repo(tmp_path / "repo")
+    (repo / "AGENTS.md").write_text("# Header\n\nKeep me.\n", encoding="utf-8")
+    assert _run(["init", "--skills", "--repo", str(repo)], capsys)[0] == 0
+
+    agents_path = repo / "AGENTS.md"
+    # Editing outside markers is never refused.
+    with_footer = agents_path.read_bytes() + b"\n## Extra\nOutside edit.\n"
+    agents_path.write_bytes(with_footer)
+    code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    assert code == 0, err
+    assert out == "skills: nothing to do\n"
+    assert agents_path.read_bytes() == with_footer
+
+    # Editing inside markers is refused with exit 3 and writes nothing.
+    edited = (
+        f"# Header\n\nKeep me.\n\n{agents_block.BEGIN_MARKER}\ncustom edit\n"
+        f"{agents_block.END_MARKER}\n\n## Extra\nOutside edit.\n"
+    ).encode("utf-8")
+    agents_path.write_bytes(edited)
+    record_before = (repo / ".agents" / "skills" / RECORD).read_bytes()
+
+    code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    assert code == 3
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert "--overwrite-skills" in err
+    assert err.isascii()
+    assert agents_path.read_bytes() == edited
+    assert (repo / ".agents" / "skills" / RECORD).read_bytes() == record_before
+
+    # With --overwrite-skills, only the block is replaced and record updates.
+    code, out, err = _run(["init", "--skills", "--overwrite-skills", "--repo", str(repo)], capsys)
+    assert code == 0, err
+    assert "wrote AGENTS.md" in out
+    expected_block = agents_block.render_block(6, ".agents/skills")
+    assert agents_path.read_bytes() == (
+        f"# Header\n\nKeep me.\n\n{agents_block.BEGIN_MARKER}\n{expected_block}"
+        f"{agents_block.END_MARKER}\n\n## Extra\nOutside edit.\n"
+    ).encode("utf-8")
+    record = json.loads((repo / ".agents" / "skills" / RECORD).read_text(encoding="utf-8"))
+    assert record["AGENTS.md"] == agents_block.block_sha256(expected_block)
+
+
+def test_init_skills_refuses_non_utf8_and_bad_markers_without_writing_skills(tmp_path, capsys):
+    repo_utf = _py_repo(tmp_path / "nonutf")
+    bad_bytes = b"# header \xff\xfe\n"
+    (repo_utf / "AGENTS.md").write_bytes(bad_bytes)
+
+    code, out, err = _run(["init", "--skills", "--repo", str(repo_utf)], capsys)
+    assert code == 3
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert "UTF-8" in err
+    assert (repo_utf / "AGENTS.md").read_bytes() == bad_bytes
+    assert not (repo_utf / ".agents").exists()
+
+    repo_mark = _py_repo(tmp_path / "badmark")
+    bad_markers = f"{agents_block.END_MARKER}\nbody\n{agents_block.BEGIN_MARKER}\n".encode("utf-8")
+    (repo_mark / "AGENTS.md").write_bytes(bad_markers)
+
+    code, out, err = _run(["init", "--skills", "--repo", str(repo_mark)], capsys)
+    assert code == 3
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert "1" in err and "3" in err
+    assert (repo_mark / "AGENTS.md").read_bytes() == bad_markers
+    assert not (repo_mark / ".agents").exists()

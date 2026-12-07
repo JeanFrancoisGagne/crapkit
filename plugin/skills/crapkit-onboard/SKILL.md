@@ -104,6 +104,11 @@ core.longpaths true` first). Cursor loads the plugin Claude Code installed, and 
 loads it once you add it as an agent plugin; both run its hook and still take the MCP
 server from their own config.
 
+For a whole-team Claude Code rollout (local and cloud sessions), commit `.claude/settings.json`
+with `extraKnownMarketplaces` and `enabledPlugins` instead of a per-user install
+([docs: team rollout](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adoption.md#team-rollout));
+each collaborator still installs the `crapkit` CLI on `PATH`.
+
 Any other agent takes the MCP server from its own config file:
 [docs: wiring crapkit into your agent](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md).
 
@@ -153,11 +158,12 @@ git's error.
 
 For hosts without Claude Code's plugin manager (Codex, Cursor, pi, or any runtime with a
 skills directory), run `crapkit init --skills` to install the three packaged skills
-(`plugin/skills/*`) into `.agents/skills`, or pass a target directory with
+(`plugin/skills/*`) into `.agents/skills` and write crapkit's marker-bounded instructions
+block in the repository, or pass a target directory with
 `crapkit init --skills DIR`: `~/.claude/skills` for Claude Code, `$CODEX_HOME/skills`
 (`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for Gemini CLI. The installer
-records each file's sha256 in `.crapkit-skills.json` and refuses to overwrite a skill you
-edited unless you pass `--overwrite-skills`. Installing skills alone carries no hook or MCP
+records each file's sha256 in `.crapkit-skills.json` and refuses to overwrite a skill or
+block you edited unless you pass `--overwrite-skills`. Installing skills alone carries no hook or MCP
 server and no plugin manifest to compare against the CLI. Each runtime lists all three
 skills to its model. Once the repo is adopted,
 `gemini skills disable crapkit-onboard --scope user` takes the onboarding skill out of
