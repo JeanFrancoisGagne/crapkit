@@ -10,6 +10,8 @@
 
 const STEP_TIMEOUT_MS = 20_000;
 const DEFAULT_CAP_BYTES = 2000;
+const MAX_MOVED_SHOWN = 3;
+const MAX_GIT_ERROR_BYTES = 160;
 const CUSTOM_TYPE = "crapkit";
 const CMD = "crapkit";
 
@@ -51,6 +53,18 @@ interface StepFunction {
   carried_from: string | null;
   mark_ambiguity: string | null;
   history: StepHistory;
+  uncovered_changed_lines?: number[];
+  loaded?: boolean;
+}
+
+interface StepAnswer {
+  state: string;
+  moved_files?: string[];
+  git_error?: string;
+}
+
+interface StepCommands {
+  step_coverage?: string;
 }
 
 interface StepFile {
@@ -71,6 +85,8 @@ interface StepResult {
   store: string | null;
   cap_bytes: number;
   roots: StepRoot[];
+  step_answer?: StepAnswer | null;
+  commands?: StepCommands | null;
 }
 
 interface ExecOptions {
@@ -278,14 +294,77 @@ function rowHistory(fn: StepFunction): string {
   return `  was ${was.ccn} at step ${was.step}`;
 }
 
+function stepDetailLine(fn: StepFunction): string | null {
+  const parts: string[] = [];
+  if (fn.loaded === false) {
+    parts.push("no test loads this file");
+  }
+  const uncovered = fn.uncovered_changed_lines;
+  if (Array.isArray(uncovered) && uncovered.length > 0) {
+    parts.push(`changed lines no test ran: ${uncovered.join(",")}`);
+  }
+  return parts.length > 0 ? `    ${parts.join("; ")}` : null;
+}
+
 function formatRow(fn: StepFunction): string[] {
   const score = rowScore(fn);
   const mid = score ? `  ${score}` : "";
-  const line = `  ccn ${rowCcn(fn)}${mid}  ${fn.path}:${fn.line}  ${fn.handle}${rowMark(fn)}${rowHistory(fn)}`;
-  return fn.mark_ambiguity == null ? [line] : [line, `    ${fn.mark_ambiguity}`];
+  const lines = [`  ccn ${rowCcn(fn)}${mid}  ${fn.path}:${fn.line}  ${fn.handle}${rowMark(fn)}${rowHistory(fn)}`];
+  if (fn.mark_ambiguity != null) {
+    lines.push(`    ${fn.mark_ambiguity}`);
+  }
+  const detail = stepDetailLine(fn);
+  if (detail !== null) {
+    lines.push(detail);
+  }
+  return lines;
 }
 
-function coverageLine(doc: StepResult, visible: StepFunction[]): string {
+function movedSummary(files: string[]): string {
+  const shown = files.slice(0, MAX_MOVED_SHOWN);
+  const extra = files.length - shown.length;
+  const joined = shown.join(", ");
+  return extra > 0 ? `${joined}, and ${extra} more` : joined;
+}
+
+function movedAnswerLine(answer: StepAnswer, stepCmd: string): string {
+  const names = movedSummary(Array.isArray(answer.moved_files) ? answer.moved_files : []);
+  const detail = names ? `moved: ${names}; run \`${stepCmd}\`` : `run \`${stepCmd}\``;
+  return `step-coverage: answer is for an earlier tree (${detail})`;
+}
+
+function unknownAnswerLine(answer: StepAnswer, stepCmd: string): string {
+  const raw = answer.git_error ? String(answer.git_error) : "git error";
+  const err = utf8Bytes(raw) <= MAX_GIT_ERROR_BYTES ? raw : truncateUtf8(raw, MAX_GIT_ERROR_BYTES);
+  return `step-coverage: answer could not be checked (${err}; run \`${stepCmd}\`)`;
+}
+
+function stepAnswerLine(answer: StepAnswer, stepCmd: string): string {
+  if (answer.state === "moved") {
+    return movedAnswerLine(answer, stepCmd);
+  }
+  if (answer.state === "unknown") {
+    return unknownAnswerLine(answer, stepCmd);
+  }
+  if (answer.state === "expired") {
+    return `step-coverage: last answer expired (run \`${stepCmd}\`)`;
+  }
+  if (answer.state === "none") {
+    return `step-coverage: no answer (run \`${stepCmd}\`)`;
+  }
+  return `step-coverage: run \`${stepCmd}\``;
+}
+
+function stepCommand(doc: StepResult): string {
+  const commands = doc.commands;
+  const found =
+    commands !== null && commands !== undefined && typeof commands === "object" && !Array.isArray(commands)
+      ? commands.step_coverage
+      : undefined;
+  return found || `${CMD} step-coverage`;
+}
+
+function lastRunCoverageLine(doc: StepResult, visible: StepFunction[]): string {
   if (doc.coverage_source === "last_run") {
     const hasMissing = visible.some((fn) => fn.crap == null);
     return hasMissing
@@ -299,6 +378,23 @@ function coverageLine(doc: StepResult, visible: StepFunction[]): string {
     return `coverage: none (store unreadable; run \`${CMD} coverage\`)`;
   }
   return `coverage: none (run \`${CMD} coverage\` for CRAP with coverage)`;
+}
+
+function coverageLines(doc: StepResult, visible: StepFunction[]): string[] {
+  if (doc.coverage_source === "step") {
+    const hasMissing = visible.some((fn) => fn.crap == null);
+    return [
+      hasMissing
+        ? "coverage: step (functions absent from it show CRAP bounds)"
+        : "coverage: step",
+    ];
+  }
+  const base = lastRunCoverageLine(doc, visible);
+  const answer = doc.step_answer;
+  if (answer === null || answer === undefined || typeof answer !== "object" || Array.isArray(answer)) {
+    return [base];
+  }
+  return [base, stepAnswerLine(answer, stepCommand(doc))];
 }
 
 function recipeLines(): string[] {
@@ -378,7 +474,7 @@ function appendUnjudgedFit(
 }
 
 function renderAdvicePacket(doc: StepResult, parts: PacketParts, cap: number): string {
-  const tailLines = [coverageLine(doc, parts.visible), ...recipeLines()];
+  const tailLines = [...coverageLines(doc, parts.visible), ...recipeLines()];
   const total = parts.visible.length;
   const head = fitHead(packetHead(parts.visible, parts.ceilings), tailLines, total, cap);
   const kept: string[] = [];
