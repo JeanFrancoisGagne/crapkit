@@ -3,26 +3,12 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/legacy/old.py	migra
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/legacy/old.py	noop	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Bridge.mm	longest	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Bridge.mm	longestOf:	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Inventory.kt	backoff start : Int , cap : Int?	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Inventory.kt	restock limit : Int	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Inventory.kt	tier count : Int	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Json.java	Json::kind	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Json.java	Json::parseOr	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Json.java	Json::quote	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Ledger.php	Ledger::balance $entries $entries	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Ledger.php	Ledger::band $amount $amount	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Ledger.php	label $code $code	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Legacy.m	sum:	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Parser.swift	classify _ token : Token?	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Parser.swift	longWords _ words : [ String ] , min : Int	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Count	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Discount	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Tier	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Router.scala	codes xs : List [ Int ]	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Router.scala	load name : String	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/Router.scala	route path : String	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/accum.ipp	sum_positive	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/bounds.hh	step_toward	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/engine.cpp	Engine::clampTo	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/engine.cpp	Engine::load	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/ifdef.c	classify	criterion					
@@ -33,12 +19,10 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/list.zig	gra
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/list.zig	sumPositive values : [ ] const i32	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/matcher.rs	first_even values : & [ i64 ]	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/matcher.rs	weight kind : & str	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/release.kts	channel version : String	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/router.go	(anonymous)#1	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/router.go	Describe v interface { }	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/shapes.cc	area_sum	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/shapes.cc	count_if_positive	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/span.hxx	SpanRange::contains	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/util.h	clamp_int	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/native/vec.hpp	Vec2::dominant	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/py/Upper.PY	shout	criterion					
@@ -96,12 +80,6 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/deep.sh	che
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/deep.sh	deep	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/lib.bash	count_lines	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/lib.bash	pick_color	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/reorder.lua	M.drain queue )	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/reorder.lua	M.label size )	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/reorder.lua	M.plan stock , limit )	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/restock.rb	label size )	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/restock.rb	save_all items )	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/restock.rb	self.plan stock , limit )	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/switch.ps1	Get-Size	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/scripts/switch.ps1	Test-Flag [ string ] $Name , [ switch ] $Strict	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/Counter.vue	bump	criterion		statement			
@@ -117,19 +95,13 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/button.jsx	h	cr
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/common.cjs	(anonymous)#2	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/common.cjs	pad	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/common.cjs	table	criterion		statement			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/common.cts	formatEntry	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/esm.mjs	parseFlags	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/esm.mjs	retry	criterion		statement			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/esm.mts	wrapItem	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	firstOf	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	label	criterion		branch			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	mapKeep	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	naïveSum	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	firstSet	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	withDefaults	criterion		branch			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	afterTemplates	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	banner	criterion		branch			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	listing	criterion		statement			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	stripTicks	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	(anonymous)#1	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	Badge	criterion		branch			
@@ -312,7 +284,6 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	isPl
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	mergeHeaderContainers	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	mergeHeaders	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	mergeHooks	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	newHookValue	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	normalizeHeaderObject	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	replaceOption	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	validateAndMerge	criterion					
@@ -438,41 +409,18 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zig-std/ascii.zi
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zig-std/ascii.zig	toLower c : u8	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zig-std/ascii.zig	toUpper c : u8	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zig-std/ascii.zig	upperString output : [ ] u8 , ascii_string : [ ] const u8	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	anchor	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	datetime	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	emoji	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	fixedBase64	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	fixedBase64url	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	mac	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	nanoidOfLength	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	string	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	time	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	timeSource	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/zod/regexes.ts	uuid	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/legacy/old.py	migrate	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/legacy/old.py	noop	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Bridge.mm	longest	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Bridge.mm	longestOf:	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Inventory.kt	backoff start : Int , cap : Int?	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Inventory.kt	restock limit : Int	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Inventory.kt	tier count : Int	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Json.java	Json::kind	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Json.java	Json::parseOr	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Json.java	Json::quote	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Ledger.php	Ledger::balance $entries $entries	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Ledger.php	Ledger::band $amount $amount	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Ledger.php	label $code $code	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Legacy.m	sum:	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Parser.swift	classify _ token : Token?	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Parser.swift	longWords _ words : [ String ] , min : Int	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Count	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Discount	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Pricing.cs	Shop.Billing::Pricing::Tier	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Router.scala	codes xs : List [ Int ]	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Router.scala	load name : String	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/Router.scala	route path : String	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/accum.ipp	sum_positive	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/bounds.hh	step_toward	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/engine.cpp	Engine::clampTo	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/engine.cpp	Engine::load	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/ifdef.c	classify	criterion					
@@ -483,12 +431,10 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/list.zig	grade
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/list.zig	sumPositive values : [ ] const i32	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/matcher.rs	first_even values : & [ i64 ]	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/matcher.rs	weight kind : & str	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/release.kts	channel version : String	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/router.go	(anonymous)#1	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/router.go	Describe v interface { }	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/shapes.cc	area_sum	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/shapes.cc	count_if_positive	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/span.hxx	SpanRange::contains	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/util.h	clamp_int	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/native/vec.hpp	Vec2::dominant	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/py/Upper.PY	shout	criterion					
@@ -546,12 +492,6 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/deep.sh	check
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/deep.sh	deep	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/lib.bash	count_lines	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/lib.bash	pick_color	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/reorder.lua	M.drain queue )	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/reorder.lua	M.label size )	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/reorder.lua	M.plan stock , limit )	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/restock.rb	label size )	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/restock.rb	save_all items )	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/restock.rb	self.plan stock , limit )	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/switch.ps1	Get-Size	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/scripts/switch.ps1	Test-Flag [ string ] $Name , [ switch ] $Strict	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/Counter.vue	bump	criterion		statement			
@@ -567,19 +507,13 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/button.jsx	h	crit
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/common.cjs	(anonymous)#2	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/common.cjs	pad	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/common.cjs	table	criterion		statement			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/common.cts	formatEntry	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/esm.mjs	parseFlags	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/esm.mjs	retry	criterion		statement			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/esm.mts	wrapItem	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	firstOf	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	label	criterion		branch			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	mapKeep	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	naïveSum	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	firstSet	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDefaults	criterion		branch			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	afterTemplates	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	banner	criterion		branch			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	listing	criterion		statement			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	stripTicks	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	(anonymous)#1	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	Badge	criterion		branch			
@@ -762,7 +696,6 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	isPlai
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	mergeHeaderContainers	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	mergeHeaders	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	mergeHooks	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	newHookValue	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	normalizeHeaderObject	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	replaceOption	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	validateAndMerge	criterion					
@@ -888,14 +821,5 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zig-std/ascii.zig	
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zig-std/ascii.zig	toLower c : u8	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zig-std/ascii.zig	toUpper c : u8	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zig-std/ascii.zig	upperString output : [ ] u8 , ascii_string : [ ] const u8	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	anchor	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	datetime	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	emoji	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	fixedBase64	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	fixedBase64url	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	mac	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	nanoidOfLength	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	string	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	time	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	timeSource	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/zod/regexes.ts	uuid	criterion					
