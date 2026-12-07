@@ -87,5 +87,5 @@ def test_a_vitest_workspace_in_a_folded_repo_keeps_its_scope_and_lane(tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     cfg = load_config_text((repo / "crapkit.toml").read_text(encoding="utf-8"))
     assert {scope.name: scope.paths for scope in cfg.scopes} == {"web": ("web",), "python": LAYERS}
-    js = next(lane for lane in cfg.lanes if lane.name == "js")
+    js = next(lane for lane in cfg.lanes if lane.name == "js-web")
     assert (js.cwd, js.scopes) == ("web", ("web",))

@@ -277,9 +277,11 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and mcp_server added 16, for 5,054, adding agents_block and init
 # --skills AGENTS.md wiring (protocol-2-step-18) added 20, for 5,074,
 # adding the stop check in step, claude_hook and config (protocol-2-step-09)
-# added 25, for 5,099, and adding the Codex host adapter and Codex manifest
-# doctor checks (protocol-2-step-11) added 19, for 5,118.
-SRC_DEFS = 5118
+# added 25, for 5,099, adding the Codex host adapter and Codex manifest
+# doctor checks (protocol-2-step-11) added 19, for 5,118, and per-workspace
+# JS lanes, scope isolation, workspace provider install lines and doctor
+# --tune lane slots (protocol-2-step-20) added 10, for 5,128.
+SRC_DEFS = 5128
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -2824,3 +2824,78 @@ The refusal reads where each key lands the way the lane's
 A template that spells pytest takes the lane's [container rule](#containers): inside a
 container it is refused with the lane's own sentence, at exit 3, unless that lane says
 `container_ok = true`.
+
+---
+
+## JS workspaces
+
+In a JavaScript or TypeScript monorepo whose root `package.json` names no JS test runner
+itself (for example, `"test": "npm test --workspaces"`), `crapkit init` inspects every
+tracked `package.json` outside `node_modules/` once and writes a dedicated `[[scope]]` and
+`[[lane]]` for each workspace whose `package.json` names a runner (`vitest` or `jest`).
+
+Each workspace lane is named `js-<workspace slug>`, sets `cwd` to the workspace directory,
+routes its coverage and JUnit reports under `.crapkit/cov/js-<slug>/`, and lists only its
+own scope so each workspace's coverage joins only its own functions. Workspaces that name no
+runner get no lane and no scope of their own; their source joins the `root` scope (`.`). A
+root `package.json` that names a runner itself keeps the single root `js` lane unchanged.
+
+On an npm workspaces repo with `web/` and `api/` both running vitest (before installing
+`@vitest/coverage-v8`):
+
+```
+$ crapkit init
+wrote crapkit.toml with 2 scope(s): api, web
+detected 2 lane(s) from this repo's own files: js-api, js-web - next: run `crapkit coverage`
+note: lane 'js-api' runs vitest 5.0.2 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" -w api, then `crapkit doctor`
+note: lane 'js-web' runs vitest 5.0.2 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" -w web, then `crapkit doctor`
+added to .gitignore: .crapkit/
+added to .gitattributes: crapkit-reasons.tsv merge=union
+```
+
+The install line follows the repo's lockfile: `-w <dir>` for npm, `--filter <name>` for
+pnpm (`pnpm-lock.yaml`), and `workspace <name> add -D` for yarn (`yarn.lock`). Each lane in
+the generated `crapkit.toml` runs in its own workspace:
+
+```toml
+[[lane]]
+name = "js-api"
+command = "npm run test -- --coverage --coverage.reportsDirectory=../.crapkit/cov/js-api --coverage.reportOnFailure --reporter=default --reporter=junit --outputFile=../.crapkit/cov/js-api/junit.xml"
+artifact = ".crapkit/cov/js-api/coverage-final.json"
+results_artifact = ".crapkit/cov/js-api/junit.xml"
+parser = "istanbul"
+cwd = "api"
+scopes = ["api"]
+
+[[lane]]
+name = "js-web"
+command = "npm run test -- --coverage --coverage.reportsDirectory=../.crapkit/cov/js-web --coverage.reportOnFailure --reporter=default --reporter=junit --outputFile=../.crapkit/cov/js-web/junit.xml"
+artifact = ".crapkit/cov/js-web/coverage-final.json"
+results_artifact = ".crapkit/cov/js-web/junit.xml"
+parser = "istanbul"
+cwd = "web"
+scopes = ["web"]
+```
+
+Once the provider is installed, `crapkit doctor` passes with no warnings and `crapkit coverage`
+measures both workspaces in one run:
+
+```
+$ crapkit coverage
+run 1 @ 2e25b38235d: 4 functions scored: 4 measured, 0 over ceiling 6, CRAP load 10.28, grade A+
+-> next: crapkit worklist
+```
+
+Before any lane durations are recorded, `crapkit doctor --tune` suggests running the workspace
+lanes in parallel when the machine has the cores:
+
+```
+$ crapkit doctor --tune
+# doctor --tune: suggestions for 4 cpu(s); nothing was written
+[crapkit]
+max_parallel_lanes = 2
+analysis_workers = 3
+mutation_workers = 1
+# lane cost: no durations recorded yet - suggested from the cpu count alone
+```
+

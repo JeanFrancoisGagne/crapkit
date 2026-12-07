@@ -6,6 +6,7 @@ what moved)."""
 from __future__ import annotations
 
 import argparse
+from contextvars import ContextVar
 import os
 import posixpath
 import re
@@ -233,6 +234,7 @@ class PackageMap(NamedTuple):
 
 
 NO_PACKAGES = PackageMap({}, {})
+_ACTIVE_PACKAGES: ContextVar[PackageMap] = ContextVar("_ACTIVE_PACKAGES", default=NO_PACKAGES)
 
 
 def _package_json(root: Path, caller=None) -> dict:
@@ -331,71 +333,19 @@ def _commented_note(commented: tuple) -> str:
             "docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one")
 
 
-def _unrouted_workspaces_note(written: tuple, package_json) -> str | None:
-    """Why no lane init wrote runs a JS runner when several workspaces could
-    each have had one. File presence cannot pick among them, and saying nothing
-    left a monorepo lead to learn it from doctor's next line."""
-    from ..scaffold import runner_workspaces
-
-    named = runner_workspaces(package_json)
-    found = [(lane, _lane_toolchain(lane, PackageMap(package_json, {}))) for lane in written]
-    if len(named) < 2 or any(_js_runner(runner) for _, runner in found):
-        return None
-    listed = ", ".join(f"{directory}: {runner}" for directory, runner in named)
-    return (f"{len(named)} workspaces name a runner ({listed}), but no lane init wrote runs a "
-            f"JS runner: {_in_their_place(found)}, each with its own cwd and artifact")
-
-
-def _js_runner(found) -> bool:
-    """Does toolchain.infer name a runner a package.json can name (vitest,
-    jest)? devDependencies count: the note says what each lane runs in
-    doctor's words, and doctor names a lane's runner from devDependencies
-    when its command and script name none."""
-    from ..toolchain import TOOLCHAINS
-
-    return found.name is not None and TOOLCHAINS[found.name].dev_dependency is not None
-
-
-def _in_their_place(found: list) -> str:
-    """What init wrote in place of the workspace lanes: the root js lane, whose
-    command names no runner. Its runner is unknown when the root test script
-    only fans out to the workspaces, and a non-JS one when that script names
-    one, such as pytest. Either way the note names the lane in doctor's words:
-    saying no js lane was written contradicted init's own `detected ...
-    lane(s)` line one line up, and doctor's runner line for that lane. A lane
-    whose command names its runner, init's py lane, is not in their place."""
-    unnamed = [(lane, runner) for lane, runner in found if runner.source != "command"]
-    if not unnamed:
-        return ("no js lane was written; declare one [[lane]] per workspace from the "
-                "commented template")
-    lane, runner = unnamed[0]
-    return f"{_lane_runs(lane, runner)}; replace it with one [[lane]] per workspace"
-
-
-def _lane_runs(lane, runner) -> str:
-    """What doctor's runner line says the lane runs, in init's note."""
-    if runner.name is None:
-        return f"the runner of lane {lane.name!r} is unknown ({_unknown_runner(lane, runner)})"
-    where = _READ_FROM[runner.source].format(script=runner.script)
-    return f"lane {lane.name!r} runs {runner.name} ({where})"
-
-
 def _print_init_summary(scopes: dict, lanes: tuple, package_json=None,
                         markers: frozenset[str] = frozenset()) -> None:
-    from ..scaffold import live_lanes
-
     print(f"wrote crapkit.toml with {len(scopes)} scope(s): {', '.join(scopes)}")
     print(_next_step(scopes, lanes, markers))
-    note = _unrouted_workspaces_note(live_lanes(lanes, scopes), package_json)
-    if note:
-        print(note)
 
 
 def _print_folds(paths: dict) -> None:
     """One line per scope init folded over several top-level packages, naming
     the way back: init never re-cuts a crapkit.toml it finds."""
+    from ..scaffold import _scope_name
+
     for name, folded in paths.items():
-        if folded != (name,):
+        if len(folded) > 1 or _scope_name(folded[0]) != name:
             print(f"scope {name!r} takes {len(folded)} top-level {name} package(s); for one scope "
                   f"per package, delete crapkit.toml and run `{_self()} init --scopes per-package`")
 
@@ -641,9 +591,13 @@ def _warn_first_run(root: Path, lanes: tuple, packages: PackageMap = NO_PACKAGES
     """What init owes each lane before the first `crapkit coverage`, printed to
     stderr: the lines of the first-run probe the lane's runner row holds in
     _FIRST_RUN_PROBES. init hands in the packages it already read."""
-    for lane, probe in _first_run_probes(lanes, packages):
-        for line in probe.init(root, lane):
-            print(line, file=sys.stderr)
+    token = _ACTIVE_PACKAGES.set(packages)
+    try:
+        for lane, probe in _first_run_probes(lanes, packages):
+            for line in probe.init(root, lane):
+                print(line, file=sys.stderr)
+    finally:
+        _ACTIVE_PACKAGES.reset(token)
 
 
 def _file_carries(path: Path, check) -> bool:
@@ -1035,7 +989,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     """Every read comes first, so a file init cannot read stops it before it
     writes anything. Then `.gitignore` and `.gitattributes`, then crapkit.toml."""
     from ..scaffold import (cut_scopes, detect_lanes, live_lanes, pytest_testpaths,
-                            sniff_scopes, starter_toml)
+                            sniff_scopes, source_candidates, starter_toml)
 
     root = _init_root(args.repo)  # init writes where the user stands; it adopts nothing
     if args.skills is not None:
@@ -1047,8 +1001,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         return _finish_init(root)
     _refuse_claimed_by_ancestor(root)
     files = _init_files(root)
-    tops = sniff_scopes(files)
-    if not tops:
+    if not source_candidates(files):
         raise ConfigError(_no_scopes_reason(root))
     # A config whose lanes are all commented out scores every function no-lane,
     # so a fresh repo cannot rank anything until somebody hand-writes a lane.
@@ -1056,8 +1009,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     # lane to read it back off, and its commented template is what the reader
     # uncomments. The tracked files and the package.json map go to the starter
     # too: they decide which scoped-test form each scope gets.
-    interpreter = _interpreter(root, tuple(tops))
     packages = _package_json(root)
+    tops = sniff_scopes(files, packages)
+    interpreter = _interpreter(root, tuple(tops))
     markers = _present_markers(root)
     cut = cut_scopes(tops, args.scopes, packages)
     scopes = cut.languages
@@ -1071,7 +1025,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     # token read for this OS.
     written = load_config_text(text)
     refuse_lint(root, written.lanes)
-    gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
+    gitignore = _extend_gitignore(root, live_lanes(lanes, scopes, cut.paths))
     gitattributes = _extend_gitattributes(root)
     _write_init_file(toml_path, text)
     _print_init_summary(scopes, lanes, packages, markers)
@@ -1697,6 +1651,13 @@ def _changes_dir(command: str) -> bool:
     return any(head in _CHANGE_DIR_WORDS for head in heads[:-1])
 
 
+def _workspace_meta(packages: PackageMap, package_dir: str) -> tuple[bool, str | None]:
+    if package_dir == "." or "" not in packages.packages:
+        return False, None
+    pkg = packages.packages.get(package_dir)
+    return True, (pkg.name if pkg else None)
+
+
 def _node_findings(root: Path, lane, toolchain: str) -> list[Finding]:
     """A node row's doctor side, read from what node_modules hold for the
     names doctor.NODE_RUNNERS gives the runner: vitest's provider FAIL, the
@@ -1704,6 +1665,9 @@ def _node_findings(root: Path, lane, toolchain: str) -> list[Finding]:
     from ..doctor import NODE_RUNNERS, provider_findings
 
     install = _node_install(launch_spec(root, lane).cwd, NODE_RUNNERS[toolchain].packages, root)
+    is_ws, name = _workspace_meta(_ACTIVE_PACKAGES.get(), install.package_dir)
+    if is_ws:
+        install = install._replace(workspace=True, workspace_name=name)
     return list(provider_findings(lane, toolchain, install, _changes_dir(lane.command),
                                   crapkit=_self()))
 
@@ -1770,8 +1734,12 @@ def _doctor_lane_probes(root: Path, lanes, packages: PackageMap = NO_PACKAGES) -
     a pytest lane with --cov gets the pytest-cov probe, and a lane no python
     heads names no python to ask and gets a note saying so. A lane whose
     runner has no row gets nothing."""
-    return [finding for lane, probe in _first_run_probes(lanes, packages)
-            for finding in probe.doctor(root, lane)]
+    token = _ACTIVE_PACKAGES.set(packages)
+    try:
+        return [finding for lane, probe in _first_run_probes(lanes, packages)
+                for finding in probe.doctor(root, lane)]
+    finally:
+        _ACTIVE_PACKAGES.reset(token)
 
 
 # The hint for a lane whose runner is not spelled, or whose runner's row carries
