@@ -394,6 +394,32 @@ harness profile and TypeScript SDK alias:
 | `lin-criterion-upgrade` | linux (`core`) | push | upgrade from N-1: 0.8.1 run shows not-recorded note and null criterion on every surface and MCP profile until coverage reruns; downgrade to 0.8.1 reads store with exit 0 |
 | `win-criterion-upgrade` | windows (native) | push | upgrade from N-1: 0.8.1 run shows not-recorded note and null criterion on every surface and MCP profile until coverage reruns; downgrade to 0.8.1 reads store with exit 0 |
 
+## Schema 2 cells
+
+Packet `schema-2-15` proves that every host crapkit runs from reads JSON schema 2
+and its error envelopes, both on a fresh install and after upgrading from 0.8.1
+(`wheels.n_minus_1()`). The cells live in `tests/deploy/test_schema2_harnesses.py`
+(fresh and meaning-row cells), `tests/deploy/test_schema2_upgrade.py` (upgrade
+cells) and `tests/deploy/test_schema2_every_harness.py` (the guard). Every cell
+records the build's commit sha, dirty flag and candidate artifact digests on its
+JUnit properties and transcript.
+
+| Cells | Image | Cadence | What they prove |
+|---|---|---|---|
+| `lin-schema2-<host>`, `lin-up-schema2-<host>` (`claude-code`, `codex`, `cursor-agent`, `omp`) | `core` | `push` (and `release`) | Wired via `kit/hosts.py` fresh and upgrade; schema 2 ok (`stale: false` on unchanged upgrade tree), all-lanes-failed `status: "error"`, unscored `isError: true` + state error envelope, `check_gate` breach and `check_config` FAIL `status: "fail"` with `isError: false` |
+| `lin-schema2-<harness>`, `lin-up-schema2-<harness>` (13 full-image `[harness.*]` rows in `pins.toml`) | `full` | `nightly` (and `release`) | Same fresh and upgrade schema 2 success and failure checks through each harness's kit route (stub model + MCP, SDK status, or shell for `aider`); every-harness row `schema-2-15` carries `nightly = "all"` so nightly and release both keep all 17 |
+| `lin-schema2-mcp-client`, `lin-up-schema2-mcp-client` | `core` | `push` (and `release`) | MCP spec client (`kit/mcp_client.py`, protocol `2025-06-18`) fresh and upgrade |
+| `gha-act-schema2-fresh`, `gha-act-schema2-upgrade` | `ci` | `nightly` (and `release`) | Action under `act` fresh and upgraded from N-1 |
+| `lin-schema2-stale`, `lin-schema2-grade-null`, `lin-schema2-unmeasured-null`, `lin-schema2-mutate-no-verdict`, `lin-schema2-lane-counts-null`, `lin-schema2-doctor-analysis-version` | `core` | `push` (and `release`) | Meaning rows (`harness="none"`): content-based `stale`, `grade: null` on renamed source dir, `cov`/`est_uncovered_paths: null` on unmeasured rows, `no_verdict` outside `killed` in `mutate --json`, null lane counts without `results_artifact`, `analysis_version = {languages, readers}` in `doctor --json` |
+| `gha-act-schema2-findings-comment` | `ci` | `nightly` (and `release`) | Verify's `findings` list rendered in the Action pull-request comment |
+
+Adding a new `[harness.*]` row to `tools/deploy/pins.toml` trips
+`tests/deploy/test_schema2_every_harness.py` naming the missing fresh and upgrade
+cell ids. Add `lin-schema2-<key>` and `lin-up-schema2-<key>` (each with
+`packet = "schema-2-15"` and `row = "schema-2-15"`, in the harness's `image`,
+`push` for `core` and `nightly` for `full`) to `tests/deploy/MAP.toml` and wire
+its route in `drive_harness()` in `tests/deploy/test_schema2_harnesses.py`.
+
 ## The GitHub Actions cache
 
 `--cache gha` makes BuildKit read and write an image's layers in the GitHub
