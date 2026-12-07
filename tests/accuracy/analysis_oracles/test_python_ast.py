@@ -255,7 +255,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # (criterion-04) added 10, writing the 18th criterion column (criterion-05)
 # added 1 on 090/criterion (sync at 4,814), and the record-field hook and
 # side table (criterion-09) added 27.
-SRC_DEFS = 4841
+SRC_DEFS = 4848
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

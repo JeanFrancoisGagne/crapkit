@@ -24,7 +24,7 @@ from .covstream import REGENERATE
 from .errors import ToolError
 from .keys import FLAGS, lookup, require_unambiguous
 from .records import decode_record, encode_record, record_lines
-from .snapshot import InventoryRow
+from .snapshot import InventoryRow, tail_cells, tail_field_names
 
 
 # Coverage verdict vocabulary. CRITERIA is the measured subset in precedence
@@ -339,12 +339,18 @@ def export_values(row: ScoredRow) -> tuple:
     )
 
 
-def scored_tsv_lines(rows: list[ScoredRow]) -> Iterator[str]:
+def scored_tsv_lines(
+    rows: list[ScoredRow],
+    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None = None,
+) -> Iterator[str]:
     """Header then one newline-terminated line per row. With no rows the header
     is the empty string, so the file stays the single newline it always was."""
-    yield (_SCORED_HEADER if rows else "") + "\n"
+    names = tail_field_names(fields)
+    header = "\t".join((_SCORED_HEADER, *names)) if rows else ""
+    yield header + "\n"
     for r in rows:
-        yield encode_record(tuple("" if v is None else v for v in export_values(r))) + "\n"
+        base = tuple("" if v is None else v for v in export_values(r))
+        yield encode_record((*base, *tail_cells(r, fields, names))) + "\n"
 
 
 def parse_scored_row(line: str) -> ScoredRow:

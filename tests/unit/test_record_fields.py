@@ -457,6 +457,32 @@ def test_invalid_kind_noncallable_compute_missing_dist_and_missing_file(tmp_path
 
 # --- Accuracy #3: differential over the seed corpus ----------------------------
 
+def _strip_tail_column(tsv_text: str, core_cols: int, tail_name: str) -> bytes:
+    """Drop the expected single tail column and return the core TSV bytes."""
+    lines = tsv_text.splitlines()
+    header = lines[0].split("\t")
+    assert len(header) == core_cols + 1 and header[core_cols] == tail_name
+    core_lines = ["\t".join(header[:core_cols])]
+    for line in lines[1:]:
+        cols = line.split("\t")
+        assert len(cols) == core_cols + 1
+        assert int(cols[core_cols]) == int(cols[4]) - int(cols[3]) + 1
+        core_lines.append("\t".join(cols[:core_cols]))
+    return ("\n".join(core_lines) + "\n").encode("utf-8")
+
+
+def _strip_record_fields(payload: dict) -> dict:
+    """Verify every item/row carries `fields` and return a copy with `fields` removed."""
+    cleaned = json.loads(json.dumps(payload))
+    if "item" in cleaned and isinstance(cleaned["item"], dict):
+        row = cleaned["item"]
+        assert row.pop("fields") == {"crapkit_test.span_lines": row["end"] - row["start"] + 1}
+    for key in ("items", "active", "dormant_top"):
+        for row in cleaned.get(key, ()):
+            assert row.pop("fields") == {"crapkit_test.span_lines": row["end"] - row["start"] + 1}
+    return cleaned
+
+
 def test_differential_seed_corpus_byte_identical_with_and_without_adapter(tmp_path):
     repo_plain = _copy_seed(tmp_path, "seed_plain")
     repo_ext = _copy_seed(tmp_path, "seed_ext")
@@ -470,7 +496,9 @@ def test_differential_seed_corpus_byte_identical_with_and_without_adapter(tmp_pa
     e_inv = _run_cli(["inventory", "--repo", str(repo_ext), "--export", str(inv_exp_ext), "--json"],
                      extra_pythonpath=[FIXTURE_ADAPTER_DIR])
     assert p_inv.returncode == 0 and e_inv.returncode == 0
-    assert inv_exp_plain.read_bytes() == inv_exp_ext.read_bytes()
+    assert inv_exp_plain.read_bytes() == _strip_tail_column(
+        inv_exp_ext.read_text(encoding="utf-8"), 13, "crapkit_test.span_lines"
+    )
 
     p_cov = _run_cli(["coverage", "--repo", str(repo_plain), "--reuse-artifacts",
                       "--export", str(exp_plain), "--json"])
@@ -478,7 +506,9 @@ def test_differential_seed_corpus_byte_identical_with_and_without_adapter(tmp_pa
                       "--export", str(exp_ext), "--json"],
                      extra_pythonpath=[FIXTURE_ADAPTER_DIR])
     assert p_cov.returncode == 0 and e_cov.returncode == 0
-    assert exp_plain.read_bytes() == exp_ext.read_bytes()
+    assert exp_plain.read_bytes() == _strip_tail_column(
+        exp_ext.read_text(encoding="utf-8"), 18, "crapkit_test.span_lines"
+    )
 
     # Compare coverage --json payloads (excluding repo-specific db path).
     pj = json.loads(p_cov.stdout)
@@ -496,9 +526,14 @@ def test_differential_seed_corpus_byte_identical_with_and_without_adapter(tmp_pa
     assert sp.read_fields(rid_p) == {}
     assert len(se.read_fields(rid_e)) == len(se.read_scored(rid_e))
 
-    # Agent JSON payloads (worklist, next-item) are byte-identical too.
+    # Agent JSON payloads: core keys stay byte-identical while the adapter adds row `fields`.
     for cmd in (["worklist", "--json"], ["next-item"]):
         p_out = _run_cli([*cmd, "--repo", str(repo_plain)])
         e_out = _run_cli([*cmd, "--repo", str(repo_ext)], extra_pythonpath=[FIXTURE_ADAPTER_DIR])
         assert p_out.returncode == e_out.returncode
-        assert p_out.stdout.encode("utf-8") == e_out.stdout.encode("utf-8")
+        p_json = json.loads(p_out.stdout)
+        e_json = json.loads(e_out.stdout)
+        assert "fields" not in p_out.stdout
+        assert json.dumps(p_json, sort_keys=True).encode("utf-8") == json.dumps(
+            _strip_record_fields(e_json), sort_keys=True
+        ).encode("utf-8")

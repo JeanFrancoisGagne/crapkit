@@ -85,7 +85,8 @@ _RESULTS_SAFE = '":,{}[]/'
 
 
 def baseline_tsv_lines(commit: str, kind: str, rows: list[ScoredRow],
-                       results: dict | None = None) -> Iterator[str]:
+                       results: dict | None = None,
+                       fields: dict | None = None) -> Iterator[str]:
     """A baseline run as a file the repo can carry: a commit stamp, then the
     run's scored export. The store lives in a gitignored .crapkit/, so a fresh
     clone has nothing else to name what it is being measured against.
@@ -94,7 +95,7 @@ def baseline_tsv_lines(commit: str, kind: str, rows: list[ScoredRow],
     a reader older than the field reads the stamp's fields by name and ignores
     the rest, where a line of its own would read as a malformed row."""
     yield f"# commit={commit} run_kind={kind}{_results_field(results)}\n"
-    yield from scored_tsv_lines(rows)
+    yield from scored_tsv_lines(rows, fields)
 
 
 def _results_field(results: dict | None) -> str:

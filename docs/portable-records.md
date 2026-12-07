@@ -43,7 +43,26 @@ baseline that recorded no test results, and says so.
 (`scope` through `occurrence`, in the same positions as 0.8.x) followed by an 18th column,
 `criterion`, naming the counter behind each row's coverage (`branch`, `statement`, or
 `invoked`) or empty when nothing measured the row (`untested`, `no-lane`, `cc-only`,
-`excluded`, or a coverage floor). `inventory --export` is unchanged.
+`excluded`, or a coverage floor). When a run stored extender record fields, named tail
+columns follow `criterion` (and follow `occurrence` on `inventory --export`); without stored
+fields, exports remain byte-identical with no tail columns.
+
+## Tail columns
+
+When an extender registered under `crapkit.record_fields`
+([Public Python API](public-api.md#record-fields)) stored values for a run:
+
+- `coverage --export` and `verify --emit-baseline` append one column per stored field after
+  `criterion`, sorted alphabetically by header name (`namespace.name`).
+- `inventory --export` appends the same sorted `namespace.name` columns after `occurrence`.
+- Values are formatted by kind (`int` and `float` in decimal, `bool` as `true` or `false`,
+  `str` verbatim, and `null` as an empty cell). A row whose string value holds a tab or line
+  separator uses `@crapkit-record-v1` encoding like any other cell.
+- Readers identify tail columns by header name, never by position. `verify --baseline-tsv`
+  reads tail columns back into `PortableBaseline.fields`, and `verify --emit-baseline`
+  re-emits them byte-for-byte without needing the extender installed.
+- Without stored record fields, no tail column is written and the base 18 columns (13 for
+  inventory) stay byte-identical.
 
 `verify --baseline-tsv`, `score.parse_scored_export`, `score.parse_scored_tsv` and
 `verify.parse_baseline_tsv` accept these scored-export shapes:

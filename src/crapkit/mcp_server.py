@@ -512,11 +512,12 @@ def _text_chars(payload: dict) -> int:
 def _fields(value: dict, path: tuple = ()):
     """Every list, string and object below `value` that object keys reach,
     with its path of keys. A list's elements are cut with the list, never one
-    by one, so nothing inside a list is a field of its own."""
+    by one, so nothing inside a list is a field of its own; maps whose keys
+    carry dots (paths, namespace.name fields) are cut as maps, not per key."""
     for key, child in value.items():
         if isinstance(child, (list, str, dict)):
             yield (*path, key), child
-        if isinstance(child, dict):
+        if isinstance(child, dict) and "." not in "".join(child):
             yield from _fields(child, (*path, key))
 
 
@@ -571,8 +572,8 @@ def _fitting(payload: dict, path: tuple) -> int:
 
 def _counts(payload: dict, cut: dict, paths: list) -> dict:
     """Each cut field, by its dotted path, with what it kept of what it had."""
-    counts = {".".join(path): {"kept": len(_at(cut, path) or ()), "of": len(_at(payload, path))}
-              for path in paths}
+    counts = {".".join(path): {"kept": len(kept), "of": len(_at(payload, path))}
+              for path in paths if (kept := _at(cut, path)) is not None}
     return {name: count for name, count in counts.items() if count["kept"] < count["of"]}
 
 
@@ -585,7 +586,10 @@ def _budgeted(payload: dict, full) -> dict:
     kept = {"fields": {".".join(path): dict.fromkeys(("kept", "of"), len(_at(payload, path)))
                        for path in paths}, "full": full()}
     cut = {**payload, "truncated": kept}
-    for path in paths:
+    remaining = list(paths)
+    while remaining:
+        path = min(remaining, key=lambda p: _cut_order(p, _at(cut, p)))
+        remaining.remove(path)
         cut = _replaced(cut, path, _start(_at(cut, path), _fitting(cut, path)))
     kept["fields"] = _counts(payload, cut, paths)
     return cut
