@@ -40,8 +40,8 @@ GOLDENS = ROOT / "tests" / "goldens" / "step"
 CLAUDE_GOLDENS = ROOT / "tests" / "goldens" / "claude_hook"
 DEMO_FIXTURE = ROOT / "tools" / "demo" / "fixture"
 
-ARROW = "export const pick = (x: number) => convert<string, number>(x);\n"
-TS_TOML = '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+TRUNCATED_PY = "def cut(a,\n        b"
+PY_TOML = '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n'
 _ROW = re.compile(r"^  ccn (?:\S+ -> )?\s*\d+  \S+:\d+  (.+?)(?:  mark \d+\.\d{4}(?: \(carried from .+\))?)?$")
 
 
@@ -52,10 +52,10 @@ def _fx_git_failure(repo: Path) -> None:
 
 def _fx_unread_file(repo: Path) -> None:
     ch.init(repo)
-    ch.write(repo, "crapkit.toml", TS_TOML)
-    ch.write(repo, "src/app.ts", "export function ok(x: number) { return x; }\n")
+    ch.write(repo, "crapkit.toml", PY_TOML)
+    ch.write(repo, "src/cut.py", "def ok(x):\n    return x\n")
     ch.commit(repo)
-    ch.write(repo, "src/app.ts", ARROW)
+    ch.write(repo, "src/cut.py", TRUNCATED_PY)
 
 
 FIXTURES = {**ch.FIXTURES, "git_failure": _fx_git_failure, "unread_file": _fx_unread_file}

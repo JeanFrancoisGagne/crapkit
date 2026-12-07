@@ -576,6 +576,23 @@ def _unmeasured_scopes(cfg, provenance: dict) -> list[str]:
     return [s.name for s in cfg.scopes if s.name in declared]
 
 
+def _normalized_provenance(cfg, provenance: dict) -> dict:
+    """Fill declared scopes when a stored lane entry omits `scopes`."""
+    filled = dict(provenance)
+    for lane in cfg.visible_lanes:
+        prov = filled.get(lane.name)
+        if prov is not None and "scopes" not in prov:
+            filled[lane.name] = {**prov, "scopes": lane.scopes}
+    return filled
+
+
+def _run_unmeasured_scopes(cfg, run: dict) -> frozenset[str]:
+    """Scopes a visible lane declares that RUN did not measure."""
+    if not hasattr(cfg, "visible_lanes") or "lanes" not in run:
+        return frozenset()
+    return frozenset(_unmeasured_scopes(cfg, _normalized_provenance(cfg, run["lanes"])))
+
+
 def _run_shape(lanes, cfg, run: _ScoredRun) -> _RunShape:
     return _RunShape(_run_kind(lanes, cfg, run.lane_errors), list(run.provenance),
                      list(run.lane_errors), _unmeasured_scopes(cfg, run.provenance))
@@ -721,10 +738,11 @@ def _ceiling_label(ceilings: dict[str, int]) -> str:
 def _summary_line(summary: dict) -> str:
     buckets = _bucket_text(summary)
     counted = f": {buckets}" if buckets else ""
+    scored_grade = "no grade: nothing scored" if summary["grade"] is None else f"grade {summary['grade']}"
     return (f"run {summary['run_id']} @ {summary['commit'][:11]}{_dirty_tag(summary)}: "
             f"{summary['functions']} functions scored{counted}, "
             f"{summary['over_target']} over {_ceiling_label(summary['ceilings'])}, "
-            f"CRAP load {summary['crap_load']}, grade {summary['grade']}")
+            f"CRAP load {summary['crap_load']}, {scored_grade}")
 
 
 # What the run line says of a run that measured uncommitted edits: the commit
@@ -981,15 +999,6 @@ def _overlay_named(store: SnapshotStore, latest: dict, rows: list, flat: list, c
     return _Overlay(_renamed(joined, back), set(_renamed(unjoined, back)))
 
 
-def _unmeasured(row, unjoined: set) -> bool:
-    """No measurement behind this row's cov: the overlay found nothing to join
-    it to (a function added or renamed since the run), or its flag says no
-    artifact can speak about its scope."""
-    from ..score import unjoined as unjoined_flag
-
-    return row in unjoined or unjoined_flag(row.flag)
-
-
 # What every rescore payload over the latest run says about its two sources,
 # check_gate's verdict on a name that is not UTF-8 included.
 RESCORE_NOTE = ("coverage is the baseline run's; complexity is the working tree's. "
@@ -1001,20 +1010,22 @@ ARTIFACT_NOTE = ("coverage is the named artifact's; complexity is the working tr
 
 class _Source(NamedTuple):
     """Where a rescore's coverage came from: the payload keys and the table
-    line that name it, the payload's note, and whether this tree measured it.
-    The latest run holds nothing of a function the branch wrote, so its gate
-    reads ccn alone; an artifact the caller measured on this tree gives the
-    CRAP, which the gate holds to the ceiling, as verify does."""
+    line that name it, the payload's note, whether this tree measured it, and
+    the scopes the baseline run left unmeasured. The latest run holds nothing
+    of a function the branch wrote, so its gate reads ccn alone; an artifact
+    the caller measured on this tree gives the CRAP, which the gate holds to
+    the ceiling, as verify does."""
     header: dict
     heading: str
     note: str
     measured: bool
+    unmeasured_scopes: frozenset[str] = frozenset()
 
 
-def _latest_source(latest: dict) -> _Source:
+def _latest_source(latest: dict, unmeasured_scopes: frozenset[str] = frozenset()) -> _Source:
     return _Source({"baseline_run": latest["id"], "baseline_commit": latest["commit"]},
                    f"rescore vs run {latest['id']} @ {latest['commit'][:11]} "
-                   "(coverage STALE, complexity fresh)", RESCORE_NOTE, False)
+                   "(coverage STALE, complexity fresh)", RESCORE_NOTE, False, unmeasured_scopes)
 
 
 def _artifact_source(artifact: Path) -> _Source:
@@ -1032,14 +1043,15 @@ def _coverage_path(root: Path, raw: str, stand: Path | None) -> Path:
     return path
 
 
-def _coverage_source(root: Path, args: argparse.Namespace):
+def _coverage_source(root: Path, cfg, args: argparse.Namespace):
     """The source and the overlay that goes with it, called as
     overlay(rows, flat, cfg, names) for an `_Overlay`. Settled before any
     analysis, so a refusal (no run, no artifact) costs nothing. An artifact
     joins by span, so NAMES, the old keys a carried mark reads, move nothing."""
     if args.coverage is None:
         store, latest = _rescore_baseline(root)
-        return _latest_source(latest), partial(_overlay_named, store, latest)
+        return (_latest_source(latest, _run_unmeasured_scopes(cfg, latest)),
+                partial(_overlay_named, store, latest))
     artifact = _coverage_path(root, args.coverage, _stand(args.repo))
 
     def on_artifact(rows: list, flat: list, cfg, _names: dict) -> _Overlay:
@@ -1094,19 +1106,26 @@ def _rescore_on_artifact(root: Path, cfg, rows: list, flat: list, artifact: Path
                       evidence_by_path={path: [found] for path, found in evidence.items()})
 
 
+def _rescore_row_json(r, source: _Source, unjoined: set) -> dict:
+    from ..score import published_coverage
+
+    pub = published_coverage(r, source.unmeasured_scopes, unjoined)
+    return {
+        "scope": r.scope, "path": r.path, "function": r.long_name, "start": r.start,
+        "occurrence": r.occurrence,
+        "end": r.end, "ccn": r.ccn, "cov": pub.cov, "flag": r.flag, "crap": r.crap,
+        "remedy": pub.remedy, "stale_coverage": not source.measured,
+        "unmeasured": pub.unmeasured,
+    }
+
+
 def _rescore_json(overlay, source: _Source, gate: dict | None = None,
                   unjoined: set = frozenset()) -> None:
     """The functions, and under --gate the verdict beside them: one object,
     so an agent reading the payload never has to read stderr for the finding."""
     payload = {
         **source.header,
-        "functions": [{
-            "scope": r.scope, "path": r.path, "function": r.long_name, "start": r.start,
-            "occurrence": r.occurrence,
-            "end": r.end, "ccn": r.ccn, "cov": r.cov, "flag": r.flag, "crap": r.crap,
-            "remedy": r.remedy, "stale_coverage": not source.measured,
-            "unmeasured": _unmeasured(r, unjoined),
-        } for r in overlay],
+        "functions": [_rescore_row_json(r, source, unjoined) for r in overlay],
         "note": source.note,
     }
     if gate is not None:
@@ -1179,11 +1198,13 @@ def _gate_changes(overlay, ranges: dict, untracked: set[str], unread: dict[str, 
     return read + _unread_changes(unread, ranges, untracked)
 
 
-def _violation(breach) -> GateViolation:
+def _violation(breach, unmeasured_scopes=(), unjoined: set = frozenset()) -> GateViolation:
+    from ..score import published_coverage
     from ..verify import GateViolation
 
     r = breach.function.record
-    return GateViolation(r.path, r.long_name, r.start, r.ccn, r.cov, r.crap, r.remedy, False,
+    pub = published_coverage(r, unmeasured_scopes, unjoined)
+    return GateViolation(r.path, r.long_name, r.start, r.ccn, pub.cov, r.crap, pub.remedy, False,
                          breach.key_name, breach.mark_ambiguity)
 
 
@@ -1191,7 +1212,8 @@ def _worst_ccn_first(v: GateViolation) -> tuple:
     return -v.ccn, v.path, v.start
 
 
-def _gate_breaches(result: GateResult, overlay, measured: bool = False) -> list[GateViolation]:
+def _gate_breaches(result: GateResult, overlay, measured: bool = False,
+                   unmeasured_scopes=(), unjoined: set = frozenset()) -> list[GateViolation]:
     """The breaches the gate fails on as verify's printer reads them: worst ccn
     first, or worst CRAP first as verify lists them when the CRAP was
     `measured`, then path and start, twins on one line in the overlay's order."""
@@ -1200,7 +1222,8 @@ def _gate_breaches(result: GateResult, overlay, measured: bool = False) -> list[
     place = {id(row): n for n, row in enumerate(overlay)}
     found = sorted((*result.over_ceiling, *result.marked_rise, *result.unproven),
                    key=lambda breach: place[id(breach.function.record)])
-    return sorted(map(_violation, found), key=_worst_first if measured else _worst_ccn_first)
+    return sorted((_violation(b, unmeasured_scopes, unjoined) for b in found),
+                  key=_worst_first if measured else _worst_ccn_first)
 
 
 def _unreadable_item(name: UnreadableName) -> dict:
@@ -1242,7 +1265,8 @@ class _RescoreGate(NamedTuple):
 
 
 def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
-                  unread: dict[str, str], measured: bool = False) -> tuple[_RescoreGate, _Overlay]:
+                  unread: dict[str, str], measured: bool = False,
+                  unmeasured_scopes=()) -> tuple[_RescoreGate, _Overlay]:
     """The verdict and the rows it judged, once the rows and the breaches meet
     their bounds against the parsed config (`invariants.check_gate`).
     `overlay_of` is `_overlay_named` over the rescored rows. check_gate holds a
@@ -1260,9 +1284,9 @@ def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
     untracked = _untracked_of(root, {r.path for r in first.rows} | set(unread))
     judged = _judging(root, cfg, first.rows, untracked, unread, measured)
     result, view = _carried_judgement(judged, first, overlay_of)
-    breaches = _gate_breaches(result, view.rows, measured)
+    breaches = _gate_breaches(result, view.rows, measured, unmeasured_scopes, view.unjoined)
     check_gate(view.rows, () if measured else breaches, cfg.ceiling_of)
-    unmeasured = _unmeasured_keys(view.rows, view.unjoined)
+    unmeasured = _unmeasured_keys(view.rows, view.unjoined, unmeasured_scopes)
     return _RescoreGate(result, breaches, ceilings, sorted(untracked), unmeasured), view
 
 
@@ -1300,10 +1324,13 @@ def _carried_judgement(judged, view: _Overlay, overlay_of) -> tuple[GateResult, 
     return judged(view.rows), view
 
 
-def _unmeasured_keys(rows, unjoined: set) -> frozenset:
+def _unmeasured_keys(rows, unjoined: set, unmeasured_scopes=()) -> frozenset:
     """(path, start, long_name) of each row whose cov no measurement stands
     behind, so the GATE line can say `cov -` where the table says so."""
-    return frozenset((r.path, r.start, r.long_name) for r in rows if _unmeasured(r, unjoined))
+    from ..score import published_coverage
+
+    return frozenset((r.path, r.start, r.long_name) for r in rows
+                     if published_coverage(r, unmeasured_scopes, unjoined).unmeasured)
 
 
 def _breach_json(v, ceilings: dict[str, int]) -> dict:
@@ -1381,7 +1408,7 @@ def _print_breaches(breaches: list, ceilings: dict[str, int], unmeasured: frozen
     row whose cov no measurement stands behind prints `cov -`."""
     if not breaches:
         return
-    blind = [(v.path, v.start, v.long_name) in unmeasured for v in breaches]
+    blind = [v.cov is None or (v.path, v.start, v.long_name) in unmeasured for v in breaches]
     print(refusal_head("rescored", [ceilings[v.path] for v in breaches], any(blind)), file=sys.stderr)
     for v, no_cov in zip(breaches, blind):
         print(_gate_line(v, no_cov), file=sys.stderr)
@@ -1404,14 +1431,15 @@ def cmd_rescore(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     _lane_lint_pointer(root, cfg)
-    source, overlay = _coverage_source(root, args)
+    source, overlay = _coverage_source(root, cfg, args)
 
     rows, flat, ceilings, unread = _rescore_analyze(root, cfg, args.files, cwd=_stand(args.repo))
     overlay_of = partial(overlay, rows, flat, cfg)
     if not args.gate:
         _print_rescore(overlay_of({}), source, args.json)
         return 0
-    verdict, view = _gate_verdict(root, cfg, overlay_of, ceilings, unread, source.measured)
+    verdict, view = _gate_verdict(root, cfg, overlay_of, ceilings, unread,
+                                  source.measured, source.unmeasured_scopes)
     _print_rescore(view, source, args.json, _gate_json(verdict))
     return _report_gate(verdict, args.json)
 
@@ -1425,19 +1453,25 @@ def _print_rescore(view: _Overlay, source: _Source, as_json: bool, gate: dict | 
         _print_rescore_table(view.rows, source, view.unjoined)
 
 
-def _rescore_cov(r, unjoined: set) -> tuple[str, str]:
+def _rescore_cov(r, unjoined: set, unmeasured_scopes=()) -> tuple[str, str]:
     """The cov cell and the row's tail: a percentage, or a dash and the words
-    `coverage not measured` where a 0% stood for a number nobody took."""
-    if _unmeasured(r, unjoined):
+    `coverage not measured` where nothing measured the row."""
+    from ..score import published_coverage
+
+    pub = published_coverage(r, unmeasured_scopes, unjoined)
+    if pub.unmeasured:
         return f"{'-':>5}", "  (coverage not measured)"
-    return f"{r.cov:>5.0%}", ""
+    return f"{pub.cov:>5.0%}", ""
 
 
 def _print_rescore_table(overlay, source: _Source, unjoined: set = frozenset()) -> None:
     """The refactor loop's view: fresh ccn, worst first, the coverage's source named."""
+    from ..score import published_coverage
+
     print(source.heading)
     print(f"  {'ccn':>4} {'cov':>5} {'crap':>8}  {'remedy':11} function")
     for r in sorted(overlay, key=lambda x: (-x.ccn, x.path, x.start)):
-        cov, tail = _rescore_cov(r, unjoined)
-        print(f"  {r.ccn:>4} {cov} {r.crap:>8.1f}  {r.remedy:11} {r.path}:{r.start}  "
+        cov, tail = _rescore_cov(r, unjoined, source.unmeasured_scopes)
+        remedy_now = published_coverage(r, source.unmeasured_scopes, unjoined).remedy
+        print(f"  {r.ccn:>4} {cov} {r.crap:>8.1f}  {remedy_now:11} {r.path}:{r.start}  "
               f"{r.long_name}{tail}")

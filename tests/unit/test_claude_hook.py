@@ -845,12 +845,7 @@ def test_a_configuration_saved_with_a_bom_reads_as_the_same_configuration(tmp_pa
 # Python def cut off at its signature, while the commit gate refuses both once
 # staged. The advisory now names the file, the reader's reason and the fix.
 
-ARROW_TOML = ('[crapkit]\ntarget = 6\n\n'
-              '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n')
-KNOTTY_TS = ("export function knotty(n: number): number {\n"
-             + "".join(f"  if (n === {i}) {{ n += {i}; }}\n" for i in range(1, 8))
-             + "  return n;\n}\n")
-ARROW = "export const pick = (x: number) => convert<string, number>(x);\n"
+TRUNCATED = "def cut(a,\n        b"
 UNREAD_TAIL = ("the commit gate refuses this file once staged; change what the reason names so "
                "a reader can parse the file, or list it under [exclude] globs in crapkit.toml "
                "to leave it ungated")
@@ -865,8 +860,8 @@ def _unread_repo(tmp_path: Path, rel: str, toml: str, source: str) -> Path:
 
 
 @pytest.mark.parametrize(("rel", "toml", "source", "reason"), [
-    pytest.param("src/a.ts", ARROW_TOML, KNOTTY_TS + ARROW,
-                 "expression-arrow body has '<' before a comma", id="typescript-arrow"),
+    pytest.param("calc/cut.py", TOML, TRUNCATED,
+                 "the Python reader reached no body for 1 def(s)", id="python-truncated-signature"),
     pytest.param("calc/grade.py", TOML, BREACH.replace("sprawl(n)", "sprawl(n"),
                  "the Python reader reached no body for 1 def(s)", id="python-signature-cut-off"),
 ])

@@ -164,20 +164,23 @@ def test_a_changed_file_with_no_functions_is_judged_as_plain_rescore_judges_it(r
     assert out.splitlines()[-1] == "gate: 0 changed function(s) judged, 0 over ceiling 6"
 
 
-# An arrow the TypeScript reader refuses, which leaves its whole file unread.
-ARROW = "\nexport const pick = (x: number) => convert<string, number>(x);\n"
+# A Python def cut off at its signature, which the Python reader refuses.
+TRUNCATED = "def cut(a,\n        b"
 
 
 def test_a_changed_file_no_reader_could_read_fails_the_gate_as_the_hook_fails_it(repo, capsys):
-    with open(repo / "src" / "app.ts", "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(ARROW)
+    toml = (repo / "crapkit.toml").read_text(encoding="utf-8")
+    (repo / "crapkit.toml").write_text(
+        toml.replace('languages = ["typescript"]', 'languages = ["typescript", "python"]', 1),
+        encoding="utf-8", newline="\n")
+    (repo / "src" / "cut.py").write_text(TRUNCATED, encoding="utf-8", newline="\n")
     istanbul(repo, "scoped.json", "src/app.ts", {"plain": (13, 18, 2)})
 
-    code, _, err = run(["rescore", "src/app.ts", "--coverage", "scoped.json", "--gate"],
+    code, _, err = run(["rescore", "src/cut.py", "--coverage", "scoped.json", "--gate"],
                        repo, capsys)
 
     assert code == 6, err
-    assert "  UNREAD  src/app.ts: " in err and "no lane measures" not in err, err
+    assert "  UNREAD  src/cut.py: " in err and "no lane measures" not in err, err
 
 
 def test_without_the_gate_the_table_names_the_artifact_it_joined(repo, capsys):

@@ -71,6 +71,7 @@ def test_the_next_command_uvx_prints_runs_as_printed(box, templates):
 ROUTER_PHP = ("<?php\nclass Router\n{\n    public function route($code, $force)\n    {\n"
               "        if ($code == 1) { return 'one'; }\n"
               "        if ($code == 2 && $force) { return 'two'; }\n"
+              "        if ($code == 3) { return 'three'; }\n"
               "        return '';\n    }\n}\n")
 
 

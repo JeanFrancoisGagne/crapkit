@@ -8,7 +8,8 @@ import argparse
 import re
 import sys
 from pathlib import Path
-from typing import NamedTuple
+from types import MappingProxyType
+from typing import Mapping, NamedTuple
 
 from ..errors import ConfigError, CrapkitError, GitError, ToolError
 from ..invocation import _self
@@ -346,6 +347,8 @@ class _ExplainCtx(NamedTuple):
     contexts: dict
     rows: list  # the selector run's rows of the file: what a carried mark is asked against
     proved: bool  # the marks file proves its key identity, so a mark may carry
+    scope: str = ""
+    unmeasured_by_run: Mapping = MappingProxyType({})
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
@@ -416,14 +419,32 @@ def _explain_ctx(root: Path, cfg, store: SnapshotStore, args, runs: list[dict],
     resolved in. The newest run can hold nothing of a file it dropped, and an
     empty proof covers no file the tree still holds."""
     from ..store import is_rowful
+    from ..universe import owning_scope, scope_matchers
+    from .scoring import _run_unmeasured_scopes
 
     run_id = _newest_id(runs, is_rowful)
     rows = store.read_positions(selector, args.path) if selector is not None else []
     entries = _ratchet_entries(root, cfg)
     proved = _ratchet_key_version(root, cfg, rows, store, entries) != 0
+    scope = owning_scope(args.path, scope_matchers(cfg.scopes)) or ""
+    unmeasured = {r["id"]: _run_unmeasured_scopes(cfg, r)
+                  for r in runs if r["kind"] != "inventory"}
     return _ExplainCtx(root, args.path, run_id, load_uncovered(root, cfg), entries,
                        _contexts_for_path(root, cfg, args.path) if args.tests else {},
-                       rows, proved)
+                       rows, proved, scope, unmeasured)
+
+
+def _explain_history(ctx: _ExplainCtx, store: SnapshotStore, key: str) -> list[dict]:
+    """One function's run history with published cov (None when unmeasured)."""
+    from types import SimpleNamespace
+    from ..score import published_coverage
+
+    out = []
+    for h in store.function_history(ctx.path, key):
+        unmeasured = ctx.unmeasured_by_run.get(h["run_id"], ())
+        row = SimpleNamespace(scope=ctx.scope, cov=h["cov"], flag=h["flag"], remedy=None)
+        out.append({**h, "cov": published_coverage(row, unmeasured).cov})
+    return out
 
 
 def _explain_payload(ctx: _ExplainCtx, store: SnapshotStore, args, long_name: str,
@@ -432,7 +453,7 @@ def _explain_payload(ctx: _ExplainCtx, store: SnapshotStore, args, long_name: st
     dark lines, --history and --tests all want the same line range."""
     span = _latest_place(store, ctx.run_id, ctx.path, key)
     out = {"long_name": long_name,
-           "history": store.function_history(ctx.path, key),
+           "history": _explain_history(ctx, store, key),
            **_mark_fields(ctx, key),
            **_dark_fields(ctx.uncovered, ctx.path, span)}
     if args.history:

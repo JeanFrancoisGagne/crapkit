@@ -331,3 +331,61 @@ GUARD_THEN_BLOCK = {
 @pytest.mark.parametrize("name", sorted(GUARD_THEN_BLOCK))
 def test_a_braceless_guard_leaves_no_level_open_for_the_next_block(tmp_path, name):
     assert _one(tmp_path, name, GUARD_THEN_BLOCK[name]) == 2
+
+
+@pytest.mark.parametrize(("name", "source", "expected"), [
+    ("colon_self.lua",
+     "function M:walk(n)\n  if n <= 0 then return 0 end\n  return self:walk(n - 1)\nend\n",
+     2),
+    ("colon_table.lua",
+     "function M:walk(n)\n  if n <= 0 then return 0 end\n  return M:walk(n - 1)\nend\n",
+     2),
+    ("nested_colon_self.lua",
+     "function A.B:walk(n)\n  if n <= 0 then return 0 end\n  return self:walk(n - 1)\nend\n",
+     2),
+    ("nested_colon_table.lua",
+     "function A.B:walk(n)\n  if n <= 0 then return 0 end\n  return A.B:walk(n - 1)\nend\n",
+     2),
+    ("colon_other_receiver.lua",
+     "function M:walk(n)\n  if n <= 0 then return 0 end\n  return other:walk(n - 1)\nend\n",
+     1),
+    ("colon_bare_call.lua",
+     "function M:walk(n)\n  if n <= 0 then return 0 end\n  return walk(n - 1)\nend\n",
+     1),
+    ("objc_selector.m",
+     ("@implementation Box\n"
+      "- (int)walk:(int)n to:(int)m {\n"
+      "  if (n <= 0) return m;\n"
+      "  return [self walk:n - 1 to:m];\n"
+      "}\n"
+      "@end\n"),
+     2),
+    ("objc_other_selector.m",
+     ("@implementation Box\n"
+      "- (int)walk:(int)n to:(int)m {\n"
+      "  if (n <= 0) return m;\n"
+      "  return [self walk:n - 1];\n"
+      "}\n"
+      "@end\n"),
+     1),
+])
+def test_lua_colon_method_recursion_and_objc_selector_preservation(tmp_path, name, source, expected):
+    assert _one(tmp_path, name, source) == expected
+
+
+@pytest.mark.parametrize(("name", "source", "expected"), [
+    ("expr_fact.kt",
+     "fun fact(n: Int): Int = if (n <= 1) 1 else n * fact(n - 1)\n",
+     3),
+    ("expr_default_param.kt",
+     "fun fact(n: Int = 1): Int = if (n <= 1) 1 else n * fact(n - 1)\n",
+     3),
+    ("expr_in_class.kt",
+     "class Math {\n  fun fact(n: Int): Int = if (n <= 1) 1 else n * fact(n - 1)\n}\n",
+     3),
+    ("block_default_param_not_body.kt",
+     "fun fact(n: Int = fact(0)): Int {\n  return n\n}\n",
+     0),
+])
+def test_kotlin_expression_body_direct_recursion(tmp_path, name, source, expected):
+    assert _one(tmp_path, name, source) == expected

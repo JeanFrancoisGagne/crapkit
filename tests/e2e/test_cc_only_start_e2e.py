@@ -19,7 +19,10 @@ from pathlib import Path
 
 import pytest
 
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.config import load_config_text
+from crapkit.ratchet import MetricStamp, RatchetEntry, dump_ratchet
+from lizard import version as LIZARD_VERSION
 
 from conftest import cli_runner
 
@@ -236,8 +239,8 @@ def test_the_stored_rows_have_the_cc_only_shape(go_repo: Path):
     rows = rows_by_name(json.loads(res.stdout))
     assert [(rows[n]["ccn"], rows[n]["crap"], rows[n]["flag"], rows[n]["cov"], rows[n]["remedy"])
             for n in ("Classify", "Route")] == [
-        (CLASSIFY_CCN, float(CLASSIFY_CCN), "cc-only", 0.0, "ok"),
-        (ROUTE_CCN, float(ROUTE_CCN), "cc-only", 0.0, "decompose")]
+        (CLASSIFY_CCN, float(CLASSIFY_CCN), "cc-only", None, "ok"),
+        (ROUTE_CCN, float(ROUTE_CCN), "cc-only", None, "decompose")]
 
 
 def test_the_run_coverage_wrote_is_the_baseline_verify_emits(go_repo: Path):
@@ -463,6 +466,16 @@ INVOICE_CS = """public class Invoice
     }
 }
 """
+TIER_CS = """public class Tier
+{
+    public string Label(int n) => n switch
+    {
+        1 => "one",
+        2 => "two",
+        _ => "other",
+    };
+}
+"""
 
 
 def _printed_start(repo: Path, commands: list[list[str]]) -> dict[str, str]:
@@ -478,14 +491,15 @@ def _printed_start(repo: Path, commands: list[list[str]]) -> dict[str, str]:
 
 def test_the_printed_start_runs_clean_on_a_kotlin_plus_csharp_repo(tmp_path: Path):
     """init writes one cc-only scope per language directory, coverage scores all
-    five functions cc-only, the two expression-bodied ones included, and the seed
-    signs the one over the ceiling."""
+    six functions cc-only, the Kotlin expression-bodied ones and C# switch-expression
+    member included, and the seed signs the one over the ceiling."""
     repo = tmp_path / "jvmnet"
     repo.mkdir()
     run_git(repo, "init", "-q", "-b", "main")
     write(repo, "app/src/main/kotlin/Router.kt", ROUTER_KT)
     write(repo, "app/build.gradle.kts", 'plugins {\n    kotlin("jvm")\n}\n')
     write(repo, "svc/Billing/Invoice.cs", INVOICE_CS)
+    write(repo, "svc/Billing/Tier.cs", TIER_CS)
     commit_all(repo, "init")
 
     printed = _printed_start(repo, start_commands())
@@ -495,10 +509,10 @@ def test_the_printed_start_runs_clean_on_a_kotlin_plus_csharp_repo(tmp_path: Pat
     assert {scope.name: scope.languages for scope in config.scopes} == {
         "app": ("kotlin",), "svc": ("csharp",)}
     assert config.coverage_optional_scopes == frozenset({"app", "svc"})
-    assert "5 functions scored: 5 cc-only" in printed["coverage"]
+    assert "6 functions scored: 6 cc-only" in printed["coverage"]
     assert verify.returncode == 0, verify.stdout + verify.stderr
     marks = (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
-    assert "\troute " in marks and "classify" not in marks and "Total" not in marks
+    assert "\troute " in marks and "classify" not in marks and "Total" not in marks and "Label" not in marks
 
 
 MAKE_TS_COV = """import json
@@ -663,12 +677,13 @@ function routePhp($a, $b, $c, $d, $e) {
     return 0;
 }
 """
-MARKS_0_8_1 = (
-    "# crapkit-analysis=13 lizard=1.24.0\n"
-    "# crapkit-keys=1\n"
-    "path\tlong_name\tcrap\n"
-    "native/core.cpp\trouteCpp( int a , int b , int c , int d , int e)\t7.0000\n"
-    "web/base.ts\trouteTs ( a , b , c , d , e )\t7.0000\n"
+MARKS_0_8_1 = dump_ratchet(
+    [
+        RatchetEntry("native/core.cpp", "routeCpp( int a , int b , int c , int d , int e)", 7.0),
+        RatchetEntry("web/base.ts", "routeTs ( a , b , c , d , e )", 7.0),
+    ],
+    stamp=MetricStamp.parse(f"crapkit-analysis=13 lizard={LIZARD_VERSION}"),
+    key_version=1,
 )
 INVOICE_OVER_CS = """public class Invoice
 {
@@ -736,18 +751,16 @@ def test_the_language_map_upgrade_walkthrough_runs_verbatim_and_php_opt_in_has_n
     assert ran == page_commands
     doctor_out = outputs[0][1].stdout + outputs[0][1].stderr
     assert "WARN" in doctor_out and "web/route.php" in doctor_out and "php" in doctor_out
+    assert f"typescript analysis 13 to {ANALYSIS_VERSIONS['typescript']}" in doctor_out
 
     verifies = [res for line, res in outputs if line == "crapkit verify"]
-    assert len(verifies) == 2
-    first_warn = verifies[0].stderr
-    assert "carry no ratchet mark" in first_warn
-    assert "web/esm.mts" in first_warn and "native/bounds.hh" in first_warn
-    assert "web/route.php" not in first_warn
-
+    assert len(verifies) == 1
     assert not (repo / "crapkit-reasons.tsv").exists()
-    second_out = verifies[1].stdout + verifies[1].stderr
-    assert "carry no ratchet mark" not in verifies[1].stderr
-    assert "MARKED ON THIS BRANCH" in second_out and "(held at the baseline commit)" in second_out
+    verify_out = verifies[0].stdout + verifies[0].stderr
+    assert "carry no ratchet mark" not in verifies[0].stderr
+    assert "MARKED ON THIS BRANCH" in verify_out and "(held at the baseline commit)" in verify_out
+    assert "web/esm.mts" in verify_out and "native/bounds.hh" in verify_out
+    assert "web/route.php" not in verify_out
 
     verify_json = run_cli(repo, "verify", "--json", "--no-tighten")
     assert verify_json.returncode == 0, verify_json.stdout + verify_json.stderr

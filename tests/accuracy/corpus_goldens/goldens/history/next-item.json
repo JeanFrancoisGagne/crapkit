@@ -2,7 +2,7 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
+ "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
  "empty": false,
  "exit": 0,
  "item": {
@@ -11,11 +11,11 @@
   "ccn_std": 38,
   "cognitive": 82,
   "commits": 1,
-  "cov": 0.0,
+  "cov": null,
   "crap": 38.0,
   "end": 326,
   "est_splits": 3,
-  "est_uncovered_paths": 38,
+  "est_uncovered_paths": null,
   "flag": "cc-only",
   "function": "deepMergeInternal ( isRoot , sources Array )",
   "handle": "deepMergeInternal",

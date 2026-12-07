@@ -232,9 +232,8 @@ MARKS = "crapkit-ratchet.tsv"
 CLAIMED_STOP = ("is in scope 'src', but git names it in bytes that are not UTF-8 and crapkit reads every path "
                 "as UTF-8; a file a scope takes is refused, not left out, so no gate passes it unread: rename it "
                 "(git mv) to a UTF-8 name")
-# A TypeScript arrow body the reader refuses, so the staged file is unread.
-REFUSED_ARROW = b"export const old = {\n  pick: ({ x }) => new Set<string>([x]).has(x),\n};\n"
-TS_CONFIG = CONFIG.replace('languages = ["python"]', 'languages = ["python", "typescript"]')
+# A Python def cut off at its signature, so the staged file is unread.
+TRUNCATED = b"def cut(a,\n        b"
 
 
 def _index(repo: Path) -> bytes:
@@ -262,8 +261,8 @@ def test_an_override_reason_grants_nothing_on_a_staged_claimed_name(tmp_path, na
 def test_a_claimed_name_beside_an_unread_file_and_a_breach_prints_only_its_line(tmp_path, claimed):
     """The control, with no claimed name, shows the unread file and the
     breach each refuse the commit; beside a claimed name only its line shows."""
-    repo = _repo(tmp_path, TS_CONFIG)
-    files = {b"src/old.ts": REFUSED_ARROW, b"src/tangled.py": TANGLED.encode()}
+    repo = _repo(tmp_path)
+    files = {b"src/old.py": TRUNCATED, b"src/tangled.py": TANGLED.encode()}
     _stage(repo, {**files, **({b"src/caf\xe9.py": SOURCE} if claimed else {})})
 
     result = run_cli(repo, "hook-precommit")
@@ -273,7 +272,7 @@ def test_a_claimed_name_beside_an_unread_file_and_a_breach_prints_only_its_line(
         assert (result.stdout, len(result.stderr.splitlines())) == ("", 1), result.stdout + result.stderr
     else:
         assert result.returncode == 6, result.stdout + result.stderr
-        assert "src/old.ts" in result.stdout and "tangled( a , b , c , d )" in result.stdout, result.stdout
+        assert "src/old.py" in result.stdout and "tangled( a , b , c , d )" in result.stdout, result.stdout
 
 
 def test_two_staged_claimed_names_print_one_line_naming_the_first(tmp_path):

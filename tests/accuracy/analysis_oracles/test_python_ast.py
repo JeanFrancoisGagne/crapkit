@@ -243,6 +243,17 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Validating crapkit-reasons.tsv before marks publish via ReasonsFile.follow_text
 # (m5-comment-fixture-09 repair) added 1, for 4,715.
 # JSON schema 2 (schema-2-05..07) added 9, and the landing into 090/integration met at 4,724.
+# The C# reader correction, lizardcsharp (mission-2-17), added 36, and speculative
+# type-argument lookahead in lizardtypescript (mission-2-19) added 14, and the landing
+# into 090/integration met at 4,774.
+# TypeScript and JavaScript shorthand decision and regex counts (mission-2-20) added 18,
+# and the landing into 090/integration met at 4,792.
+# Null grade on empty runs and published null coverage on unmeasured rows
+# (schema-2-08, schema-2-09) added 6, and the landing into 090/integration met at 4,798.
+# TypeScript and JavaScript function structure corrections (mission-2-21) added 50,
+# and the landing into 090/integration met at 4,848.
+# Kotlin '=' expression body helper lizardcognitive._equals_body (mission-2-18
+# readers repair) added 1, for 4,853.
 # On 090/protocol-2-step gitio's bounded path-list reads (protocol-2-step-22)
 # added 3, the read-only store open (protocol-2-step-02) added 6, doctor's
 # lizard requirement read (protocol-2-step-23) added 2, gitio answering
@@ -252,15 +263,15 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and lanes.read_artifact (protocol-2-step-25) added 10 with the artifact
 # overlay (+44 over 090/integration), release-date stamp parsing and doctor's
 # release-age INFO line (protocol-2-step-21) added 4, and init --skills in
-# cli/admin.py (protocol-2-step-14) added 16 (+64 total); the slot's sync with
-# 090/integration at 4,724 met at 4,788. The step module and neutral CLI
-# command (protocol-2-step-03a) added 50, for 4,838. Routing claude-hook
-# protocol 1 through step.run and adding its renderer (protocol-2-step-03b)
-# added 20, for 4,858. Deleting claude-hook's judging ladder and adding
-# `_bare_name` (protocol-2-step-03c) removed 38, for 4,820. Adding StepState
-# and step-relative history while removing claude-hook's git-dir session memory
-# (protocol-2-step-04) added 28, for 4,848.
-SRC_DEFS = 4903
+# cli/admin.py (protocol-2-step-14) added 16 (+64 total); the step module and
+# neutral CLI command (protocol-2-step-03a) added 50, routing claude-hook
+# protocol 1 through step.run (protocol-2-step-03b) added 20, deleting
+# claude-hook's judging ladder (protocol-2-step-03c) removed 38, adding
+# StepState and step-relative history (protocol-2-step-04) added 28, step
+# packet renderer and protocol 2 (protocol-2-step-05, -06) added 55, and
+# syncing with 090/integration (dropping _unmeasured in favor of
+# score.published_coverage) met at 5,031.
+SRC_DEFS = 5031
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

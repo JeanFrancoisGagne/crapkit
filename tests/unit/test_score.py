@@ -219,3 +219,58 @@ def test_unjoined_flags_are_the_ones_no_artifact_can_speak_about():
 
     assert [f for f in ("measured", "untested", "no-lane", "cc-only") if unjoined(f)] == \
         ["no-lane", "cc-only"]
+
+
+@pytest.mark.parametrize("flag, scope_unmeasured, in_unjoined, stored_remedy, want", [
+    # Measured rows keep their cov (including 0.0) and remedy.
+    ("measured", False, False, "ok", (0.5, False, "ok")),
+    ("measured", False, False, "add-tests", (0.5, False, "add-tests")),
+    ("measured", False, False, "decompose", (0.5, False, "decompose")),
+    ("measured", False, False, "split-lines", (0.5, False, "split-lines")),
+    ("untested", False, False, "add-tests", (0.0, False, "add-tests")),
+    ("excluded", False, False, "decompose", (0.0, False, "decompose")),
+    # Truly no-lane and cc-only rows publish cov=None, unmeasured=True, and keep their remedy
+    # (even when rescore's unjoined set also contains them).
+    ("no-lane", False, False, "add-tests", (None, True, "add-tests")),
+    ("no-lane", False, True, "add-tests", (None, True, "add-tests")),
+    ("no-lane", False, False, "decompose", (None, True, "decompose")),
+    ("no-lane", False, False, "split-lines", (None, True, "split-lines")),
+    ("no-lane", False, False, "ok", (None, True, "ok")),
+    ("cc-only", False, False, "decompose", (None, True, "decompose")),
+    ("cc-only", False, False, "ok", (None, True, "ok")),
+    ("cc-only", False, True, "add-tests", (None, True, "add-tests")),
+    ("cc-only", True, False, "add-tests", (None, True, "add-tests")),
+    # Failed or --lane left-out scope turns add-tests into run-coverage; other remedies stay.
+    ("no-lane", True, False, "add-tests", (None, True, "run-coverage")),
+    ("no-lane", True, True, "add-tests", (None, True, "run-coverage")),
+    ("no-lane", True, False, "decompose", (None, True, "decompose")),
+    ("no-lane", True, False, "split-lines", (None, True, "split-lines")),
+    ("no-lane", True, False, "ok", (None, True, "ok")),
+    # Added or renamed function in rescore (untested + in unjoined) turns add-tests into run-coverage.
+    ("untested", False, True, "add-tests", (None, True, "run-coverage")),
+    ("untested", False, True, "decompose", (None, True, "decompose")),
+    ("untested", False, True, "split-lines", (None, True, "split-lines")),
+    ("untested", False, True, "ok", (None, True, "ok")),
+])
+def test_published_coverage_table(flag, scope_unmeasured, in_unjoined, stored_remedy, want):
+    from crapkit.score import ScoredRow, published_coverage
+
+    cov = 0.5 if flag == "measured" else 0.0
+    sr = ScoredRow("src", "src/a.py", "f( )", 1, 6, 5, 5, 5, 6, 1, 1, cov, flag, 30.0, stored_remedy)
+    unmeasured_scopes = frozenset({"src"}) if scope_unmeasured else frozenset()
+    unjoined_rows = {sr} if in_unjoined else frozenset()
+
+    got = published_coverage(sr, unmeasured_scopes, unjoined_rows)
+
+    assert (got.cov, got.unmeasured, got.remedy) == want
+
+
+def test_published_coverage_keeps_measured_zero_percent_as_float_zero():
+    from crapkit.score import ScoredRow, published_coverage
+
+    sr = ScoredRow("src", "src/a.py", "f( )", 1, 6, 5, 5, 5, 6, 1, 1, 0.0, "measured", 30.0, "add-tests")
+
+    got = published_coverage(sr)
+
+    assert got.cov == 0.0 and got.cov is not None and got.unmeasured is False and got.remedy == "add-tests"
+

@@ -27,6 +27,8 @@ import pytest
 
 from crapkit import __version__, analyze, lizardclike, lizardjava
 from crapkit.lizardclike import register as register_clike
+from crapkit.lizardcsharp import CorrectedCSharpReader
+from crapkit.lizardcsharp import register as register_csharp
 from crapkit.lizardgolike import CorrectedGoReader, CorrectedZigReader
 from crapkit.lizardgolike import register as register_golike
 from crapkit.lizardjava import register as register_java
@@ -57,7 +59,7 @@ CRAPKIT_READERS = {".rs": CorrectedRustReader, ".sh": ShellReader, ".bash": Shel
                    ".mm": lizardclike.ObjCReader, ".java": lizardjava.JavaReader,
                    ".swift": CorrectedSwiftReader, ".kt": CorrectedKotlinReader,
                    ".kts": CorrectedKotlinReader, ".rb": CorrectedRubyReader,
-                   ".lua": CorrectedLuaReader}
+                   ".lua": CorrectedLuaReader, ".cs": CorrectedCSharpReader}
 
 
 def _get_reader_for(name: str):
@@ -94,6 +96,7 @@ def test_registering_all_ten_again_in_any_order_appends_nothing():
         register_kotlin()
         register_ruby()
         register_lua()
+        register_csharp()
 
     assert languages() == before
 
@@ -189,7 +192,7 @@ ANALYSIS_KEYS = {
     ".cc": "crapkit.lizardclike.CLikeReader:0:0:d",
     ".cjs": "lizard_languages.javascript.JavaScriptReader:0:0:d",
     ".cpp": "crapkit.lizardclike.CLikeReader:0:0:d",
-    ".cs": "lizard_languages.csharp.CSharpReader:0:0:d",
+    ".cs": "crapkit.lizardcsharp.CorrectedCSharpReader:0:0:d",
     ".cts": "lizard_languages.typescript.TypeScriptReader:0:1:d",
     ".cxx": "crapkit.lizardclike.CLikeReader:0:0:d",
     ".go": "crapkit.lizardgolike.CorrectedGoReader:0:0:d",
@@ -275,7 +278,7 @@ def test_a_spawned_child_importing_analyze_resolves_all_three():
              "g = lizard.get_reader_for;"
              "print([g('p' + s).__module__ + '.' + g('p' + s).__name__"
              " for s in ('.rs', '.sh', '.ps1', '.go', '.zig', '.c', '.m', '.java', '.swift', '.kt',"
-             " '.kts', '.rb', '.lua')]);"
+             " '.kts', '.rb', '.lua', '.cs')]);"
              "print('before', g('a.zz'));"
              "a._SUFFIX_READERS['.zz'] = CLikeReader;"
              "print('after', g('a.zz') is CLikeReader)")
@@ -291,6 +294,7 @@ def test_a_spawned_child_importing_analyze_resolves_all_three():
             "'crapkit.lizardkotlin.CorrectedKotlinReader', "
             "'crapkit.lizardkotlin.CorrectedKotlinReader', "
             "'crapkit.lizardruby.CorrectedRubyReader', "
-            "'crapkit.lizardlua.CorrectedLuaReader']") in out
+            "'crapkit.lizardlua.CorrectedLuaReader', "
+            "'crapkit.lizardcsharp.CorrectedCSharpReader']") in out
     assert "before None" in out
     assert "after True" in out

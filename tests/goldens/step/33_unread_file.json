@@ -1,12 +1,12 @@
 {
   "case": "unread_file",
-  "why": "TypeScript file refused by the reader: unjudged, state unread with reader refusal.",
+  "why": "Python file refused by the reader: unjudged, state unread with reader refusal.",
   "fixture": "unread_file",
   "event": {
     "kind": "end",
     "session": "sess-1",
     "paths": [
-      "src/app.ts"
+      "src/cut.py"
     ]
   },
   "expect": {
@@ -20,8 +20,8 @@
         "files": [
           {
             "ceiling": 6,
-            "path": "src/app.ts",
-            "reason": "lizard failed on src/app.ts: src/app.ts:1: expression-arrow body has '<' before a comma; lizard cannot distinguish type arguments from an expression separator here; wrap that arrow body in parentheses or a block",
+            "path": "src/cut.py",
+            "reason": "src/cut.py: the Python reader reached no body for 1 def(s): src/cut.py:1 cut( a , b; a def read no further than its signature would score ccn 1 whatever its body holds, so the file is not scored. Check that the file parses (a signature cut off at the end of the file reads this way); if it does, report the signature at https://github.com/JeanFrancoisGagne/crapkit/issues",
             "scope": "src",
             "state": "unread"
           }

@@ -1313,6 +1313,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                                           scored, store, entries=ratchet)
     allow_carry = key_version != 0
 
+    from .scoring import _unmeasured_scopes
+
     behind = _RunsBehind(store, git, baseline)
     found = lane_results.baseline_failures(baseline, provenance, behind)
     verdict = evaluate(fresh=scored, changed_ranges=ranges, ratchet=ratchet,
@@ -1321,7 +1323,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                        test_files=_test_files(root, fresh_failures), unread=run.corpus.unread,
                        allow_carry=allow_carry,
                        baseline_rows=baseline_rows,
-                       lane_drops=_lane_drops(cfg.visible_lanes, baseline, provenance))
+                       lane_drops=_lane_drops(cfg.visible_lanes, baseline, provenance),
+                       unmeasured_scopes=_unmeasured_scopes(cfg, provenance))
     verdict = verdict._replace(
         suppressions=_added_suppressions(
             patch, cfg, dirty, root=root, basis=basis, changed=git.diff_names_since(basis)),

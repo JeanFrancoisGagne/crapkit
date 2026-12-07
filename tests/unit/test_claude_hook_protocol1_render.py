@@ -132,9 +132,9 @@ def test_protocol_1_renderer_handles_step_only_git_failure_and_unread_goldens():
     unread_reason = unread_doc["expect"]["roots"][0]["files"][0]["reason"]
     unread_lines = claude_hook._render_protocol_1(_step_result_from_doc(unread_doc["expect"]))
     assert unread_lines == [
-        "crapkit advisory: src/app.ts could not be read, so no function in it was judged "
+        "crapkit advisory: src/cut.py could not be read, so no function in it was judged "
         "(the edit landed; nothing was blocked)",
-        f"  UNREAD  src/app.ts: {unread_reason}",
+        f"  UNREAD  src/cut.py: {unread_reason}",
         "the commit gate refuses this file once staged; change what the reason names so "
         "a reader can parse the file, or list it under [exclude] globs in crapkit.toml "
         "to leave it ungated",

@@ -102,12 +102,12 @@ def test_uses_type_syntax_stays_false_for_javascript(name: str):
 
 
 @pytest.mark.parametrize("name", ["a.mts", "a.cts"])
-def test_expression_arrow_type_comma_refusal_fires_on_mts_and_cts(name: str):
-    ambiguous = "const f = (a) => g<A, B>(a);\n"
-    records = analyze.analyze_source(name, ambiguous, note=False)
+def test_expression_arrow_generic_call_scores_on_mts_and_cts(name: str):
+    source = "const f = (a) => g<A, B>(a) || a;\n"
+    records = analyze.analyze_source(name, source, note=False)
 
-    assert isinstance(records, analyze.UnanalyzableFile)
-    assert "expression-arrow body has '<' before a comma" in records.reason
+    assert not isinstance(records, analyze.UnanalyzableFile)
+    assert [(r.long_name, r.ccn_std) for r in records] == [("f ( a )", 2)]
 
 
 @pytest.mark.parametrize("name", ["a.mts", "a.cts", "A.MTS", "A.CTS"])
@@ -232,8 +232,8 @@ def test_default_excludes_and_init_include_config_cts():
 
 @pytest.mark.parametrize("path", ["a.mts", "a.cts", "web/B.MTS", "web/C.CTS"])
 def test_analysis_version_of_answers_typescript_number_without_bump(path: str):
-    assert analyze.ANALYSIS_VERSIONS["typescript"] == 13
-    assert analyze.analysis_version_of(path) == (("typescript", 13),)
+    assert analyze.ANALYSIS_VERSIONS["typescript"] == 15
+    assert analyze.analysis_version_of(path) == (("typescript", 15),)
 
 
 def test_raising_typescript_analysis_version_invalidates_mts_and_cts_cache(

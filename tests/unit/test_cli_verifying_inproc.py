@@ -21,6 +21,7 @@ from stamps import running_in, single_number
 import pytest
 
 from crapkit import config
+from crapkit.analyze import ANALYSIS_VERSIONS
 from crapkit.cli.verifying import _verify_exit_code
 from crapkit.cli import main
 from crapkit.cli import verifying
@@ -1574,7 +1575,8 @@ def test_a_single_number_file_this_crapkit_runs_converts_on_the_first_passing_ve
     pass that moves no mark rewrites it with one stamp per scope and says
     `restamped`, and the next verify passes with no warning and no rewrite."""
     write_marks(marked_debt, ("src/app.ts", "knotty ( n )", 16.0),
-                stamp=single_number(13, running_in(marked_debt).lizard), key_version=1)
+                stamp=single_number(ANALYSIS_VERSIONS["typescript"], running_in(marked_debt).lizard),
+                key_version=1)
 
     code, out, err = run(["verify", "--reuse-artifacts"], marked_debt, capsys)
 
@@ -1592,7 +1594,8 @@ def test_a_single_number_file_this_crapkit_runs_converts_on_the_first_passing_ve
 def test_no_tighten_leaves_a_single_number_file_byte_identical(marked_debt, capsys):
     """So a 0.8.x checkout that shares the file still reads it."""
     write_marks(marked_debt, ("src/app.ts", "knotty ( n )", 16.0),
-                stamp=single_number(13, running_in(marked_debt).lizard), key_version=1)
+                stamp=single_number(ANALYSIS_VERSIONS["typescript"], running_in(marked_debt).lizard),
+                key_version=1)
     before = (marked_debt / MARKS).read_bytes()
 
     code, out, err = run(["verify", "--reuse-artifacts", "--no-tighten"], marked_debt, capsys)
