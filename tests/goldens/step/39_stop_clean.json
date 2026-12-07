@@ -1,0 +1,23 @@
+{
+  "case": "stop_clean",
+  "why": "Stop event on a clean tree returns silent with no roots.",
+  "fixture": "measured_clean",
+  "event": {
+    "kind": "stop",
+    "session": "S-stop",
+    "paths": []
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "stop",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [],
+    "schema": 2,
+    "session": "S-stop",
+    "status": "ok",
+    "step": null,
+    "store": null
+  }
+}

@@ -143,11 +143,26 @@ modules = ["tests/deploy/test_claude_p2_cells.py"]
 [packets.protocol-2-step-07]
 modules = ["tests/deploy/test_claude_bash_cells.py"]
 
+[packets.protocol-2-step-08]
+modules = ["tests/deploy/test_claude_session_cells.py"]
+
+[packets.protocol-2-step-09]
+modules = ["tests/deploy/test_claude_stop_cells.py"]
+
+[packets.protocol-2-step-10]
+modules = ["tests/deploy/test_held_out_step_cells.py"]
+
 [packets.protocol-2-step-11]
 modules = ["tests/deploy/test_codex_adapter_cells.py"]
 
 [packets.protocol-2-step-12]
 modules = ["tests/deploy/test_cursor_adapter_cells.py"]
+
+[packets.protocol-2-step-13]
+modules = ["tests/deploy/test_pi_adapter_cells.py"]
+
+[packets.protocol-2-step-15]
+modules = ["tests/deploy/test_step_answer_cells.py"]
 
 [packets.gate-group-06]
 modules = ["tests/deploy/test_claimed_name_cells.py"]
@@ -233,6 +248,15 @@ modules = ["tests/deploy/test_harness_ts_provider.py", "tests/deploy/test_kit_ha
 modules = ["tests/deploy/test_schema2_harnesses.py", "tests/deploy/test_schema2_upgrade.py",
            "tests/deploy/test_schema2_every_harness.py"]
 
+[packets.protocol-2-step-17]
+modules = ["tests/deploy/test_onboard_trigger_cells.py"]
+
+[packets.protocol-2-step-18]
+modules = ["tests/deploy/test_claude_team_settings_cells.py"]
+
+[packets.protocol-2-step-20]
+modules = ["tests/deploy/test_init_workspace_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -309,6 +333,9 @@ lin-plugin-floor-doctor-silent = { packet = "deploy-fixes", cadence = "push", os
 lin-plugin-validate-strict = { packet = "deploy-fixes", cadence = "push", os = "linux", image = "core" }
 lin-mcp-renamed-tools = { packet = "deploy-fixes", cadence = "push", os = "linux", image = "core", real_cli = false }
 lin-release-check-candidate = { packet = "deploy-fixes", cadence = "push", os = "linux", image = "core", real_cli = false }
+lin-onboard-trigger-claude = { packet = "protocol-2-step-17", cadence = "push", os = "linux", image = "core" }
+lin-onboard-trigger-codex = { packet = "protocol-2-step-17", cadence = "push", os = "linux", image = "core" }
+lin-claude-team-settings = { packet = "protocol-2-step-18", cadence = "push", os = "linux", image = "core" }
 docs-pip-refused = { packet = "deploy-docs", cadence = "push", os = "linux", image = "core" }
 # push, Linux in crapkit-deploy:core and Windows natively
 docs-pip-fallback = { packet = "deploy-docs", cadence = "push", os = ["linux", "windows"], image = "core" }
@@ -679,10 +706,58 @@ win-step-coverage-vitest-fresh = { packet = "m6-step-coverage-06", cadence = "ni
 lin-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
 lin-step-neutral-upgrade = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
 win-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-claude-p1-fresh = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
+lin-claude-p1-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
+lin-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
+lin-claude-p2-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
 win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
+lin-claude-bash-upgrade = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-claude-session-fresh = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
+lin-claude-session-upgrade = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
+lin-claude-session-skew = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
+lin-claude-stop-fresh = { packet = "protocol-2-step-09", cadence = "push", os = "linux", image = "core" }
+lin-claude-stop-upgrade = { packet = "protocol-2-step-09", cadence = "push", os = "linux", image = "core" }
+lin-mcp-session-notice-aider = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-amp = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-claude-agent-sdk = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-claude-agent-sdk-py = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-claude-code = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-cline = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-codex = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-continue = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-copilot-cli = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-crush = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-cursor-agent = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-gemini-cli = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-goose = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-junie = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-omp = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-opencode = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-vscode-test-electron = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
+lin-codex-adapter-upgrade = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
+lin-cursor-adapter-upgrade = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-pi-adapter-fresh = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
+lin-pi-adapter-upgrade = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
+# protocol-2-step-10: held-out lane changes no step payload on the four adapter hosts, fresh and upgrade
+lin-held-out-step-claude-code = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-claude-code = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-held-out-step-codex = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-codex = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-held-out-step-cursor-agent = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-cursor-agent = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-held-out-step-omp = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-omp = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-init-js-workspaces = { packet = "protocol-2-step-20", cadence = "nightly", os = "linux", image = "full" }
+lin-up-init-js-workspaces = { packet = "protocol-2-step-20", cadence = "nightly", os = "linux", image = "full" }
+# protocol-2-step-15: neutral step command reading mission-6 answer, fresh and upgrade
+lin-step-answer-fresh = { packet = "protocol-2-step-15", cadence = "push", os = "linux", image = "core" }
+lin-step-answer-upgrade = { packet = "protocol-2-step-15", cadence = "push", os = "linux", image = "core" }
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
 lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
 win-npx-start = { packet = "release-bytes-09", cadence = "push", os = "windows" }
@@ -1871,7 +1946,7 @@ opencode = ["lin-opencode", "lin-call-opencode", "win-real-cli", "lin-provider-o
 goose = ["lin-goose", "lin-call-goose", "lin-provider-goose", "lin-up-provider-goose"]
 amp = ["lin-amp", "lin-provider-amp", "lin-up-provider-amp"]
 crush = ["lin-crush", "lin-call-crush", "lin-provider-crush", "lin-up-provider-crush"]
-oh-my-pi = ["lin-omp", "lin-provider-omp", "lin-up-provider-omp"]
+oh-my-pi = ["lin-omp", "lin-provider-omp", "lin-up-provider-omp", "lin-pi-adapter-fresh", "lin-pi-adapter-upgrade"]
 cline = ["lin-cline", "lin-call-cline", "win-real-cli", "lin-provider-cline", "lin-up-provider-cline"]
 roo-code = ["lin-profiles-sim"]
 continue = ["lin-continue", "lin-call-continue", "lin-provider-continue", "lin-up-provider-continue"]
@@ -2092,6 +2167,11 @@ cells = ["lin-codex-plugin-fresh", "lin-up-codex-plugin-0.7.6", "win-codex-plugi
 
 [[doc]]
 page = "README.md"
+headings = ["Cursor"]
+cells = ["lin-cursor-adapter-fresh", "lin-cursor-adapter-upgrade", "win-cursor-adapter-fresh"]
+
+[[doc]]
+page = "README.md"
 headings = ["Route 1: `.git/hooks/pre-commit` (local, not committed)"]
 cells = ["lin-gate-route1-sh", "win-gate-route1-ps51", "win-gate-route1-pwsh", "lin-native-start", "lin-worktree", "lin-pair-pipx-route1", "lin-pair-python3-only"]
 
@@ -2167,6 +2247,16 @@ cells = ["lin-claude-plugin-fresh", "lin-codex-plugin-fresh"]
 
 [[doc]]
 page = "docs/adoption.md"
+headings = ["Team rollout"]
+cells = ["lin-claude-team-settings"]
+
+[[doc]]
+page = "docs/adoption.md"
+headings = ["Any other host"]
+cells = ["lin-step-neutral-fresh", "lin-step-neutral-upgrade", "win-step-neutral-fresh"]
+
+[[doc]]
+page = "docs/adoption.md"
 headings = ["Planning a campaign"]
 exclude = "reference: worklist --batches output; no cell plans a campaign"
 
@@ -2195,6 +2285,11 @@ cells = ["lin-claude-plugin-fresh", "lin-codex-autoupgrade", "lin-claude-plugin-
 page = "docs/agent-json.md"
 headings = ["`claude-hook`", "Other harnesses"]
 cells = ["lin-claude-hook-stub", "lin-up-bash-matcher-0.7.6", "lin-hooks-sim"]
+
+[[doc]]
+page = "docs/agent-json.md"
+headings = ["Step result"]
+cells = ["lin-step-neutral-fresh", "lin-step-neutral-upgrade", "win-step-neutral-fresh"]
 
 [[doc]]
 page = "docs/agent-json.md"
@@ -2255,6 +2350,11 @@ cells = ["lin-up-pip-0.7.6"]
 page = "docs/lanes.md"
 headings = ["The harness author's walkthrough"]
 cells = ["lin-held-out-claude-code", "lin-held-out-readers-claude-code", "lin-held-out-property-claude-code"]
+
+[[doc]]
+page = "docs/lanes.md"
+headings = ["JS workspaces"]
+cells = ["lin-init-js-workspaces", "lin-up-init-js-workspaces"]
 
 [[doc]]
 page = "docs/lanes.md"

@@ -30,6 +30,8 @@ FORMAT_NAMES = frozenset(coverage_format._FORMATS)
 ALLOWED_READS = {
     ("cli/queue.py", "_packet_context"): "brief's versions block records the measuring lane's "
                                          "parser with its reader number; READER_VERSIONS is keyed by parser",
+    ("cli/scoring.py", "_reader"): "rescore --coverage's refusal names the parser of each lane "
+                                   "that reads the artifact another way",
     ("lanes.py", "_run_owned_lane"): "provenance: the run records the parser the lane declared",
     ("packet.py", "lane_record"): "the brief packet echoes the lane as crapkit.toml declares it",
     ("ratchet.py", "_coverage_mode"): "a run's scope stamp records each measuring lane's parser "

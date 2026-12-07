@@ -101,9 +101,9 @@ GRADE_NOTE = "    # every other score is a D\n"
 # launcher differently under `python -c` than under the shim; split around it
 # so the cell checks both halves of the "sign it as new debt" wording.
 SAID = ("import json; from crapkit.cli import claude_hook as hook; "
-        "from crapkit.invocation import _self; "
+        "from crapkit.invocation import _self; from crapkit.step import StepFunction; "
         "print(json.dumps({'past': hook._PAST_MARK, 'rose': hook._ROSE, "
-        "'unmarked': hook._advisory_lines('x', [], 6)[-1].split(_self(), 1)}))")
+        "'unmarked': hook._render_over('x', 6, [StepFunction('x', 1, 'f()', 8, 'over_ceiling')])[-1].split(_self(), 1)}))")
 # A Windows PowerShell 5.1 user's capture of the commit; COMMIT is the page's command.
 CAPTURE_PS = '''try { [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437) } catch { }
 $x = COMMIT 2>&1

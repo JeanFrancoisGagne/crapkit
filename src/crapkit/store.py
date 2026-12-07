@@ -17,14 +17,17 @@ rather than editing any row: see prune_keep_set for what it may never take.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from itertools import groupby
 import json
 from operator import itemgetter
+import os
 import sqlite3
 import sys
 import zlib
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
+from urllib.parse import quote_from_bytes
 
 from .keys import (claim_holds, claim_in_run, claim_key, expression_group, expression_language,
                    expression_reader_current, key_names, position,
@@ -755,14 +758,209 @@ class _StoredTwins:
             (self._run_id,))]
 
 
+# How long a read-only open waits for another crapkit's write lock. A writer
+# shuts readers out only while it commits, so a short wait reads past most
+# commits, and a hook that reads the store never spends its budget on a lock.
+# On Windows each of SQLite's lock retries sleeps in whole timer ticks, so a
+# wait there costs several times its length: this one still ends within 1 s.
+_READ_ONLY_WAIT = 0.1
+
+_NEEDS_MIGRATION = "an older crapkit wrote it, and the next `crapkit coverage` upgrades it"
+
+
+class StoreUnavailable(Exception):
+    """`SnapshotStore.read_only` could not read the store at `path`.
+
+    `reason` is "missing" (no file there), "needs-migration" (a shape only a
+    read-write open sets up) or "unreadable" (locked past the wait, corrupt,
+    or not a database). The message is one sentence that names the path, for
+    the caller to print. It is no CrapkitError: it refuses no command, and
+    each caller decides what a store it cannot read means for its answer.
+    """
+
+    def __init__(self, reason: Literal["missing", "needs-migration", "unreadable"],
+                 path: Path, why: str):
+        super().__init__(f"crapkit cannot read the store at {path}: {why}.")
+        self.reason = reason
+
+
+def _read_only_connection(path: Path) -> sqlite3.Connection:
+    """A connection that can only read `path`; mode=ro never creates the file
+    or a journal.
+
+    The URI quotes every byte but `/` and `:`, so a space, `#`, `?`, `%` or a
+    non-ASCII letter names the file it spells. Its authority stays empty, as
+    SQLite requires: file:///tmp/..., file:///C:/... and file:////host/share/...
+    (Path.as_uri writes a UNC share as an authority, which SQLite refuses).
+    """
+    if not path.exists():
+        raise StoreUnavailable("missing", path, "no file is there")
+    spelled = quote_from_bytes(os.fsencode(path.absolute().as_posix().removeprefix("/")), safe="/:")
+    try:
+        return sqlite3.connect(f"file:///{spelled}?mode=ro", uri=True, timeout=_READ_ONLY_WAIT)
+    except sqlite3.Error as error:
+        raise StoreUnavailable("unreadable", path, str(error)) from error
+
+
+# SQLite's primary result codes for a store crapkit cannot write, and for one
+# whose bytes hold no whole database: the state each names, and its fix. An
+# extended code (CANTOPEN_ISDIR: a folder at the store's path) keeps its
+# primary code in the low byte.
+_READ_ONLY = "read only"
+_FAULTS = {
+    **dict.fromkeys((sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM, sqlite3.SQLITE_CANTOPEN),
+                    (_READ_ONLY, "make the store and its folder writable")),
+    **dict.fromkeys((sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB),
+                    ("damaged", "restore it from a backup, or move it aside so the next run starts a new one")),
+}
+
+
+class StoreFault(ToolError):
+    """The store is read only or damaged: exit 5, kind `tool`, one line.
+
+    `state`, `cause` (SQLite's own words) and `fix` are the line's parts, for a
+    caller that adds its own clause. The message is the one argument, so the
+    fault pickles: BaseException carries the parts in its __dict__.
+    """
+    state: str
+    cause: str
+    fix: str
+
+
+def _store_error(path: Path, error: sqlite3.DatabaseError) -> Exception:
+    """`error` as a StoreFault when its result code names a read-only or
+    damaged store; otherwise `error` itself, to raise as SQLite raised it.
+    The sqlite3 module's own misuse errors carry no code."""
+    found = _FAULTS.get(getattr(error, "sqlite_errorcode", 0) & 0xFF)
+    if found is None:
+        return error
+    state, fix = found
+    fault = StoreFault(f"the store {path.as_posix()} is {state} ({error}): {fix}")
+    fault.state, fault.cause, fault.fix = state, str(error), fix
+    fault.__cause__ = error
+    return fault
+
+
+def _translating(method):
+    """`method`, raising a store fault as its StoreFault. `self.store_path` names the store."""
+    def call(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        except sqlite3.DatabaseError as error:
+            raise _store_error(self.store_path, error)
+    return call
+
+
+class _StoreCursor(sqlite3.Cursor):
+    """Every statement and fetch on the store's connection, translated."""
+    execute = _translating(sqlite3.Cursor.execute)
+    executemany = _translating(sqlite3.Cursor.executemany)
+    executescript = _translating(sqlite3.Cursor.executescript)
+    fetchone = _translating(sqlite3.Cursor.fetchone)
+    fetchmany = _translating(sqlite3.Cursor.fetchmany)
+    fetchall = _translating(sqlite3.Cursor.fetchall)
+    __next__ = _translating(sqlite3.Cursor.__next__)
+
+    @property
+    def store_path(self) -> Path:
+        return self.connection.store_path
+
+
+class _StoreConnection(sqlite3.Connection):
+    """The connection SnapshotStore opens, so no store method guards its own SQL.
+
+    Connection.execute builds a plain sqlite3.Cursor and never calls an
+    overridden cursor(), so the three execute methods run on a _StoreCursor
+    here; commit and a `with` block's exit translate too.
+    """
+    store_path: Path
+
+    def cursor(self, factory=_StoreCursor):
+        return super().cursor(factory)
+
+    def execute(self, sql, parameters=(), /):
+        return self.cursor().execute(sql, parameters)
+
+    def executemany(self, sql, parameters, /):
+        return self.cursor().executemany(sql, parameters)
+
+    def executescript(self, script, /):
+        return self.cursor().executescript(script)
+
+    commit = _translating(sqlite3.Connection.commit)
+    __exit__ = _translating(sqlite3.Connection.__exit__)
+
+
+def _open(path: Path) -> _StoreConnection:
+    try:
+        conn = sqlite3.connect(str(path), factory=_StoreConnection)
+    except sqlite3.DatabaseError as error:
+        raise _store_error(path, error)
+    conn.store_path = path
+    return conn
+
+
+@contextmanager
+def _best_effort():
+    """A cache write the command can lose: another process's write lock, or a
+    read-only store, costs the next reader the cache and never this command
+    its answer. A damaged store still stops the command."""
+    try:
+        yield
+    except sqlite3.OperationalError:
+        pass  # another process holds the write lock
+    except StoreFault as fault:
+        if fault.state != _READ_ONLY:
+            raise
+
+
 class SnapshotStore:
     def __init__(self, path: Path | str):
+        self._attach(path, _open(Path(path)))
+        try:
+            if not self._current():
+                self._prepare()
+            self._load_codes()
+        except BaseException:
+            # Windows locks the file while a connection holds it, and a
+            # long-lived process (the MCP server) would hold it until it exits.
+            self._conn.close()
+            raise
+
+    @classmethod
+    def read_only(cls, path: Path | str) -> SnapshotStore:
+        """Open the store at `path` to read it, and for nothing else.
+
+        It never creates, seeds or migrates a store, and gives up on another
+        crapkit's write lock in under 1 s on every OS. Every read answers as on a
+        read-write open; a write raises sqlite3.OperationalError. A store it
+        cannot read as it stands raises StoreUnavailable, which says why.
+        """
+        store = cls.__new__(cls)  # __init__ would set the store up
+        store._attach(path, _read_only_connection(Path(path)))
+        try:
+            store._load_as_stored()
+        except StoreUnavailable:
+            store.close()
+            raise
+        return store
+
+    def _attach(self, path: Path | str, conn: sqlite3.Connection) -> None:
         self._path = Path(path)
         self._identities: dict[tuple[str, str, str], int] = {}
-        self._conn = sqlite3.connect(str(path))
-        if not self._current():
-            self._prepare()
+        self._conn = conn
+
+    def _load_codes(self) -> None:
         self._codes = {table: _read_codes(self._conn, table) for table in _CODE_SEEDS}
+
+    def _load_as_stored(self) -> None:
+        """Load the codes of a store this crapkit reads as it stands, or say why it cannot."""
+        try:
+            if not self._current():
+                raise StoreUnavailable("needs-migration", self._path, _NEEDS_MIGRATION)
+            self._load_codes()
+        except sqlite3.DatabaseError as error:
+            raise StoreUnavailable("unreadable", self._path, str(error)) from error
 
     def close(self) -> None:
         """Release the database, so `contextlib.closing(store)` scopes one read."""
@@ -1346,13 +1544,10 @@ class SnapshotStore:
 
     def _store_collisions(self, rows: list[tuple]) -> None:
         """Best effort, as _store_rollup: losing the cache is a cost, losing the command a bug."""
-        try:
-            with self._conn:
-                self._conn.executemany(
-                    "INSERT OR REPLACE INTO run_collisions (run_id, identity_id, legacy) "
-                    "VALUES (?, ?, ?)", rows)
-        except sqlite3.OperationalError:
-            pass  # another process holds the write lock, or the store is read-only
+        with _best_effort(), self._conn:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO run_collisions (run_id, identity_id, legacy) "
+                "VALUES (?, ?, ?)", rows)
 
     def _legacy_groups(self, run_id: int | None) -> dict[tuple[str, str], set[int]]:
         """The groups holding a twin no reader can place, and the runs that hold them."""
@@ -1465,14 +1660,11 @@ class SnapshotStore:
         """Best effort. trend and report WRITE now, and two crapkit processes
         reading one store can collide on the fill; losing the cache is a cost,
         losing the command is a bug."""
-        try:
-            with self._conn:
-                self._conn.executemany(
-                    f"INSERT OR REPLACE INTO run_rollup ({_ROLLUP_COLS}) "
-                    "SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs WHERE id = ?)",
-                    ((*row, row[0]) for row in rows))
-        except sqlite3.OperationalError:
-            pass  # another process holds the write lock
+        with _best_effort(), self._conn:
+            self._conn.executemany(
+                f"INSERT OR REPLACE INTO run_rollup ({_ROLLUP_COLS}) "
+                "SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs WHERE id = ?)",
+                ((*row, row[0]) for row in rows))
 
     def _rollup(self, target: int,
                 scope_targets: dict[str, int] | None) -> dict[int, dict[str, tuple]]:
@@ -1883,13 +2075,12 @@ class SnapshotStore:
         """
         previous = self._conn.execute("PRAGMA cache_size").fetchone()[0]
         try:
-            self._stage_twin_postings(index.owners())
-            self._conn.execute(f"PRAGMA cache_size = -{_TWIN_WRITE_CACHE_KIB}")
-            with self._conn:
-                self._conn.execute("BEGIN IMMEDIATE")
-                self._replace_twins(run_id, index)
-        except sqlite3.OperationalError:
-            pass
+            with _best_effort():
+                self._stage_twin_postings(index.owners())
+                self._conn.execute(f"PRAGMA cache_size = -{_TWIN_WRITE_CACHE_KIB}")
+                with self._conn:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    self._replace_twins(run_id, index)
         finally:
             self._conn.execute("DROP TABLE IF EXISTS temp.twin_stage")
             self._conn.execute(f"PRAGMA cache_size = {previous}")

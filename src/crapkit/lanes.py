@@ -883,9 +883,26 @@ def _judge_artifact_scope(lane: Lane, coverage: dict, scope_paths: dict | None,
     print(f"crapkit: {_unmeasured_message(lane, coverage, declared, meant)}", file=sys.stderr)
 
 
+def read_artifact(lane: Lane, root: Path, path: Path, scope_paths: dict
+                  ) -> tuple[dict[str, list[FnCoverage]], dict[str, FileEvidence]]:
+    """A coverage artifact at `path`, read as a run of `lane` reads its own:
+    the lane's format adapter, then the check that it measured this tree.
+    Returns the function records and each file's FileEvidence. `path` stands
+    in for the lane's artifact, so every refusal names it."""
+    named = lane._replace(artifact=str(path))
+    evidence: dict[str, FileEvidence] = {}
+    coverage, _, unplaced = _read_and_parse(named, root, path, evidence=evidence)
+    _judge_artifact_scope(named, coverage, scope_paths, root, unplaced)
+    return coverage, evidence
+
+
 def _results_summary(root: Path, lane: Lane) -> tuple[set[str], dict, list[list[str]], str]:
     """The lane junit's failing ids, counts, skipped [id, message] pairs and
-    digest, or a ToolError saying why the report cannot be read."""
+    digest, or a ToolError saying why the report cannot be read. The message
+    names the report and not the lane: one caller, two paths out of it, and
+    each supplies the lane itself. The re-raise reaches the runner, which
+    prefixes the lane name; `_warn_unreadable_results` names the lane in its
+    own sentence."""
     from .junitparse import suite_summary
 
     results_path = root / lane.results_artifact

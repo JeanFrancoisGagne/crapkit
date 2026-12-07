@@ -1,0 +1,60 @@
+{
+  "case": "walk_config_above_cwd",
+  "why": "config above the session cwd (a lead standing in web/) advises on dirty web/a.ts.",
+  "fixture": "walk_config_above_cwd",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [],
+    "cwd_sub": "web"
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "web/a.ts",
+            "reason": null,
+            "scope": "web",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 7,
+            "cov": null,
+            "crap": null,
+            "crap_bounds": {
+              "high": 56.0,
+              "low": 7.0
+            },
+            "finding": "over_ceiling",
+            "handle": "classify ( n )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": null,
+            "path": "web/a.ts"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "session": "sess-1",
+    "step": 1,
+    "store": "missing",
+    "schema": 2,
+    "status": "ok",
+    "exit": 0
+  }
+}

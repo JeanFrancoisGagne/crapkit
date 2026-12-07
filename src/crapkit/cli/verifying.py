@@ -6,7 +6,6 @@ question at different moments: does this change hold?"""
 from __future__ import annotations
 
 import argparse
-import sqlite3
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -18,7 +17,7 @@ from ..invocation import _self
 from ..lane_command import refuse_lint
 from ..named import first_few
 from ..repopath import typed_path
-from ..store import SnapshotStore
+from ..store import SnapshotStore, StoreFault
 from ..universe import owning_scope, route_to_templates
 from ._shared import (_analysis_tools, _command_root, _emit_findings,
                       _load_ratchet_or_die, _load_repo_config, _print_json,
@@ -1617,34 +1616,30 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
 
     _require_override_alert(reason, cfg)
     db_path = root / ".crapkit" / "crap.sqlite"
+    # A root that takes no .crapkit folder (read only, or a read-only mount's
+    # EROFS) leaves SQLite to refuse the store's open, a read-only store too.
+    with suppress(OSError):
+        db_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        # A root that takes no .crapkit folder leaves SQLite to refuse the
-        # store's open (CANTOPEN), so it reads as a read-only store too.
-        with suppress(PermissionError):
-            db_path.parent.mkdir(parents=True, exist_ok=True)
         store = SnapshotStore(db_path)
         saved = RatchetFile.read(root / cfg.ratchet_file)
         sidecar = ReasonsFile.read(reasons_path(saved.path))
         key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, records, store)
         run_id = store.write_run(commit=head_commit(root), tool_versions={}, rows=[],
                                  lanes={"_hook_override": {"staged": True}}, kind="hook")
-        # Each mark is the high end of the CRAP bound the gate judged the function on.
-        gate = [GateViolation(v.path, v.long_name, v.start, v.ccn, 0.0, v.high, "decompose", False, v.key_name)
-                for v in violations]
-        record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
-                        alert_command=cfg.alert_command, violations=gate, reason=reason,
-                        raise_marks=False, key_version=key_version, identity_rows=records,
-                        ratchet_input=saved, metric=running_stamp(cfg))
-    except sqlite3.DatabaseError as exc:
+    except StoreFault as fault:
         # The store opens and takes the hook run before the alert fires, so a
         # store a read-only tree holds, or one cut short, stops the grant before
-        # any of its three parts. The module's own misuse errors carry no SQLite
-        # code and pass through.
-        fault = _STORE_FAULTS.get(getattr(exc, "sqlite_errorcode", 0) & 0xFF)
-        if fault is None:
-            raise
-        raise ToolError(_STORE_FAULT.format(store=db_path.relative_to(root).as_posix(), cause=exc,
-                                            state=fault[0], fix=fault[1])) from exc
+        # any of its three parts.
+        raise ToolError(_STORE_FAULT.format(store=db_path.relative_to(root).as_posix(), cause=fault.cause,
+                                            state=fault.state, fix=fault.fix)) from fault
+    # Each mark is the high end of the CRAP bound the gate judged the function on.
+    gate = [GateViolation(v.path, v.long_name, v.start, v.ccn, 0.0, v.high, "decompose", False, v.key_name)
+            for v in violations]
+    record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
+                    alert_command=cfg.alert_command, violations=gate, reason=reason,
+                    raise_marks=False, key_version=key_version, identity_rows=records,
+                    ratchet_input=saved, metric=running_stamp(cfg))
     _stage_if_written(root, cfg.ratchet_file, saved)
     _stage_if_written(root, reasons_path(Path(cfg.ratchet_file)).as_posix(), sidecar)
     print(f"crapkit: override granted with full audit ({reason}).")
@@ -1652,15 +1647,8 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
     _print_clear_the_reason()
 
 
-# SQLite's primary result codes for a store the hook grant cannot write, and
-# for one whose bytes hold no whole database: the state each names, and its fix.
-_STORE_FAULTS = {
-    **dict.fromkeys((sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM, sqlite3.SQLITE_CANTOPEN),
-                    ("read only", "make the store and its folder writable")),
-    **dict.fromkeys((sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB),
-                    ("damaged", "restore it from a backup, or move it aside so the next run starts a new one")),
-}
-_STORE_FAULT = ("the store {store} is {state} ({cause}): the override records its audit there, "
+# The grant's clause on the store's fault: the store names nothing granted.
+_STORE_FAULT =("the store {store} is {state} ({cause}): the override records its audit there, "
                 "so nothing was granted; {fix}, then commit again")
 
 

@@ -587,6 +587,29 @@ declares a `[crapkit.step_coverage]` template.
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->
+### Step state under `.crapkit/steps/`
+
+`claude-hook` and `crapkit step --session ID` keep bounded per-session state under
+`.crapkit/steps/<session_id>.json` inside each judged config root (the last 20 steps per
+session plus the sha256 of judged files; sessions idle for 7 days are pruned when another
+session writes). To clear step state, delete `.crapkit/steps/`. The hook no longer writes
+under the git directory: any 0.8.1 session-memory directory left under
+`<git dir>/crapkit/claude-hook/` is unused and can be deleted.
+
+Move any hand-registered `crapkit claude-hook` hook in your Claude settings files to
+`--protocol 2` (protocol 1 stays accepted for one minor release, and `crapkit doctor
+--plugin-root` flags hand-registered entries whose matcher overlaps the plugin's
+`Edit|Write` hook). A 0.9.0 plugin running over a 0.8.x CLI stays silent until the CLI is
+upgraded, and `crapkit doctor --plugin-root` names the protocol gap and the upgrade command.
+
+### Stop check on by default
+
+After upgrading the plugin and CLI, Claude Code's synchronous `Stop` hook runs the gate once
+over the dirty tree (up to 25 claimed files, read-only store overlay or ccn-only bound, with
+no test suite or coverage run) and blocks a stop at most once per session when
+`crapkit rescore --gate` would refuse it. To turn the stop check off for a repository, set
+`stop_check = false` under `[crapkit]` in `crapkit.toml` (which also drops the stop line from
+the session notice).
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

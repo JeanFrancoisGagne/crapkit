@@ -862,3 +862,60 @@ def test_payload_schema_refusals_return_message_without_leaking_raw_json(
     assert "structuredContent" not in call
     assert "secret_marker" not in call["content"][0]["text"]
     assert stdout not in call["content"][0]["text"]
+
+
+# --- initialize: session notice in MCP instructions ---------------------------
+
+
+def _serve_at(monkeypatch, root: Path, lines: list[str], *, plugin: bool = False) -> dict:
+    source, out = _live_frames(lines)
+    monkeypatch.setattr(sys, "stdin", source)
+    monkeypatch.setattr(sys, "stdout", out)
+    rc = serve(root, plugin=plugin)
+    assert rc == 0
+    return {m["id"]: m for m in map(json.loads, out.getvalue().strip().splitlines())}
+
+
+def test_initialize_appends_session_notice_for_configured_root_and_keeps_twelve_tools(monkeypatch, tmp_path):
+    from crapkit import step
+    from crapkit.config import load_config_text
+
+    toml = ('[crapkit]\ntarget = 6\nnotes = ["Keep helpers small."]\n\n'
+            '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n')
+    (tmp_path / "crapkit.toml").write_text(toml, encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path / "ahead-plugin"))
+    (tmp_path / "ahead-plugin" / ".claude-plugin").mkdir(parents=True)
+    (tmp_path / "ahead-plugin" / ".claude-plugin" / "plugin.json").write_text(
+        json.dumps({"name": "crapkit", "version": "99.0.0"}), encoding="utf-8"
+    )
+    replies = _serve_at(monkeypatch, tmp_path, [
+        _rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}),
+        _rpc(2, "tools/list"),
+    ])
+
+    expected_notice = step.session_notice(load_config_text(toml))
+    instructions = replies[1]["result"]["instructions"]
+    assert instructions == f"{mcp_server._INSTRUCTIONS}\n\n{expected_notice}"
+    assert "99.0.0" not in instructions
+    assert len(replies[2]["result"]["tools"]) == 12
+
+
+def test_initialize_with_session_notice_false_equals_base_instructions_exactly(monkeypatch, tmp_path):
+    toml = ('[crapkit]\ntarget = 6\nsession_notice = false\n\n'
+            '[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["python"]\n')
+    (tmp_path / "crapkit.toml").write_text(toml, encoding="utf-8")
+    replies = _serve_at(monkeypatch, tmp_path, [
+        _rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}),
+    ])
+
+    assert replies[1]["result"]["instructions"] == mcp_server._INSTRUCTIONS
+
+
+def test_initialize_with_no_config_keeps_instructions_unchanged_and_twelve_tools(monkeypatch, tmp_path):
+    replies = _serve_at(monkeypatch, tmp_path, [
+        _rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}),
+        _rpc(2, "tools/list"),
+    ])
+
+    assert replies[1]["result"]["instructions"] == mcp_server._INSTRUCTIONS
+    assert len(replies[2]["result"]["tools"]) == 12

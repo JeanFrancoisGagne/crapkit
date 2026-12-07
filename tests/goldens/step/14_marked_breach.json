@@ -1,0 +1,40 @@
+{
+  "case": "marked_breach",
+  "why": "Marked function whose CRAP range sits at or under its mark: pardoned, silent.",
+  "fixture": "marked_breach",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok",
+    "step": 1,
+    "store": null
+  },
+  "claude_hook_golden": "14_marked_breach.json"
+}

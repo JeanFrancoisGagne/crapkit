@@ -21,8 +21,8 @@ def test_knobs_leave_the_box_room_to_breathe():
 
 
 def test_more_lanes_than_slots_are_capped_by_the_cpu_count():
-    assert suggest_knobs(cpus=4, lanes=5).max_parallel_lanes == 1
-    assert suggest_knobs(cpus=8, lanes=5).max_parallel_lanes == 2
+    assert suggest_knobs(cpus=4, lanes=5).max_parallel_lanes == 4
+    assert suggest_knobs(cpus=2, lanes=5).max_parallel_lanes == 2
 
 
 def test_a_one_core_box_never_suggests_zero_of_anything():

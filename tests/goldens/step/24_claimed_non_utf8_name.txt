@@ -1,0 +1,2 @@
+crapkit advisory: src/caf\xe9.py could not be judged: git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; rename it to a UTF-8 name
+packet: 200 bytes (0 left out, cap 2000)

@@ -169,10 +169,9 @@ def test_a_subdir_root_advises_on_an_edited_file(nested: Path):
 
 @pytest.mark.parametrize("where", [".", "app"])
 def test_a_subdir_root_advises_on_a_bash_written_file(nested: Path, where: str):
-    """The Bash fallback under the nested layout: a heredoc rewrote the file, so
-    the event names no file_path. The fallback walks the dirty tree from the git
-    top, whatever directory the command ran from, and still judges each file by
-    the crapkit root it sits under."""
+    """A Bash event walks up from the session cwd only (ADR 0005): when the
+    session stands in `app` it advises on the heredoc write under `app/crapkit.toml`;
+    when it stands above `app/crapkit.toml` at the repo top it exits silently."""
     app = nested / "app"
     (app / "core" / "hot.py").write_text(_source(11), encoding="utf-8")
 
@@ -180,10 +179,14 @@ def test_a_subdir_root_advises_on_a_bash_written_file(nested: Path, where: str):
                           "cwd": str(nested / where),
                           "tool_input": {"command": "python - <<'PY'\nPY"}})
 
+    assert res.stdout == ""
+    if where == ".":
+        assert res.returncode == 0, res.stderr
+        assert res.stderr == ""
+        return
     assert res.returncode == 2, res.stderr
     assert "core/hot.py:1" in res.stderr
     assert "app/core/hot.py" not in res.stderr
-    assert res.stdout == ""
 
 
 def test_a_subdir_root_gates_on_rescore_and_verify(nested: Path):

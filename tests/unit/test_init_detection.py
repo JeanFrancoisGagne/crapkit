@@ -599,22 +599,24 @@ def _workspace_packages(directory: str) -> dict[str, str]:
 def test_the_one_workspace_that_names_a_runner_gets_the_lane():
     (lane,) = detect_lanes(frozenset(), _workspace_packages("web"))
 
+    assert lane.name == "js-web"
     assert lane.cwd == "web"
     assert lane.command == ("npm run test -- --coverage "
-                            "--coverage.reportsDirectory=../.crapkit/cov/js "
+                            "--coverage.reportsDirectory=../.crapkit/cov/js-web "
                             "--coverage.reportOnFailure "
                             "--reporter=default --reporter=junit "
-                            "--outputFile=../.crapkit/cov/js/junit.xml")
-    assert lane.artifact == ".crapkit/cov/js/coverage-final.json", "resolved from the root"
-    assert lane.results_artifact == ".crapkit/cov/js/junit.xml"
+                            "--outputFile=../.crapkit/cov/js-web/junit.xml")
+    assert lane.artifact == ".crapkit/cov/js-web/coverage-final.json", "resolved from the root"
+    assert lane.results_artifact == ".crapkit/cov/js-web/junit.xml"
 
 
 def test_a_nested_workspace_climbs_back_to_the_root_once_per_level():
     (lane,) = detect_lanes(frozenset(), _workspace_packages("packages/web"))
 
+    assert lane.name == "js-packages-web"
     assert lane.cwd == "packages/web"
-    assert "--coverage.reportsDirectory=../../.crapkit/cov/js" in lane.command
-    assert "--outputFile=../../.crapkit/cov/js/junit.xml" in lane.command
+    assert "--coverage.reportsDirectory=../../.crapkit/cov/js-packages-web" in lane.command
+    assert "--outputFile=../../.crapkit/cov/js-packages-web/junit.xml" in lane.command
 
 
 def test_a_workspace_with_no_test_script_runs_its_runner_directly():
@@ -627,16 +629,16 @@ def test_a_workspace_with_no_test_script_runs_its_runner_directly():
     assert lane.cwd == "web"
 
 
-def test_two_workspaces_naming_a_runner_leave_the_root_lane_alone():
-    """Which one measures the repo is exactly what file presence cannot say."""
+def test_two_workspaces_naming_a_runner_each_get_their_own_lane():
     packages = {"": _package(scripts={"test": "npm run --workspaces test"}),
                 "web": _package(devDependencies={"vitest": "^2.0.0"}),
                 "api": _package(devDependencies={"jest": "^29.0.0"})}
 
-    (lane,) = detect_lanes(frozenset(), packages)
+    lanes = detect_lanes(frozenset(), packages)
 
-    assert lane.command == "npm run test -- --coverage"
-    assert lane.cwd == ""
+    assert [(lane.name, lane.cwd) for lane in lanes] == [("js-api", "api"), ("js-web", "web")]
+    assert "--coverageDirectory=../.crapkit/cov/js-api" in lanes[0].command
+    assert "--coverage.reportsDirectory=../.crapkit/cov/js-web" in lanes[1].command
 
 
 def test_a_root_that_names_the_runner_itself_keeps_the_root_lane():

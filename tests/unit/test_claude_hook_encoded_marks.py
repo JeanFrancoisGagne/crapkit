@@ -17,7 +17,7 @@ import pytest
 
 from crapkit.analyze import analyze_source
 from crapkit.cli import main
-from crapkit.cli.claude_hook import _marks_for
+from crapkit.step import _marks_for
 from crapkit.ratchet import RatchetEntry, dump_ratchet
 from stamps import FIXED, MARKS, stamp_lines
 

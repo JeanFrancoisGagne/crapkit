@@ -1,7 +1,7 @@
 {
   "name": "crapkit",
   "version": "0.8.1",
-  "description": "crapkit's agent tools for Codex: three skills and the MCP server for score inspection and gate checks. The MCP server spawns the bare `crapkit` console script, so it has to be on PATH, and it has to be the same crapkit release as the plugin, since the skills run that release's commands and flags. `hooks` is empty on purpose: without the key Codex loads hooks/hooks.json, the advisory hook written for the Edit and Write events other agents send, and Codex reports an edit as apply_patch patch text that hook does not read.",
+  "description": "crapkit's agent tools for Codex: three skills, the MCP server for score inspection and gate checks, and PostToolUse hooks on apply_patch and Bash that hand the bounded step packet to the model as context on exit 0 whenever an edit or shell write pushes a function over its ceiling. The MCP server and hooks spawn the bare `crapkit` console script, so it has to be on PATH, and it has to be the same crapkit release as the plugin, since the skills and hooks run that release's commands and flags.",
   "author": {
     "name": "Jean-Francois Gagne"
   },
@@ -18,5 +18,34 @@
   ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
-  "hooks": {}
+  "hooks": {
+    "hooks": {
+      "PostToolUse": [
+        {
+          "matcher": "apply_patch",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "crapkit codex-hook",
+              "timeout": 20,
+              "statusMessage": "crapkit advisory",
+              "async": false
+            }
+          ]
+        },
+        {
+          "matcher": "Bash",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "crapkit codex-hook",
+              "timeout": 20,
+              "statusMessage": "crapkit advisory",
+              "async": false
+            }
+          ]
+        }
+      ]
+    }
+  }
 }

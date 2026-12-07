@@ -28,8 +28,8 @@ from types import SimpleNamespace
 import pytest
 from hang_guard import HANG_SECONDS
 
-from crapkit import _process_owner, gitio, invocation, launchers, procs, programs
-from crapkit.cli import admin, claude_hook
+from crapkit import _process_owner, gitio, invocation, launchers, procs, programs, step
+from crapkit.cli import admin
 from crapkit.errors import GitError
 
 WINDOWS = os.name == "nt"
@@ -262,10 +262,8 @@ SITES = {
     "gitio._Started": lambda r: gitio._Started(r.root, ("rev-parse", "HEAD"), stdin=False).result()
     .decode().strip() == r.head,
     "gitio._worktree_git": lambda r: _owned_rev_parse(r.root) == r.head,
-    "claude_hook._repo_top": lambda r: os.path.samefile(claude_hook._repo_top(r.root), r.root),
-    "claude_hook._porcelain": lambda r: f"?? {r.planted}" in claude_hook._porcelain(r.root).split("\0"),
-    "claude_hook._head_resolves": lambda r: claude_hook._head_resolves(r.root),
-    "claude_hook._listed": lambda r: claude_hook._listed(r.root, "a.py") == [],
+    "step._status_entries": lambda r: ("??", r.planted) in step._status_entries(r.root),
+    "step._empty_diff": lambda r: step._empty_diff(r.root, "a.py") == [],
 }
 
 

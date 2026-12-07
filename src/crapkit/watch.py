@@ -26,12 +26,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .errors import GitError
+from .gitio import git_reach
 from .lane_sources import record
 from .named import first_few
-
-# Pathspec characters a git read may carry. Windows caps a whole command line
-# at 32,767, so a list past this reads the whole index instead of naming files.
-_PATHSPEC_CHARS = 16_000
 
 
 def digests(root: Path, paths) -> dict[str, str]:
@@ -51,13 +48,6 @@ def _opens(path: Path) -> bool:
             return True
     except OSError:
         return False
-
-
-def git_reach(paths: list[str]) -> tuple[str, ...]:
-    """The pathspecs a git read over `paths` takes: the paths themselves while
-    they fit on a command line, none (the whole index) past that."""
-    fits = sum(len(path) + 3 for path in paths) <= _PATHSPEC_CHARS
-    return tuple(paths) if fits else ()
 
 
 def _read(root: Path, paths, fault: str) -> tuple[dict[str, str], str]:

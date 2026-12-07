@@ -879,10 +879,11 @@ def test_init_runs_the_js_lane_where_the_runner_lives(workspace_repo: Path):
     cfg = load_config_text((workspace_repo / "crapkit.toml").read_text(encoding="utf-8"))
 
     (lane,) = cfg.lanes
+    assert lane.name == "js-web"
     assert lane.cwd == "web"
-    assert "--coverage.reportsDirectory=../.crapkit/cov/js" in lane.command
-    assert lane.artifact == ".crapkit/cov/js/coverage-final.json", "resolved from the root"
-    assert lane.results_artifact == ".crapkit/cov/js/junit.xml"
+    assert "--coverage.reportsDirectory=../.crapkit/cov/js-web" in lane.command
+    assert lane.artifact == ".crapkit/cov/js-web/coverage-final.json", "resolved from the root"
+    assert lane.results_artifact == ".crapkit/cov/js-web/junit.xml"
 
 
 def test_the_workspace_lane_reads_its_runner_from_the_package_in_its_cwd(workspace_repo: Path):
@@ -891,7 +892,7 @@ def test_the_workspace_lane_reads_its_runner_from_the_package_in_its_cwd(workspa
 
     res = run_cli(workspace_repo, "doctor")
 
-    assert SCRIPT_LINE in res.stdout.splitlines(), res.stdout
+    assert 'ok   lane \'js-web\': runs vitest (named in package.json script "test")' in res.stdout.splitlines(), res.stdout
 
 
 def test_doctor_has_nothing_to_say_about_the_workspace_lane(workspace_repo: Path):

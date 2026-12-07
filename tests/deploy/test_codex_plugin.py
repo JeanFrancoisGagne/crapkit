@@ -34,9 +34,17 @@ from test_claude_plugin import (TOOLS, cli_venv, doctor_plugin, github, harness_
 PACKET = "deploy-plugins"
 PLUGIN = "crapkit@crapkit"
 CLAUDE_COMMAND = re.compile(r"\bclaude (?:plugin|mcp)\b")
-# What decision (a) ships: Codex reads this manifest before the Claude one, and
-# an empty hooks table keeps it from loading plugin/hooks/hooks.json.
+# Codex reads this manifest before the Claude one; its inline hooks object
+# registers crapkit codex-hook for apply_patch and Bash and leaves hooks.json out.
 CODEX_MANIFEST = "plugin/.codex-plugin/plugin.json"
+CODEX_HOOK_MATCHERS = {"apply_patch", "Bash"}
+
+
+def assert_codex_manifest_hooks(hooks: list[dict]) -> None:
+    """Only the Codex manifest's apply_patch and Bash handlers, each spawning `crapkit codex-hook`."""
+    assert len(hooks) == 2, hooks
+    assert {(hook["command"], hook["eventName"]) for hook in hooks} == {("crapkit codex-hook", "postToolUse")}
+    assert {hook.get("matcher") for hook in hooks} == CODEX_HOOK_MATCHERS
 
 
 class CodexSession:
@@ -126,16 +134,10 @@ def install(box, tree: Path, version: str, cwd: Path) -> gitmirror.Mirror:
 
 
 def with_codex_manifest(box, candidate) -> Path:
-    """The candidate tree carrying a Codex manifest with an empty hooks table: the
-    tree's own when it ships one, else the one decision (a) proposes."""
+    """The candidate tree carrying its Codex manifest."""
     tree = box.root / "tree-codex-manifest"
     shutil.copytree(candidate.staged, tree)
-    manifest = tree / CODEX_MANIFEST
-    if not manifest.exists():
-        claude = json.loads((tree / "plugin/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
-        manifest.parent.mkdir(parents=True)
-        manifest.write_text(json.dumps({"name": "crapkit", "version": candidate.version,
-                                        "description": claude["description"], "hooks": {}}), encoding="utf-8")
+    assert (tree / CODEX_MANIFEST).is_file(), f"missing {CODEX_MANIFEST} in staged tree"
     return tree
 
 
@@ -177,14 +179,15 @@ def test_codex_plugin_serves_the_thread_repo(box, candidate, templates):
     assert_served(served(box, candidate, templates, candidate.staged))
 
 
-@cell("lin-codex-plugin-fresh", channel="Codex marketplace, Codex manifest with empty hooks", harness="Codex",
-      scenario="fresh: with plugin/.codex-plugin/plugin.json and \"hooks\": {}: hooks/list 0, 12 tools, cwd unchanged",
+@cell("lin-codex-plugin-fresh", channel="Codex marketplace, Codex manifest with inline hooks", harness="Codex",
+      scenario="fresh: with plugin/.codex-plugin/plugin.json: hooks/list shows only the manifest's codex-hook "
+      "handlers, 12 tools, cwd unchanged",
       use_cases="Codex plugin install", os="linux", image="core", cadence="push")
-def test_codex_manifest_keeps_tools_skills_and_cwd_and_drops_hooks(box, candidate, templates):
+def test_codex_manifest_keeps_tools_skills_and_cwd_and_registers_codex_hooks(box, candidate, templates):
     seen = served(box, candidate, templates, with_codex_manifest(box, candidate))
 
     assert_served(seen)
-    assert seen["hooks"] == []
+    assert_codex_manifest_hooks(seen["hooks"])
 
 
 def listed_only(box, candidate) -> dict:
@@ -196,12 +199,13 @@ def listed_only(box, candidate) -> dict:
 
 
 @cell("lin-codex-plugin-fresh", channel="Codex marketplace, README line via mirror", harness="Codex",
-      scenario="fresh: hooks/list 0", use_cases="Codex plugin install", os="linux", image="core", cadence="push")
-def test_codex_loads_no_crapkit_hooks(box, candidate):
+      scenario="fresh: hooks/list shows only the Codex manifest's codex-hook handlers",
+      use_cases="Codex plugin install", os="linux", image="core", cadence="push")
+def test_codex_loads_only_the_codex_manifest_hooks(box, candidate):
     hooks = listed_only(box, candidate)["hooks"]
     box.transcript.attach("codex-hooks", hooks)
 
-    assert hooks == []
+    assert_codex_manifest_hooks(hooks)
 
 
 def _units(text: str) -> list[str]:

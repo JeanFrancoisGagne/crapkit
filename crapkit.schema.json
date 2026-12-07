@@ -142,6 +142,14 @@
           "minimum": 0,
           "maximum": 100,
           "description": "repo-wide steering coverage percentage goal per scope (0 to 100); never fails a gate (absent = off)"
+        },
+        "session_notice": {
+          "type": "boolean",
+          "description": "emit the short session notice at SessionStart and in MCP server instructions (default true; set false to turn off)"
+        },
+        "stop_check": {
+          "type": "boolean",
+          "description": "run the gate over the dirty tree at Claude Code Stop and block at most once per session on a refusal (default true; set false to turn off)"
         }
       }
     },

@@ -1,0 +1,9 @@
+crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py
+  ccn 8  crap 8.0..72.0  calc/grade.py:22  sprawl( n )  was 12 at step 1
+coverage: none (run `crapkit coverage` for CRAP with coverage)
+recipe:
+  - Make failing tests pass first.
+  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).
+  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.
+  - Add no assertion-free tests, one-line wrappers, or weakened tests.
+packet: 543 bytes (0 left out, cap 2000)

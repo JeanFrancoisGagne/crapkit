@@ -62,11 +62,6 @@ ALLOWED = {
         "a lane record crapkit encoded as UTF-8 and deflated itself",
     ("cli/admin.py", "_graph_files", "read_text"):
         "git's commit-graph-chain: one hex hash per line",
-    ("cli/claude_hook.py", "judged", "read_text"):
-        "the hex digest claude-hook's session memory wrote; a ValueError reads as not judged",
-    ("cli/claude_hook.py", "_named_git_dir", "read_text"):
-        "the gitdir line git wrote in a .git file; a UnicodeDecodeError turns the session "
-        "memory off, which changes no verdict",
     ("gitio.py", "_hashed", "decode"):
         "the hex object ids git hash-object prints",
     ("gitio.py", "_hashed_alone", "decode"):

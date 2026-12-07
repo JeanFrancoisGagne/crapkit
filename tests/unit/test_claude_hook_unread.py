@@ -13,6 +13,7 @@ from __future__ import annotations
 import pytest
 
 from crapkit.cli import claude_hook
+from crapkit.step import StepFile
 from claude_hook_repo import (BREACH, CLEAN, age, bash_event, edit_event, git, hook,
                               measured, write)
 
@@ -46,7 +47,7 @@ def test_a_python_def_cut_off_at_its_signature_is_named(tmp_path, monkeypatch, c
     assert (code, err[0]) == (2, _unread_head("calc/grade.py"))
     assert err[1].startswith("  UNREAD  calc/grade.py: calc/grade.py: the Python reader reached "
                              "no body"), err
-    assert err[2] == claude_hook._unread_advisory("calc/grade.py", "why")[2]
+    assert err[2] == claude_hook._render_unread(StepFile("calc/grade.py", "calc", 6, "unread", "why"))[2]
 
 
 def test_signal_one_probe_scores_the_generic_arrow_and_catches_the_breach(tmp_path, monkeypatch,

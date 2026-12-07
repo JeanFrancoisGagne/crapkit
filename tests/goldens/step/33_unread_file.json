@@ -1,0 +1,39 @@
+{
+  "case": "unread_file",
+  "why": "Python file refused by the reader: unjudged, state unread with reader refusal.",
+  "fixture": "unread_file",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "src/cut.py"
+    ]
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "exit": 0,
+    "outcome": "unjudged",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "src/cut.py",
+            "reason": "src/cut.py: the Python reader reached no body for 1 def(s): src/cut.py:1 cut( a , b; a def read no further than its signature would score ccn 1 whatever its body holds, so the file is not scored. Check that the file parses (a signature cut off at the end of the file reads this way); if it does, report the signature at https://github.com/JeanFrancoisGagne/crapkit/issues",
+            "scope": "src",
+            "state": "unread"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok",
+    "step": null,
+    "store": null
+  }
+}

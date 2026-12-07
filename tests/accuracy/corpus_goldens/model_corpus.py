@@ -1,7 +1,7 @@
 """What each small-corpus row should read, written from the README, never from crapkit's code.
 
 doc: README.md:25-29 sha256=3d515f69f6600b0bc35f6c0d41ff6608e6f3e5d898e1893c52a95f5fcbe81751
-doc: README.md:1403-1453 sha256=4717faffe95284c35eb6be412def957ce38c34aa7ac79d7afbf1a62e03bea391
+doc: README.md:1508-1558 sha256=4717faffe95284c35eb6be412def957ce38c34aa7ac79d7afbf1a62e03bea391
 doc: docs/lanes.md:386-397 sha256=ca69219a6a30caf1a2f2c671db2939c861363d709add27ca24c963aa581fcec6
 
 The inputs are the corpus's crapkit.toml (scopes, lanes, ceilings), the

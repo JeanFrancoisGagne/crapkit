@@ -5,9 +5,9 @@ sha256, so a docs edit that moves or rewrites one fails the kit contract until
 this model is read against the new text again. No crapkit import: the tests
 compare what crapkit prints with what these functions say it should print.
 
-doc: README.md:1489-1584 sha256=ff4244c9396ed6248d171119eb377bb7f63168b707756a3cd72f2b187d0b21a8
-doc: README.md:1586-1613 sha256=724ae2fa09af5dfe2a0fb4763a1d948aea5d7325e305bac5a057e117d19213a8
-doc: README.md:1379-1379 sha256=9e02ee9733ea6b76ca211a2acb02e6a6bee1861d4e1af8af93135b4812b87c75
+doc: README.md:1594-1689 sha256=ff4244c9396ed6248d171119eb377bb7f63168b707756a3cd72f2b187d0b21a8
+doc: README.md:1691-1718 sha256=a01662278ed0e8239923f024d193d23221503a38b3ffb21271aa20aec56633d4
+doc: README.md:1482-1482 sha256=9e02ee9733ea6b76ca211a2acb02e6a6bee1861d4e1af8af93135b4812b87c75
 doc: CONTEXT.md:44-51 sha256=f7baa578e3f82045a5588991a9c2a408ee7995faa7f12e682342b60295ef2987
 doc: CONTEXT.md:116-216 sha256=33e87ea8dcca8d853d1a844bf440196130b1202438bf661762c69fee4fb4f9ae
 doc: docs/ratchet.md:26-114 sha256=21480927b5dd0278fa4b06305ab2127fa4bccdc0d0acc1dac2509ffb1faedb9b
@@ -25,14 +25,14 @@ doc: docs/agent-json.md:331-355 sha256=46e36bc36e895f6379112955a0182505cc361f45c
 doc: docs/agent-json.md:1086-1120 sha256=8062557105c62c45cffdda314ecf8cc6445974bad0097e2555bd2b98a2e45d03
 doc: docs/agent-json.md:994-1084 sha256=838fa3749f991fc1710ff0e8d297bb0cce3f0b791c80d9998cfdfa64dd47f5ae
 doc: docs/configuration.md:221-221 sha256=e6dc43339c7ab96208524957553d2995e11fc3bd1349d4f7d3b7aa6647f33d5f
-doc: docs/lanes.md:1764-1802 sha256=c3d344ab7101f3cc4a9e8bb17b1380fc491582dbc0237aa859faa2e29822694c
-doc: docs/lanes.md:1963-1976 sha256=c80c08b87c893b48a67c8dc8b92f1d37f947e41bee1efafb8670fe670064689c
+doc: docs/lanes.md:1799-1837 sha256=c3d344ab7101f3cc4a9e8bb17b1380fc491582dbc0237aa859faa2e29822694c
+doc: docs/lanes.md:1998-2011 sha256=c80c08b87c893b48a67c8dc8b92f1d37f947e41bee1efafb8670fe670064689c
 doc: docs/ratchet.md:1721-1725 sha256=d595fbb2cd6d8f4d0597fa6fab845041af6c1da7ddb2aaf38e4f7884ca2bf974
 doc: docs/agent-json.md:630-650 sha256=64d6cb9b71322533826e0516f0eb3a3646b001c9636575730dc41313cfd76acf
-doc: docs/lanes.md:1412-1585 sha256=f650ce30dac1ebe42c4b1d2ebf3736c7f64fefbdd1f44bcb573e1d3ed6391f86
-doc: docs/lanes.md:1587-1648 sha256=9562d770e19872b412caf2ed5a4dbf8760c219d517f71ae90efa2d54b7f5c8a0
-doc: docs/lanes.md:2279-2380 sha256=20c35db0609fa11816fa82592124a32dcf49fba96fba341af034768f3d8e467a
-doc: README.md:1431-1438 sha256=393f9980d5d30fba8ab60f9a2945e02babf0c495c8cd2f474a0c3a20c0eab943
+doc: docs/lanes.md:1447-1620 sha256=f650ce30dac1ebe42c4b1d2ebf3736c7f64fefbdd1f44bcb573e1d3ed6391f86
+doc: docs/lanes.md:1622-1683 sha256=9562d770e19872b412caf2ed5a4dbf8760c219d517f71ae90efa2d54b7f5c8a0
+doc: docs/lanes.md:2314-2415 sha256=20c35db0609fa11816fa82592124a32dcf49fba96fba341af034768f3d8e467a
+doc: README.md:1536-1543 sha256=393f9980d5d30fba8ab60f9a2945e02babf0c495c8cd2f474a0c3a20c0eab943
 doc: docs/portable-records.md:9-24 sha256=e4e06a93b5a1fd4569a93b1673493be0fcdd6e7eb3b04c0d0bc507b5dd3867c9
 """
 from __future__ import annotations

@@ -66,6 +66,13 @@ def test_step_coverage_help_says_where_its_files_are_read_from(capsys):
             "working directory)") in text, text
 
 
+def test_step_help_says_where_its_paths_are_read_from(capsys):
+    text = _help(capsys, "step")
+
+    assert ("--path P [P ...] file edited in this step (repo-relative or absolute; read from "
+            "the working directory); without it, the step judges what changed in the tree") in text, text
+
+
 def test_the_spellings_the_help_names_read_as_the_file_git_names(tmp_path):
     """The help's examples, fed through the reader every file argument takes."""
     (tmp_path / "src").mkdir()

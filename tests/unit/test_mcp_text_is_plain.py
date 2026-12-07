@@ -5,15 +5,16 @@ prints nothing on stdout answers with its stderr: that stderr is the text the
 model reads. The child's own interpreter colours what it writes there when the
 environment says so. From Python 3.13 an uncaught traceback is coloured under
 FORCE_COLOR or PYTHON_COLORS=1, and TERM=dumb does not stop FORCE_COLOR; from
-3.14 argparse colours a usage error the same way. A `.crapkit/crap.sqlite`
-that is not a database is one way to get that traceback today, and the model
-got `File \\x1b[35m"<frozen runpy>"\\x1b[0m, line \\x1b[35m203\\x1b[0m`.
+3.14 argparse colours a usage error the same way. Any error crapkit does not
+catch ends in that traceback, and the model got
+`File \\x1b[35m"<frozen runpy>"\\x1b[0m, line \\x1b[35m203\\x1b[0m`.
 
 The relay reads the child's stderr through plaintext.strip_escapes. On 3.11
 and 3.12 nothing is coloured, so the child rows pass there with or without it;
 the relay rows at the top feed coloured text on every version.
 """
 import json
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -103,9 +104,14 @@ def colour_env(request, monkeypatch):
 
 @pytest.fixture()
 def corrupt_store(tmp_path) -> Path:
-    """A measured repo whose snapshot store is not a SQLite database."""
+    """A measured repo where every crapkit child dies on an error it does not
+    catch: the store's `runs` table has none of crapkit's columns, so the
+    store's upgrade fails with an SQLite error outside its fault table."""
     (tmp_path / ".crapkit").mkdir()
-    (tmp_path / ".crapkit" / "crap.sqlite").write_bytes(b"not a sqlite database " * 8)
+    conn = sqlite3.connect(tmp_path / ".crapkit" / "crap.sqlite")
+    conn.execute("CREATE TABLE runs (x)")
+    conn.commit()
+    conn.close()
     return _measured(tmp_path)
 
 
@@ -115,7 +121,7 @@ def test_a_child_that_dies_uncaught_answers_without_escape_codes(corrupt_store, 
     text = result["content"][0]["text"]
 
     assert result["isError"] is True
-    assert text.strip(), "the child's stderr is the answer"
+    assert "Traceback (most recent call last):" in text, text
     assert "\x1b" not in text, text
 
 

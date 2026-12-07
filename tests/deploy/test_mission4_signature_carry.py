@@ -67,9 +67,9 @@ PROFILE = {"claude-code": "claude-code", "codex": "codex", "cursor-agent": "curs
            "crush": "crush", "claude-agent-sdk": "claude-agent-sdk", "amp": "amp", "junie": "junie",
            "omp": "oh-my-pi", "goose": "goose", "aider": "aider", "vscode-test-electron": "vscode-copilot",
            "claude-agent-sdk-py": "claude-agent-sdk"}
-# The harnesses whose hooks rules fire `crapkit claude-hook --protocol 1` on an
-# edit (lin-hooks-sim): exit 2 on stderr for the first three, one JSON object
-# on stdout for the rest. Every other harness loads no hook that calls crapkit.
+# The harnesses whose hooks rules fire `crapkit claude-hook --protocol 2` on an
+# edit (lin-hooks-sim): one JSON object on stdout with exit 0 for every hooked
+# harness. Every other harness loads no hook that calls crapkit.
 HOOKED = {"claude-code", "claude-agent-sdk", "claude-agent-sdk-py", "cursor-agent", "copilot-cli",
           "vscode-test-electron"}
 NO_HOOK = "loads no hook that calls crapkit"
@@ -270,7 +270,7 @@ def hook_fires(key: str) -> bool:
     """The harness's hooks rules fire the plugin's one handler on an Edit of calc/grade.py."""
     profile = profiles.load(PROFILE[key])
     fired = hooks_rules.fired(profile, PLUGIN, tool="Edit", path=GRADE)
-    return [hooks_rules.argv(profile, handler) for handler in fired] == [["crapkit", "claude-hook", "--protocol", "1"]]
+    return [hooks_rules.argv(profile, handler) for handler in fired] == [["crapkit", "claude-hook", "--protocol", "2"]]
 
 
 def surfaces(key: str | None) -> Surfaces:
@@ -384,7 +384,7 @@ class Copies:
 
 def hook_step(box, found: Surfaces, repo: Path):
     payload = hooks_rules.payload(repo, GRADE, profile=found.profile)
-    return box.run(["crapkit", "claude-hook", "--protocol", "1"], cwd=repo, input=json.dumps(payload))
+    return box.run(["crapkit", "claude-hook", "--protocol", "2"], cwd=repo, input=json.dumps(payload))
 
 
 def hook_verdict(box, found: Surfaces, repo: Path) -> str:

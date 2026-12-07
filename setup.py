@@ -10,12 +10,16 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STAMP = "_build.json"
+PLUGIN = "_plugin"
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_RELEASED = re.compile(r"\d{4}-\d{2}-\d{2}")
 _GIT_SECONDS = 30
 
 
@@ -25,32 +29,55 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout.decode("utf-8", "replace")
 
 
-def stamp_of(commit: object, dirty: object, release: object) -> dict | None:
-    """{"commit", "dirty", "release"} when commit is a full sha and the other two
-    are booleans, else None."""
-    if isinstance(commit, str) and _COMMIT.fullmatch(commit) and isinstance(dirty, bool) \
-            and isinstance(release, bool):
-        return {"commit": commit, "dirty": dirty, "release": release}
-    return None
+def _is_released_date(value: object) -> bool:
+    if not isinstance(value, str) or not _RELEASED.fullmatch(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _committer_date(root: Path) -> str:
+    raw = _git(root, "show", "-s", "--format=%ct", "HEAD").strip()
+    return datetime.fromtimestamp(int(raw), timezone.utc).strftime("%Y-%m-%d")
+
+
+def stamp_of(commit: object, dirty: object, release: object,
+             released: object = None) -> dict | None:
+    """{"commit", "dirty", "release"} (plus "released" on a release build when
+    valid) when commit is a full sha and the flags are booleans, else None."""
+    if not (isinstance(commit, str) and _COMMIT.fullmatch(commit) and isinstance(dirty, bool)
+            and isinstance(release, bool)):
+        return None
+    stamp = {"commit": commit, "dirty": dirty, "release": release}
+    if released is None:
+        return stamp
+    if not release or not _is_released_date(released):
+        return None
+    return {**stamp, "released": released}
 
 
 def checkout_stamp(root: Path) -> dict | None:
     """The commit the checkout at `root` is at, whether it holds changes that
     commit does not (staged or unstaged edits, or a file git neither tracks nor
-    ignores), and whether it is a release: a clean checkout whose HEAD carries the
-    tag v<version>, as the release script's build is. None when root is not the
-    top of a checkout, since a tree inside some other repository must not take
-    that repository's HEAD, and when git cannot read it."""
+    ignores), whether it is a release (a clean checkout whose HEAD carries the
+    tag v<version>, as the release script's build is), and the tagged commit's
+    UTC committer date when it is. None when root is not the top of a checkout
+    or when git cannot read it."""
     if not (root / ".git").exists():
         return None
     try:
         commit = _git(root, "rev-parse", "HEAD").strip()
         changes = _git(root, "status", "--porcelain", "--untracked-files=normal")
         tags = _git(root, "tag", "--points-at", "HEAD").split()
-    except (OSError, subprocess.SubprocessError):
+        dirty = bool(changes.strip())
+        release = not dirty and f"v{project_version(root)}" in tags
+        released = _committer_date(root) if release else None
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    dirty = bool(changes.strip())
-    return stamp_of(commit, dirty, not dirty and f"v{project_version(root)}" in tags)
+    return stamp_of(commit, dirty, release, released)
 
 
 def project_version(root: Path) -> str | None:
@@ -73,7 +100,8 @@ def carried_stamp(package: Path) -> dict | None:
         return None
     if not isinstance(found, dict):
         return None
-    return stamp_of(found.get("commit"), found.get("dirty"), found.get("release"))
+    return stamp_of(found.get("commit"), found.get("dirty"), found.get("release"),
+                    found.get("released"))
 
 
 def tree_stamp(root: Path = ROOT) -> dict | None:
@@ -95,9 +123,22 @@ def write_stamp(package: Path, stamp: dict | None) -> None:
     target.write_text(json.dumps(stamp, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def copy_plugin(package: Path, root: Path = ROOT) -> None:
+    """Copy `root/plugin` into `package/_plugin`, replacing any stale copy from
+    an earlier build. A tree with no `plugin/` directory leaves any carried copy
+    as it is."""
+    source = root / "plugin"
+    if not source.is_dir():
+        return
+    target = package / PLUGIN
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+
+
 def commands() -> dict:
-    """build_py and sdist, each writing the stamp into what it builds. An editable
-    install gets none: it runs from the checkout, which git answers for."""
+    """build_py and sdist, each writing the stamp and plugin copy into what it
+    builds. An editable install gets neither: it runs from the checkout."""
     from setuptools.command.build_py import build_py
     from setuptools.command.sdist import sdist
 
@@ -106,13 +147,17 @@ def commands() -> dict:
             stamp = tree_stamp()
             super().run()
             if not getattr(self, "editable_mode", False):
-                write_stamp(Path(self.build_lib) / "crapkit", stamp)
+                package = Path(self.build_lib) / "crapkit"
+                write_stamp(package, stamp)
+                copy_plugin(package)
 
     class StampedSdist(sdist):
         def make_release_tree(self, base_dir, files):
             stamp = tree_stamp()
             super().make_release_tree(base_dir, files)
-            write_stamp(Path(base_dir) / "src" / "crapkit", stamp)
+            package = Path(base_dir) / "src" / "crapkit"
+            write_stamp(package, stamp)
+            copy_plugin(package)
 
     return {"build_py": StampedBuildPy, "sdist": StampedSdist}
 

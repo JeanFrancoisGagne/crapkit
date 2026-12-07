@@ -1,0 +1,71 @@
+{
+  "cap_bytes": 2000,
+  "commands": {
+    "step_coverage": "crapkit step-coverage"
+  },
+  "coverage_source": "step",
+  "event": "end",
+  "exit": 0,
+  "outcome": "advice",
+  "roots": [
+    {
+      "files": [
+        {
+          "ceiling": 6,
+          "path": "calc/unloaded.py",
+          "reason": null,
+          "scope": "calc",
+          "state": "judged"
+        }
+      ],
+      "functions": [
+        {
+          "base_ccn": null,
+          "carried_from": null,
+          "ccn": 8,
+          "cov": 0.0,
+          "crap": 72.0,
+          "crap_bounds": null,
+          "finding": "over_ceiling",
+          "handle": "sprawl( n )",
+          "history": {
+            "status": "new",
+            "was": null
+          },
+          "line": 1,
+          "loaded": false,
+          "mark": null,
+          "mark_ambiguity": null,
+          "path": "calc/unloaded.py",
+          "uncovered_changed_lines": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        }
+      ],
+      "root": "{REPO}"
+    }
+  ],
+  "schema": 2,
+  "session": null,
+  "status": "ok",
+  "step": null,
+  "step_answer": {
+    "state": "fresh"
+  },
+  "store": null
+}

@@ -1,0 +1,26 @@
+{
+  "case": "rebase_marker",
+  "why": "Root holding MERGE_HEAD (or rebase marker): skipped, silent.",
+  "fixture": "rebase_marker",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok",
+    "step": null,
+    "store": null
+  },
+  "claude_hook_golden": "06_rebase_marker.json"
+}

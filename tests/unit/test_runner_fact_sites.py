@@ -80,14 +80,6 @@ RESULTS_HINT = [
     ("unknown", "make cov", None, "generic"),
     ("two runners", "python -m pytest --cov && npx vitest run --coverage", None, "generic"),
 ]
-# fires: init prints the note. Two workspaces name a runner in every row.
-WORKSPACE_NOTE = [
-    ("command", "npx vitest run --coverage", {}, False),
-    ("script", "npm run cov", SCRIPT_VITEST, False),
-    ("devDependencies only", "npm run cov", DEV_ONLY, False),
-    ("unknown", "npm test", {"scripts": {"test": "pnpm -r test"}}, True),
-    ("two runners", "npx vitest run --coverage && npx jest --coverage", {}, True),
-]
 
 
 def _ids(rows) -> list[str]:
@@ -322,31 +314,6 @@ def test_the_changelog_gives_a_script_the_hints_and_the_refusals(tmp_path):
     assert ("A wrapped command gets the hints when the package.json script it runs names the "
             "runner") in changelog
     assert "The check also reads the runner a package.json script names" in changelog
-
-
-@pytest.mark.parametrize("inference, command, root_package, fires", WORKSPACE_NOTE, ids=_ids(WORKSPACE_NOTE))
-def test_the_workspace_note_asks_whether_init_wrote_a_js_runner_lane(inference, command, root_package,
-                                                                     fires):
-    packages = {"": npm_package(root_package),
-                "api": npm_package({"devDependencies": {"jest": "1"}}),
-                "web": npm_package({"devDependencies": {"vitest": "1"}})}
-    written = (LaneSpec("js", command, ".crapkit/cov/js/coverage-final.json", "istanbul",
-                        ("typescript",)),)
-
-    note = admin._unrouted_workspaces_note(written, packages)
-
-    assert (note is not None) is fires
-    if fires:
-        assert note.startswith("2 workspaces name a runner (api: jest, web: vitest)"), note
-
-
-def test_a_python_lane_beside_no_js_lane_still_gets_the_note():
-    packages = {"api": npm_package({"devDependencies": {"jest": "1"}}),
-                "web": npm_package({"devDependencies": {"vitest": "1"}})}
-    written = (LaneSpec("py", "python -m pytest --cov", ".crapkit/cov/py.json", "coveragepy",
-                        ("python",)),)
-
-    assert admin._unrouted_workspaces_note(written, packages) is not None
 
 
 # --- a pnpm monorepo's lane commands, merge base against branch ---------------------

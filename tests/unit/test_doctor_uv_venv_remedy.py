@@ -74,18 +74,22 @@ def test_the_coverage_floor_names_uv_pip_in_a_venv_uv_made(tmp_path):
 # The FAIL said `pip install lizard`, which lands in whatever environment the
 # shell's pip belongs to. crapkit installed with `uv tool install` runs in a venv
 # uv made, where no pip lives, so the shell's pip is some other environment's.
+# The line installs the lizard requirement crapkit's metadata declares, in both
+# forms.
 
 @pytest.mark.parametrize("uv", [True, False], ids=["uv-made", "venv-made"])
 def test_a_missing_lizard_names_the_install_for_the_python_running_crapkit(tmp_path, monkeypatch,
                                                                           uv):
     python = venv(tmp_path, uv=uv)
     monkeypatch.setattr(admin, "_lizard_version", lambda: None)
+    monkeypatch.setattr(admin, "_lizard_requirement", lambda: "lizard==1.24.0")
     monkeypatch.setattr(admin.sys, "executable", str(python))
 
     (finding,) = admin._doctor_tools()
 
     assert finding.level == "FAIL"
-    install = pip_install(str(python), "lizard", admin._shell_quote(str(python)))
+    quoted = admin._shell_quote(str(python))
+    command = (f'uv pip install --python {quoted} "lizard==1.24.0"' if uv
+               else f'{quoted} -P -m pip install "lizard==1.24.0"')
     assert finding.text == (f"lizard is not importable by the python running crapkit ({python}) "
-                            f"- run `{install}`, or reinstall crapkit"), finding.text
-    assert install.startswith("uv pip install --python" if uv else admin._shell_quote(str(python)))
+                            f"- run `{command}`, or reinstall crapkit"), finding.text
