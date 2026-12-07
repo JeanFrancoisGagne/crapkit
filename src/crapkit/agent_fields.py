@@ -451,6 +451,54 @@ _REMEDY_DESCRIPTION = ("decompose (ccn over ceiling), split-lines (another funct
                        "left to do)")
 _REMEDY = {"type": "string", "description": _REMEDY_DESCRIPTION, "enum": _REMEDIES}
 
+_TIERS = ("limit", "goal")
+_TIER_REASONS = ("target", "ccn_max", "coverage_min", "crap_goal", "ccn_goal", "coverage_goal")
+_TIER_DESC = ("queue tier: limit (hard-limit breach: target, ccn_max or coverage_min, ranked "
+              "first) or goal (steering goal miss: crap_goal, ccn_goal or coverage_goal, ranked "
+              "strictly after limits)")
+_TIER_REASON_DESC = ("which configured threshold placed the row in its tier: target, ccn_max, "
+                     "coverage_min, crap_goal, ccn_goal or coverage_goal")
+_TIER_ITEM = {"type": "string", "description": _TIER_DESC, "enum": _TIERS}
+_TIER_REASON_ITEM = {"type": "string", "description": _TIER_REASON_DESC, "enum": _TIER_REASONS}
+_TIER_WORKLIST = {"type": ("string", "null"),
+                  "description": _TIER_DESC + "; null when no limit or goal fired",
+                  "enum": (*_TIERS, None)}
+_TIER_REASON_WORKLIST = {"type": ("string", "null"),
+                         "description": _TIER_REASON_DESC + "; null when tier is null",
+                         "enum": (*_TIER_REASONS, None)}
+
+_SCOPE_THRESHOLDS = {
+    "ccn_max": {
+        "type": ("integer", "null"),
+        "description": "configured per-scope or repo-wide maximum CCN limit; null when unset"},
+    "coverage_min": {
+        "type": ("number", "null"),
+        "description": ("configured per-scope or repo-wide minimum coverage percentage limit; "
+                        "null when unset or coverage_optional")},
+    "crap_goal": {
+        "type": ("number", "null"),
+        "description": ("configured per-scope or repo-wide steering CRAP goal (never fails a "
+                        "gate); null when unset")},
+    "ccn_goal": {
+        "type": ("integer", "null"),
+        "description": ("configured per-scope or repo-wide steering CCN goal (never fails a "
+                        "gate); null when unset")},
+    "coverage_goal": {
+        "type": ("number", "null"),
+        "description": ("configured per-scope or repo-wide steering coverage percentage goal "
+                        "(never fails a gate); null when unset or coverage_optional")}}
+
+_SCOPE_COVERAGE_FIELDS = {
+    "coverage_pct": {
+        "type": ("number", "null"),
+        "description": ("mean measured coverage percentage across measured and untested functions "
+                        "in the scope, 0.0 to 100.0; null when no functions are coverage-measured")},
+    **_SCOPE_THRESHOLDS,
+    "coverage_goal_met": {
+        "type": ("boolean", "null"),
+        "description": ("true when coverage_pct meets or exceeds coverage_goal, false when below, "
+                        "null when coverage_goal is unset or coverage_pct is null")}}
+
 # Every function row carries it (docs/agent-json.md), so every row schema says so once.
 _OCCURRENCE = {"type": "integer", "description": (
     "source creation order among functions sharing start, from 1; 0 on an older row with no "
@@ -530,6 +578,8 @@ _PACKET_PROPERTIES = {'scope': {'type': 'string', 'description': 'the declared s
           'enum': _FLAGS},
  'crap': {'type': 'number', 'description': 'the score: ' + _CRAP_DESCRIPTION},
  'remedy': _REMEDY,
+ 'tier': _TIER_ITEM,
+ 'tier_reason': _TIER_REASON_ITEM,
  'target': {'type': 'integer',
             'description': "this scope's effective ceiling: " + _CEILING_DESCRIPTION},
  'commits': {'type': 'integer', 'description': 'commits touching the file in the churn window'},
@@ -586,6 +636,8 @@ _WORKLIST_ITEM = {'type': 'object',
                                           "scored, get_next_item's own remedy decides that, "
                                           'and it can differ from this one',
                            'enum': (*_REMEDIES, None)},
+                'tier': _TIER_WORKLIST,
+                'tier_reason': _TIER_REASON_WORKLIST,
                 'crap': {'type': ('number', 'null'),
                          'description': ('the score from the ranked run, ' + _CRAP_DESCRIPTION
                                          + '; null on an inventory-only run')},
@@ -825,7 +877,8 @@ _TREND = {
                                 "description": ("A+ at zero over_target, then A under 2% "
                                 "over, B under 5%, C under 10%, D under 20%, "
                                 "else F"),
-                                "enum": ("A+", "A", "B", "C", "D", "F")}}}}}}}}
+                                "enum": ("A+", "A", "B", "C", "D", "F")},
+                            **_SCOPE_COVERAGE_FIELDS}}}}}}}
 
 
 _BRIEF = {
@@ -1012,7 +1065,8 @@ _BRIEF = {
             "diff_uncovered_max": {
                 "type": ("integer", "null"),
                 "description": ("configured ceiling on changed lines with no coverage; null "
-                "means warn only")}}},
+                "means warn only")},
+            **_SCOPE_THRESHOLDS}},
     "commands": {
         "type": "object",
         "description": ("the rest of the loop as whole command lines for this file and scope; "
@@ -1771,7 +1825,8 @@ _COVERAGE = {
                 "functions": _count("functions scored in the scope"),
                 "over_target": _count("of those, over the scope's ceiling"),
                 "crap_load": {"type": "number", "description": "sum of crap over the scope"},
-                "grade": {"type": "string", "description": "the scope's letter"}}}},
+                "grade": {"type": "string", "description": "the scope's letter"},
+                **_SCOPE_COVERAGE_FIELDS}}},
     "lanes": {
         "type": "object", "description": "lane name to the provenance of each lane that succeeded",
         "additionalProperties": {

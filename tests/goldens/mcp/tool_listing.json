@@ -251,6 +251,26 @@
                 "ok"
               ]
             },
+            "tier": {
+              "type": "string",
+              "description": "queue tier: limit (hard-limit breach: target, ccn_max or coverage_min, ranked first) or goal (steering goal miss: crap_goal, ccn_goal or coverage_goal, ranked strictly after limits)",
+              "enum": [
+                "limit",
+                "goal"
+              ]
+            },
+            "tier_reason": {
+              "type": "string",
+              "description": "which configured threshold placed the row in its tier: target, ccn_max, coverage_min, crap_goal, ccn_goal or coverage_goal",
+              "enum": [
+                "target",
+                "ccn_max",
+                "coverage_min",
+                "crap_goal",
+                "ccn_goal",
+                "coverage_goal"
+              ]
+            },
             "target": {
               "type": "integer",
               "description": "this scope's effective ceiling: the highest CRAP a function may carry, and so also the highest ccn"
@@ -407,6 +427,26 @@
                   "add-tests",
                   "run-coverage",
                   "ok"
+                ]
+              },
+              "tier": {
+                "type": "string",
+                "description": "queue tier: limit (hard-limit breach: target, ccn_max or coverage_min, ranked first) or goal (steering goal miss: crap_goal, ccn_goal or coverage_goal, ranked strictly after limits)",
+                "enum": [
+                  "limit",
+                  "goal"
+                ]
+              },
+              "tier_reason": {
+                "type": "string",
+                "description": "which configured threshold placed the row in its tier: target, ccn_max, coverage_min, crap_goal, ccn_goal or coverage_goal",
+                "enum": [
+                  "target",
+                  "ccn_max",
+                  "coverage_min",
+                  "crap_goal",
+                  "ccn_goal",
+                  "coverage_goal"
                 ]
               },
               "target": {
@@ -802,6 +842,34 @@
                   null
                 ]
               },
+              "tier": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "queue tier: limit (hard-limit breach: target, ccn_max or coverage_min, ranked first) or goal (steering goal miss: crap_goal, ccn_goal or coverage_goal, ranked strictly after limits); null when no limit or goal fired",
+                "enum": [
+                  "limit",
+                  "goal",
+                  null
+                ]
+              },
+              "tier_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "which configured threshold placed the row in its tier: target, ccn_max, coverage_min, crap_goal, ccn_goal or coverage_goal; null when tier is null",
+                "enum": [
+                  "target",
+                  "ccn_max",
+                  "coverage_min",
+                  "crap_goal",
+                  "ccn_goal",
+                  "coverage_goal",
+                  null
+                ]
+              },
               "crap": {
                 "type": [
                   "number",
@@ -951,6 +1019,34 @@
                   "add-tests",
                   "run-coverage",
                   "ok",
+                  null
+                ]
+              },
+              "tier": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "queue tier: limit (hard-limit breach: target, ccn_max or coverage_min, ranked first) or goal (steering goal miss: crap_goal, ccn_goal or coverage_goal, ranked strictly after limits); null when no limit or goal fired",
+                "enum": [
+                  "limit",
+                  "goal",
+                  null
+                ]
+              },
+              "tier_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "which configured threshold placed the row in its tier: target, ccn_max, coverage_min, crap_goal, ccn_goal or coverage_goal; null when tier is null",
+                "enum": [
+                  "target",
+                  "ccn_max",
+                  "coverage_min",
+                  "crap_goal",
+                  "ccn_goal",
+                  "coverage_goal",
                   null
                 ]
               },
@@ -1367,6 +1463,55 @@
                         "D",
                         "F"
                       ]
+                    },
+                    "coverage_pct": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "mean measured coverage percentage across measured and untested functions in the scope, 0.0 to 100.0; null when no functions are coverage-measured"
+                    },
+                    "ccn_max": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "configured per-scope or repo-wide maximum CCN limit; null when unset"
+                    },
+                    "coverage_min": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "configured per-scope or repo-wide minimum coverage percentage limit; null when unset or coverage_optional"
+                    },
+                    "crap_goal": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "configured per-scope or repo-wide steering CRAP goal (never fails a gate); null when unset"
+                    },
+                    "ccn_goal": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "configured per-scope or repo-wide steering CCN goal (never fails a gate); null when unset"
+                    },
+                    "coverage_goal": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "configured per-scope or repo-wide steering coverage percentage goal (never fails a gate); null when unset or coverage_optional"
+                    },
+                    "coverage_goal_met": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "true when coverage_pct meets or exceeds coverage_goal, false when below, null when coverage_goal is unset or coverage_pct is null"
                     }
                   }
                 }
@@ -1818,6 +1963,41 @@
                 "null"
               ],
               "description": "configured ceiling on changed lines with no coverage; null means warn only"
+            },
+            "ccn_max": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "configured per-scope or repo-wide maximum CCN limit; null when unset"
+            },
+            "coverage_min": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "configured per-scope or repo-wide minimum coverage percentage limit; null when unset or coverage_optional"
+            },
+            "crap_goal": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "configured per-scope or repo-wide steering CRAP goal (never fails a gate); null when unset"
+            },
+            "ccn_goal": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "configured per-scope or repo-wide steering CCN goal (never fails a gate); null when unset"
+            },
+            "coverage_goal": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "configured per-scope or repo-wide steering coverage percentage goal (never fails a gate); null when unset or coverage_optional"
             }
           }
         },

@@ -20,6 +20,8 @@
    "risk": 38.0,
    "scope": "vendor",
    "start": 207,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -42,6 +44,8 @@
    "risk": 37.0,
    "scope": "vendor",
    "start": 807,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -64,6 +68,8 @@
    "risk": 29.0,
    "scope": "vendor",
    "start": 147,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -86,6 +92,8 @@
    "risk": 29.0,
    "scope": "vendor",
    "start": 401,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -108,6 +116,8 @@
    "risk": 29.0,
    "scope": "vendor",
    "start": 99,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -130,6 +140,8 @@
    "risk": 21.0,
    "scope": "vendor",
    "start": 484,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -152,6 +164,8 @@
    "risk": 20.0,
    "scope": "vendor",
    "start": 1141,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -174,6 +188,8 @@
    "risk": 19.0,
    "scope": "vendor",
    "start": 604,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -196,6 +212,8 @@
    "risk": 18.0,
    "scope": "vendor",
    "start": 152,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -218,6 +236,8 @@
    "risk": 18.0,
    "scope": "vendor",
    "start": 249,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -240,6 +260,8 @@
    "risk": 17.0,
    "scope": "vendor",
    "start": 120,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -262,6 +284,8 @@
    "risk": 17.0,
    "scope": "vendor",
    "start": 148,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -284,6 +308,8 @@
    "risk": 15.0,
    "scope": "vendor",
    "start": 119,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -306,6 +332,8 @@
    "risk": 14.0,
    "scope": "vendor",
    "start": 310,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -328,6 +356,8 @@
    "risk": 13.0,
    "scope": "vendor",
    "start": 1391,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -350,6 +380,8 @@
    "risk": 12.0,
    "scope": "vendor",
    "start": 393,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -372,6 +404,8 @@
    "risk": 11.0,
    "scope": "vendor",
    "start": 301,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -394,6 +428,8 @@
    "risk": 10.0,
    "scope": "vendor",
    "start": 51,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -416,6 +452,8 @@
    "risk": 9.0,
    "scope": "py",
    "start": 34,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -438,6 +476,8 @@
    "risk": 9.0,
    "scope": "vendor",
    "start": 198,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -460,6 +500,8 @@
    "risk": 9.0,
    "scope": "vendor",
    "start": 390,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -482,6 +524,8 @@
    "risk": 9.0,
    "scope": "vendor",
    "start": 255,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -504,6 +548,8 @@
    "risk": 9.0,
    "scope": "vendor",
    "start": 423,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -526,6 +572,8 @@
    "risk": 8.0,
    "scope": "py",
    "start": 18,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -548,6 +596,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 51,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -570,6 +620,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 274,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -592,6 +644,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 393,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -614,6 +668,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 742,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -636,6 +692,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 1321,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -658,6 +716,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 430,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -680,6 +740,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 332,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -702,6 +764,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 71,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -724,6 +788,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 351,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -746,6 +812,8 @@
    "risk": 8.0,
    "scope": "vendor",
    "start": 164,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -768,6 +836,8 @@
    "risk": 7.0,
    "scope": "native",
    "start": 2,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -790,6 +860,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 83,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -812,6 +884,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 430,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -834,6 +908,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 1096,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -856,6 +932,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 89,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -878,6 +956,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 89,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -900,6 +980,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 401,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -922,6 +1004,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 579,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -944,6 +1028,8 @@
    "risk": 7.0,
    "scope": "vendor",
    "start": 367,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -966,6 +1052,8 @@
    "risk": 6.0,
    "scope": "vendor",
    "start": 105,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -988,6 +1076,8 @@
    "risk": 6.0,
    "scope": "vendor",
    "start": 359,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -1010,6 +1100,8 @@
    "risk": 6.0,
    "scope": "vendor",
    "start": 693,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -1032,6 +1124,8 @@
    "risk": 6.0,
    "scope": "vendor",
    "start": 128,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -1054,6 +1148,8 @@
    "risk": 6.0,
    "scope": "vendor",
    "start": 169,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -1076,6 +1172,8 @@
    "risk": 6.0,
    "scope": "vendor",
    "start": 191,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -1098,6 +1196,8 @@
    "risk": 6.0,
    "scope": "vendor",
    "start": 327,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   }
  ],

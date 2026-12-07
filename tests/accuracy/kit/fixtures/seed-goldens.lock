@@ -1,5 +1,5 @@
 path	sha256	change
-tests/accuracy/kit/fixtures/seed-goldens/coverage.json	63aacf26816dc4a855bc3f6ee8b181f7f7764624717e0b772f633bc266decee6	K21
+tests/accuracy/kit/fixtures/seed-goldens/coverage.json	78b83152bdbadcd136da73a531a056b7313967af7bd228066bb9efd40797338a	K29
 tests/accuracy/kit/fixtures/seed-goldens/coverage.sarif	48a8a2fd1adc4da7c76f58db29256f3fdf49669096c4d1318c78f1f4509b8453	K28
 tests/accuracy/kit/fixtures/seed-goldens/doctor.json	e77028f87a1bfe7ac7fa5ca0019b5ade7d825b649f5e31c36cbbb258a1bc5faa	K26
 tests/accuracy/kit/fixtures/seed-goldens/duplication.json	6b747132560b03a995fddb7be9c39565b5be8041bc00dbce32866304d587d97c	K15
@@ -11,6 +11,6 @@ tests/accuracy/kit/fixtures/seed-goldens/report.txt	9e2cc81b41fb522d6f49e527567e
 tests/accuracy/kit/fixtures/seed-goldens/runs.json	0c9eb42e75d73ae49b0c202a15d35000ec6c5e9ed7af30658e4b50321bace2e5	K15
 tests/accuracy/kit/fixtures/seed-goldens/scored.tsv	906496e1414e1143c68b1a87f828bb22a3fac2c697d1791e2c27d66eca2daf3e	K23
 tests/accuracy/kit/fixtures/seed-goldens/step-coverage.json	6f6d1968b1b23026f8a4e0a1f9ef2183e94a0e629bb9f109f048bedfd1b26a1d	K27
-tests/accuracy/kit/fixtures/seed-goldens/trend.json	00ba40bcb740c876b3f163cfa234bfbf1a5055a94325f567d63123d729a802b7	K18
-tests/accuracy/kit/fixtures/seed-goldens/worklist.json	b4180e2813c70703941ea623f82914d3dbd9a769f5769d559e3c089343472542	K24
+tests/accuracy/kit/fixtures/seed-goldens/trend.json	f3dfd967daf448f497da2bf5fa66cac59155c403f0dc0a9c25d33019af5dbb4e	K29
+tests/accuracy/kit/fixtures/seed-goldens/worklist.json	2a81eb51bdb4eb995a4ce8197ebbb507832f721b5d4894d41e4c0ab7654f01d7	K29
 tests/accuracy/kit/fixtures/seed-goldens/worklist.txt	3c3bf58746347e2f5c4dc134bf4f631b902393a619818cf64c49ea58f75642d5	K6

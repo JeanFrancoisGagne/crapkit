@@ -5,12 +5,26 @@
    "avg": 3.946,
    "by_scope": {
     "py": {
+     "ccn_goal": null,
+     "ccn_max": null,
+     "coverage_goal": null,
+     "coverage_goal_met": null,
+     "coverage_min": null,
+     "coverage_pct": 56.67,
+     "crap_goal": null,
      "crap_load": 19.12,
      "functions": 5,
      "grade": "A+",
      "over_target": 0
     },
     "ts": {
+     "ccn_goal": null,
+     "ccn_max": null,
+     "coverage_goal": null,
+     "coverage_goal_met": null,
+     "coverage_min": null,
+     "coverage_pct": 41.67,
+     "crap_goal": null,
      "crap_load": 16.4,
      "functions": 4,
      "grade": "A+",

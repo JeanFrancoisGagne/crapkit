@@ -367,14 +367,38 @@ def _check_churn(active, dormant, churn) -> None:
               heavy, PRINTED)
 
 
-def _check_risk_order(active) -> None:
+_TIER_RANK = {"limit": 0, "goal": 1, None: 2}
+
+
+def _tier_rank(e) -> int:
+    return _TIER_RANK.get(getattr(e, "tier", None), 2)
+
+
+def _check_risk_pair(above, below) -> None:
+    if not above.risk >= below.risk:
+        _stop("the worklist ranks by risk, highest first",
+              f"{_entry_at(below)} ranks under {_entry_at(above)}", PRINTED)
+
+
+def _check_tiered_order(active) -> None:
     for above, below in zip(active, active[1:]):
-        if not above.risk >= below.risk:
-            _stop("the worklist ranks by risk, highest first",
+        ta, tb = _tier_rank(above), _tier_rank(below)
+        if ta > tb:
+            _stop("hard-limit entries rank before goal entries in the worklist",
                   f"{_entry_at(below)} ranks under {_entry_at(above)}", PRINTED)
+        if ta == tb and ta != 1:
+            _check_risk_pair(above, below)
 
 
-def check_worklist(active, dormant, over: int, churn) -> None:
+def _check_risk_order(active, *, tiered: bool = False) -> None:
+    if tiered:
+        _check_tiered_order(active)
+        return
+    for above, below in zip(active, active[1:]):
+        _check_risk_pair(above, below)
+
+
+def check_worklist(active, dormant, over: int, churn, *, tiered: bool = False) -> None:
     """worklist.build_worklist, before the cap: `over` rows of the run sat over
     their ceiling, and a row over its ceiling is admitted whatever its ccn."""
     began = perf_counter_ns()
@@ -383,7 +407,7 @@ def check_worklist(active, dormant, over: int, churn) -> None:
         _stop("every row over its ceiling is admitted to the worklist",
               f"{over} row(s) over their ceiling, {admitted} admitted", PRINTED)
     _check_churn(active, dormant, churn)
-    _check_risk_order(active)
+    _check_risk_order(active, tiered=tiered)
     _spent("worklist", began)
 
 
@@ -418,11 +442,30 @@ def check_grade(over: int, functions: int, letter: str | None, at: str) -> None:
               f"{at}: grade {letter} for {over} of {functions} over", PRINTED)
 
 
+def _check_scope_pct(scope: str, pct) -> None:
+    if pct is not None and not (0.0 <= pct <= 100.0):
+        _stop("scope coverage_pct must lie in 0..100",
+              f"scope {scope}: coverage_pct {pct!r}", PRINTED)
+
+
+def _check_scope_goal_met(scope: str, block: dict) -> None:
+    if "coverage_goal_met" not in block:
+        return
+    pct, goal = block.get("coverage_pct"), block.get("coverage_goal")
+    expected = None if goal is None or pct is None else (pct + _REL >= goal)
+    if block["coverage_goal_met"] is not expected:
+        _stop("coverage_goal_met matches coverage_pct >= coverage_goal",
+              f"scope {scope}: coverage_pct {pct!r}, coverage_goal {goal!r}, "
+              f"met {block['coverage_goal_met']!r}", PRINTED)
+
+
 def check_rollup(by_scope: dict) -> None:
-    """digest.scope_rollup: each scope's grade against its own counts."""
+    """digest.scope_rollup: each scope's grade and coverage bounds against its counts."""
     began = perf_counter_ns()
     for scope, block in by_scope.items():
         check_grade(block["over_target"], block["functions"], block["grade"], f"scope {scope}")
+        _check_scope_pct(scope, block.get("coverage_pct"))
+        _check_scope_goal_met(scope, block)
     _spent("rollup", began)
 
 

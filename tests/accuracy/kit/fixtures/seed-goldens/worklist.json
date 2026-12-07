@@ -20,6 +20,8 @@
    "risk": 5.0,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   }
  ],

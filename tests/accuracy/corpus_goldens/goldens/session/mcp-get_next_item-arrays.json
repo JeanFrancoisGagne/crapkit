@@ -31,6 +31,8 @@
     "scope": "py",
     "start": 23,
     "target": 6,
+    "tier": "limit",
+    "tier_reason": "target",
     "uncovered_lines": [
      24,
      25,
@@ -63,6 +65,8 @@
     "scope": "py",
     "start": 4,
     "target": 6,
+    "tier": "limit",
+    "tier_reason": "target",
     "uncovered_lines": [
      4,
      5,
@@ -129,6 +133,8 @@
     "scope": "py",
     "start": 23,
     "target": 6,
+    "tier": "limit",
+    "tier_reason": "target",
     "uncovered_lines": [
      24,
      25,
@@ -161,6 +167,8 @@
     "scope": "py",
     "start": 4,
     "target": 6,
+    "tier": "limit",
+    "tier_reason": "target",
     "uncovered_lines": [
      4,
      5,

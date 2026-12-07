@@ -659,10 +659,12 @@ def _flag_counts(scored) -> dict[str, int]:
 
 
 def _by_scope(scored, cfg) -> dict[str, dict]:
-    from ..digest import scope_rollup, scope_totals
+    from ..digest import scope_coverage_pct, scope_rollup, scope_totals
 
     return scope_rollup(scope_totals(scored, target=cfg.target,
-                                     scope_targets=cfg.scope_targets))
+                                     scope_targets=cfg.scope_targets),
+                        coverage_pct=scope_coverage_pct(scored),
+                        thresholds=cfg)
 
 
 def _judged_rows(scored, unmeasured: list[str]) -> list:

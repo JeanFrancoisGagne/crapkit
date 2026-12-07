@@ -163,7 +163,12 @@
    "function": "deepMergeInternal ( isRoot , sources Array )",
    "gate_rule": {
     "binds": "changed functions only; a ratchet mark pardons standing debt at or under it",
+    "ccn_goal": null,
+    "ccn_max": null,
     "ceiling": 15,
+    "coverage_goal": null,
+    "coverage_min": null,
+    "crap_goal": null,
     "diff_uncovered_max": null,
     "mark_age_days": null,
     "ratchet_mark": null
@@ -615,7 +620,12 @@
    "function": "apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive)",
    "gate_rule": {
     "binds": "changed functions only; a ratchet mark pardons standing debt at or under it",
+    "ccn_goal": null,
+    "ccn_max": null,
     "ceiling": 15,
+    "coverage_goal": null,
+    "coverage_min": null,
+    "crap_goal": null,
     "diff_uncovered_max": null,
     "mark_age_days": null,
     "ratchet_mark": null
@@ -764,7 +774,12 @@
    "function": "unused_branchy( flag , other )",
    "gate_rule": {
     "binds": "changed functions only; a ratchet mark pardons standing debt at or under it",
+    "ccn_goal": null,
+    "ccn_max": null,
     "ceiling": 6,
+    "coverage_goal": null,
+    "coverage_min": null,
+    "crap_goal": null,
     "diff_uncovered_max": null,
     "mark_age_days": null,
     "ratchet_mark": null
