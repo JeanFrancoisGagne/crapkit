@@ -297,7 +297,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Syncing 090/integration (5,276) with newly skipped test reporting
 # (m6-step-coverage-14) and node_modules linking in lent worktrees
 # (m6-step-coverage-08) met at 5,308.
-SRC_DEFS = 5308
+# Guarding AGENTS.md and skill-file OSErrors and preflighting AGENTS.md
+# writability before writing skills (protocol-2-step-18 repair) added 7,
+# for 5,315.
+SRC_DEFS = 5315
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

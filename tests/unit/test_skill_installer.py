@@ -15,6 +15,7 @@ from cli_inproc_repo import commit_all, git
 from crapkit import agents_block
 from crapkit.cli import admin
 from crapkit.cli.parser import main
+from crapkit.errors import ToolError
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_SKILLS = ROOT / "plugin" / "skills"
@@ -466,3 +467,132 @@ def test_init_skills_refuses_non_utf8_and_bad_markers_without_writing_skills(tmp
     assert "1" in err and "3" in err
     assert (repo_mark / "AGENTS.md").read_bytes() == bad_markers
     assert not (repo_mark / ".agents").exists()
+
+
+def test_unwritable_agents_md_leaves_no_half_written_skills(tmp_path, capsys, monkeypatch):
+    repo = _py_repo(tmp_path / "repo")
+    (repo / "AGENTS.md").write_text("# Team rules\n", encoding="utf-8")
+
+    def refuse(path, *, label="AGENTS.md"):
+        raise ToolError(f"cannot write {label}: read-only")
+
+    monkeypatch.setattr(agents_block, "check_writable", refuse)
+
+    code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    assert code == 5
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert "Traceback" not in err
+    assert not (repo / ".agents").exists()
+
+    skills_dir = repo / ".agents" / "skills"
+    skills_dir.mkdir(parents=True)
+    code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    assert code == 5
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert list(skills_dir.iterdir()) == []
+
+
+@FOLDER_MODES
+def test_unreadable_agents_md_exits_5_without_writing_skills_posix(tmp_path, capsys):
+    repo = _py_repo(tmp_path / "repo")
+    agents = repo / "AGENTS.md"
+    original = b"# Team rules\n"
+    agents.write_bytes(original)
+    agents.chmod(0)
+    try:
+        code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    finally:
+        agents.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    assert code == 5
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert "Traceback" not in err
+    assert err.isascii()
+    assert agents.read_bytes() == original
+    assert not (repo / ".agents").exists()
+
+
+@FOLDER_MODES
+def test_read_only_agents_md_exits_5_without_writing_skills_posix(tmp_path, capsys):
+    # Pre-existing writable .agents/skills must not be half-written without .crapkit-skills.json.
+    repo = _py_repo(tmp_path / "ro-file")
+    skills_dir = repo / ".agents" / "skills"
+    skills_dir.mkdir(parents=True)
+    agents = repo / "AGENTS.md"
+    original = b"# Team rules\n"
+    agents.write_bytes(original)
+    agents.chmod(stat.S_IREAD)
+    try:
+        code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    finally:
+        agents.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    assert code == 5
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert "Traceback" not in err
+    assert err.isascii()
+    assert agents.read_bytes() == original
+    assert list(skills_dir.iterdir()) == []
+
+    # Missing AGENTS.md inside a read-only repo root also refuses before writing skills.
+    repo_dir = _py_repo(tmp_path / "ro-root")
+    skills_dir2 = repo_dir / ".agents" / "skills"
+    skills_dir2.mkdir(parents=True)
+    repo_dir.chmod(stat.S_IREAD | stat.S_IEXEC)
+    try:
+        code, out, err = _run(["init", "--skills", "--repo", str(repo_dir)], capsys)
+    finally:
+        repo_dir.chmod(stat.S_IRWXU)
+
+    assert code == 5
+    assert out == ""
+    assert "AGENTS.md" in err
+    assert list(skills_dir2.iterdir()) == []
+
+    # An already up-to-date read-only AGENTS.md succeeds with nothing to do.
+    repo_ok = _py_repo(tmp_path / "ro-uptodate")
+    assert _run(["init", "--skills", "--repo", str(repo_ok)], capsys)[0] == 0
+    agents_ok = repo_ok / "AGENTS.md"
+    agents_ok.chmod(stat.S_IREAD)
+    try:
+        code, out, err = _run(["init", "--skills", "--repo", str(repo_ok)], capsys)
+    finally:
+        agents_ok.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    assert code == 0, err
+    assert out == "skills: nothing to do\n"
+
+
+@FOLDER_MODES
+def test_unreadable_skill_file_and_record_exit_5_posix(tmp_path, capsys):
+    repo = _py_repo(tmp_path / "repo")
+    assert _run(["init", "--skills", "--repo", str(repo)], capsys)[0] == 0
+    skill = repo / ".agents" / "skills" / "crapkit" / "SKILL.md"
+    skill.chmod(0)
+    try:
+        code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    finally:
+        skill.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    assert code == 5
+    assert out == ""
+    assert ".agents/skills/crapkit/SKILL.md" in err
+    assert "Traceback" not in err
+    assert err.isascii()
+
+    record = repo / ".agents" / "skills" / RECORD
+    record.chmod(0)
+    try:
+        code, out, err = _run(["init", "--skills", "--repo", str(repo)], capsys)
+    finally:
+        record.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    assert code == 5
+    assert out == ""
+    assert RECORD in err
+    assert "Traceback" not in err
+    assert err.isascii()
