@@ -567,6 +567,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "[crapkit.step_coverage] template measures", description=_STEP_COVERAGE)
     stp.add_argument("files", nargs="*", metavar="FILE", help=_STEP_FILES)
     stp.add_argument("--repo", **_REPO_FLAG)
+    stp.add_argument("--json", action="store_true", help="print the answer as JSON")
     stp.set_defaults(func=_Handler("step_coverage", "cmd_step_coverage"))
 
     ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",

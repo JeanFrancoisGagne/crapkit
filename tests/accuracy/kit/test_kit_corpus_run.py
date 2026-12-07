@@ -39,7 +39,10 @@ def test_every_surface_is_on_disk_and_readable(seed_run):
     assert len(surfaces.from_tsv(seed_run.output("inventory.tsv"), roster)) == 9
     assert json.loads(seed_run.output("coverage.sarif"))["version"] == "2.1.0"
     assert surfaces.from_html(seed_run.output("report.html"), roster)
-    assert set(seed_run.codes) == {name for name, _ in corpus_run.WRITES + corpus_run.SURFACES}
+    expected = {name for name, _ in corpus_run.WRITES + corpus_run.SURFACES + (corpus_run.STEP_SURFACE,)}
+    assert set(seed_run.codes) == expected
+    assert seed_run.codes["step-coverage.json"] == 0
+    assert json.loads(seed_run.output("step-coverage.json"))["writes_run"] is False
 
 
 def _worklist_counts(run):

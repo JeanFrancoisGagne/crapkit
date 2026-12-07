@@ -85,6 +85,37 @@ class StepAnswer(NamedTuple):
     scopes: tuple[ScopeRun, ...] = ()
     untemplated: tuple[tuple[str, int], ...] = ()
     left_out: tuple[str, ...] = ()
+    tree: str = ""
+    commit: str = ""
+    parent: str = ""
+
+    def to_json(self) -> dict:
+        """The schema 2 payload body; `_print_json` adds schema, status and exit."""
+        return {
+            "tree": self.tree,
+            "commit": self.commit,
+            "parent": self.parent,
+            "scopes": [_scope_json(run) for run in self.scopes],
+            "functions": [_row_json(row) for row in self.rows],
+            "unread_files": [_unread_json(item) for item in self.unread],
+            "writes_run": False,
+        }
+
+
+def _scope_json(run: ScopeRun) -> dict:
+    return {"scope": run.scope, "lane": run.lane, "runner_exit": run.runner_exit,
+            "seconds": round(run.seconds, 3)}
+
+
+def _row_json(row: StepRow) -> dict:
+    return {"path": row.path, "function": row.function, "line": row.line, "ccn": row.ccn,
+            "crap": row.crap, "cov": row.cov,
+            "uncovered_changed_lines": list(row.uncovered_changed_lines),
+            "loaded": row.loaded, "remedy": row.remedy}
+
+
+def _unread_json(item: UnreadFile) -> dict:
+    return {"path": shown(item.path), "reason": item.reason, "dirty": True}
 
 
 # --- what the step holds -------------------------------------------------------
@@ -386,10 +417,11 @@ def measure(root: Path, cfg, files: tuple[str, ...] = ()) -> StepAnswer:
     snapshot = snapshot_commit(root)
     step = _step(snapshot.changed, cfg, templates, tuple(files))
     if not step.routed:
-        return StepAnswer(step.changed, untemplated=step.untemplated, left_out=step.left_out)
+        return StepAnswer(step.changed, untemplated=step.untemplated, left_out=step.left_out,
+                          tree=snapshot.tree, commit=snapshot.commit, parent=snapshot.parent)
     lanes = {scope: _owning_lane(scope, cfg) for scope in sorted(step.routed)}
     _refuse_containers(lanes, templates)
-    return _answer(step, _lent_answers(root, cfg, step, lanes, snapshot))
+    return _answer(step, _lent_answers(root, cfg, step, lanes, snapshot), snapshot)
 
 
 def _templates(root: Path, cfg, files: tuple[str, ...]) -> dict:
@@ -403,7 +435,7 @@ def _templates(root: Path, cfg, files: tuple[str, ...]) -> dict:
     return templates
 
 
-def _answer(step: _Step, answers: list[_Scope]) -> StepAnswer:
+def _answer(step: _Step, answers: list[_Scope], snapshot) -> StepAnswer:
     rows: list[StepRow] = []
     unread: list[UnreadFile] = []
     for answer in answers:
@@ -411,7 +443,7 @@ def _answer(step: _Step, answers: list[_Scope]) -> StepAnswer:
         unread += answer.unread
     rows.sort(key=lambda row: (row.path, row.line))
     return StepAnswer(step.changed, tuple(rows), tuple(unread), tuple(answer.run for answer in answers),
-                      step.untemplated, step.left_out)
+                      step.untemplated, step.left_out, snapshot.tree, snapshot.commit, snapshot.parent)
 
 
 # --- the text --------------------------------------------------------------------------

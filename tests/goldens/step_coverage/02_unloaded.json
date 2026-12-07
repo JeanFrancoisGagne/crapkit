@@ -1,0 +1,36 @@
+{
+  "commit": "<sha>",
+  "exit": 0,
+  "functions": [
+    {
+      "ccn": 2,
+      "cov": 0.0,
+      "crap": 6.0,
+      "function": "fresh( x )",
+      "line": 1,
+      "loaded": false,
+      "path": "pkg/fresh.py",
+      "remedy": "ok",
+      "uncovered_changed_lines": [
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "parent": "<sha>",
+  "schema": 2,
+  "scopes": [
+    {
+      "lane": "py",
+      "runner_exit": 0,
+      "scope": "pkg",
+      "seconds": "<seconds>"
+    }
+  ],
+  "status": "ok",
+  "tree": "<sha>",
+  "unread_files": [],
+  "writes_run": false
+}

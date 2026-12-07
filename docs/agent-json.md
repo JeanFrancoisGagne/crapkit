@@ -1764,6 +1764,88 @@ names rather than a spelling that joins to nothing.
 
 ---
 
+## `step-coverage --json`
+
+Advisory per-step coverage for the working tree against HEAD: the snapshot ids, each scope's
+template run, one item per function a changed line touches, unread files and `writes_run: false`.
+No MCP tool returns this payload.
+
+```json
+{
+  "commit": "b7505574bf30429f55d0ff540c974a400efddbe3",
+  "exit": 0,
+  "functions": [
+    {
+      "ccn": 5,
+      "cov": 0.25,
+      "crap": 15.546875,
+      "function": "band_of( score , curve )",
+      "line": 5,
+      "loaded": true,
+      "path": "pkg/calc.py",
+      "remedy": "add-tests",
+      "uncovered_changed_lines": [7, 10, 11, 12, 13, 14]
+    }
+  ],
+  "parent": "7d3c8e5207600c12307119cb006a526b8e16e039",
+  "schema": 2,
+  "scopes": [
+    {
+      "lane": "py",
+      "runner_exit": 0,
+      "scope": "pkg",
+      "seconds": 0.42
+    }
+  ],
+  "status": "ok",
+  "tree": "d26e3fe34219b8f6049269bf647ac6e5d4a22fb7",
+  "unread_files": [],
+  "writes_run": false
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `tree` | Git tree sha of the working-tree snapshot measured. |
+| `commit` | Git commit sha of the unreferenced snapshot written on top of `parent`. |
+| `parent` | HEAD commit sha the step diff was taken against. |
+| `scopes` | Each scope whose `[crapkit.step_coverage]` template ran, in scope order. Each item carries `scope`, `lane` (the first visible lane claiming the scope), `runner_exit` and `seconds`. |
+| `functions` | One item per function a changed line touches, ordered by `path` then `line`. Each item carries `path`, `function` (long name), `line`, `ccn`, `crap`, `cov` (always a number, never `null`; `0.0` when `loaded` is `false`), `uncovered_changed_lines`, `loaded` (`false` when no test loaded the file) and `remedy`. |
+| `unread_files` | Changed files in a measured scope that no reader could read. Each item carries `path`, `reason` and `dirty` (always `true`: a step's files are uncommitted edits). |
+| `writes_run` | Always `false`: `step-coverage` is advisory and writes no run. |
+
+Exit 1 (a scope's runner exited nonzero) is `step-coverage`'s verdict exit: `--json` prints
+`status: "fail"` and `exit: 1` with the rows the artifact holds (if written), while stderr
+carries the runner's tail. Exits 3 (input refusal, such as no `[crapkit.step_coverage]`
+template for a named `FILE`'s scope) and 5 (the template exited 0 and wrote no artifact)
+print the schema 2 error envelope on stdout with `error.message` matching text mode:
+
+```json
+{
+  "error": {
+    "kind": "config",
+    "message": "no [crapkit.step_coverage] template for scope 'other'"
+  },
+  "exit": 3,
+  "schema": 2,
+  "status": "error"
+}
+```
+
+```json
+{
+  "error": {
+    "kind": "tool",
+    "message": "the [crapkit.step_coverage] template for scope 'pkg' exited 0 and wrote no artifact at .crapkit/cov/py.json, where lane 'py' reads it; make the template write that file, in the format the lane's parser reads"
+  },
+  "exit": 5,
+  "schema": 2,
+  "status": "error"
+}
+```
+
+---
+
 ## Errors
 
 Under `--json`, a command that raises prints the schema 2 error envelope on stdout, with
