@@ -182,7 +182,10 @@ def assert_comment_shows_cov_and_crap_cells(box, repo: Path) -> None:
     null_rendered = _render(box, repo, cov_path, ver_path, null_wl, artifacts / "null.md")
     assert "| `pkg/core.py:14` | `router( a , b , c , d , e )` | 7 | - | - |" in null_rendered, null_rendered
 
-    failed = _render(box, repo, cov_path, ver_path, wl_path, artifacts / "failed.md", wl_exit=1)
+    failed_wl = artifacts / "failed_worklist.json"
+    failed_rows = {**json.loads(wl_raw), "status": "error", "exit": 1}
+    failed_wl.write_text(json.dumps(failed_rows), encoding="utf-8")
+    failed = _render(box, repo, cov_path, ver_path, failed_wl, artifacts / "failed.md", wl_exit=1)
     assert "`crapkit worklist` exited 1, so its ranking is not shown" in failed, failed
     assert HEADER not in failed, failed
 
