@@ -192,6 +192,7 @@
 - The Codex plugin registers its own hooks: after an edit or a shell write, the step packet reaches the Codex agent.
 - The step packet, session notice, stop check and every host adapter never show a held-out lane.
 - `crapkit init` writes a scope and a lane for each JS workspace that names a test runner, so a monorepo's first coverage run measures every workspace. [JS workspaces](docs/lanes.md#js-workspaces)
+- With `[crapkit.step_coverage]` set, the step packet shows the last step-coverage answer while its files are unchanged, and never runs a measurement itself.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

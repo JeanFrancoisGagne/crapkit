@@ -161,6 +161,9 @@ modules = ["tests/deploy/test_cursor_adapter_cells.py"]
 [packets.protocol-2-step-13]
 modules = ["tests/deploy/test_pi_adapter_cells.py"]
 
+[packets.protocol-2-step-15]
+modules = ["tests/deploy/test_step_answer_cells.py"]
+
 [packets.gate-group-06]
 modules = ["tests/deploy/test_claimed_name_cells.py"]
 
@@ -752,6 +755,9 @@ lin-held-out-step-omp = { packet = "protocol-2-step-10", cadence = "nightly", os
 lin-up-held-out-step-omp = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
 lin-init-js-workspaces = { packet = "protocol-2-step-20", cadence = "nightly", os = "linux", image = "full" }
 lin-up-init-js-workspaces = { packet = "protocol-2-step-20", cadence = "nightly", os = "linux", image = "full" }
+# protocol-2-step-15: neutral step command reading mission-6 answer, fresh and upgrade
+lin-step-answer-fresh = { packet = "protocol-2-step-15", cadence = "push", os = "linux", image = "core" }
+lin-step-answer-upgrade = { packet = "protocol-2-step-15", cadence = "push", os = "linux", image = "core" }
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
 lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
 win-npx-start = { packet = "release-bytes-09", cadence = "push", os = "windows" }

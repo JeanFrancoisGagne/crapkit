@@ -2210,8 +2210,8 @@ _STEP_HISTORY = {
 _STEP_CRAP_BOUNDS = {
     "type": ("object", "null"),
     "description": ("CRAP range from ccn alone (low at 100% coverage, high at 0% coverage) when "
-                    "last-run coverage is unavailable for this function; null when crap is known "
-                    "from the last run"),
+                    "neither a fresh step-coverage answer nor last-run coverage covers this "
+                    "function; null when crap is known"),
     "properties": {
         "low": {"type": "number", "description": "lowest possible CRAP (ccn at 100% coverage)"},
         "high": {"type": "number",
@@ -2230,12 +2230,25 @@ _STEP_FUNCTION = {
                    "description": "the function's ratchet key name (#N for a twin)"},
         "ccn": {"type": "integer", "description": "cyclomatic complexity of the function"},
         "crap": {"type": ("number", "null"),
-                 "description": ("CRAP computed from fresh ccn over the last trusted run's "
-                                 "coverage; null when no run covers this function")},
+                 "description": ("CRAP from a fresh step-coverage answer or computed from fresh "
+                                 "ccn over the last trusted run's coverage; null when neither "
+                                 "covers this function")},
         "cov": {"type": ("number", "null"),
-                "description": ("coverage (0.0 to 1.0) from the last trusted run; null when no "
-                                "run covers this function")},
+                "description": ("coverage (0.0 to 1.0) from a fresh step-coverage answer or the "
+                                "last trusted run; null when neither covers this function")},
         "crap_bounds": _STEP_CRAP_BOUNDS,
+        "uncovered_changed_lines": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": ("present when coverage_source is step and the fresh step-coverage "
+                            "answer measured this function: 1-based changed line numbers inside "
+                            "the function that no test ran; [] when every changed line ran"),
+        },
+        "loaded": {
+            "type": "boolean",
+            "description": ("present when coverage_source is step and the fresh step-coverage "
+                            "answer measured this function: false when no test loaded its file"),
+        },
         "finding": {"type": "string",
                     "enum": ("over_ceiling", "marked_rise", "unproven_rise", "carried", "back_under"),
                     "description": "over_ceiling, marked_rise, unproven_rise, carried or back_under"},
@@ -2250,6 +2263,36 @@ _STEP_FUNCTION = {
                                          "function's own key or absent")},
         "mark_ambiguity": {"type": ("string", "null"), "description": _AMBIGUITY},
         "history": _STEP_HISTORY}}
+
+_STEP_ANSWER = {
+    "type": "object",
+    "description": ("present when a judged root declares a [crapkit.step_coverage] template: "
+                    "delivery verdict from step_coverage.last_answer; omitted otherwise"),
+    "properties": {
+        "state": {"type": "string",
+                  "enum": ("fresh", "moved", "unknown", "expired", "none"),
+                  "description": ("delivery state of the last recorded step-coverage answer: "
+                                  "fresh, moved, unknown, expired or none")},
+        "moved_files": {"type": "array",
+                        "items": {"type": "string"},
+                        "description": ("present when state is moved: recorded step files whose "
+                                        "bytes on disk differ from the measured tree")},
+        "git_error": {"type": "string",
+                      "description": ("present when state is unknown: git's error message while "
+                                      "checking whether the measured files moved")},
+    },
+}
+
+_STEP_COMMANDS = {
+    "type": "object",
+    "description": ("present when a judged root declares a [crapkit.step_coverage] template: "
+                    "commands the session can run next; omitted otherwise"),
+    "properties": {
+        "step_coverage": {"type": "string",
+                          "description": ("the `crapkit step-coverage` command spelled through "
+                                          "the active invocation (invocation._self)")},
+    },
+}
 
 _STEP = {
     "event": {"type": "string", "enum": ("start", "end", "stop"),
@@ -2267,9 +2310,12 @@ _STEP = {
                 "description": ("silent when there is nothing to advise, advice when a changed "
                                 "function needs attention, unjudged when a changed file could not "
                                 "be read or diffed")},
-    "coverage_source": {"type": "string", "enum": ("last_run", "none"),
-                        "description": ("last_run when coverage came from the store's newest "
-                                        "trusted run; none when no run or store was available")},
+    "coverage_source": {"type": "string", "enum": ("step", "last_run", "none"),
+                        "description": ("step when coverage came from a fresh [crapkit.step_coverage] "
+                                        "answer, last_run when overlaid from the store's newest "
+                                        "trusted run, or none when neither was available")},
+    "step_answer": _STEP_ANSWER,
+    "commands": _STEP_COMMANDS,
     "store": {"type": ("string", "null"),
               "enum": ("missing", "needs-migration", "unreadable", None),
               "description": ("StoreUnavailable reason (missing, needs-migration or unreadable) "

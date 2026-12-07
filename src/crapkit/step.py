@@ -23,7 +23,9 @@ FILE_STATES = ("judged", "unread", "unreadable_name", "skipped")
 FINDINGS = ("over_ceiling", "marked_rise", "unproven_rise", "carried", "back_under")
 _GATE_FINDINGS = ("over_ceiling", "marked_rise", "unproven_rise", "carried")
 HISTORY_STATUSES = ("new", "changed", "same", "back_under")
-COVERAGE_SOURCES = ("last_run", "none")
+COVERAGE_SOURCES = ("step", "last_run", "none")
+STEP_ANSWER_STATES = ("fresh", "moved", "unknown", "expired", "none")
+_ANSWER_PRIORITY = ("fresh", "moved", "unknown", "expired", "none")
 STORE_STATES = ("missing", "needs-migration", "unreadable")
 CAP_BYTES = 2000
 NOTICE_CAP_BYTES = 600
@@ -99,6 +101,15 @@ class StepFile:
 
 
 @dataclass(frozen=True)
+class StepAnswerState:
+    """Delivery verdict from `step_coverage.last_answer` when `[crapkit.step_coverage]` is set."""
+
+    state: str
+    moved_files: tuple[str, ...] = ()
+    git_error: str | None = None
+
+
+@dataclass(frozen=True)
 class StepFunction:
     """One changed function finding on a judged file."""
 
@@ -115,6 +126,8 @@ class StepFunction:
     crap: float | None = None
     cov: float | None = None
     crap_bounds: StepBounds | None = None
+    uncovered_changed_lines: tuple[int, ...] | None = None
+    loaded: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -140,17 +153,36 @@ class StepResult:
     cap_bytes: int = CAP_BYTES
     omitted_files: int = 0
     notice: str | None = None
+    step_answer: StepAnswerState | None = None
+    commands: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         doc = {"cap_bytes": self.cap_bytes, "coverage_source": self.coverage_source,
                "event": self.event, "outcome": self.outcome,
                "roots": [_root_dict(item) for item in self.roots],
                "session": self.session, "step": self.step, "store": self.store}
-        if self.omitted_files:
-            doc["omitted_files"] = self.omitted_files
-        if self.event == "start" or self.notice is not None:
-            doc["notice"] = self.notice
+        _attach_optional_result_fields(self, doc)
         return doc
+
+
+def _step_answer_dict(answer: StepAnswerState) -> dict[str, Any]:
+    doc: dict[str, Any] = {"state": answer.state}
+    if answer.state == "moved":
+        doc["moved_files"] = list(answer.moved_files)
+    if answer.state == "unknown" and answer.git_error is not None:
+        doc["git_error"] = answer.git_error
+    return doc
+
+
+def _attach_optional_result_fields(result: StepResult, doc: dict[str, Any]) -> None:
+    if result.omitted_files:
+        doc["omitted_files"] = result.omitted_files
+    if result.event == "start" or result.notice is not None:
+        doc["notice"] = result.notice
+    if result.step_answer is not None:
+        doc["step_answer"] = _step_answer_dict(result.step_answer)
+    if result.commands is not None:
+        doc["commands"] = dict(result.commands)
 
 
 def _file_dict(item: StepFile) -> dict[str, Any]:
@@ -171,11 +203,16 @@ def _history_dict(history: StepHistory) -> dict[str, Any]:
 
 
 def _function_dict(item: StepFunction) -> dict[str, Any]:
-    return {"base_ccn": item.base_ccn, "carried_from": item.carried_from, "ccn": item.ccn,
-            "cov": item.cov, "crap": item.crap, "crap_bounds": _bounds_dict(item.crap_bounds),
-            "finding": item.finding, "handle": item.handle, "history": _history_dict(item.history),
-            "line": item.line, "mark": item.mark, "mark_ambiguity": item.mark_ambiguity,
-            "path": item.path}
+    doc = {"base_ccn": item.base_ccn, "carried_from": item.carried_from, "ccn": item.ccn,
+           "cov": item.cov, "crap": item.crap, "crap_bounds": _bounds_dict(item.crap_bounds),
+           "finding": item.finding, "handle": item.handle, "history": _history_dict(item.history),
+           "line": item.line, "mark": item.mark, "mark_ambiguity": item.mark_ambiguity,
+           "path": item.path}
+    if item.uncovered_changed_lines is not None:
+        doc["uncovered_changed_lines"] = list(item.uncovered_changed_lines)
+    if item.loaded is not None:
+        doc["loaded"] = item.loaded
+    return doc
 
 
 def _root_dict(item: StepRoot) -> dict[str, Any]:
@@ -511,11 +548,11 @@ def _run_end(event: StepEvent) -> StepResult:
         return StepResult(event=event.kind, session=event.session, outcome="silent", roots=(), step=None)
     judged = [_judge_root(root, rels, usable) for root, rels in _group_by_root(paths, event.cwd)]
     roots = tuple(item[0] for item in judged)
-    cov_source, store_reason = _merge_coverage_state(judged)
+    cov_source, store_reason, step_answer, commands = _merge_coverage_state(judged)
     return StepResult(event=event.kind, session=event.session,
                       outcome=_outcome(roots), roots=roots, step=_max_step(judged),
                       coverage_source=cov_source, store=store_reason, cap_bytes=CAP_BYTES,
-                      omitted_files=omitted)
+                      omitted_files=omitted, step_answer=step_answer, commands=commands)
 
 
 def _run_stop(event: StepEvent) -> StepResult:
@@ -530,9 +567,13 @@ def _run_stop(event: StepEvent) -> StepResult:
     if not kept:
         return StepResult(event="stop", session=event.session, outcome="silent")
     step_root, cov_source, store_reason = _judge_stop_root(root, cfg, kept)
+    step_root, cov_source, store_reason, step_answer = _overlay_stop_step(
+        root, cfg, step_root, cov_source, store_reason,
+    )
     return StepResult(event="stop", session=event.session, outcome=_outcome((step_root,)),
                       roots=(step_root,), step=None, coverage_source=cov_source,
-                      store=store_reason, cap_bytes=CAP_BYTES, omitted_files=omitted)
+                      store=store_reason, cap_bytes=CAP_BYTES, omitted_files=omitted,
+                      step_answer=step_answer, commands=_step_commands(step_answer is not None))
 
 
 def _stop_dirty_files(root: Path, cfg) -> tuple[tuple[str, ...], int]:
@@ -861,7 +902,9 @@ def _walk_tree(cwd: Path, session: str | None, *, shell: bool) -> tuple[tuple[st
     return kept, max(0, len(matched) - MAX_COMMAND_FILES)
 
 
-def _max_step(judged: list[tuple[StepRoot, int | None, str, str | None]]) -> int | None:
+def _max_step(
+    judged: list[tuple[StepRoot, int | None, str, str | None, StepAnswerState | None]],
+) -> int | None:
     ordinals = [item[1] for item in judged if item[1] is not None]
     return max(ordinals) if ordinals else None
 
@@ -873,11 +916,33 @@ def _first_store_reason(reasons: set[str]) -> str | None:
     return None
 
 
-def _merge_coverage_state(judged: list[tuple[StepRoot, int | None, str, str | None]]) -> tuple[str, str | None]:
-    """Combine per-root coverage sources and store errors into top-level StepResult fields."""
-    cov_source = "last_run" if any(item[2] == "last_run" for item in judged) else "none"
+def _pick_step_answer(answers: list[StepAnswerState]) -> StepAnswerState | None:
+    by_state = {ans.state: ans for ans in reversed(answers)}
+    for state in _ANSWER_PRIORITY:
+        if state in by_state:
+            return by_state[state]
+    return None
+
+
+def _merge_coverage_source(sources: set[str]) -> str:
+    if "step" in sources:
+        return "step"
+    return "last_run" if "last_run" in sources else "none"
+
+
+def _merge_coverage_state(
+    judged: list[tuple[StepRoot, int | None, str, str | None, StepAnswerState | None]],
+) -> tuple[str, str | None, StepAnswerState | None, dict[str, str] | None]:
+    """Combine per-root coverage sources, store errors, step answers and commands."""
+    sources = {item[2] for item in judged}
     reasons = {item[3] for item in judged if item[3] is not None}
-    return cov_source, _first_store_reason(reasons)
+    answers = [item[4] for item in judged if item[4] is not None]
+    return (
+        _merge_coverage_source(sources),
+        _first_store_reason(reasons),
+        _pick_step_answer(answers),
+        _step_commands(bool(answers)),
+    )
 
 
 def _place_path(raw: str, cwd: Path) -> Path:
@@ -928,9 +993,10 @@ def _config(root: Path):
     return load_config_text(repo_text(root / "crapkit.toml", "crapkit.toml"), root=root)
 
 
-def _judge_root(root: Path, rels: tuple[str, ...],
-                session: str | None) -> tuple[StepRoot, int | None, str, str | None]:
-    """Judge every path belonging to one config root, apply session history and last-run coverage."""
+def _judge_root(root: Path, rels: tuple[str, ...], session: str | None) -> tuple[
+    StepRoot, int | None, str, str | None, StepAnswerState | None,
+]:
+    """Judge every path under one config root, applying session history and step or last-run coverage."""
     cfg = _config(root)
     files: list[StepFile] = []
     functions: list[StepFunction] = []
@@ -948,8 +1014,11 @@ def _judge_root(root: Path, rels: tuple[str, ...],
         if raw is not None:
             digests[rel] = _sha256(raw)
     final_fns, step_num = _apply_session(root, session, tuple(files), functions, live, digests)
-    enriched, cov_source, store_reason = _overlay_last_run(root, cfg, final_fns, records_by_file)
-    return StepRoot(root=root.as_posix(), files=tuple(files), functions=enriched), step_num, cov_source, store_reason
+    enriched, cov_source, store_reason, step_answer = _overlay_coverage(
+        root, cfg, final_fns, records_by_file,
+    )
+    step_root = StepRoot(root=root.as_posix(), files=tuple(files), functions=enriched)
+    return step_root, step_num, cov_source, store_reason, step_answer
 
 
 def _judged_paths(files: tuple[StepFile, ...]) -> tuple[str, ...]:
@@ -1468,6 +1537,111 @@ def _scored_overlay_map(
     return _joined_scores(inv_rows, scored, unjoined, handle_of)
 
 
+# --- mission-6 step-coverage answer overlay -----------------------------------
+
+
+def _step_commands(has_template: bool) -> dict[str, str] | None:
+    """`commands` carrying `step_coverage` spelled through `invocation._self`, or None."""
+    return {"step_coverage": f"{_invocation_cmd()} step-coverage"} if has_template else None
+
+
+def _match_step_rows(functions: tuple[StepFunction, ...], rows) -> list[Any]:
+    """Pair each `StepFunction` with its matching fresh `StepRow` by `(path, line, name)`, or None."""
+    from .keys import split_ordinal
+
+    by_key = {(row.path, row.line, row.function): row for row in rows}
+    return [by_key.get((fn.path, fn.line, split_ordinal(fn.handle)[0])) for fn in functions]
+
+
+def _apply_step_row(fn: StepFunction, row) -> StepFunction:
+    return replace(
+        fn,
+        crap=row.crap,
+        cov=row.cov,
+        crap_bounds=None,
+        uncovered_changed_lines=row.uncovered_changed_lines,
+        loaded=row.loaded,
+    )
+
+
+def _fallback_unmatched(
+    root: Path, cfg, functions: tuple[StepFunction, ...], hits: list[Any],
+    records_by_file: dict[str, tuple[str, list]],
+) -> dict[tuple[str, str], StepFunction]:
+    unmatched = tuple(fn for fn, hit in zip(functions, hits) if hit is None)
+    if not unmatched:
+        return {}
+    overlaid, _, _ = _overlay_last_run(root, cfg, unmatched, records_by_file)
+    return {(fn.path, fn.handle): fn for fn in overlaid}
+
+
+def _overlay_fresh_step(
+    root: Path, cfg, functions: tuple[StepFunction, ...],
+    records_by_file: dict[str, tuple[str, list]], rows,
+) -> tuple[tuple[StepFunction, ...], str, str | None]:
+    """Overlay a fresh step answer onto matching functions; fall back to last run otherwise."""
+    if not functions:
+        return functions, "none", None
+    hits = _match_step_rows(functions, rows)
+    if not any(hit is not None for hit in hits):
+        return _overlay_last_run(root, cfg, functions, records_by_file)
+    fallback = _fallback_unmatched(root, cfg, functions, hits, records_by_file)
+    merged = tuple(
+        _apply_step_row(fn, hit) if hit is not None else fallback[(fn.path, fn.handle)]
+        for fn, hit in zip(functions, hits)
+    )
+    return merged, "step", None
+
+
+def _read_step_delivery(root: Path):
+    """Read mission-6's recorded answer lazily so repos without templates never import it."""
+    from . import step_coverage
+
+    delivery = step_coverage.last_answer(root)
+    return delivery, StepAnswerState(delivery.state, delivery.moved_files, delivery.git_error)
+
+
+def _overlay_coverage(
+    root: Path, cfg, functions: tuple[StepFunction, ...],
+    records_by_file: dict[str, tuple[str, list]],
+) -> tuple[tuple[StepFunction, ...], str, str | None, StepAnswerState | None]:
+    """Overlay fresh step coverage when `[crapkit.step_coverage]` is configured, else last run."""
+    if not cfg.step_coverage:
+        enriched, cov_source, store_reason = _overlay_last_run(root, cfg, functions, records_by_file)
+        return enriched, cov_source, store_reason, None
+    delivery, state = _read_step_delivery(root)
+    if delivery.state == "fresh" and delivery.answer is not None:
+        enriched, cov_source, store_reason = _overlay_fresh_step(
+            root, cfg, functions, records_by_file, delivery.answer.rows,
+        )
+        return enriched, cov_source, store_reason, state
+    enriched, cov_source, store_reason = _overlay_last_run(root, cfg, functions, records_by_file)
+    return enriched, cov_source, store_reason, state
+
+
+def _apply_step_rows_or_keep(functions: tuple[StepFunction, ...], rows) -> tuple[tuple[StepFunction, ...], bool]:
+    hits = _match_step_rows(functions, rows)
+    if not any(hit is not None for hit in hits):
+        return functions, False
+    updated = tuple(_apply_step_row(fn, hit) if hit is not None else fn for fn, hit in zip(functions, hits))
+    return updated, True
+
+
+def _overlay_stop_step(
+    root: Path, cfg, step_root: StepRoot, cov_source: str, store_reason: str | None,
+) -> tuple[StepRoot, str, str | None, StepAnswerState | None]:
+    """Overlay fresh step coverage onto stop findings when `[crapkit.step_coverage]` is set."""
+    if not cfg.step_coverage:
+        return step_root, cov_source, store_reason, None
+    delivery, state = _read_step_delivery(root)
+    if delivery.state != "fresh" or delivery.answer is None or not step_root.functions:
+        return step_root, cov_source, store_reason, state
+    updated, matched = _apply_step_rows_or_keep(step_root.functions, delivery.answer.rows)
+    if not matched:
+        return step_root, cov_source, store_reason, state
+    return replace(step_root, functions=updated), "step", None, state
+
+
 # --- pure step packet renderer ------------------------------------------------
 
 
@@ -1608,16 +1782,74 @@ def _row_history(fn: dict[str, Any]) -> str:
     return f"  was {was['ccn']} at step {was['step']}"
 
 
+def _step_detail_line(fn: dict[str, Any]) -> str | None:
+    """Per-function step-coverage note: unloaded file and/or uncovered changed lines."""
+    parts: list[str] = []
+    if fn.get("loaded") is False:
+        parts.append("no test loads this file")
+    uncovered = fn.get("uncovered_changed_lines")
+    if uncovered:
+        parts.append("changed lines no test ran: " + ",".join(map(str, uncovered)))
+    return f"    {'; '.join(parts)}" if parts else None
+
+
 def _format_row(fn: dict[str, Any]) -> tuple[str, ...]:
     score = _row_score(fn)
     mid = f"  {score}" if score else ""
-    line = (f"  ccn {_row_ccn(fn)}{mid}  {fn['path']}:{fn['line']}  "
-            f"{fn['handle']}{_row_mark(fn)}{_row_history(fn)}")
+    lines = [f"  ccn {_row_ccn(fn)}{mid}  {fn['path']}:{fn['line']}  "
+             f"{fn['handle']}{_row_mark(fn)}{_row_history(fn)}"]
     ambiguity = fn.get("mark_ambiguity")
-    return (line,) if ambiguity is None else (line, f"    {ambiguity}")
+    if ambiguity is not None:
+        lines.append(f"    {ambiguity}")
+    detail = _step_detail_line(fn)
+    if detail is not None:
+        lines.append(detail)
+    return tuple(lines)
 
 
-def _coverage_line(doc: dict[str, Any], visible: list[dict[str, Any]], cmd: str) -> str:
+_MAX_MOVED_SHOWN = 3
+_MAX_GIT_ERROR_BYTES = 160
+_SIMPLE_ANSWER_LINES = {
+    "expired": "step-coverage: last answer expired (run `{cmd}`)",
+    "none": "step-coverage: no answer (run `{cmd}`)",
+}
+
+
+def _moved_summary(files: list[str]) -> str:
+    shown = files[:_MAX_MOVED_SHOWN]
+    extra = len(files) - len(shown)
+    joined = ", ".join(shown)
+    return f"{joined}, and {extra} more" if extra > 0 else joined
+
+
+def _moved_answer_line(answer: dict[str, Any], step_cmd: str) -> str:
+    names = _moved_summary(list(answer.get("moved_files") or ()))
+    detail = f"moved: {names}; run `{step_cmd}`" if names else f"run `{step_cmd}`"
+    return f"step-coverage: answer is for an earlier tree ({detail})"
+
+
+def _unknown_answer_line(answer: dict[str, Any], step_cmd: str) -> str:
+    raw = str(answer.get("git_error") or "git error")
+    err = raw if len(raw.encode("utf-8")) <= _MAX_GIT_ERROR_BYTES else _truncate_utf8(raw, _MAX_GIT_ERROR_BYTES)
+    return f"step-coverage: answer could not be checked ({err}; run `{step_cmd}`)"
+
+
+def _step_answer_line(answer: dict[str, Any], step_cmd: str) -> str:
+    state = answer.get("state")
+    if state == "moved":
+        return _moved_answer_line(answer, step_cmd)
+    if state == "unknown":
+        return _unknown_answer_line(answer, step_cmd)
+    return _SIMPLE_ANSWER_LINES.get(state, "step-coverage: run `{cmd}`").format(cmd=step_cmd)
+
+
+def _step_cmd(doc: dict[str, Any], cmd: str) -> str:
+    commands = doc.get("commands")
+    found = commands.get("step_coverage") if isinstance(commands, dict) else None
+    return found or f"{cmd} step-coverage"
+
+
+def _last_run_coverage_line(doc: dict[str, Any], visible: list[dict[str, Any]], cmd: str) -> str:
     if doc.get("coverage_source") == "last_run":
         if any(fn.get("crap") is None for fn in visible):
             return "coverage: last run (functions absent from it show CRAP bounds)"
@@ -1628,6 +1860,19 @@ def _coverage_line(doc: dict[str, Any], visible: list[dict[str, Any]], cmd: str)
     if store == "unreadable":
         return f"coverage: none (store unreadable; run `{cmd} coverage`)"
     return f"coverage: none (run `{cmd} coverage` for CRAP with coverage)"
+
+
+def _coverage_lines(doc: dict[str, Any], visible: list[dict[str, Any]], cmd: str) -> tuple[str, ...]:
+    """Coverage lines: step coverage when fresh; otherwise last-run/none plus any step-answer note."""
+    if doc.get("coverage_source") == "step":
+        if any(fn.get("crap") is None for fn in visible):
+            return ("coverage: step (functions absent from it show CRAP bounds)",)
+        return ("coverage: step",)
+    base = _last_run_coverage_line(doc, visible, cmd)
+    answer = doc.get("step_answer")
+    if not isinstance(answer, dict):
+        return (base,)
+    return (base, _step_answer_line(answer, _step_cmd(doc, cmd)))
 
 
 def _recipe_lines(cmd: str) -> tuple[str, ...]:
@@ -1711,7 +1956,7 @@ def _render_advice_packet(
     ceilings: dict[str, int], unjudged: list[dict[str, Any]], cap: int,
 ) -> str:
     cmd = _invocation_cmd()
-    tail_lines = [*_omitted_files_lines(doc), _coverage_line(doc, visible, cmd), *_recipe_lines(cmd)]
+    tail_lines = [*_omitted_files_lines(doc), *_coverage_lines(doc, visible, cmd), *_recipe_lines(cmd)]
     total = len(visible)
     head = _fit_head(_packet_head(visible, ceilings), tail_lines, total, cap)
     kept: list[str] = []
