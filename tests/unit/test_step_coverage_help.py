@@ -22,6 +22,9 @@ def _help(capsys) -> str:
     "3 an input refusal;",
     "5 the template exited 0 and wrote no artifact",
     "--json",
+    "--last",
+    "--deadline SECONDS",
+    "else 300",
     "FILE a changed file to measure (repo-relative; without --repo, read from the working directory)",
 ])
 def test_the_help_names_the_mode_the_table_the_exits_and_where_file_is_read(capsys, phrase):

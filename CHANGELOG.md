@@ -153,6 +153,7 @@
 - A rerun keeps the previous run's lane log as `lane-<name>.previous.log`, and a lane failure names it. [A rerun keeps the previous run's log](docs/lanes.md#a-rerun-keeps-the-previous-runs-log)
 - `crapkit step-coverage --json` prints the answer as one schema 2 payload, documented in docs/agent-json.md.
 - `brief --json`, `brief --batch` and `get_function_brief` carry `commands.step_coverage`, the per-step coverage command, when the scope has a template; null otherwise (accuracy change C238).
+- `crapkit step-coverage --last` prints the last answer and whether the files it measured still hold those bytes; an answer past its deadline or for a tree you left is marked, never shown as current.
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->

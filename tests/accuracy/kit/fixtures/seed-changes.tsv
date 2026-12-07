@@ -26,3 +26,4 @@ K24	2026-12-06	feature	coverage criterion				criterion field added, no score mov
 K25	2026-12-06	none					doctor --json reports 131072 store bytes (up 12288 bytes from 118784) after SnapshotStore gains field_names and row_fields tables for extender record fields; no seed function or score moved		
 K26	2026-12-07	none					doctor --json reports reader versions at 2 (cobertura, coveragepy, coverprofile, istanbul, jacoco, lcov) after multi-lane coverage union; no seed score moved		
 K27	2026-12-07	none					add step-coverage.json seed golden over the seed-step overlay; no existing seed golden moved		
+K28	2026-12-07	none					step-coverage --json adds delivery fields (requested_at, deadline, delivery, moved_files, git_error, reused); no score or existing seed golden moved		
