@@ -1,0 +1,17 @@
+{
+  "session_id": "codex-golden-add",
+  "turn_id": "turn-1",
+  "transcript_path": null,
+  "cwd": "/home/user/repo",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-5.4",
+  "permission_mode": "default",
+  "tool_name": "apply_patch",
+  "tool_use_id": "call_add_1",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: calc/new.py\n+def sprawl(n):\n+    return n\n*** End Patch\n"
+  },
+  "tool_response": {
+    "output": "Success. Updated the following files:\nA calc/new.py\n"
+  }
+}

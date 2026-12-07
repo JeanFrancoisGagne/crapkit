@@ -723,6 +723,8 @@ lin-mcp-session-notice-junie = { packet = "protocol-2-step-08", cadence = "night
 lin-mcp-session-notice-omp = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
 lin-mcp-session-notice-opencode = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
 lin-mcp-session-notice-vscode-test-electron = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
+lin-codex-adapter-upgrade = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 lin-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
 lin-cursor-adapter-upgrade = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }

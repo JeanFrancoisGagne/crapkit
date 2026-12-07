@@ -674,6 +674,18 @@ def build_parser() -> argparse.ArgumentParser:
                           "anything else exits 0 silent")
     chk.set_defaults(func=_Handler("claude_hook", "cmd_claude_hook"))
 
+    cdx = sub.add_parser(
+        "codex-hook",
+        help="advisory step check for one Codex PostToolUse hook payload read from stdin; "
+             "registered by the Codex plugin, not run by hand",
+        description="Read one Codex PostToolUse hook payload from stdin and print the bounded "
+                    "step packet as hookSpecificOutput.additionalContext JSON on exit 0 when "
+                    "an apply_patch edit or Bash call leaves a function over its ceiling. "
+                    "Registered by the Codex plugin; not run by hand. Other tools and "
+                    "malformed payloads exit 0 silent.",
+    )
+    cdx.set_defaults(func=_Handler("codex_hook", "cmd_codex_hook"))
+
     wl = sub.add_parser("worklist", help="ranked risk map: every admitted function, "
                                          "finished and no-lane rows included, so it never empties; "
                                          "ends with the command to run next")

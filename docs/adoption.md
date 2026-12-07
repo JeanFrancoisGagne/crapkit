@@ -288,7 +288,7 @@ below the session directory gets no `Bash` advisory, while `Edit` and `Write` st
 `doctor --plugin-root` also flags any leftover hand-registered `Bash` entry in your Claude
 settings files as a duplicate to remove.
 
-Codex users can install the three skills and MCP server through its own plugin manager,
+Codex users can install the three skills, MCP server, and Codex hook adapter through its own plugin manager,
 Codex 0.131.0 or newer:
 
 ```
@@ -296,8 +296,8 @@ codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --
 codex plugin add crapkit@crapkit
 ```
 
-Codex loads the skills and the MCP server and no hook: the plugin's Codex manifest leaves
-hooks out, because Codex reports an edit as `apply_patch` patch text
+The plugin's Codex manifest registers `crapkit codex-hook` on `PostToolUse` for `apply_patch`
+and `Bash` so edits and shell writes send the step packet to the model as context on exit 0
 ([README: Codex](../README.md#codex)). `--ref` pins the marketplace to the release's tag.
 Without it the marketplace follows main, and Codex reinstalls the plugin from main at its
 next start once main moves, ahead of the CLI. After a CLI upgrade, follow
@@ -313,7 +313,7 @@ Every other agent takes the MCP server from its own config file, and
 | Harness | What it gets |
 |---|---|
 | Claude Code | the plugin: three skills, the MCP server, the `SessionStart` notice, the advisory `PostToolUse` hook (`Edit`, `Write` and `Bash`), and the once-per-session `Stop` check (`stop_check = false` turns it off) |
-| Codex | the plugin: three skills and the MCP server (with the session notice in MCP `initialize` instructions), or `crapkit init --skills` into `.agents/skills` (or `crapkit init --skills "$CODEX_HOME/skills"`) |
+| Codex | the plugin: three skills, the MCP server (with the session notice in MCP `initialize` instructions), and the Codex hook adapter (`apply_patch` and `Bash`), or `crapkit init --skills` into `.agents/skills` (or `crapkit init --skills "$CODEX_HOME/skills"`) |
 | Continue | `crapkit mcp` from [its config](harnesses.md#continue) (session notice in `initialize` instructions), and the skills with `crapkit init --skills .continue/skills` (or `.claude/skills` or `~/.continue/skills`) |
 | Zed | `crapkit mcp` from [its config](harnesses.md#zed) (session notice in `initialize` instructions), and the skills with `crapkit init --skills ~/.agents/skills` |
 | Cursor | standalone hook file (`plugin/cursor/hooks.json` copied into `.cursor/hooks.json`), or the advisory hook imported from an installed Claude Code plugin; `crapkit mcp` from [its config](harnesses.md#cursor) for the tools and the session notice in `initialize` instructions; `crapkit init --skills` installs the three skills into `.agents/skills` |

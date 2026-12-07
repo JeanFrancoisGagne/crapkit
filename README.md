@@ -582,12 +582,12 @@ codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --
 codex plugin add crapkit@crapkit
 ```
 
-Use the three skills and MCP server in Codex. Codex loads no crapkit hook: the plugin's
-Codex manifest leaves hooks out, because Codex reports an edit as `apply_patch` patch text,
-which the advisory does not read. Codex offers all three skills to the model by itself, as
-Claude Code does, and `$crapkit:crapkit-onboard` starts the onboarding one by name. A plugin
-from 0.8.0 or earlier ships no Codex manifest: Codex 0.156.1 lists its hooks as untrusted
-PostToolUse hooks that run a bare `crapkit`, and they should stay untrusted.
+The plugin ships three skills, the MCP server, and Codex `PostToolUse` hooks on `apply_patch`
+and `Bash` (`crapkit codex-hook`), printing the bounded step packet in `hookSpecificOutput.additionalContext`
+on exit 0 when an edit or shell write passes its ceiling, and exiting 0 silently with no git
+when no `crapkit.toml` sits at or above cwd (median per call on Linux, Python 3.12: 81 ms edit /
+51 ms shell with `crapkit.toml`, 42 ms / 37 ms without; `$crapkit:crapkit-onboard` starts onboarding
+by name, and a 0.8.0 plugin's untrusted bare-`crapkit` hooks should stay untrusted).
 
 `--ref` pins the marketplace to this release's tag, and crapkit's release step rewrites
 it to the tag it cuts. Codex 0.156.1 checks every Git marketplace each time it starts
@@ -1442,8 +1442,8 @@ it the root is the nearest `crapkit.toml` at or above the current directory
 ([ADR 0002](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adr/0002-configuration-is-found-upward-nearest-wins.md)): from a
 monorepo workspace `crapkit worklist` reads the root configuration that claims the
 workspace, says `crapkit: using crapkit.toml at /repo` on stderr, and reads a relative path
-argument from where you stand. `claude-hook` is the one exception: it has no `--repo`,
-because it takes its root from the file named in the hook payload it reads.
+argument from where you stand. `claude-hook` and `codex-hook` are the exceptions: neither
+takes `--repo`, because each takes its root from the edited file or session cwd in the payload.
 
 ```
 $ crapkit worklist --repo /path/to/repo --scope util --top 1
@@ -1491,6 +1491,7 @@ crapkit: error: argument command: invalid choice: '/path/to/repo' (choose from '
 | `step [--event start \| end \| stop] [--session ID] [--path P ...] [--json]` | Advisory: judges only the functions one agent step changed against their scope ceiling and ratchet marks, through the gate module, and prints the result as text or JSON (`schema` 2). Takes no host payload, so any host's edit hook can call it ([Any other host](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adoption.md#any-other-host)). Nothing to say prints nothing in text mode and exits 0; a path with no `crapkit.toml` above it is silent with no git spawn. Exit 0 answered, 2 usage error, 3 `crapkit.toml` could not be read. JSON fields: [Step result](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#step-result). |
 | `hook-precommit [--base REF]` | The cc-only gate on staged blobs. No coverage, no snapshot, no repo-wide cache. A marked function over its ceiling passes while its ccn sits at or under its mark; a ccn above the mark is a violation, named with the mark under `rose past their ratchet mark`. Exit 6 on a violation, and on a staged file no reader could read, named on an `UNREAD` line with the reader's reason; `CRAPKIT_OVERRIDE_REASON` grants nothing while such a file is staged. `--base REF` compares the index with the merge base of REF and HEAD, the form a CI checkout runs. Outside a commit with nothing staged, as under `pre-commit run --all-files`, it judges every tracked file. With no `crapkit.toml` at or above where it runs, it gates in each root below that owns a staged file. |
 | `claude-hook [--protocol N]` | Reads one PostToolUse payload from stdin (Claude Code, Copilot CLI, Cursor or VS Code) and judges changed functions in each edited file or, on a `Bash` event, in fresh working-tree files across every scored language found from the session directory ([ADR 0005](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)). Advisory only: `hook-precommit` stays the enforcement point. Under protocol 2 (shipped by the plugin on `Edit\|Write\|Bash`), every harness receives the bounded step packet as JSON (`additionalContext` and `hookSpecificOutput.additionalContext`) on exit 0; protocol 1 (stderr with exit 2 for Claude Code, JSON on exit 0 elsewhere) stays for one minor release. No `crapkit.toml` above the file or session directory exits 0 in silence with no git spawn. Opens the store read-only and writes bounded step state under `.crapkit/steps/` only. Details: [docs/commands.md: claude-hook](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#claude-hook). |
+| `codex-hook` | Reads one Codex `PostToolUse` payload from stdin (registered by `plugin/.codex-plugin/plugin.json` on `apply_patch` and `Bash`, not run by hand) and prints the bounded step packet as `hookSpecificOutput.additionalContext` JSON on exit 0 when an edit or shell write leaves a function over its ceiling; other tools, malformed payloads, and repos with no `crapkit.toml` at or above cwd exit 0 silently with no git spawn. |
 | `watch [--interval SECONDS] [--cycles N]` | Rescores the files your scopes claim when their content changes (default every 2s, subprocess-isolated so a half-saved syntax error never kills the watcher). Each poll lists the tracked and untracked files under the scope paths again, so a file created while it runs is rescored too. A file whose mtime moved is read and rescored only when its bytes differ, so a touch or an editor saving the same bytes rescores nothing; an edit written under the file's old mtime (`cp -p`, `touch -r`) is not seen, the limit the analysis cache shares. `--cycles N` polls exactly N times and exits 0; without it the loop runs until ctrl-c. After a `pip install -U` under it, the next rescore exits 1 and says to restart it. |
 | `help [TOPIC]` | The help git, npm and docker answer to. With no TOPIC it prints the command list; with one it prints that subcommand's own help, the same page as `crapkit TOPIC --help`. A TOPIC that names no subcommand exits 3. |
 | `mcp` | A stdio MCP server with no extra dependency, exposing twelve read-side tools named `verb_noun`, each with a title and output schema. Tools call the CLI to inspect current scores, source and edited-file gates. They take no claims and run no verification; calls can write caches or store metadata. See [the MCP contract](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#mcp-server), and [Wiring crapkit into your agent](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md) for the block each agent's config file takes. |

@@ -268,17 +268,18 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # protocol 1 through step.run (protocol-2-step-03b) added 20, deleting
 # claude-hook's judging ladder (protocol-2-step-03c) removed 38, adding
 # StepState and step-relative history (protocol-2-step-04) added 28, step
-# packet renderer and protocol 2 (protocol-2-step-05, -06) added 55, and
+# packet renderer and protocol 2 (protocol-2-step-05, -06) added 55,
 # syncing with 090/integration (dropping _unmeasured in favor of
 # score.published_coverage) met at 5,032 (recounted from 5,031). Adding
 # doctor.session_version_line (protocol-2-step-19) added 1, for 5,033,
 # moving Bash/pathless tree walk into step._walk_tree (protocol-2-step-07)
 # added 5, for 5,038, adding the session notice across step, claude_hook
 # and mcp_server added 16, for 5,054, adding agents_block and init
-# --skills AGENTS.md wiring (protocol-2-step-18) added 20, for 5,074, and
+# --skills AGENTS.md wiring (protocol-2-step-18) added 20, for 5,074,
 # adding the stop check in step, claude_hook and config (protocol-2-step-09)
-# added 25, for 5,099.
-SRC_DEFS = 5099
+# added 25, for 5,099, and adding the Codex host adapter and Codex manifest
+# doctor checks (protocol-2-step-11) added 19, for 5,118.
+SRC_DEFS = 5118
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
