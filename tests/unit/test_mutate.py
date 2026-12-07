@@ -216,17 +216,17 @@ def test_the_corpus_cut_is_the_one_scoring_uses():
                        "src/tests/test_a.py", "tests/test_b.py"]
 
 
-# --- the summary: a timeout and a no-verdict mutant are kills counted apart -----
+# --- the summary: timeouts stay killed, exit-5 no-verdicts leave the score -----
 #
-# `killed` keeps its 0.8.0 meaning, mutants - survived, in the text and in
-# --json: JSON schema 1 keeps every field's meaning, and a no-verdict mutant
-# leaves the score only with schema 2. Each kind of kill no test decided is
-# named on a line of its own and counted in --json.
+# `killed` counts failing tests and timeouts (`timed_out` stays inside `killed`,
+# reported apart). `no_verdict` (pytest exit 5) sits outside `killed`, so
+# `killed + survived + no_verdict == mutants` and the rate is over judged
+# mutants (`killed / (killed + survived)`, or `n/a` when both are 0).
 
 _TIMEOUT_LINE = ("  {} of the {} killed timed out past mutation_timeout_seconds; "
                  "a timeout counts as killed")
-_NO_VERDICT_LINE = ("  no verdict: {} of the {} killed ran no test (exit 5), so no test caught "
-                    "them; check that mutation_command collects a test for them")
+_NO_VERDICT_LINE = ("  no verdict: {} ran no test (exit 5), left out of the score; "
+                    "check that mutation_command collects a test for them")
 _SURVIVED_LINE = "  SURVIVED  a.py:{}  [> -> >=]  x >= 1"
 
 # variation -> (one verdict per mutant, the text summary, the --json counts)
@@ -236,11 +236,12 @@ _SUMMARIES = {
                      (2, 1, 1, 0, 0)),
     "every-suite-timed-out": ("TT", ["mutation: 2/2 killed (100%)", _TIMEOUT_LINE.format(2, 2)],
                               (2, 2, 0, 2, 0)),
-    "no-suite-ran-a-test": ("NN", ["mutation: 2/2 killed (100%)", _NO_VERDICT_LINE.format(2, 2)],
-                            (2, 2, 0, 0, 2)),
-    "one-of-each": ("KTSN", ["mutation: 3/4 killed (75%)", _TIMEOUT_LINE.format(1, 3),
-                             _NO_VERDICT_LINE.format(1, 3), _SURVIVED_LINE.format(3)],
-                    (4, 3, 1, 1, 1)),
+    "no-suite-ran-a-test": ("NNN", ["mutation: 0/0 killed (n/a), 3 no verdict",
+                                    _NO_VERDICT_LINE.format(3)],
+                            (3, 0, 0, 0, 3)),
+    "one-of-each": ("KTSN", ["mutation: 2/3 killed (67%), 1 no verdict", _TIMEOUT_LINE.format(1, 2),
+                             _NO_VERDICT_LINE.format(1), _SURVIVED_LINE.format(3)],
+                    (4, 2, 1, 1, 1)),
 }
 
 
@@ -255,35 +256,62 @@ def _judged(letters: str):
     return mutants, [verdicts[letter] for letter in letters]
 
 
+@pytest.mark.parametrize("codes,expected", [
+    ([1], {"killed": 1, "survived": 0, "timed_out": 0, "no_verdict": 0}),
+    ([0], {"killed": 0, "survived": 1, "timed_out": 0, "no_verdict": 0}),
+    ([None], {"killed": 1, "survived": 0, "timed_out": 1, "no_verdict": 0}),
+    ([5], {"killed": 0, "survived": 0, "timed_out": 0, "no_verdict": 1}),
+    ([5, 5, 5], {"killed": 0, "survived": 0, "timed_out": 0, "no_verdict": 3}),
+    ([1, 0, None, 5], {"killed": 2, "survived": 1, "timed_out": 1, "no_verdict": 1}),
+    ([], {"killed": 0, "survived": 0, "timed_out": 0, "no_verdict": 0}),
+], ids=["exit-1-killed", "exit-0-survived", "timeout-killed", "exit-5-no-verdict",
+        "only-exit-5", "one-of-each", "empty"])
+def test_mutation_counts_leaves_exit_5_outside_killed(codes, expected):
+    from crapkit.cli.analyses import _mutation_counts
+    from crapkit.mutate_pool import verdict_of
+
+    counts = _mutation_counts([verdict_of(code) for code in codes])
+
+    assert counts == expected
+    assert counts["killed"] + counts["survived"] + counts["no_verdict"] == len(codes)
+    assert counts["timed_out"] <= counts["killed"]
+
+
 @pytest.mark.parametrize("variation", list(_SUMMARIES))
-def test_the_text_summary_rates_timeouts_and_no_verdicts_as_killed_and_names_each(capsys,
-                                                                                   variation):
-    """The rate counts every mutant that did not survive, as `killed` does in JSON
-    schema 1; a timed-out or no-verdict mutant gets a line of its own under it."""
+def test_the_text_summary_leaves_no_verdict_out_of_killed_and_rate(capsys, variation):
+    """The rate divides killed by (killed + survived), printing n/a when both
+    are 0; timeouts stay inside killed and exit-5 mutants are named apart."""
     from crapkit.cli.analyses import _print_mutation
 
     letters, lines, _ = _SUMMARIES[variation]
     _print_mutation(False, *_judged(letters), [])
 
-    assert capsys.readouterr().out.splitlines() == lines
+    out_lines = capsys.readouterr().out.splitlines()
+    assert out_lines == lines
+    if letters == "NNN":
+        assert "100%" not in "\n".join(out_lines)
 
 
 @pytest.mark.parametrize("variation", list(_SUMMARIES))
-def test_json_counts_timeouts_and_no_verdicts_inside_killed(capsys, variation):
-    """`mutants` and `killed` keep their meaning: every mutant run, and every
-    one that did not survive. `timed_out` and `no_verdict` are counts inside
-    `killed`, so killed + survived is still mutants."""
+def test_json_counts_timeouts_inside_killed_and_no_verdict_outside(capsys, variation):
+    """`timed_out` stays inside `killed`; `no_verdict` sits outside `killed`,
+    so killed + survived + no_verdict equals mutants and text matches JSON."""
     import json
 
     from crapkit.cli._shared import flush_json
     from crapkit.cli.analyses import _print_mutation
 
-    letters, _, counts = _SUMMARIES[variation]
-    _print_mutation(True, *_judged(letters), [])
+    letters, text_lines, counts = _SUMMARIES[variation]
+    _print_mutation(True, *_judged(letters), ["outside.py"])
     flush_json(0, False)
 
     out = json.loads(capsys.readouterr().out)
     keys = ("mutants", "killed", "survived", "timed_out", "no_verdict")
     assert tuple(out[key] for key in keys) == counts
     assert len(out["survivors"]) == out["survived"]
-    assert out["killed"] + out["survived"] == out["mutants"]
+    assert out["outside_corpus"] == ["outside.py"]
+    assert out["killed"] + out["survived"] + out["no_verdict"] == out["mutants"]
+    assert out["timed_out"] <= out["killed"]
+    judged = out["killed"] + out["survived"]
+    expected_rate = f"{out['killed'] / judged:.0%}" if judged else "n/a"
+    assert f"mutation: {out['killed']}/{judged} killed ({expected_rate})" in text_lines[0]

@@ -17,3 +17,6 @@ K15	2026-12-05	none					JSON schema 2 envelope: every seed JSON golden moves to 
 K16	2026-12-05	none					doctor --json FAIL findings stamp status fail at exit 1 instead of status error; no seed score moved		
 K17	2026-12-06	none					doctor --json names analysis version 15, the raise the TypeScript and JavaScript shorthand decision and regex fix makes; no seed function or score moved		
 K18	2026-12-06	fix	Function discovery and spans; ccn_std, ccn_mod and gated ccn; Cognitive complexity; Nesting depth; nloc; CRAP score				doctor reports analysis version 16, and the seed's TypeScript src/ts/grade.ts ends band and label on their closing braces and gives the later-line arrow clamp its line-14 body decisions		
+K19	2026-12-06	none					report.html quiet banner drops "the run sits on HEAD" for content-based stale semantics; no seed score moved		
+K20	2026-12-06	none					schema 2 replaces doctor --json integer analysis_version with {languages, readers} tables; no seed score moved		
+K21	2026-12-06	none					coverage --json emits null for absent lane test counts (tests_total, tests_skipped, failures, results_artifact_sha256); no seed score moved		

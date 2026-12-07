@@ -51,13 +51,17 @@
    "artifact_sha256": "17887e7a447a4a16982c8df110cc507b30efcce7666894e1c7f7ad515d4977a3",
    "changed": [],
    "exit_code": 0,
+   "failures": null,
    "fresh": true,
    "git_error": null,
    "parser": "istanbul",
+   "results_artifact_sha256": null,
    "scopes": [
     "ts"
    ],
-   "state": "fresh"
+   "state": "fresh",
+   "tests_skipped": null,
+   "tests_total": null
   }
  },
  "measured": 8,

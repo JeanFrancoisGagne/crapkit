@@ -163,7 +163,7 @@ def test_an_edit_no_lane_measures_names_no_lane_and_counts_the_scored_file(small
     assert "HEAD has moved on" not in text
 
 
-def test_a_commit_after_the_run_names_the_lane_and_head(small, tmp_path):
+def test_a_commit_after_the_run_names_the_lane_and_changed_file(small, tmp_path):
     run, _, _ = small
     root = run.private_copy(tmp_path / "repo")
     _append(root, "src/py/grades.py")
@@ -172,4 +172,5 @@ def test_a_commit_after_the_run_names_the_lane_and_head(small, tmp_path):
     kind, lanes, text = _banner(root, run.date_now)
 
     assert (kind, lanes) == ("banner stale", ["py"])
-    assert "HEAD has moved on" in text
+    assert "src/py/grades.py" in text
+    assert "HEAD has moved on" not in text

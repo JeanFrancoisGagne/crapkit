@@ -684,7 +684,13 @@ def test_a_held_out_lane_with_another_parser_moves_no_ratchet_stamp(tmp_path: Pa
     assert "lcov" not in verified.stdout + verified.stderr
     assert doc_after["problems"] == doc_before["problems"]
     assert doc_after["warnings"] == doc_before["warnings"]
-    assert "lcov" not in json.dumps(doc_after)
+    # analysis_version.readers lists every shipped coverage reader regardless of
+    # configured lanes; verify the version table did not move and strip only readers.
+    assert doc_after["analysis_version"] == doc_before["analysis_version"]
+    versions = dict(doc_after["analysis_version"])
+    versions.pop("readers", None)
+    assert "lcov" not in json.dumps({**doc_after, "analysis_version": versions})
+    assert "hidden" not in json.dumps(doc_after)
 
 
 def test_a_held_out_lane_on_a_no_lane_scope_moves_no_ratchet_stamp(tmp_path: Path):

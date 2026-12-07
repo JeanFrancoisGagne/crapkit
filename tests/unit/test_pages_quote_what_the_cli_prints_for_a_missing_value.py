@@ -87,11 +87,11 @@ def test_the_mutate_pages_quote_the_no_verdict_line_and_name_the_payload_keys():
     from crapkit.mutate_pool import MutantVerdict
 
     (line,) = _unjudged_lines({"timed_out": 0, "killed": 7, "survived": 0, "no_verdict": 3})
-    quoted = line.strip().split(";", 1)[0].replace("3 of the 7", "N of the K")
+    quoted = line.strip().split(";", 1)[0].replace("3 ", "N ", 1)
     payload = _mutation_payload([], [MutantVerdict.NO_VERDICT], [])
 
-    assert quoted == "no verdict: N of the K killed ran no test (exit 5), so no test caught them"
-    assert payload["killed"] == 1, "a no-verdict mutant stays inside killed under schema 1"
+    assert quoted == "no verdict: N ran no test (exit 5), left out of the score"
+    assert payload["killed"] == 0 and payload["no_verdict"] == 1
     assert {"timed_out", "no_verdict"} <= set(payload)
     for page in (README, UPGRADING):
         assert f"`{quoted}`" in _flat(page), page
@@ -132,7 +132,7 @@ def test_the_rescore_row_quotes_the_tail_rescore_prints_for_coverage_nobody_took
 def test_the_agents_field_table_names_the_fields_next_item_emits():
     from crapkit.cli.queue import RunFreshness, _next_head
 
-    head = _next_head({"id": 1, "commit": "abc"}, 0, 0, RunFreshness(False, []), True)
+    head = _next_head({"id": 1, "commit": "abc"}, 0, 0, RunFreshness([]), True)
 
     assert head["shallow"] is True
     for field in ("`shallow`", "`unmeasured`"):

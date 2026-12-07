@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from crapkit import __version__
-from crapkit.analyze import ANALYSIS_VERSION
+from crapkit.analyze import ANALYSIS_VERSIONS
+from crapkit.coverage_format import READER_VERSIONS
 from crapkit.config import load_config_text
 
 from conftest import cli_runner, repo_warnings, repo_warns
@@ -153,7 +154,9 @@ def test_doctor_json_reports_the_whole_state_in_one_sorted_object(measured_repo:
     payload = json.loads(res.stdout)
     assert list(payload) == sorted(payload), "keys must be sorted for a stable diff"
     assert payload["problems"] == []
-    assert payload["analysis_version"] == ANALYSIS_VERSION
+    assert payload["analysis_version"] == {
+        "languages": dict(ANALYSIS_VERSIONS), "readers": dict(READER_VERSIONS)}
+    assert "analysis_versions" not in payload and "reader_versions" not in payload
     assert payload["versions"]["crapkit"] == __version__
     assert payload["versions"]["python"] == platform.python_version()
     assert payload["versions"]["lizard"]

@@ -129,7 +129,7 @@ $ crapkit next-item
 | `commit` | string | yes | That run's commit, full sha. |
 | `empty` | bool | yes | Whether there is work to hand out. |
 | `skipped_no_lane` | int | yes | Rows above the floor that no lane covers. They are excluded from ranking because their `cov = 0` is a tooling gap, not a testing gap. |
-| `stale` | bool | yes | `true` when the ranked run's commit is not HEAD. It judges the commit, not the files: see [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). Same field, same rule as [`worklist`](#worklist). |
+| `stale` | bool or **null** | yes | `true` when at least one file the ranked run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content, or git failed reading the tree, with a stderr line naming the cause and `crapkit coverage --reuse-unchanged`). Always agrees with `scored_changes`: see [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). Same field, same rule as [`worklist`](#worklist). |
 | `scored_changes` | int or **null** | yes | How many files the ranked run scored hold other content now than the run recorded. `0` means the numbers describe the files on disk. `null` means crapkit cannot compare: the run recorded no content, or git failed reading the tree. |
 | `commands` | object | yes | `{refresh}`: the call that answers `stale` and `scored_changes`, the same string a [`brief` packet's](#commands-steps-3-to-5-already-written) `commands.refresh` holds. |
 | `shallow` | bool | yes | `true` when the checkout is a shallow clone, so `commits`, `authors` and the churn that breaks ties in the ranking count only the commits the clone holds: a depth-1 clone counts one commit per file. stderr carries one line naming the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow`. `false` in a full clone. Same field, same rule as [`worklist`](#worklist). |
@@ -240,46 +240,46 @@ told to leave the function out, so `crap` is `ccn` and only `decompose` moves it
 
 ### `stale` and `scored_changes`: does the run still describe the files?
 
-Two fields answer two questions, and every payload that ranks a run carries both
-(`next-item`, `brief`, `brief --batch`, `worklist --json` and the MCP tools that print
+Two fields answer the content question together, and every payload that ranks a run carries
+both (`next-item`, `brief`, `brief --batch`, `worklist --json` and the MCP tools that print
 them).
 
-`stale` keeps the meaning it has had since schema 1: the ranked run's commit is not HEAD.
-It judges the commit and never the content. An amend that moves no byte, an empty commit
-and a commit that touches only a README all set it, with every scored number still true.
-An uncommitted rewrite of a scored function leaves it `false`, while the packet hands out
-the pre-edit `ccn`, `crap` and span beside a `source` read from disk.
+Each scored run records the content of every file it scored. `scored_changes` counts the
+files whose content differs now, deleted files included, and `stale` is the boolean answer
+derived from it: `true` when `scored_changes` is above `0`, `false` when `scored_changes` is
+`0`, and `null` when `scored_changes` is `null`. The two fields always agree.
 
-`scored_changes` is the content answer. Each scored run records the content of every file
-it scored, and `scored_changes` counts the files whose content differs now, deleted files
-included. A touch, a same-bytes rewrite and a commit that moves no scored byte leave it at
-`0`; an edit to a scored file raises it, committed or not, and so does reverting an edit
-the run measured. It compares content through the same record lane stamps use, so the
-limits [docs/lanes.md](lanes.md) names for lane freshness apply here too. `null` means
-crapkit cannot compare: the run recorded no content, or git failed while reading the tree.
-crapkit 0.8.0 and older wrote no record, so their runs read `null` until the next
-`crapkit coverage` writes one. A git failure is never counted as `0` or as a change; the
-plain `worklist` quotes git's error. Treat `null` as "unknown" and run `commands.refresh`.
+A touch, a same-bytes rewrite, a message-only amend, a rebase that leaves scored files alone,
+a commit touching only unscored files, a shallow CI clone and a run commit missing from the
+clone all read `stale: false` and `scored_changes: 0`. An edit to a scored file, committed or
+uncommitted, a deleted scored file, or reverting an edit the run measured sets `stale: true`
+and `scored_changes >= 1`. It compares content through the same record lane stamps use, so
+the limits [docs/lanes.md](lanes.md) names for lane freshness apply here too (a same-size
+edit under a restored mtime reads not stale while git's stat cache calls the file unchanged).
+
+`null` means crapkit cannot compare: the run recorded no content (crapkit 0.8.0 and older
+wrote no record), or git failed while reading the tree. Every command prints one stderr line
+naming git's error or saying the run recorded no content, and naming
+`crapkit coverage --reuse-unchanged`. A git failure is never counted as `0` or as a change.
+Treat `null` as "unknown" and run `commands.refresh`.
 
 | Change after the run | `stale` | `scored_changes` |
 |---|---|---|
-| nothing, or a touch | `false` | `0` |
-| uncommitted edit to a scored file | `false` | `1` or more |
-| coverage measured on an uncommitted edit, then the edit reverted | `false` | `1` or more |
-| `commit --amend -m`, `commit --allow-empty`, a commit outside every scope | `true` | `0` |
-| the run recorded no content, or git failed reading the tree | either | `null` |
+| nothing, a touch, amend, rebase, unscored commit, or shallow clone | `false` | `0` |
+| uncommitted or committed edit to a scored file, or deleted scored file | `true` | `1` or more |
+| coverage measured on an uncommitted edit, then the edit reverted | `true` | `1` or more |
+| the run recorded no content, or git failed reading the tree | `null` | `null` |
 
-The plain `worklist` prints each case on stderr, and names up to three changed files:
+The plain `worklist` prints the changed-files line on stderr (up to three files, then
+`and N more`), and every command prints the unknown-freshness line when `stale` is `null`:
 
 ```
-warning: 2 file(s) changed since run 4 scored them: calc/grade.py, calc/report.py - rerun `crapkit coverage`
-warning: cannot tell which files changed since run 4 scored them, because git failed: <git's error> - fix what git reports, then rerun `crapkit coverage`
+warning: 2 file(s) changed since run 4 scored them: calc/grade.py, calc/report.py - rerun `crapkit coverage --reuse-unchanged`
+warning: cannot tell which files changed since run 4 scored them, because git failed: <git's error> - fix what git reports, then rerun `crapkit coverage --reuse-unchanged`
+warning: cannot tell which files changed since run 4 scored them, because the run recorded no content - rerun `crapkit coverage --reuse-unchanged`
 ```
 
-`commands.refresh` answers both. Schema 2, planned for crapkit 0.9.0, redefines `stale`
-as "a scored file's content differs from the run's", which is what `scored_changes > 0`
-says today. Until then read `scored_changes` for the content question and `stale` for the
-commit question.
+`commands.refresh` answers both.
 
 ### `reasons`, and the stop condition
 
@@ -316,7 +316,7 @@ the queue has nothing to hand out, which three things cause without the work bei
 a claim hides a row from every session, a scope no lane measures can hold debt that never
 ranks, and the ranked run can describe files your own edits have since changed. The last
 is `scored_changes`: anything but `0`, `null` included, means run `commands.refresh` and
-ask again. The
+ask again (`stale` false and `scored_changes` 0 now agree). The
 `worklist_floor` is not one of them. It withheld no over-target row on its way here,
 whatever that row's ccn. Do not loop on "is there an item" either, because a function at
 ccn 6 with 100% coverage clears the `ccn >= 5` floor forever and would be handed back
@@ -494,7 +494,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
   "target": 6,
   "uncovered_lines": [6, 8, 12, 14],
   "unmeasured": false,
-  "versions": {"analysis_version": 16, "crapkit": "<version>", "lizard": "1.24.0", "python": "3.11.2"}
+  "versions": {"analysis_version": {"languages": {"python": 14}, "readers": {"coveragepy": 1}}, "crapkit": "<version>", "lizard": "1.24.0", "python": "3.11.2"}
 }
 ```
 
@@ -512,7 +512,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
 | `params` | array of object | no | Its parameters in declaration order, each `{name, type}`: `name` as declared, `type` the annotation as lizard printed it, or `null` when there is none. A new test can call the function without opening the file. `scored.params` is the count of these. It counts a Python signature the way lizard reads it, up to its first `)` at any depth, which keeps the long name, and so the ratchet key, a def has always had: `def defaults(a, bases=(), skip=None)` counts 2. |
 | `scored` | object | no | The whole scored row, 17 keys: `scope`, `path`, `long_name`, `start`, `end`, `occurrence`, `ccn`, `ccn_std`, `ccn_mod`, `cognitive`, `nesting`, `nloc`, `params`, `cov`, `flag`, `crap`, `remedy`. `next-item` carries neither `params` nor `ccn_mod`. `ccn_mod` is lizard's modified count (`-m`): a switch and all its `case` arms are one decision. A Rust `match`, a shell `case` and a PowerShell `switch` have no `case` keyword per arm and cost one point per arm in `ccn_mod` as in `ccn_std`. A switch whose only arm is `default` reads one above `ccn_std`, as lizard reads it; `ccn` is the smaller of the two, so the gate never sees that point. |
 | `target` | int | no | The scope's effective ceiling: the highest CRAP a function may carry, and so also the highest `ccn`. Same value as `gate_rule.ceiling`. |
-| `stale` | bool | no | `true` when `commit` is not HEAD. It judges the commit, not the files; see [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). |
+| `stale` | bool or **null** | **yes** | `true` when at least one file the run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content, or git failed reading the tree); always agrees with `scored_changes`. See [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). |
 | `scored_changes` | int or **null** | **yes** | How many files the run scored hold other content now than the run recorded, as on `next-item`. Not `0` (or `null`, when crapkit cannot compare): run `commands.refresh` before trusting any number here. |
 | `shallow` | bool | no | `true` when the checkout is a shallow clone, so `churn` and `gate_rule.mark_age_days` count only the commits the clone holds: in a depth-1 clone every file changed once and every mark is 0 days old. stderr carries one line naming the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow`. The numbers keep their values. |
 | `file_functions` | array | no | Every scored function in the same file: `function`, `start`, `end`, `occurrence`, `ccn`, `crap`, `remedy`. What an extracted helper lands beside, and what names are already taken. |
@@ -520,7 +520,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
 | `gate_rule` | object | no | What the gate will judge this edit by. Below. |
 | `commands` | object | no | The rest of the loop, filled in for this file and this scope. Below. |
 | `lane` | object | **yes** | The lane whose artifact produced `cov` and `uncovered_lines`, as the config declares it, with a `{python}` or `{python:DIR}` token expanded for this OS: `name`, `command`, `artifact`, `parser`, `cwd`, `env`, `timeout_seconds`. A session rerunning the lane by hand needs the cwd and the env as declared; reconstructing them from the command string is how the reruns drift. Since 0.9.0 it also carries the lane's [line verdict](#a-lanes-line-verdict), `fresh`, `changed`, `git_error` and `state`, the object `next-item`'s `lanes` holds for it: read `lane.fresh` before trusting `uncovered_lines`. `null` when no visible lane covers the scope, which is a `no-lane` row. |
-| `versions` | object | no | `{analysis_version, crapkit, lizard, python}`: the tool versions and the metric's own version behind every number in the packet. Marks and scores from two `analysis_version`s are not one series. |
+| `versions` | object | no | `{analysis_version, crapkit, lizard, python}`: the tool versions and the metric's own version behind every number in the packet. `analysis_version` is `{languages, readers}`, narrowed to the row's language(s) and its scope's lane reader (`readers: {}` when no lane measures the row). Two briefs are one series when their row's numbers match. |
 | `notes` | object | no | `{repo, scope}`: the `notes` lines the config carries repo-wide and for this scope, each an array of strings, or `null` where the config declares none. See [configuration.md](configuration.md#crapkit). |
 | `attempts` | array | no | Every claim ever taken on this function, oldest first, each `{opened, closed}`: UTC timestamps, `closed` `null` while the claim is still open. `[]` is a first attempt; anything else means a session took it before, and `regrowth.history` says whether its split held. |
 | `regrowth` | object | no | `{regrown, history}`. Below. |
@@ -595,10 +595,10 @@ in any shell on a machine that has uv.
 `test-scoped` then runs the owning scope's configured template; a template with
 no `{files}` still runs its declared arguments unchanged.
 
-`refresh` is what `stale: true` and a `scored_changes` above `0` ask for, and the only thing
-that answers them. `stale` compares the run's commit against HEAD, so nothing clears it but
-a run landing on the current commit, and `scored_changes` falls to `0` only when a run
-records the content on disk now. Another `brief` re-reads the same snapshot and reports the
+`refresh` is what `stale: true` (or `null`) and a `scored_changes` other than `0` ask for,
+and the only thing that answers them. Both judge the scored files' content against what the
+run recorded, so nothing clears `stale` to `false` and `scored_changes` to `0` but a run
+recording the content on disk now. Another `brief` re-reads the same snapshot and reports the
 same answers.
 
 ### `regrowth`: did this get fixed before?
@@ -793,7 +793,7 @@ $ crapkit worklist --json
 | Key | Type | Meaning |
 |---|---|---|
 | `run_id`, `commit` | int, string | The run ranked, and its commit. |
-| `stale` | bool | `true` when the run's commit is not HEAD. In plain output this also prints a stderr warning; in JSON it is only this field. |
+| `stale` | bool or null | `true` when at least one file the run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content, or git failed reading the tree, with a stderr line naming the cause and `crapkit coverage --reuse-unchanged`); always agrees with `scored_changes`. In plain output a change also prints a stderr warning naming up to three of the files. |
 | `scored_changes` | int or null | How many files the run scored hold other content now than the run recorded; `null` when the run recorded none or git failed reading the tree. In plain output a count above `0` prints a stderr warning naming up to three of the files. See [`stale` and `scored_changes`](#stale-and-scored_changes-does-the-run-still-describe-the-files). |
 | `commands` | object | `{refresh}`, as on `next-item`. |
 | `shallow` | bool | `true` when the checkout is a shallow clone. `commits`, `authors`, `weight` and `risk` count only the commits the clone holds, so in a depth-1 clone every file reads one commit and the ranking is ccn order. Plain and JSON output both print one stderr line, `warning: churn counts read only the commits this clone holds; this shallow clone does not hold every commit: set fetch-depth: 0 on the checkout or run git fetch --unshallow`, and the Action's comment repeats it above its table. `false` in a full clone. |
@@ -1166,7 +1166,7 @@ reasonably look at `committed_findings` alone.
 
 | Key | Meaning |
 |---|---|
-| `tool_versions` | `{"analysis_version", "crapkit", "lizard"}`, all strings (`analysis_version` is `"13"` here, while `doctor --json` and `brief`'s `versions` give the integer 13). Together they are the metric identity behind the numbers. |
+| `tool_versions` | `{"analysis_version", "crapkit", "lizard"}`, all strings (`analysis_version` is `"14"` here, the tables' revision as a string, while `doctor --json` and `brief`'s `versions` give the `{languages, readers}` table). Together they are the metric identity behind the numbers. |
 | `ratchet_sha256` | Digest of the ratchet file on the tree as read. **`null` when the tree has no ratchet file.** |
 | `ratchet_source` | Which marks verify judged against: `"tree"`, the ratchet file as read, or `"committed"`, when that file is missing or blank and verify judged against the newest marks committed since the baseline. |
 | `ratchet_source_commit` | The commit whose marks verify judged against when `ratchet_source` is `"committed"`; `null` for `"tree"`. |
@@ -1239,7 +1239,7 @@ $ crapkit coverage --json
 | `crap_load` | Sum of the CRAP of every function in the scopes this run measured, over or under its ceiling: the same functions `over_target` and `grade` are taken over. Added exactly (`math.fsum`) and rounded to 2 dp; `trend` prints the same number for a run that measured every scope. On a `partial` run a scope in `unmeasured_scopes` carries its load under `by_scope` only: its functions score at the cov-0 stand-in, and summing them put a failed lane's code into this run's load beside 0 over the ceiling. |
 | `grade` | The letter for over-ceiling density over the same functions `over_target` counts: `A+` only at zero over one or more judged functions, and `null` when the run judged no function. |
 | `by_scope` | Per scope: `{functions, over_target, crap_load, grade}`. Empty scopes with no scored functions are omitted from `by_scope`. |
-| `lanes` | Provenance per lane that succeeded: `artifact_sha256`, the command's `exit_code` (`null` when the artifact was reused), `parser`, `scopes`, plus `results_artifact_sha256`, `failures`, `tests_total` and `tests_skipped` when the lane declares a `results_artifact`. The digests bind coverage and JUnit to the bytes read for this run. Under `--reuse-unchanged` each lane also carries `rerun_reason`: `""` when its artifact was reused, else the sentence its `rerunning:` stderr line gave, such as `the working tree has 1 uncommitted change(s): src/app.ts`. Since 0.9.0 each lane also carries its [line verdict](#a-lanes-line-verdict): `fresh`, `changed`, `git_error` and `state`. |
+| `lanes` | Provenance per lane that succeeded: `artifact_sha256`, the command's `exit_code` (`null` when the artifact was reused), `parser`, `scopes`, and always `results_artifact_sha256`, `failures`, `tests_total` and `tests_skipped`, each `null` when the lane recorded no readable results (no `results_artifact` declared, or an unreadable reused JUnit). The digests bind coverage and JUnit to the bytes read for this run. Under `--reuse-unchanged` each lane also carries `rerun_reason`: `""` when its artifact was reused, else the sentence its `rerunning:` stderr line gave, such as `the working tree has 1 uncommitted change(s): src/app.ts`. Since 0.9.0 each lane also carries its [line verdict](#a-lanes-line-verdict): `fresh`, `changed`, `git_error` and `state`. |
 | `lane_failures` | Lane name to failure text, for lanes that produced no artifact, or one that reaches none of the paths their scopes declare: measured files outside this checkout (another tree), or absolute paths that resolve under it (this tree, spelled absolutely, which the root-relative join still matches nothing of). Non-empty means the run is typed `partial` and cannot be a baseline. `coverage` exits 5 whenever a lane failed. With at least one lane measured, stdout is this summary with `kind` `partial`. When every lane failed, no run is stored and stdout is the [error object](#errors). The text is plain: escape codes the lane's runner printed are removed, and the lane log keeps them ([lanes.md](lanes.md#the-failure-message-names-its-own-log)). |
 | `kind` | `coverage` for a full run, `partial` when a lane was skipped (`--lane`) or failed: the word `runs` lists it under. A partial run is never a baseline. |
 | `unmeasured_scopes` | Scopes a declared lane measures that no succeeding lane reached this run, in declaration order; `[]` on a full run. A scope no lane declares at all is not listed: that is a configuration `doctor` names, not this run's shape. |
@@ -1323,7 +1323,7 @@ $ crapkit doctor --json
 
 ```json
 {
-  "analysis_version": 16,
+  "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 15, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 15, "typescript": 15, "vue": 13, "zig": 13}, "readers": {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1, "lcov": 1}},
   "lanes": [
     {
       "artifact": ".crapkit/cov/py.json",
@@ -1370,10 +1370,10 @@ $ crapkit doctor --json
 | `warnings` | The WARN findings as text; exit stays 0. They include unmeasured directories, tracked files in a language no scope lists, named by extension with the languages to add ([configuration](configuration.md#scope-matching)), scopes a lane measures with no `scoped_tests` template, lanes writing their artifacts at the repo root instead of under `.crapkit/`, lanes with no `results_artifact`, a lane whose artifact on disk is the leftover its last attempt failed to replace (the lane's `refusal`, prefixed `lane '<name>': `), a `.crapkit/artifacts.json` crapkit cannot read, a lane whose python is not the one running this doctor, two or more `crapkit` launchers on PATH at different versions, an `[exclude]` glob that matches no tracked file ([configuration](configuration.md#exclude)), a deprecated config key, a marks file with no merge driver set ([ratchet](ratchet.md#the-git-merge-driver)), a lane whose command names pytest, which `crapkit coverage` refuses in this container ([lanes](lanes.md#containers)), marks stamped by another metric version, a tracked package.json doctor cannot read (it then reads the runner of each lane under that file from the lane's command alone), a `coveragepy` lane whose tracked test starts a Python subprocess while the coverage settings it reads carry no `patch = ["subprocess"]`, named with that key and `coverage>=7.13.1` ([lanes](lanes.md#a-suite-that-spawns-subprocesses)), and a vitest coverage provider built for another vitest major than the one installed, with the install line at vitest's major ([lanes](lanes.md#v8-or-istanbul)). |
 | `versions` | crapkit, lizard, python. `lizard` is `null` when it is not importable, which is also a FAIL. |
 | `resources` | The worker, memory and log policy doctor resolved for this host, 18 keys, the same policy plain `doctor` prints first. [docs/resources.md](resources.md) says what each budget bounds. |
-| `analysis_version` | The analysis semantics version, currently `16`. Together with `lizard` it forms the ratchet's metric stamp. Follow [the upgrade checks](upgrading.md#measure-before-changing-marks) before restamping; changed function identity can require a reviewed mapping. |
+| `analysis_version` | `{languages, readers}`: each language's analysis number under `languages` and each coverage reader's version under `readers`. Together with `lizard` it forms the ratchet's metric stamp. Follow [the upgrade checks](upgrading.md#measure-before-changing-marks) before restamping; changed function identity can require a reviewed mapping. |
 | `store` | `.crapkit/crap.sqlite`: whether it exists and how big it is. `present: false` and `size_bytes: 0` on a fresh repo. |
 | `newest_run` | `{id, kind, verdict_ok}`, or `null` when nothing has run. `verdict_ok` is `null` for non-verify runs. |
-| `lanes` | Per declared lane: `name`, `artifact`, whether the artifact is on disk now, and the `commit` and `seconds` from its stamp. `commit` and `seconds` are `null` for a lane that has never run here. `refusal` (since 0.8.1) is `null`, or the sentence saying why `--reuse-artifacts` will not score the file on disk: the lane's last attempt wrote no artifact, and the file predates that attempt, or `.crapkit/artifacts.json` cannot be read, so crapkit cannot tell whether the file is such a leftover. doctor asks the question `--reuse-artifacts` asks, so both give one answer for a lane. `artifact_present: true` beside a `refusal` is a file reuse will not score, not the lane's output. `toolchain` (since 0.9.0) is `{name, source}`: the runner the lane runs (`pytest`, `vitest`, `jest`, `bun`, `deno`, `cargo llvm-cov`, `go test` or `c8`) and where crapkit read it: `command` (the lane's command names it), `script` (the package.json script the command runs names it) or `package.json` (only devDependencies name it, so no runner check keys on it). Both are `null` when crapkit knows no runner the lane runs, or the lane runs two; no config key names it ([lanes](lanes.md#how-crapkit-reads-a-lanes-runner)). |
+| `lanes` | Per declared lane: `name`, `artifact`, whether the artifact is on disk now, the `commit` from its stamp (`null` for a lane that has never run here), and `seconds`, the lane's recorded stamp duration or its JUnit report's wall seconds when unstamped (`null` when the duration is unknown, such as a lane with no stamp and no timed JUnit). `refusal` (since 0.8.1) is `null`, or the sentence saying why `--reuse-artifacts` will not score the file on disk: the lane's last attempt wrote no artifact, and the file predates that attempt, or `.crapkit/artifacts.json` cannot be read, so crapkit cannot tell whether the file is such a leftover. doctor asks the question `--reuse-artifacts` asks, so both give one answer for a lane. `artifact_present: true` beside a `refusal` is a file reuse will not score, not the lane's output. `toolchain` (since 0.9.0) is `{name, source}`: the runner the lane runs (`pytest`, `vitest`, `jest`, `bun`, `deno`, `cargo llvm-cov`, `go test` or `c8`) and where crapkit read it: `command` (the lane's command names it), `script` (the package.json script the command runs names it) or `package.json` (only devDependencies name it, so no runner check keys on it). Both are `null` when crapkit knows no runner the lane runs, or the lane runs two; no config key names it ([lanes](lanes.md#how-crapkit-reads-a-lanes-runner)). |
 
 `note`-level findings (a file over `max_file_bytes`, no lanes declared, a `pytest --cov` lane
 an environment manager heads and doctor therefore did not probe, a lane whose runner is
@@ -1672,12 +1672,12 @@ name, so `anchor_ts`, every age and every repayment count across the rename, and
 | `rescore --json` | `{"baseline_run", "baseline_commit", "functions": [{scope, path, function, start, end, occurrence, ccn, cov, flag, crap, remedy, stale_coverage, unmeasured}], "note"}`. Every row carries `stale_coverage: true`: the complexity is the working tree's, the coverage is the baseline run's. `unmeasured: true` marks a row no measurement stands behind: the baseline run holds no row it joins by name (a function added or renamed since that run), its flag is `no-lane` or `cc-only`, or its scope's lane did not measure it. Such a row prints `cov: null`, keeps `flag` `untested` for an added or renamed function and keeps `crap`, and turns `add-tests` into `run-coverage` when a coverage run would measure it (added or renamed function, or a failed or skipped lane; `no-lane` and `cc-only` keep their remedy); the table prints `-` for its cov and ends the line with `(coverage not measured)`. With `--gate` the payload adds `gate`: `{"ok", "judged", "ceilings": {path: ceiling}, "breaches": [{path, function, start, ccn, cov, crap, remedy, key_name, ceiling, mark_ambiguity}], "carried": [{path, long_name, key_name, carried_from, mark}], "untracked": [path], "unread_files": [{path, reason, dirty}]}`. `judged` counts the functions the working tree changed since HEAD (an untracked file in full), `breaches` the judged functions whose `ccn` is over their file's ceiling and that no ratchet mark pardons (a mark pardons only while the function's crap is at or under it; `cov` is `null` when unmeasured), `mark_ambiguity` on a breach the sentence that refused a carried mark (`null` when none was in question), `carried` the judged functions a mark recorded under their old key pardons, each also named by one stderr line (`[]` when none; a function a carried mark judges whose new name joins no baseline row takes the row of the old key instead, in `functions` too), `unread_files` the changed files no reader could read, whose functions were never judged, in the shape of verify's `unread_file` items (`dirty` is always true here: the gate judges the working tree's changes since HEAD), `ok` is `breaches == [] and unread_files == []`, and the exit is 6 when it is false. The text form prints `gate: 2 changed function(s) judged, 0 over ceiling 6` on stdout when the gate passes and the GATE lines on stderr when it does not. |
 | `duplication --json` | `{"run_id", "pairs": [{similarity, contained, functions: [{path, long_name, start, end, nloc}, ...]}]}`. Containment scoring: shared shingles over the smaller function. Each function is shingled from its own lines: a nested function's lines past its first line are its own, not the enclosing function's, so a factory never pairs through its closure and one with fewer than `--min-lines` lines of its own pairs with nothing. A pair whose two spans nest in one file is dropped, not ranked: nobody can deduplicate a factory from its own closure. `contained` is therefore `false` on every pair here, and it is emitted so pairs and `duplication_twins` read as one shape. |
 | `coupling --json` | `{"window_months", "pairs": [{files: [a, b], support, confidence}]}`. `support` is shared commits, `confidence` is the max-direction ratio. Pairs come highest `support` x `confidence` first, taken over the 4-place `confidence` shown, and pairs that tie come in path order. It reads raw `git log`, so any path in the history can appear, not only scoped source. Ranked pairs are cached; see below. |
-| `mutate --json` | `{"mutants", "killed", "survived", "timed_out", "no_verdict", "survivors": [{path, line, op, original, mutated}], "outside_corpus": [path]}`. `mutants` is the count **after** `--max-mutants`; the truncation warning goes to stderr only. `timed_out` counts the mutants whose suite ran out of time: they stay detected, so `killed` includes them. `no_verdict` counts the mutants whose suite collected no tests (pytest exit 5): no test judged them, and they stay inside `killed` too, as in 0.8.0, so `killed` + `survived` is `mutants`. JSON schema 2 leaves them out of `killed` and the rate; schema 1 keeps the field's meaning. `outside_corpus` lists the diff's paths (or `--files`' paths) the scored corpus does not hold, a test file, an excluded path, a file over `max_file_bytes` or a file no scope claims, sorted; they grew no mutants, and a run with `mutants` 0 and a non-empty `outside_corpus` never started the suite. Every worker uses a kept worktree, including one; see [mutation worktrees](configuration.md#mutation-worktrees). |
+| `mutate --json` | `{"mutants", "killed", "survived", "timed_out", "no_verdict", "survivors": [{path, line, op, original, mutated}], "outside_corpus": [path]}`. `mutants` is the count **after** `--max-mutants`; the truncation warning goes to stderr only. `killed` counts mutants caught by a failing test or the deadline; `timed_out` counts the mutants whose suite ran out of time and stays a count inside `killed`. `no_verdict` counts the mutants whose suite collected no tests (pytest exit 5) outside `killed`, so `killed` + `survived` + `no_verdict` is `mutants`. The printed kill rate is `killed / (killed + survived)`, or `n/a` when both are 0 (`mutation: 0/0 killed (n/a), N no verdict`). `outside_corpus` lists the diff's paths (or `--files`' paths) the scored corpus does not hold, a test file, an excluded path, a file over `max_file_bytes` or a file no scope claims, sorted; they grew no mutants, and a run with `mutants` 0 and a non-empty `outside_corpus` never started the suite. Every worker uses a kept worktree, including one; see [mutation worktrees](configuration.md#mutation-worktrees). |
 | `claims --json` | Above. |
 | `digest` | **Never JSON.** Plain lines, and silent when nothing changed. |
 | `report` | No payload of its own. It writes one self-contained HTML page to `.crapkit/report.html` (or `--out PATH`, repo-relative, or an absolute path you name) and prints that path on stdout, rendering the `worklist` and `trend` payloads above at their defaults. Read those two instead of parsing the page. |
 | `explain` | Plain lines by default. `--json` emits the same content as one sorted-keys object with `schema` 1, which is also the `get_function_history` payload. Its keys: `path`, `name`, and `functions[]`, one per matching long name, each with `long_name`; `history[]` of `{run_id, kind, commit, created_at, ccn, cov, crap, flag}`, oldest first (`cov` is `null` on an inventory run and on any unmeasured row: `no-lane`, `cc-only`, or a scope whose lane failed or `--lane` left out); `ratchet_mark`, the mark `brief` reads for the function, carried to it by a signature edit since 0.9.0; `carried_from`, the key a carried mark was recorded under, as `brief` prints it, and `null` for a mark under the function's own key, for no mark and with no marks file; `ratchet_mark_note`, present only when the repo has no marks file, so a null mark there means no file rather than no mark; `uncovered_lines`, plus `uncovered_lines_note` when it is null; `commits` and `commits_note` under `--history`; `tests` and `tests_note` under `--tests`. That is the score per run, the ratchet mark, and under `--history` the newest 10 commits that touched the function, newest first, each a `{sha, date, subject, body}` object. `subject` and `body` are git's `%s` and `%b` as the commit stores them, control characters and `\r` included; `body` drops only the newlines at either end. `NAME` takes a start line as of 0.4.5, the same form `brief` takes. `--history` reads the span the newest run measured on the working tree, maps it through the uncommitted diff onto HEAD's lines, and asks `git log -L` about those. `commits` is `null` with a `commits_note` when the span holds only uncommitted lines (`pkg/m.py:9-10 holds only uncommitted lines, so no commit has touched it yet`) and when git cannot answer, quoting git's error and ending ``fix what git reports, then run `crapkit explain --history` again``. `--tests` withholds its test ids whenever the file's dark lines are withheld: `tests` is `null` and `tests_note` repeats `uncovered_lines_note`, because the contexts sit on the same stale line numbers. |
-| `--version --json` | `{"analysis_version", "commit", "dirty", "schema", "version"}` (since 0.8.1), with the two flags in either order. `version` is the number `crapkit --version` prints. `commit` is the full sha this crapkit was built from: git answers for a source checkout or an editable install, and an installed wheel reads the stamp its build wrote into `crapkit/_build.json` (every build made in a git checkout writes one, and a wheel built from an sdist carries the sdist's). `dirty` is true when that checkout held staged or unstaged edits or a file git neither tracks nor ignores. Both are `null` for a build made with no checkout at hand and for a checkout git cannot read. `analysis_version` is the number `doctor --json` reports and the ratchet's metric stamp carries. The text form is `crapkit X.Y.Z` in a pipe; on a terminal a build that is not a release adds `(commit <sha>, clean)` or `(commit <sha>, dirty)`. |
+| `--version --json` | `{"analysis_version", "commit", "dirty", "schema", "version"}` (since 0.8.1), with the two flags in either order. `version` is the number `crapkit --version` prints. `commit` is the full sha this crapkit was built from: git answers for a source checkout or an editable install, and an installed wheel reads the stamp its build wrote into `crapkit/_build.json` (every build made in a git checkout writes one, and a wheel built from an sdist carries the sdist's). `dirty` is true when that checkout held staged or unstaged edits or a file git neither tracks nor ignores. Both are `null` for a build made with no checkout at hand and for a checkout git cannot read. `analysis_version` is the `{languages, readers}` table `doctor --json` reports. The text form is `crapkit X.Y.Z` in a pipe; on a terminal a build that is not a release adds `(commit <sha>, clean)` or `(commit <sha>, dirty)`. |
 
 ### Read commands that write
 

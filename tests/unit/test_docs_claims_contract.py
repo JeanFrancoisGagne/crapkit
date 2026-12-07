@@ -1427,8 +1427,9 @@ def test_the_agent_json_page_prints_the_worklist_warnings_the_queue_writes(monke
 
     monkeypatch.setattr(sys, "argv", ["crapkit"])
     latest = {"id": 4, "commit": "c" * 40}
-    changed = _freshness_warnings(RunFreshness(False, ["calc/grade.py", "calc/report.py"]), latest)
-    unread = _freshness_warnings(RunFreshness(False, None, "<git's error>"), latest)
+    changed = _freshness_warnings(RunFreshness(["calc/grade.py", "calc/report.py"]), latest)
+    unread = _freshness_warnings(RunFreshness(None, "<git's error>"), latest)
+    unrecorded = _freshness_warnings(RunFreshness(None), latest)
 
-    for line in changed + unread:
+    for line in changed + unread + unrecorded:
         assert f"\n{line}\n" in _doc("docs/agent-json.md"), line

@@ -660,10 +660,27 @@ def _judged_rows(scored, unmeasured: list[str]) -> list:
     return [r for r in scored if r.scope not in left_out]
 
 
+def _lane_result_fields(prov: dict) -> dict:
+    """The four result keys from lane_results' typed record, null when absent."""
+    from ..lane_results import read_results
+
+    record = read_results(prov)
+    sha = prov.get("results_artifact_sha256")
+    return {
+        "failures": sorted(record.failures) if record.failures is not None else None,
+        "tests_total": record.tests,
+        "tests_skipped": record.skipped,
+        "results_artifact_sha256": sha if isinstance(sha, str) else None,
+    }
+
+
 def _lane_entries(run: _ScoredRun) -> dict:
     """coverage --json's `lanes`: each succeeded lane's provenance beside the
     fields of its line verdict."""
-    return {name: {**prov, **run.freshness[name].fields()} for name, prov in run.provenance.items()}
+    return {
+        name: {**prov, **_lane_result_fields(prov), **run.freshness[name].fields()}
+        for name, prov in run.provenance.items()
+    }
 
 
 def _coverage_summary(run_id: int, run: _ScoredRun, cfg, shape: _RunShape, db_path) -> dict:

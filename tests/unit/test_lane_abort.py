@@ -100,8 +100,8 @@ def test_a_reused_junit_that_never_finished_warns_instead_of_failing(tmp_path, c
 
     outcome = run_lane(tmp_path, lane, reuse_artifact=True)
 
-    assert "tests_total" not in outcome.provenance
-    assert "failures" not in outcome.provenance
+    assert outcome.provenance["tests_total"] is None
+    assert outcome.provenance["failures"] is None
     assert outcome.coverage, "the coverage artifact is what the reuse came for"
     err = capsys.readouterr().err
     assert "junit.xml" in err and "zero testcases" in err
@@ -115,7 +115,7 @@ def test_a_reused_junit_that_is_gone_warns_instead_of_failing(tmp_path, capsys):
 
     outcome = run_lane(tmp_path, lane, reuse_artifact=True)
 
-    assert "tests_total" not in outcome.provenance
+    assert outcome.provenance["tests_total"] is None
     assert "results_artifact junit.xml is missing" in capsys.readouterr().err
 
 

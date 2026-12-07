@@ -1082,6 +1082,6 @@
  "schema": 2,
  "scored_changes": 1,
  "shallow": false,
- "stale": false,
+ "stale": true,
  "status": "ok"
 }

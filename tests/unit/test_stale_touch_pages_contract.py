@@ -411,7 +411,7 @@ def _samples(page: str) -> list[dict]:
 def test_each_next_item_sample_carries_the_envelope_the_command_builds(page, count):
     queue = _queue()
     head = queue._next_head({"id": 1, "commit": "f" * 40}, 0, 0,
-                            queue.RunFreshness(False, []), False)
+                            queue.RunFreshness([]), False)
     samples = _samples(page)
 
     assert len(samples) == count
@@ -432,7 +432,7 @@ def test_agents_and_agent_json_stop_on_the_same_scored_changes_clause():
 def test_the_changelog_quotes_the_worklist_warning_that_names_changed_files(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["crapkit"])
     queue = _queue()
-    fresh = queue.RunFreshness(False, ["calc/grade.py", "calc/report.py"])
+    fresh = queue.RunFreshness(["calc/grade.py", "calc/report.py"])
     (line,) = queue._freshness_warnings(fresh, {"id": 4, "commit": "f" * 40})
     head = line.removeprefix("warning: ").split(" - rerun")[0]
 
@@ -443,13 +443,13 @@ def test_the_readme_says_what_scored_changes_and_stale_each_answer():
     section = _prose(_page("README.md").split("### 4. Take the top item", 1)[1].split("### 5.", 1)[0])
 
     assert "`scored_changes: 0` says no file the run scored holds other content now" in section
-    assert "`stale: false` says HEAD is still the run's commit" in section
+    assert "`stale: false` agrees with `scored_changes: 0`" in section
 
 
 def test_agents_names_the_batch_envelope_the_command_builds():
     line = next(ln for ln in _page("AGENTS.md").splitlines() if ln.startswith('`{"schema": 2, "status"'))
     named = set(re.findall(r'"(\w+)":', line)) - {"refresh"}
-    envelope = _queue().RunFreshness(False, []).envelope()
+    envelope = _queue().RunFreshness([]).envelope()
 
     assert named == {"schema", "status", "exit", "run_id", "commit", "packets", *envelope}
     assert envelope["commands"] == {"refresh": "crapkit coverage --reuse-unchanged"}
@@ -816,7 +816,7 @@ def _freshness_carries_git_errors() -> bool:
 def test_the_changelog_quotes_the_worklist_warning_when_git_cannot_read_the_tree(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["crapkit"])
     queue = _queue()
-    fresh = queue.RunFreshness(False, None, "fatal: index file corrupt")
+    fresh = queue.RunFreshness(None, "fatal: index file corrupt")
     (line,) = queue._freshness_warnings(fresh, {"id": 4, "commit": "f" * 40})
     head = line.removeprefix("warning: ").split("git failed:")[0] + "git failed:"
 

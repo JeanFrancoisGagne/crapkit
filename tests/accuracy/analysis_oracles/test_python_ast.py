@@ -254,7 +254,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # and the landing into 090/integration met at 4,848.
 # Kotlin '=' expression body helper lizardcognitive._equals_body (mission-2-18
 # readers repair) added 1, for 4,853.
-SRC_DEFS = 4853
+# Schema 2 mutation no_verdict, content-based stale, analysis_version tables and
+# absent lane counts (schema-2-10..13, schema-2-16) added 3, and the sync met at 4,856.
+SRC_DEFS = 4856
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

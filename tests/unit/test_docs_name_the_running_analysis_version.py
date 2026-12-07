@@ -10,18 +10,18 @@ it): they show an upgrade, not the current number.
 docs/upgrading.md also owes the running version a section of its own, since an
 upgrade across it re-seeds every marks file.
 """
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 from crapkit.analyze import ANALYSIS_VERSION, ANALYSIS_VERSIONS
+from crapkit.coverage_format import READER_VERSIONS
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CLAIMS = [
     ("README.md", r"The current reader is\s+analysis version (\d+)"),
-    ("docs/agent-json.md", r'^\{\n  "analysis_version": (\d+),\n  "lanes": \['),
-    ("docs/agent-json.md", r"The analysis semantics version, currently `(\d+)`"),
     # The per-scope layout a seed writes comes first; its python scope names python's number.
     ("docs/ratchet.md", r"## What a mark is\s+```\s+# crapkit-stamp=2 [^\n]*\n# crapkit-keys=1\n"
                         r"#scope\t\w+\tanalysis python=(\d+);"),
@@ -39,3 +39,13 @@ def test_the_page_names_the_running_analysis_version(page, claim):
     running = ANALYSIS_VERSIONS["python"] if "#scope" in claim else ANALYSIS_VERSION
     assert int(found.group(1)) == running, (
         f"{page} names analysis version {found.group(1)}; crapkit runs {running}")
+
+
+def test_agent_json_doctor_example_names_the_running_version_tables():
+    text = (ROOT / "docs" / "agent-json.md").read_text(encoding="utf-8")
+    block = text.split("$ crapkit doctor --json\n```\n\n```json\n", 1)[1].split("```", 1)[0]
+    example = json.loads(block)
+
+    assert example["analysis_version"] == {
+        "languages": dict(ANALYSIS_VERSIONS), "readers": dict(READER_VERSIONS)}
+    assert "| `analysis_version` | `{languages, readers}`:" in text

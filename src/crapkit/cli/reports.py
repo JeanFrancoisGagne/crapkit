@@ -154,20 +154,16 @@ def cmd_trend(args: argparse.Namespace) -> int:
 # `load_uncovered` computes, and hands the lot to a pure renderer. Everything
 # below is collection; the markup lives in crapkit.report.
 
-def _report_worklist(root: Path, cfg, store: SnapshotStore) -> dict:
-    """The ranked queue through the SAME shaping `worklist --json` prints.
-
-    Reassembling it here would let the page rank one function first and the
-    command another, off one run.
-    """
-    from ..gitio import head_commit
+def _report_worklist(root: Path, cfg, store: SnapshotStore) -> tuple[dict, list[str] | None]:
+    """The ranked queue through the SAME shaping `worklist --json` prints,
+    beside the scored paths that moved since the run for the page's banner."""
     from ..report import report_top
     from .queue import _worklist_for, _worklist_payload, _worklist_run, run_freshness
 
     latest = _worklist_run(root, store)
     wl = _worklist_for(root, cfg, store, latest, top=report_top(cfg.worklist_top), scopes=[])
-    fresh = run_freshness(root, store, latest, head_commit(root))
-    return _worklist_payload(wl, latest, cfg, fresh.stale, None, changed=fresh.changed)
+    fresh = run_freshness(root, store, latest)
+    return _worklist_payload(wl, latest, cfg, fresh, None), fresh.changed
 
 
 def _report_lanes(root: Path, cfg) -> list[dict]:
@@ -181,12 +177,14 @@ def _report_lanes(root: Path, cfg) -> list[dict]:
 def _report_payload(root: Path, cfg, store: SnapshotStore) -> dict:
     from datetime import datetime, timezone
 
-    return {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    worklist, changed = _report_worklist(root, cfg, store)
+    return {"changed_files": changed,
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "lanes": _report_lanes(root, cfg),
             "repo": root.name,
             "target": cfg.target,
             "trend": _trend_payload(cfg, store),
-            "worklist": _report_worklist(root, cfg, store)}
+            "worklist": worklist}
 
 
 def _write_report(root: Path, out: str, page: str) -> Path:

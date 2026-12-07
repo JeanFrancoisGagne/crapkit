@@ -2168,6 +2168,8 @@ def _newest_run_report(root: Path, held_out: bool = True) -> dict | None:
 def _lane_report(root: Path, lane, stamps, packages: PackageMap = NO_PACKAGES) -> dict:
     """One `lanes[]` item of doctor --json. With no package map the toolchain
     is read from the lane's command alone."""
+    from ..lanes import lane_seconds
+
     stamp = stamps.entry(lane.artifact)
     found = _lane_toolchain(lane, packages)
     return {"artifact": lane.artifact,
@@ -2175,7 +2177,7 @@ def _lane_report(root: Path, lane, stamps, packages: PackageMap = NO_PACKAGES) -
             "commit": stamp.get("commit"),
             "name": lane.name,
             "refusal": _lane_refusal(lane, stamps),
-            "seconds": stamp.get("seconds"),
+            "seconds": lane_seconds(root, stamps.raw, lane),
             "toolchain": {"name": found.name, "source": found.source}}
 
 
@@ -2250,9 +2252,11 @@ def _doctor_report(root: Path, cfg, findings: list[Finding], packages: PackageMa
                    held_out: bool = True) -> dict:
     """Everything a wrapper needs to tell lane rot from a stale artifact without
     parsing prose: versions, store, newest run, per-lane stamps, findings."""
-    from ..analyze import ANALYSIS_VERSION
+    from ..analyze import ANALYSIS_VERSIONS
+    from ..coverage_format import READER_VERSIONS
 
-    return {"analysis_version": ANALYSIS_VERSION,
+    return {"analysis_version": {"languages": dict(ANALYSIS_VERSIONS),
+                                 "readers": dict(READER_VERSIONS)},
             "lanes": _lane_reports(root, cfg, packages),
             "newest_run": _newest_run_report(root, held_out),
             "problems": _at_level(findings, "FAIL"),
