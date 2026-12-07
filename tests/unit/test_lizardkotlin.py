@@ -325,6 +325,26 @@ def test_a_parameter_named_switch_does_not_inflate_ccn_mod(path, source):
     assert (record.ccn_std, record.ccn_mod, record.ccn) == (1, 1, 1)
 
 
+@pytest.mark.parametrize("name", ["switch", "goto", "foreach", "except"])
+def test_non_kotlin_keywords_as_identifiers_have_zero_cognitive_and_nesting(name):
+    source = f"fun pick({name}: Int): Int {{\n  return {name}\n}}\n"
+    (record,) = analyze_source("app/Pick.kt", source, note=False)
+
+    assert (record.cognitive, record.nesting) == (0, 0)
+
+
+def test_if_after_switch_identifier_reads_cognitive_and_nesting_one():
+    source = ("fun pick(switch: Int): Int {\n"
+              "  if (switch > 0) {\n"
+              "    return switch\n"
+              "  }\n"
+              "  return 0\n"
+              "}\n")
+    (record,) = analyze_source("app/Pick.kt", source, note=False)
+
+    assert (record.cognitive, record.nesting) == (1, 1)
+
+
 # --- stock lizard 1.24.0 on the corrected shapes ---------------------------------------
 
 RETIRE = "stock lizard reads this shape now: if lizard #493 is fixed, retire lizardkotlin"

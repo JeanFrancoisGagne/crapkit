@@ -132,6 +132,10 @@ _POWERSHELL_COUNTING = frozenset({"for", "foreach", "while", "do", "switch", "ca
 # `do` follows a `while` or `for` that already paid (`while c do`), so those
 # spellings are names, an annotation (`@switch`) or that second word.
 _SCALA_COUNTING = frozenset({"for", "while", "catch", "match", "case"})
+# Kotlin has no `switch`, `foreach` or `except` statement; `when` is tracked
+# separately (see AO-KT-WHEN-NESTING) so only its real loop and catch keywords
+# belong here.
+_KOTLIN_COUNTING = frozenset({"for", "while", "do", "catch"})
 
 # The words that open a loop whose `while` follows its block (see _loop_tail).
 _DO = frozenset({"do"})
@@ -356,7 +360,7 @@ class _Dialect(NamedTuple):
     braces or up to its `do` or `yield`, so a guard sits at the for's level
     (Scala; see _after_for and _enumerators_end).
     `equals_body`: a `=` outside parameter brackets opens an expression body
-    with no braces (Kotlin; see _equals_body).
+    with no braces (Kotlin, Scala; see _equals_body).
     """
 
     rust: bool = False
@@ -548,12 +552,14 @@ _DIALECTS = {
     "ZigReader": _Dialect(counting=_ZIG_COUNTING, do_loops=frozenset(), goto=False,
                           labels=_zig_label, word_ops=_AND_OR, braceless=True, types=_zig_type,
                           list_commas=True),
-    "KotlinReader": _LIST_VALUES._replace(equals_body=True),
+    "KotlinReader": _LIST_VALUES._replace(counting=_KOTLIN_COUNTING, goto=False, equals_body=True),
     # No do-while either way: Scala 3 dropped it, and Scala 2's `do {} while (c)`
     # pays once at its `while`, its body read one level shallower than the hand's.
     "ScalaReader": _LIST_VALUES._replace(counting=_SCALA_COUNTING, do_loops=frozenset(), goto=False,
                                          ternary=False, dot_words=frozenset({"match"}),
-                                         indented_bodies=True, enumerators=True),
+                                         indented_bodies=True, enumerators=True, equals_body=True),
+    # C#: C-family control flow plus `foreach`, without Python's `except`.
+    "CSharpReader": _Dialect(counting=_C_FAMILY_COUNTING | {"foreach"}),
     # PHP: a PHP 8 `match` is a switch, charged as Rust's is; `and` and `or` are
     # its low-precedence logical operators; an `if` can go without braces.
     "PHPReader": _Dialect(counting=_C_FAMILY_COUNTING | {"foreach", "match"}, word_ops=_AND_OR,
@@ -570,14 +576,14 @@ _DIALECTS.update({reader: _DIALECTS[reader]._replace(bare_headers=True)
                   for reader in ("GoReader", "SwiftReader")})
 _DIALECTS["ZigReader"] = _DIALECTS["ZigReader"]._replace(error_sets=True, if_types=True)
 _DIALECTS.update({f"Corrected{stock}": _DIALECTS.get(stock, _DEFAULT_DIALECT)
-                  for stock in ("GoReader", "SwiftReader", "ZigReader", "KotlinReader")})
+                  for stock in ("GoReader", "SwiftReader", "ZigReader", "KotlinReader", "CSharpReader")})
 
 # What a function calls itself through: nothing (but see _Dialect.self_only),
 # one of these receivers, its own qualifier (`Calc::fact`, `K.fact`), its
 # class's or type's name (see _Dialect.types) or, in Go, its receiver's name.
 # A call through any other receiver is another object's method with the same
 # name.
-_SELF_RECEIVERS = frozenset({"self", "this", "Self", "cls"})
+_SELF_RECEIVERS = frozenset({"self", "this", "$this", "Self", "cls"})
 
 # How lizard qualifies a name: `detail::pow10`, `K::fact`, `outer.inner`.
 _QUALIFIER = re.compile(r"::|\.")
@@ -2368,7 +2374,7 @@ def _arrow(state: _FnState, _token: str, _is_python: bool) -> None:
 
 
 def _equals_body(state: _FnState, _token: str, _is_python: bool) -> None:
-    """A Kotlin expression body starts after its `=` outside parameter
+    """A Kotlin or Scala expression body starts after its `=` outside parameter
     brackets (`fun fact(n: Int): Int = ...`), not after a default parameter's."""
     if state.dialect.equals_body and not state.runs:
         state.body_started = True
@@ -2416,7 +2422,7 @@ def _recursion(state: _FnState, token: str) -> None:
 def _in_body(state: _FnState) -> bool:
     """Past the declaration. A shell function's state holds its body alone, and
     a Ruby method's holds its parameters and body; Python opens after `:`,
-    Lua after `)` (_lua_paren), arrows after `=>` (_arrow), and Kotlin
+    Lua after `)` (_lua_paren), arrows after `=>` (_arrow), and Kotlin/Scala
     expression bodies after `=` (_equals_body)."""
     dialect = state.dialect
     return (state.body_started or state.brace_depth > 0
