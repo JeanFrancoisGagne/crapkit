@@ -205,9 +205,11 @@ def row(draw):
     return (draw(st.sampled_from(PATHS)), start, start + draw(st.integers(0, 5)), draw(FLAGS))
 
 
-def _scored(path: str, start: int, end: int, flag: str):
+def _scored(path: str, start: int, end: int, flag: str, silent: bool):
+    reason = "silent-file" if flag == "untested" and silent else (
+        "statement" if flag == "measured" else "no-evidence")
     return drive.to_crapkit("scored_row", ("s", path, "f", start, end, 1, 1, 1, 1, 0, 0, 0.0,
-                                           flag, 2.0, "add-tests"))
+                                           flag, 2.0, "add-tests", 0, 0, 0, reason))
 
 
 def diff_model(changed: dict, missing: dict, rows: list) -> set[tuple[str, int]]:
@@ -239,7 +241,8 @@ def _changed_lines(changed: dict) -> list[tuple[str, int]]:
        st.lists(row(), max_size=6))
 @pure
 def test_diff_uncovered_follows_the_documented_rule(changed, missing, rows):
-    found = VERIFY.diff_uncovered(changed, missing, [_scored(*cells) for cells in rows])
+    found = VERIFY.diff_uncovered(changed, missing,
+                                  [_scored(*cells, cells[0] not in missing) for cells in rows])
 
     assert len(found) == len(set(found))
     assert set(found) == diff_model(changed, missing, rows)

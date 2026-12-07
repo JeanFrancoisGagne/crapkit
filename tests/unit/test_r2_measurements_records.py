@@ -3,7 +3,7 @@ import pytest
 
 from crapkit.ratchet import (MetricStamp, RatchetEntry, dump_ratchet, load_ratchet, read_key_version,
                              read_ratchet, read_stamp)
-from crapkit.score import parse_scored_tsv, scored_tsv_lines
+from crapkit.score import parse_scored_export, parse_scored_tsv, scored_tsv_lines
 from crapkit.snapshot import INVENTORY_COLUMNS, InventoryRow, tsv_lines
 from crapkit.verify import baseline_tsv_lines, parse_baseline_tsv
 from test_portable_baseline import ROW
@@ -13,9 +13,11 @@ PATHS = ["src/a" + char + "b.py" for char in SEPARATORS] + ["#source.py", r"src/
 
 
 @pytest.mark.parametrize("path", PATHS)
-def test_scored_and_portable_records_roundtrip_exact_fields(path):
-    row = ROW._replace(path=path, long_name="f( a\tb\nc )")
+@pytest.mark.parametrize("reason", [None, "branch", "statement", "invoked"])
+def test_scored_and_portable_records_roundtrip_exact_fields(path, reason):
+    row = ROW._replace(path=path, long_name="f( a\tb\nc )", cov_reason=reason)
     text = "".join(scored_tsv_lines([row]))
+    assert parse_scored_export(text).rows == [row]
     assert parse_scored_tsv(text) == [row]
     portable = "".join(baseline_tsv_lines("abc", "coverage", [row]))
     assert parse_baseline_tsv(portable).rows == [row]

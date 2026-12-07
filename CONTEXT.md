@@ -15,7 +15,17 @@ The highest CRAP a function may carry before it is over; one per repository, ove
 _Avoid_: target (that is the configuration key that sets a ceiling, not the concept), threshold, limit
 
 **Coverage**:
-The share of a function's branches the suite ran, read from the artifact; never measured by crapkit itself. A function with no branches falls back to the share of its statements that ran, and one with no statements to invoked-or-not: 1 if the suite called it, 0 if not. Python's `and` and `or` add to complexity, but coverage.py records no branch arc for them, so a short-circuit the suite never took leaves the share unchanged.
+The share of a function's counters the suite ran, read from the artifact in branch, then statement, then invoked order; never measured by crapkit itself. A function with branches scores branch coverage, one with no branches falls back to the share of its statements that ran, and one with no statements to invoked-or-not: 1 if the suite called it, 0 if not. Python's `and` and `or` add to complexity, but coverage.py records no branch arc for them, so a short-circuit the suite never took leaves the share unchanged.
+
+**Coverage verdict**:
+One row's `cov`, `flag`, coverage reason (`branch`, `statement`, `invoked`, `silent-file`, `no-evidence` or `excluded`) and coverage floor (`shared-span`, `def-line` or none). Defined apart from Verdict, which is verify's outcome.
+
+**Coverage criterion**:
+Which counter the score used: `branch`, `statement` or `invoked`.
+
+**Coverage floor**:
+A row in a measured scope scored as uncovered because another function, or its own `def` statement, shares its lines.
+_Avoid_: floor (that is worklist admission)
 
 **Coverage evidence**:
 The line and branch hits an artifact reports without function records, which score attributes to inventory spans, each line and branch to the innermost span holding it. A span that owns evidence reads branch coverage when it owns a branch and statement coverage otherwise, never invoked-or-not.
@@ -242,3 +252,7 @@ The command a refusal or note tells its reader to run next. It names `crapkit` w
 
 **Typed path**:
 A path a message quotes back the way the reader typed it, in single quotes with one backslash where they typed one. A lane or scope name keeps its repr.
+
+**Record field**:
+A namespaced per-row value an installed extender registers, stored beside the run and never a core column.
+_Avoid_: field alone, which names a JSON key

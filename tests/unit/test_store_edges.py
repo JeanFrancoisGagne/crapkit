@@ -44,7 +44,7 @@ def raw(snapshot: SnapshotStore, sql: str, rows) -> None:
 def test_the_literal_pieces_of_the_sql_are_word_for_word():
     assert store._selected(flag="fl.id", remedy="rm.id") == (
         "f.start, f.end, f.ccn_std, f.ccn_mod, f.ccn, f.nloc, f.params, f.nesting, f.cov, fl.id, "
-        "f.crap, rm.id, f.cognitive, f.occurrence, f.inline_body")
+        "f.crap, rm.id, f.cognitive, f.occurrence, f.inline_body, f.cov_reason, f.cov_floor")
     assert store._ceiling_key(30, {"b": 10, "a": 20, "c": 30}) == '[3,30,[["a",20],["b",10]]]'
     assert store._identity_where(None, None, None) == ("1", [])
 

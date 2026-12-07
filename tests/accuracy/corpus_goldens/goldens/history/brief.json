@@ -138,6 +138,7 @@
   "cognitive": 4,
   "cov": 0.5,
   "crap": 8.125,
+  "criterion": "branch",
   "end": 17,
   "flag": "measured",
   "long_name": "dispatch ( event )",

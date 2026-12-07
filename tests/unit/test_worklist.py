@@ -147,12 +147,12 @@ def test_a_store_with_only_a_hook_run_names_the_command_to_run(tmp_path):
 
 def test_entries_carry_the_runs_score_and_coverage_off_the_marks():
     marks = Marks({("src/a.ts", "f( )"): ("measured", "decompose")},
-                  {("src/a.ts", "f( )", 1, 0): (45.0, 0.5)})
+                  {("src/a.ts", "f( )", 1, 0): (45.0, 0.5, "branch")})
 
     wl = build_worklist([row()], CHURN, floor=5, top=50, marks=marks)
 
     assert (wl.active[0].flag, wl.active[0].remedy) == ("measured", "decompose")
-    assert (wl.active[0].crap, wl.active[0].cov) == (45.0, 0.5)
+    assert (wl.active[0].crap, wl.active[0].cov, wl.active[0].criterion) == (45.0, 0.5, "branch")
 
 
 def test_twins_carry_their_own_score_beside_the_shared_verdict():
@@ -161,7 +161,8 @@ def test_twins_carry_their_own_score_beside_the_shared_verdict():
     first = InventoryRow("src", "src/a.ts", "f( )", 1, 9, 7, 7, 7, 8, 1, 2)
     second = InventoryRow("src", "src/a.ts", "f( )", 20, 28, 8, 8, 8, 8, 1, 2)
     marks = Marks({("src/a.ts", "f( )"): ("measured", "decompose")},
-                  {("src/a.ts", "f( )", 1, 0): (56.0, 0.0), ("src/a.ts", "f( )", 20, 0): (72.0, 0.0)})
+                  {("src/a.ts", "f( )", 1, 0): (56.0, 0.0, None),
+                   ("src/a.ts", "f( )", 20, 0): (72.0, 0.0, None)})
 
     wl = build_worklist([first, second], CHURN, floor=5, top=50, marks=marks)
 
@@ -171,7 +172,7 @@ def test_twins_carry_their_own_score_beside_the_shared_verdict():
 def test_an_inventory_only_run_leaves_the_score_and_the_coverage_none():
     e = build_worklist([row()], CHURN, floor=5, top=50).active[0]
 
-    assert (e.flag, e.remedy, e.crap, e.cov) == (None, None, None, None)
+    assert (e.flag, e.remedy, e.crap, e.cov, e.criterion) == (None, None, None, None, None)
 
 
 def test_active_total_counts_the_rows_the_cap_hid():
@@ -218,6 +219,33 @@ def test_twins_never_take_each_others_mark():
     wl = build_worklist([first, second], CHURN, floor=5, top=50, ratchet=ratchet)
 
     assert {e.start: e.ratchet_mark for e in wl.active} == {1: 30.0, 20: 45.0}
+
+
+def test_marked_measured_row_keeps_ratchet_mark_and_occurrence_with_criterion():
+    """Keyword construction keeps ratchet_mark and occurrence aligned when score grows to 3-tuple."""
+    from crapkit.worklist import RatchetMarks
+
+    twin = InventoryRow("src", "src/a.ts", "f( )", 1, 9, 9, 9, 9, 8, 1, 2, 0, 2)
+    marks = Marks({("src/a.ts", "f( )", 1, 2): ("measured", "decompose")},
+                  {("src/a.ts", "f( )", 1, 2): (45.0, 0.5, "branch")})
+    ratchet = RatchetMarks({("src/a.ts", "f( )#2"): 50.0},
+                           {("src/a.ts", "f( )", 1, 2): "f( )#2"})
+
+    e = build_worklist([twin], CHURN, floor=5, top=50, marks=marks, ratchet=ratchet).active[0]
+
+    assert (e.flag, e.remedy, e.crap, e.cov, e.criterion) == ("measured", "decompose", 45.0, 0.5, "branch")
+    assert e.ratchet_mark == 50.0
+    assert e.occurrence == 2
+
+
+def test_two_tuple_marks_score_defaults_criterion_to_none():
+    """Callers building Marks with (crap, cov) 2-tuples read criterion as None."""
+    marks = Marks({("src/a.ts", "f( )"): ("measured", "decompose")},
+                  {("src/a.ts", "f( )", 1, 0): (45.0, 0.5)})
+
+    e = build_worklist([row()], CHURN, floor=5, top=50, marks=marks).active[0]
+
+    assert (e.crap, e.cov, e.criterion) == (45.0, 0.5, None)
 
 
 # --- a flat log promotes nothing ----------------------------------------------

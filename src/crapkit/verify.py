@@ -28,7 +28,7 @@ from .merge import UNREAD_ADVICE
 from .ratchet import RatchetEntry
 from .repopath import file_separators
 from .repotext import lenient, repo_bytes_text
-from .score import (CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_tsv,
+from .score import (CRAP_PLACES, ScoredRow, over_ceiling, parse_scored_export,
                     published_coverage, scored_tsv_lines)
 
 
@@ -40,7 +40,7 @@ def diff_uncovered(changed_ranges: dict, missing: dict,
     A file no lane artifact mentions is one nothing imported, so none of it ran:
     every line of its `untested` functions counts. Its module-level lines do not,
     since no artifact says which of them are statements."""
-    dead_by_path = {**_silent_file_lines(rows, missing, changed_ranges), **missing}
+    dead_by_path = {**_silent_file_lines(rows, changed_ranges), **missing}
     out = []
     for path, ranges in sorted(changed_ranges.items()):
         dead = dead_by_path.get(path)
@@ -56,15 +56,12 @@ def diff_uncovered(changed_ranges: dict, missing: dict,
     return out
 
 
-def _silent_file_lines(rows: Iterable[ScoredRow], missing: dict,
+def _silent_file_lines(rows: Iterable[ScoredRow],
                        changed_ranges: dict) -> dict[str, set[int]]:
-    """The lines of `untested` functions in changed files no artifact mentions.
-
-    The flag alone is not enough: a measured file's one-line def floors to
-    untested although the artifact saw its line run."""
+    """The lines of functions in changed files scored with `cov_reason == 'silent-file'`."""
     out: dict[str, set[int]] = {}
     for row in rows:
-        if row.flag == "untested" and row.path in changed_ranges and row.path not in missing:
+        if row.cov_reason == "silent-file" and row.path in changed_ranges:
             out.setdefault(row.path, set()).update(range(row.start, row.end + 1))
     return out
 
@@ -76,6 +73,9 @@ class PortableBaseline(NamedTuple):
     # Each lane's test results, as the run recorded them; {} for a file written
     # before the stamp carried them, which forgives no failure.
     lanes: dict = {}
+    # Named extension columns (`namespace.name`) keyed by each row's keys.lookup;
+    # {} when the file carries no extension columns.
+    fields: dict = {}
 
 
 # JSON punctuation stays readable on the stamp line; a space, `=`, `%` or any
@@ -85,7 +85,8 @@ _RESULTS_SAFE = '":,{}[]/'
 
 
 def baseline_tsv_lines(commit: str, kind: str, rows: list[ScoredRow],
-                       results: dict | None = None) -> Iterator[str]:
+                       results: dict | None = None,
+                       fields: dict | None = None) -> Iterator[str]:
     """A baseline run as a file the repo can carry: a commit stamp, then the
     run's scored export. The store lives in a gitignored .crapkit/, so a fresh
     clone has nothing else to name what it is being measured against.
@@ -94,7 +95,7 @@ def baseline_tsv_lines(commit: str, kind: str, rows: list[ScoredRow],
     a reader older than the field reads the stamp's fields by name and ignores
     the rest, where a line of its own would read as a malformed row."""
     yield f"# commit={commit} run_kind={kind}{_results_field(results)}\n"
-    yield from scored_tsv_lines(rows)
+    yield from scored_tsv_lines(rows, fields)
 
 
 def _results_field(results: dict | None) -> str:
@@ -123,9 +124,11 @@ def parse_baseline_tsv(text: str) -> PortableBaseline:
     fields = _stamp_fields(stamp)
     if "commit" not in fields or "run_kind" not in fields:
         raise ValueError(
-            f"a baseline file starts with `# commit=<sha> run_kind=<kind>`, got {stamp!r}")
-    return PortableBaseline(fields["commit"], fields["run_kind"], parse_scored_tsv(body),
-                            _results_of(fields))
+            f"line 1, column 1: a baseline file starts with `# commit=<sha> run_kind=<kind>`, "
+            f"got {stamp!r}; re-emit it with `crapkit verify --emit-baseline`")
+    export = parse_scored_export(body, first_line=2)
+    return PortableBaseline(fields["commit"], fields["run_kind"], export.rows,
+                            _results_of(fields), export.fields)
 
 
 class GateViolation(NamedTuple):

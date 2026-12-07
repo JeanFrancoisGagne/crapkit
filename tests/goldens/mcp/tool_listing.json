@@ -210,7 +210,20 @@
                 "number",
                 "null"
               ],
-              "description": "branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+              "description": "coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+            },
+            "criterion": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; null when no counter scored the row: beside flag measured an older crapkit stored the run (run commands.refresh to record it), beside flag untested the artifact was silent or a shared-span/def-line floor applied, beside flag excluded the artifact left the function out, and beside flag no-lane or cc-only no lane measured the scope",
+              "enum": [
+                "branch",
+                "statement",
+                "invoked",
+                null
+              ]
             },
             "flag": {
               "type": "string",
@@ -274,6 +287,20 @@
             "uncovered_lines_note": {
               "type": "string",
               "description": "present only when uncovered_lines is null: the reason and the move (stale artifact, no test imports the file, coverage_optional scope)"
+            },
+            "fields": {
+              "type": "object",
+              "description": "since 0.9.0: extender-registered per-row record fields keyed by namespace.name, with null where a field computed no value; present only when the run stored at least one record field",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "integer",
+                  "boolean",
+                  "null"
+                ],
+                "description": "one stored record field value"
+              }
             },
             "unmeasured": {
               "type": "boolean",
@@ -341,7 +368,20 @@
                   "number",
                   "null"
                 ],
-                "description": "branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+                "description": "coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+              },
+              "criterion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; null when no counter scored the row: beside flag measured an older crapkit stored the run (run commands.refresh to record it), beside flag untested the artifact was silent or a shared-span/def-line floor applied, beside flag excluded the artifact left the function out, and beside flag no-lane or cc-only no lane measured the scope",
+                "enum": [
+                  "branch",
+                  "statement",
+                  "invoked",
+                  null
+                ]
               },
               "flag": {
                 "type": "string",
@@ -405,6 +445,20 @@
               "uncovered_lines_note": {
                 "type": "string",
                 "description": "present only when uncovered_lines is null: the reason and the move (stale artifact, no test imports the file, coverage_optional scope)"
+              },
+              "fields": {
+                "type": "object",
+                "description": "since 0.9.0: extender-registered per-row record fields keyed by namespace.name, with null where a field computed no value; present only when the run stored at least one record field",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "one stored record field value"
+                }
               },
               "unmeasured": {
                 "type": "boolean",
@@ -760,7 +814,20 @@
                   "number",
                   "null"
                 ],
-                "description": "branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run); null on an inventory-only run"
+                "description": "coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run); null on an inventory-only run"
+              },
+              "criterion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; null when no counter scored the row: beside flag measured an older crapkit stored the run (run commands.refresh to record it), beside flag untested the artifact was silent or a shared-span/def-line floor applied, beside flag excluded the artifact left the function out, and beside flag no-lane or cc-only no lane measured the scope",
+                "enum": [
+                  "branch",
+                  "statement",
+                  "invoked",
+                  null
+                ]
               },
               "ratchet_mark": {
                 "type": [
@@ -776,6 +843,20 @@
               "handle": {
                 "type": "string",
                 "description": "short name form: the bare identifier, or (anonymous)#N for a function lizard could not name; pass it to get_function_brief as name"
+              },
+              "fields": {
+                "type": "object",
+                "description": "since 0.9.0: extender-registered per-row record fields keyed by namespace.name, with null where a field computed no value; present only when the run stored at least one record field",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "one stored record field value"
+                }
               }
             }
           }
@@ -885,7 +966,20 @@
                   "number",
                   "null"
                 ],
-                "description": "branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run); null on an inventory-only run"
+                "description": "coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run); null on an inventory-only run"
+              },
+              "criterion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; null when no counter scored the row: beside flag measured an older crapkit stored the run (run commands.refresh to record it), beside flag untested the artifact was silent or a shared-span/def-line floor applied, beside flag excluded the artifact left the function out, and beside flag no-lane or cc-only no lane measured the scope",
+                "enum": [
+                  "branch",
+                  "statement",
+                  "invoked",
+                  null
+                ]
               },
               "ratchet_mark": {
                 "type": [
@@ -901,6 +995,20 @@
               "handle": {
                 "type": "string",
                 "description": "short name form: the bare identifier, or (anonymous)#N for a function lizard could not name; pass it to get_function_brief as name"
+              },
+              "fields": {
+                "type": "object",
+                "description": "since 0.9.0: extender-registered per-row record fields keyed by namespace.name, with null where a field computed no value; present only when the run stored at least one record field",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "one stored record field value"
+                }
               }
             }
           }
@@ -1508,7 +1616,20 @@
                 "number",
                 "null"
               ],
-              "description": "branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+              "description": "coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+            },
+            "criterion": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; null when no counter scored the row: beside flag measured an older crapkit stored the run (run commands.refresh to record it), beside flag untested the artifact was silent or a shared-span/def-line floor applied, beside flag excluded the artifact left the function out, and beside flag no-lane or cc-only no lane measured the scope",
+              "enum": [
+                "branch",
+                "statement",
+                "invoked",
+                null
+              ]
             },
             "flag": {
               "type": "string",
@@ -1587,6 +1708,20 @@
         "uncovered_lines_note": {
           "type": "string",
           "description": "present only when uncovered_lines is null: the reason and the move (stale artifact, no test imports the file, coverage_optional scope)"
+        },
+        "fields": {
+          "type": "object",
+          "description": "since 0.9.0: extender-registered per-row record fields keyed by namespace.name, with null where a field computed no value; present only when the run stored at least one record field",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "integer",
+              "boolean",
+              "null"
+            ],
+            "description": "one stored record field value"
+          }
         },
         "file_functions": {
           "type": "array",
@@ -2194,7 +2329,20 @@
                         "number",
                         "null"
                       ],
-                      "description": "branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run); null on an inventory run"
+                      "description": "coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run); null on an inventory run"
+                    },
+                    "criterion": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; null when no counter scored the row: beside flag measured an older crapkit stored the run (run commands.refresh to record it), beside flag untested the artifact was silent or a shared-span/def-line floor applied, beside flag excluded the artifact left the function out, and beside flag no-lane or cc-only no lane measured the scope",
+                      "enum": [
+                        "branch",
+                        "statement",
+                        "invoked",
+                        null
+                      ]
                     },
                     "crap": {
                       "type": [
@@ -3328,7 +3476,20 @@
                   "number",
                   "null"
                 ],
-                "description": "from the baseline run: branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+                "description": "from the baseline run: coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+              },
+              "criterion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "since 0.9.0: which coverage counter scored cov: branch, statement or invoked; null when no counter scored the row: beside flag measured an older crapkit stored the run (run commands.refresh to record it), beside flag untested the artifact was silent or a shared-span/def-line floor applied, beside flag excluded the artifact left the function out, and beside flag no-lane or cc-only no lane measured the scope",
+                "enum": [
+                  "branch",
+                  "statement",
+                  "invoked",
+                  null
+                ]
               },
               "flag": {
                 "type": "string",
@@ -3419,7 +3580,7 @@
                       "number",
                       "null"
                     ],
-                    "description": "from the baseline run: branch coverage inside the span, 0.0 to 1.0; statement coverage when the span has no branches, and invoked-or-not (1.0 or 0.0) when it has no statements; Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+                    "description": "from the baseline run: coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
                   },
                   "crap": {
                     "type": "number",

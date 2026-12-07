@@ -256,7 +256,13 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # readers repair) added 1, for 4,853.
 # Schema 2 mutation no_verdict, content-based stale, analysis_version tables and
 # absent lane counts (schema-2-10..13, schema-2-16) added 3, and the sync met at 4,856.
-SRC_DEFS = 4856
+# Recording and reading stored coverage floor and reason (criterion-02, -03)
+# added 5, accepting 18-column criterion and named extension columns
+# (criterion-04) added 10, writing the 18th criterion column (criterion-05)
+# added 1, criterion JSON/MCP surfaces (criterion-06..08, -11, -12) and the
+# record-field hook, side table and export/JSON/MCP surfaces (criterion-09, -10)
+# added 34, and the sync with 090/integration met at 4,906.
+SRC_DEFS = 4906
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

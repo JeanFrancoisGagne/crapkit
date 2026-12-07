@@ -59,6 +59,14 @@ class Field(NamedTuple):
     named: str
 
 
+class FormatCriterion(NamedTuple):
+    """Which field locators of a format give branch and statement criteria."""
+
+    format: str
+    branch: tuple[str, ...]
+    statement: tuple[str, ...]
+
+
 # The values a field of each type is retyped to. `{}` on an object that is not a
 # map empties it; a map's `{}` is an empty map, which the producer writes.
 WRONG = {
@@ -301,6 +309,48 @@ FIELDS = [
     Field("coverprofile", "block.range", True, "go range", (), "position range"),
     Field("coverprofile", "block.statements", True, "go count", (), "statement count"),
     Field("coverprofile", "block.count", True, "go count", (), "hit count"),
+]
+
+# Per format in coverage_format._FORMATS, the field locators that give branch
+# coverage and those that give statement coverage. Every locator names a Field
+# row of that format above. A seventh reader adds its row here before landing.
+CRITERIA = [
+    FormatCriterion(
+        "istanbul",
+        branch=("*.branchMap", "*.b"),
+        statement=("*.statementMap", "*.s"),
+    ),
+    FormatCriterion(
+        "coveragepy",
+        branch=(
+            "files.*.functions.*.summary.num_branches",
+            "files.*.functions.*.summary.covered_branches",
+        ),
+        statement=(
+            "files.*.functions.*.summary.num_statements",
+            "files.*.functions.*.summary.covered_lines",
+        ),
+    ),
+    FormatCriterion(
+        "lcov",
+        branch=("BRDA.1", "BRDA.4"),
+        statement=("DA.1", "DA.2"),
+    ),
+    FormatCriterion(
+        "cobertura",
+        branch=("line@branch", "line@condition-coverage"),
+        statement=("line@number", "line@hits"),
+    ),
+    FormatCriterion(
+        "jacoco",
+        branch=("line@mb", "line@cb"),
+        statement=("line@mi", "line@ci"),
+    ),
+    FormatCriterion(
+        "coverprofile",
+        branch=(),
+        statement=("block.range", "block.statements", "block.count"),
+    ),
 ]
 
 

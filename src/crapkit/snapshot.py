@@ -5,9 +5,10 @@ byte-identical exports; run metadata lives on the run row in the store, never he
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from typing import NamedTuple
 
+from .keys import lookup
 from .merge import FunctionRecord
 from .records import encode_record
 
@@ -47,7 +48,42 @@ def build_inventory_rows(by_scope: dict[str, list[FunctionRecord]]) -> list[Inve
     return rows
 
 
-def tsv_lines(rows: Iterable[InventoryRow]) -> Iterator[str]:
+def tail_field_names(
+    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None,
+) -> tuple[str, ...]:
+    """Sorted extension field names present across a run's row-field map."""
+    if not fields:
+        return ()
+    return tuple(sorted({name for per_row in fields.values() for name in per_row}))
+
+
+def format_tail_value(value: object) -> str:
+    """Format one extension field value for a TSV tail cell; None is empty."""
+    if value is None:
+        return ""
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is float:
+        return repr(value)
+    return str(value)
+
+
+def tail_cells(
+    row,
+    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None,
+    names: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Formatted tail cells for one row in `names` order."""
+    if not names:
+        return ()
+    row_fields = fields.get(lookup(row), {}) if fields else {}
+    return tuple(format_tail_value(row_fields.get(name)) for name in names)
+
+
+def tsv_lines(
+    rows: Iterable[InventoryRow],
+    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None = None,
+) -> Iterator[str]:
     """The export document, one newline-terminated line at a time.
 
     A generator, not a joined string: at 140k functions the list of lines plus
@@ -55,7 +91,8 @@ def tsv_lines(rows: Iterable[InventoryRow]) -> Iterator[str]:
     exist. The caller writes these straight to a file opened with
     newline="\\n", which is where the byte-identical guarantee is kept.
     """
-    yield "\t".join(INVENTORY_COLUMNS) + "\n"
+    names = tail_field_names(fields)
+    yield "\t".join((*INVENTORY_COLUMNS, *names)) + "\n"
     width = len(INVENTORY_COLUMNS)
     for r in rows:
-        yield encode_record(r[:width]) + "\n"
+        yield encode_record((*r[:width], *tail_cells(r, fields, names))) + "\n"

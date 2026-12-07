@@ -122,6 +122,7 @@
   "cognitive": 1,
   "cov": 0.5,
   "crap": 2.5,
+  "criterion": "branch",
   "end": 30,
   "flag": "measured",
   "long_name": "helper( values )",

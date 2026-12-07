@@ -1,0 +1,19 @@
+[crapkit]
+target = 6
+
+[[scope]]
+name = "cpp"
+paths = ["cpp"]
+languages = ["cpp"]
+
+[exclude]
+globs = ["cov.lcov"]
+
+[[lane]]
+name = "lcov"
+command = "llvm-cov export -format=lcov -instr-profile=default.profdata ./drive > cov.lcov"
+artifact = "cov.lcov"
+parser = "lcov"
+scopes = ["cpp"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true

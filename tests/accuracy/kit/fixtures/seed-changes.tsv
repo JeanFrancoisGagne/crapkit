@@ -20,3 +20,7 @@ K18	2026-12-06	fix	Function discovery and spans; ccn_std, ccn_mod and gated ccn;
 K19	2026-12-06	none					report.html quiet banner drops "the run sits on HEAD" for content-based stale semantics; no seed score moved		
 K20	2026-12-06	none					schema 2 replaces doctor --json integer analysis_version with {languages, readers} tables; no seed score moved		
 K21	2026-12-06	none					coverage --json emits null for absent lane test counts (tests_total, tests_skipped, failures, results_artifact_sha256); no seed score moved		
+K22	2026-12-05	none					doctor --json reports 118784 store bytes after functions gains cov_reason and cov_floor with the cov_reasons and cov_floors code tables; no seed function or score moved		
+K23	2026-12-05	feature	coverage criterion			0.9.0	criterion column added, no score moved		
+K24	2026-12-06	feature	coverage criterion				criterion field added, no score moved		
+K25	2026-12-06	none					doctor --json reports 131072 store bytes (up 12288 bytes from 118784) after SnapshotStore gains field_names and row_fields tables for extender record fields; no seed function or score moved		
