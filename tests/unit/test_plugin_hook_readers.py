@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "plugin"
 HOOKS = "hooks/hooks.json"
 INVOCATION = ["crapkit", "claude-hook", "--protocol", "2"]
+CODEX_INVOCATION = ["crapkit", "codex-hook"]
 EDITED = "calc/grade.py"
 
 
@@ -53,9 +54,9 @@ READERS = (
     Reader("Claude Code 2.1.138", _CLAUDE - {"args"}, "Edit"),
     # Codex 0.156.1 reads .codex-plugin/plugin.json first; without a "hooks" key
     # it falls back to hooks/hooks.json and keeps command, timeout, async and
-    # statusMessage.
+    # statusMessage. Its manifest registers apply_patch and Bash for codex-hook.
     Reader("Codex 0.156.1", frozenset({"type", "command", "timeout", "async", "statusMessage"}),
-           "Edit", manifest=".codex-plugin/plugin.json"),
+           "apply_patch", manifest=".codex-plugin/plugin.json"),
     # Cursor's Claude Code importer keeps type, command, timeout and matcher and
     # maps Edit and Write both onto its Write tool.
     Reader("Cursor 2026.09.23", frozenset({"type", "command", "timeout"}), "Write"),
@@ -110,9 +111,10 @@ def spawns(reader: Reader, plugin: Path = PLUGIN, *, tool: str | None = None) ->
 @pytest.mark.parametrize("reader", READERS, ids=IDS)
 def test_one_edit_starts_at_most_one_claude_hook_in_every_harness(reader):
     started = spawns(reader)
+    expected = CODEX_INVOCATION if reader.manifest else INVOCATION
 
     assert len(started) <= 1, f"{reader.name} starts {len(started)} processes per edit"
-    assert all(argv == INVOCATION for argv in started), started
+    assert all(argv == expected for argv in started), started
 
 
 @pytest.mark.parametrize("reader", [r for r in READERS if not r.manifest], ids=lambda r: r.name)
@@ -121,14 +123,16 @@ def test_every_harness_that_loads_the_hooks_file_runs_the_advisory(reader):
     assert spawns(reader) == [INVOCATION]
 
 
-def test_codex_registers_no_crapkit_hook():
-    """Codex hands a hook apply_patch's patch text, which names no file_path, so
-    the advisory has nothing to judge there. Its manifest's empty `hooks` keeps
-    the default hooks/hooks.json out."""
+def test_codex_registers_its_own_adapter_for_apply_patch_and_bash():
+    """Codex reads .codex-plugin/plugin.json's inline hooks object instead of
+    hooks/hooks.json, running `crapkit codex-hook` on `apply_patch` and `Bash`
+    and staying silent on other tools."""
     (codex,) = [reader for reader in READERS if reader.manifest]
 
-    assert spawns(codex) == []
-    assert spawns(codex, tool="Bash") == []
+    assert spawns(codex, tool="apply_patch") == [CODEX_INVOCATION]
+    assert spawns(codex, tool="Bash") == [CODEX_INVOCATION]
+    assert spawns(codex, tool="Edit") == []
+    assert spawns(codex, tool="read_file") == []
 
 
 @pytest.mark.parametrize("reader", [r for r in READERS if not r.manifest], ids=lambda r: r.name)
@@ -166,6 +170,8 @@ def test_the_model_sees_what_the_exec_form_shipped(name, count, argv, tmp_path):
     the bare `crapkit` every field-dropping reader ran."""
     (reader,) = [r for r in READERS if r.name == name]
 
-    started = spawns(reader, _exec_form_plugin(tmp_path / "plugin"))
+    # Codex matches Edit/Write as matcher aliases for apply_patch on 0.8.0's Edit|Write hook.
+    started = spawns(reader, _exec_form_plugin(tmp_path / "plugin"),
+                     tool="Edit" if reader.manifest else None)
 
     assert (len(started), started[0]) == (count, argv)

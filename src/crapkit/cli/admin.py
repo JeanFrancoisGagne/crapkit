@@ -2645,25 +2645,63 @@ def _hook_protocols(root: Path) -> tuple[str, ...] | None:
     return tuple(p for p in named if p is not None)
 
 
-def _manifest_field(root: Path, field: str) -> str | None:
-    manifest = _plugin_json(root / ".claude-plugin" / "plugin.json")
+_CLAUDE_MANIFEST = ".claude-plugin/plugin.json"
+_CODEX_MANIFEST = ".codex-plugin/plugin.json"
+
+
+def _manifest_value(path: Path, field: str) -> str | None:
+    manifest = _plugin_json(path)
     return manifest.get(field) if isinstance(manifest, dict) else None
+
+
+def _version_from(path: Path) -> str | None:
+    """The manifest's version when it is a string, else None."""
+    version = _manifest_value(path, "version")
+    return version if isinstance(version, str) and version else None
+
+
+def _fault_from(path: Path) -> str:
+    """Why a manifest gives no version: missing, not-an-object, or unversioned."""
+    if not path.is_file():
+        return "missing"
+    return "unversioned" if isinstance(_plugin_json(path), dict) else "not-an-object"
+
+
+def _manifest_field(root: Path, field: str) -> str | None:
+    return _manifest_value(root / _CLAUDE_MANIFEST, field)
 
 
 def _manifest_version(root: Path) -> str | None:
     """The manifest's version when it is a string, else None: a number or a
     list there ranks no install and matches no CLI, and ranking by it raised."""
-    version = _manifest_field(root, "version")
-    return version if isinstance(version, str) and version else None
+    path = root / _CLAUDE_MANIFEST
+    if not path.is_file() and (root / _CODEX_MANIFEST).is_file():
+        path = root / _CODEX_MANIFEST
+    return _version_from(path)
 
 
 def _manifest_fault(root: Path) -> str:
     """Why the manifest gives no version, in doctor.plugin_handshake's words:
     no file, a file that is not a JSON object, or an object with no version."""
-    path = root / ".claude-plugin" / "plugin.json"
-    if not path.is_file():
-        return "missing"
-    return "unversioned" if isinstance(_plugin_json(path), dict) else "not-an-object"
+    return _fault_from(root / _CLAUDE_MANIFEST)
+
+
+def _protocols_from_hooks(hooks: dict) -> tuple[str, ...] | None:
+    """Named `--protocol` values from a hooks dict, or None when malformed."""
+    try:
+        named = [_named_protocol(handler) for handler in _hook_handlers(hooks)]
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return tuple(p for p in named if p is not None)
+
+
+def _codex_hook_protocols(root: Path) -> tuple[str, ...] | None:
+    """Protocols named by inline hooks in `.codex-plugin/plugin.json`, or None if malformed."""
+    manifest = _plugin_json(root / _CODEX_MANIFEST)
+    if not isinstance(manifest, dict) or "hooks" not in manifest:
+        return ()
+    hooks = manifest["hooks"]
+    return _protocols_from_hooks(hooks) if isinstance(hooks, dict) else None
 
 
 # Claude Code keeps an install at <config>/plugins/cache/<marketplace>/<plugin>/
@@ -2683,18 +2721,25 @@ def _cache_under(under: Path) -> Path:
     return under
 
 
+def _install_name(root: Path) -> str | None:
+    return _manifest_field(root, "name") or _manifest_value(root / _CODEX_MANIFEST, "name")
+
+
 def _crapkit_installs(cache: Path) -> list[Path]:
     """Every install up to three levels under `cache` whose manifest is named
     crapkit. The other vendors' plugins sharing the cache are never the answer."""
-    roots = [m.parent.parent for depth in _CACHE_DEPTHS
-             for m in cache.glob(f"{depth}/.claude-plugin/plugin.json")]
-    return [r for r in roots if _manifest_field(r, "name") == "crapkit"]
+    roots = dict.fromkeys(
+        m.parent.parent for depth in _CACHE_DEPTHS
+        for rel in (_CLAUDE_MANIFEST, _CODEX_MANIFEST)
+        for m in cache.glob(f"{depth}/{rel}")
+    )
+    return [r for r in roots if _install_name(r) == "crapkit"]
 
 
 def _manifest_roots(under: Path) -> list[Path]:
     """crapkit plugin roots at or below `under`: the directory itself when it
     holds a manifest, else the installs under the cache it sits above (#28)."""
-    if (under / ".claude-plugin" / "plugin.json").is_file():
+    if (under / _CLAUDE_MANIFEST).is_file() or (under / _CODEX_MANIFEST).is_file():
         return [under]
     return _crapkit_installs(_cache_under(under))
 
@@ -3256,6 +3301,25 @@ def _duplicate_settings_hooks(root: Path) -> list[str]:
     return lines
 
 
+def _codex_manifest_lines(root: Path, executable: str, cli_version: str, harness: str) -> list[str]:
+    """Version or protocol gaps in `.codex-plugin/plugin.json` when present."""
+    from ..doctor import plugin_handshake
+    from ..launchers import upgrade_command
+    from .claude_hook import PROTOCOLS
+
+    path = root / _CODEX_MANIFEST
+    if not path.is_file():
+        return []
+    lines = plugin_handshake(where=str(root), version=_version_from(path), cli_version=cli_version,
+                             cli_where=executable, protocols=_codex_hook_protocols(root),
+                             supported=PROTOCOLS, harness=harness,
+                             cli_upgrade=upgrade_command(executable, _shell_quote),
+                             scopes=_install_scopes(root), in_place=_in_place(root),
+                             manifest_fault=_fault_from(path))
+    return [line.replace(_CLAUDE_MANIFEST, _CODEX_MANIFEST).replace("hooks/hooks.json", _CODEX_MANIFEST)
+            for line in lines]
+
+
 def _plugin_lines(root: Path) -> list[str]:
     """Every disagreement between the plugin at `root` and the crapkit its
     hooks spawn, each repair spelled for the harness that installed the plugin,
@@ -3267,14 +3331,21 @@ def _plugin_lines(root: Path) -> list[str]:
     from .claude_hook import PROTOCOLS
 
     executable, cli_version = _spawned_cli()
+    harness = plugin_harness(str(root), os.environ.get("CODEX_HOME"))
+    claude_present = (root / _CLAUDE_MANIFEST).is_file()
+    codex_lines = _codex_manifest_lines(root, executable, cli_version,
+                                        harness if claude_present else "codex")
+    if not claude_present and (root / _CODEX_MANIFEST).is_file():
+        return codex_lines
     handshake = plugin_handshake(where=str(root), version=_manifest_version(root),
                                  cli_version=cli_version, cli_where=executable,
                                  protocols=_hook_protocols(root), supported=PROTOCOLS,
-                                 harness=plugin_harness(str(root), os.environ.get("CODEX_HOME")),
+                                 harness=harness,
                                  cli_upgrade=upgrade_command(executable, _shell_quote),
                                  scopes=_install_scopes(root), in_place=_in_place(root),
                                  manifest_fault=_manifest_fault(root))
-    return handshake + _stale_copy(root) + _claude_code_floor(root) + _duplicate_settings_hooks(root)
+    combined = list(dict.fromkeys(handshake + codex_lines))
+    return combined + _stale_copy(root) + _claude_code_floor(root) + _duplicate_settings_hooks(root)
 
 
 def _same_bytes(a: Path, b: Path) -> bool:

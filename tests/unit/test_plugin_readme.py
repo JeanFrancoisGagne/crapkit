@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "plugin"
 README = PLUGIN / "README.md"
 HOOKS = PLUGIN / "hooks" / "hooks.json"
+CODEX_MANIFEST = PLUGIN / ".codex-plugin" / "plugin.json"
 
 
 def _text() -> str:
@@ -16,11 +17,9 @@ def _text() -> str:
     return README.read_text(encoding="utf-8")
 
 
-def _hooks_rows() -> list[tuple[str, str, str, int, bool]]:
-    """(event, matcher, command, timeout, async) for every handler in hooks.json."""
-    data = json.loads(HOOKS.read_text(encoding="utf-8"))
+def _rows_from_hooks_doc(data: dict) -> list[tuple[str, str, str, int, bool]]:
     rows = []
-    for event, groups in data["hooks"].items():
+    for event, groups in data.get("hooks", {}).items():
         for group in groups:
             matcher = group.get("matcher", "")
             for handler in group.get("hooks", []):
@@ -32,6 +31,13 @@ def _hooks_rows() -> list[tuple[str, str, str, int, bool]]:
                     bool(handler.get("async", False)),
                 ))
     return rows
+
+
+def _hooks_rows() -> list[tuple[str, str, str, int, bool]]:
+    """(event, matcher, command, timeout, async) for every handler in hooks.json and the Codex manifest."""
+    claude = _rows_from_hooks_doc(json.loads(HOOKS.read_text(encoding="utf-8")))
+    codex = _rows_from_hooks_doc(json.loads(CODEX_MANIFEST.read_text(encoding="utf-8")).get("hooks", {}))
+    return claude + codex
 
 
 def _table_rows(text: str) -> list[tuple[str, str, str, int, bool]]:

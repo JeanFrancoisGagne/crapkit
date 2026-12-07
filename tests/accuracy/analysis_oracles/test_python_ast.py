@@ -268,10 +268,12 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # protocol 1 through step.run (protocol-2-step-03b) added 20, deleting
 # claude-hook's judging ladder (protocol-2-step-03c) removed 38, adding
 # StepState and step-relative history (protocol-2-step-04) added 28, step
-# packet renderer and protocol 2 (protocol-2-step-05, -06) added 55, and
+# packet renderer and protocol 2 (protocol-2-step-05, -06) added 55,
 # syncing with 090/integration (dropping _unmeasured in favor of
-# score.published_coverage) met at 5,031.
-SRC_DEFS = 5037
+# score.published_coverage) met at 5,031, Bash tree walk (protocol-2-step-07)
+# reached 5,037, and the Codex host adapter and Codex manifest doctor checks
+# (protocol-2-step-11) added 19, for 5,056.
+SRC_DEFS = 5056
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

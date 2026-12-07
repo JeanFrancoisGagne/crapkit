@@ -1322,8 +1322,8 @@ no crapkit-ratchet.tsv yet: seed marks each function over its ceiling at today's
 ```
 
 `--repo` names the crapkit root, never the git top, and every subcommand you invoke by hand
-takes it; `claude-hook` is the exception and finds the root by walking up from the edited
-file instead. Without `--repo`, every command finds the root the way the hook does
+takes it; `claude-hook` and `codex-hook` are the exceptions and walk up from the edited
+file or session cwd. Without `--repo`, every command finds the root the way the hooks do
 ([ADR 0002](adr/0002-configuration-is-found-upward-nearest-wins.md)): it walks up from the
 working directory to the nearest `crapkit.toml`. `cd packages/api && crapkit worklist` reads
 `packages/api/crapkit.toml`, and in a monorepo whose root configuration claims `web/`,

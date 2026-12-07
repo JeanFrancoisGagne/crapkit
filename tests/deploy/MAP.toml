@@ -688,6 +688,8 @@ win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os =
 lin-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 lin-claude-bash-upgrade = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
+lin-codex-adapter-upgrade = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx

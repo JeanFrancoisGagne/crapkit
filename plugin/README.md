@@ -26,21 +26,26 @@ crapkit doctor --plugin-root
 
 ## Hooks
 
-`hooks/hooks.json` registers shell-form handlers so every harness that loads the plugin runs
-each command as written. Every handler is async and bounded by a 20-second timeout so no edit
-waits on it.
+`hooks/hooks.json` registers shell-form handlers for Claude Code, Cursor, GitHub Copilot CLI and
+VS Code, while `.codex-plugin/plugin.json` registers Codex's own `PostToolUse` handlers inline so
+Codex loads `crapkit codex-hook` instead of `hooks/hooks.json`. Every handler is bounded by a
+20-second timeout.
 
 | Event | Matcher | Command | Timeout | Mode |
 |---|---|---|---|---|
 | `PostToolUse` | `Edit\|Write\|Bash` | `crapkit claude-hook --protocol 2` | 20 s | async |
+| `PostToolUse` | `apply_patch` | `crapkit codex-hook` | 20 s | sync |
+| `PostToolUse` | `Bash` | `crapkit codex-hook` | 20 s | sync |
 
-One handler covers `Edit`, `Write` and `Bash`: keeping a single handler avoids doubling spawns
-in VS Code, which drops matchers and runs every plugin hook on every tool call. On a `Bash`
-event, the hook walks up from the session directory for `crapkit.toml` (ADR 0005) and starts
-no git process when none sits at or above it. Protocol 2 delivers the bounded step packet on
-exit 0 as JSON (`additionalContext` and `hookSpecificOutput.additionalContext`), and exits 0
-with empty stdout when silent. Protocol 1 remains accepted for one minor release for
-hand-registered hooks.
+One handler covers `Edit`, `Write` and `Bash` in `hooks/hooks.json`: keeping a single handler
+avoids doubling spawns in VS Code, which drops matchers and runs every plugin hook on every tool
+call. In Codex, `.codex-plugin/plugin.json` registers `crapkit codex-hook` on `apply_patch` (edits
+and added files) and `Bash` (shell calls), returning the bounded step packet in
+`hookSpecificOutput.additionalContext` on exit 0. On a `Bash` event, both adapters walk up from
+the session directory for `crapkit.toml` (ADR 0005) and start no git process when none sits at or
+above it. Protocol 2 in `claude-hook` delivers the bounded step packet on exit 0 as JSON
+(`additionalContext` and `hookSpecificOutput.additionalContext`), and exits 0 with empty stdout
+when silent. Protocol 1 remains accepted for one minor release for hand-registered hooks.
 
 ## Checking an install with `crapkit doctor --plugin-root`
 

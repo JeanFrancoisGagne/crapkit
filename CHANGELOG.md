@@ -165,6 +165,7 @@
 - The Claude Code plugin's hook speaks protocol 2: the step packet reaches the model as context on exit 0. Protocol 1 still answers for one minor release.
 - The Claude Code plugin registers Bash: a shell write in any scored language gets the step packet. A repo with no crapkit.toml at or above the session's directory pays a few stats and no git.
 - A Bash event finds its config from the session's directory only (ADR 0005). A repo whose only crapkit.toml sits below that directory gets no Bash advisory, including from a hand-registered protocol-1 hook.
+- The Codex plugin registers its own hooks: after an edit or a shell write, the step packet reaches the Codex agent.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
