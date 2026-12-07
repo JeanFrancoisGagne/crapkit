@@ -1,0 +1,94 @@
+{
+  "case": "walk_root_and_nested_configs",
+  "why": "root config (ceiling 6, lib/*.py) and web/ config (ceiling 4, src/*.ts) judge each file at its own nearest ceiling.",
+  "fixture": "walk_root_and_nested_configs",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": []
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "lib/b.py",
+            "reason": null,
+            "scope": "lib",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 8,
+            "cov": null,
+            "crap": null,
+            "crap_bounds": {
+              "high": 72.0,
+              "low": 8.0
+            },
+            "finding": "over_ceiling",
+            "handle": "sprawl( n )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": null,
+            "path": "lib/b.py"
+          }
+        ],
+        "root": "{REPO}"
+      },
+      {
+        "files": [
+          {
+            "ceiling": 4,
+            "path": "src/a.ts",
+            "reason": null,
+            "scope": "web",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 5,
+            "cov": null,
+            "crap": null,
+            "crap_bounds": {
+              "high": 30.0,
+              "low": 5.0
+            },
+            "finding": "over_ceiling",
+            "handle": "narrow ( n )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": null,
+            "path": "src/a.ts"
+          }
+        ],
+        "root": "{REPO}/web"
+      }
+    ],
+    "session": "sess-1",
+    "step": 1,
+    "store": "missing",
+    "schema": 2,
+    "status": "ok",
+    "exit": 0
+  }
+}

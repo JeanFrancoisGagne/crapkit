@@ -1,0 +1,9 @@
+crapkit advisory: 1 function(s) over ceiling 6 in web/a.ts
+  ccn 7  crap 7.0..56.0  web/a.ts:1  classify ( n )  new
+coverage: none (run `crapkit coverage` for CRAP with coverage)
+recipe:
+  - Make failing tests pass first.
+  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).
+  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.
+  - Add no assertion-free tests, one-line wrappers, or weakened tests.
+packet: 522 bytes (0 left out, cap 2000)

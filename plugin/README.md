@@ -1,9 +1,9 @@
 # crapkit plugin
 
 The crapkit plugin ships three skills (`crapkit`, `crapkit-recover`, `crapkit-onboard`), the
-read-side MCP server (`crapkit mcp`), and the advisory PostToolUse hook that hands the bounded
-step packet to the model as context on exit 0 whenever an edit pushes a function over its
-ceiling.
+read-side MCP server (`crapkit mcp`), and the advisory PostToolUse hook on `Edit`, `Write` and
+`Bash` that hands the bounded step packet to the model as context on exit 0 whenever an edit
+or shell write pushes a function over its ceiling.
 
 ## Install
 
@@ -32,11 +32,15 @@ waits on it.
 
 | Event | Matcher | Command | Timeout | Mode |
 |---|---|---|---|---|
-| `PostToolUse` | `Edit\|Write` | `crapkit claude-hook --protocol 2` | 20 s | async |
+| `PostToolUse` | `Edit\|Write\|Bash` | `crapkit claude-hook --protocol 2` | 20 s | async |
 
-Protocol 2 delivers the bounded step packet on exit 0 as JSON (`additionalContext` and
-`hookSpecificOutput.additionalContext`), and exits 0 with empty stdout when silent. Protocol 1
-remains accepted for one minor release for hand-registered hooks.
+One handler covers `Edit`, `Write` and `Bash`: keeping a single handler avoids doubling spawns
+in VS Code, which drops matchers and runs every plugin hook on every tool call. On a `Bash`
+event, the hook walks up from the session directory for `crapkit.toml` (ADR 0005) and starts
+no git process when none sits at or above it. Protocol 2 delivers the bounded step packet on
+exit 0 as JSON (`additionalContext` and `hookSpecificOutput.additionalContext`), and exits 0
+with empty stdout when silent. Protocol 1 remains accepted for one minor release for
+hand-registered hooks.
 
 ## Checking an install with `crapkit doctor --plugin-root`
 

@@ -19,8 +19,8 @@ from crapkit import gitio, invocation, step
 from crapkit.cli.parser import build_parser
 from crapkit.cli import main
 from crapkit.cli import claude_hook
-from crapkit.cli.claude_hook import (_advise, _command_event, _edited_files, _edited_path, _fresh,
-                                     _fresh_python, _judgeable, _measured, cmd_claude_hook)
+from crapkit.cli.claude_hook import (_advise, _command_event, _edited_files, _edited_path,
+                                     _measured, cmd_claude_hook)
 from crapkit.merge import FunctionRecord
 from crapkit.rootfind import find_root
 from crapkit.step import StepFile, StepFunction
@@ -220,23 +220,11 @@ def test_an_event_carrying_no_command_string_takes_no_fallback(payload: dict):
     assert _command_event(payload) is False
 
 
-@pytest.mark.parametrize("status,rel,verdict", [
-    (" M", "calc/grade.py", True),
-    ("??", "calc/new.py", True),
-    ("R ", "calc/moved.py", True),
-    (" M", "notes.md", False),
-    (" D", "calc/gone.py", False),
-    ("D ", "calc/gone.py", False),
-])
-def test_only_a_python_file_still_on_disk_is_judgeable(status, rel, verdict):
-    assert _judgeable(status, rel) is verdict
-
-
 def test_a_just_written_file_is_fresh(tmp_path):
     path = tmp_path / "hot.py"
     path.write_text("def f():\n    pass\n", encoding="utf-8")
 
-    assert _fresh(path, time.time() - 12) is True
+    assert step._fresh(path, time.time() - step.FRESH_WINDOW_SECONDS) is True
 
 
 def test_a_file_dirty_since_before_the_command_is_not_fresh(tmp_path, monkeypatch):
@@ -246,6 +234,7 @@ def test_a_file_dirty_since_before_the_command_is_not_fresh(tmp_path, monkeypatc
     never judged here). The memory: a fresh file whose bytes this session
     already judged is not judged again. Only a fresh file with unjudged bytes
     is left to judge."""
+    (tmp_path / "crapkit.toml").write_text(GATE_TOML, encoding="utf-8")
     stale, heard, new = (tmp_path / name for name in ("stale.py", "heard.py", "new.py"))
     for path in (stale, heard, new):
         path.write_text("def f():\n    pass\n", encoding="utf-8")
@@ -253,9 +242,10 @@ def test_a_file_dirty_since_before_the_command_is_not_fresh(tmp_path, monkeypatc
     os.utime(stale, (past, past))
     monkeypatch.setattr(gitio, "status_entries",
                         lambda top: [("??", "stale.py"), ("??", "heard.py"), ("??", "new.py")])
+    monkeypatch.setattr(step.StepState, "reader", classmethod(lambda cls, s: _HeardOnly(heard)))
 
-    assert _fresh(stale, time.time() - 12) is False
-    assert _fresh_python(tmp_path, _HeardOnly(heard)) == [new]
+    assert step._fresh(stale, time.time() - step.FRESH_WINDOW_SECONDS) is False
+    assert step._walk_tree(tmp_path, "sess", shell=True) == ((os.path.abspath(new),), 0)
 
 
 class _HeardOnly:
@@ -269,26 +259,25 @@ class _HeardOnly:
 
 
 def test_a_path_status_names_but_disk_lacks_is_not_fresh(tmp_path):
-    assert _fresh(tmp_path / "gone.py", time.time() - 12) is False
+    assert step._fresh(tmp_path / "gone.py", time.time() - step.FRESH_WINDOW_SECONDS) is False
 
 
 def test_a_command_run_outside_any_git_repo_is_silent(tmp_path):
-    """No top to walk from means nothing to judge — the unmeasured-machine case
-    the module's silence contract is built around."""
+    """No crapkit.toml above cwd means nothing to judge — the unmeasured-machine
+    case the module's silence contract is built around."""
     payload = dict(BASH_EVENT, cwd=str(tmp_path))
 
-    assert claude_hook._command_paths(payload, None) == []
+    assert claude_hook._advisory(payload) == []
 
 
-def test_a_cwd_that_is_not_a_directory_names_no_top(tmp_path):
+def test_a_cwd_that_is_not_a_directory_draws_silence(tmp_path):
     """The event's cwd can be gone by the time the async hook runs (a command
     that removed its own directory). Silence, not a spawn error."""
-    assert claude_hook._worktree_top(tmp_path / "gone") is None
+    assert step._walk_tree(tmp_path / "gone", None, shell=True) == ((), 0)
 
 
 def test_a_non_command_event_takes_no_fallback_judgement():
-    assert claude_hook._command_paths({"hook_event_name": "PostToolUse",
-                                       "tool_input": {}}, None) == []
+    assert claude_hook._run_step({"hook_event_name": "PostToolUse", "tool_input": {}}) is None
 
 
 @pytest.mark.parametrize("tool", ["Bash", "Shell"])
@@ -307,11 +296,13 @@ def test_a_command_string_under_another_tool_takes_no_fallback():
 def test_the_fallback_caps_the_files_it_judges(monkeypatch, tmp_path):
     """PostToolUse waits this process out, so a huge dirty tree is a stall, not
     a license to judge everything."""
-    records = [("??", f"f{i}.py") for i in range(40)]
+    (tmp_path / "crapkit.toml").write_text(GATE_TOML, encoding="utf-8")
+    records = [("??", f"f{i:02d}.py") for i in range(40)]
     monkeypatch.setattr(gitio, "status_entries", lambda top: records)
-    monkeypatch.setattr(claude_hook, "_fresh", lambda path, cutoff: True)
+    monkeypatch.setattr(step, "_fresh", lambda path, cutoff: True)
 
-    assert len(_fresh_python(tmp_path, None)) == 25
+    kept, omitted = step._walk_tree(tmp_path, None, shell=True)
+    assert (len(kept), omitted) == (25, 15)
 
 
 # --- rungs 2 and 3: the root -------------------------------------------------

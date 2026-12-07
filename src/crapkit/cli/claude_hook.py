@@ -15,7 +15,6 @@ import json
 import os
 import re
 import sys
-import time
 from pathlib import Path
 
 PROTOCOLS = frozenset({"1", "2"})
@@ -39,20 +38,6 @@ _PATCHED = re.compile(r"^\*\*\* (?:Update File|Add File|Move to): (.+?)[ \t\r]*$
 # The shell tool, as Claude Code and Copilot CLI name it and as Cursor maps a
 # Bash matcher onto its own.
 _SHELL_TOOLS = frozenset({"Bash", "Shell"})
-
-# The Bash fallback's first filter: a dirty *.py whose mtime is older than this
-# was not written by the command this event reports, so advising it again would
-# repeat the advisory on every later Bash call in the session. A touch or a
-# same-bytes rewrite moves an mtime into the window with no new content, so
-# step state's content digests are the second filter. Content that lands with an
-# old mtime (`mv`, `cp -p`, an unpacked archive, a write more than this long
-# before the event) is never judged here: the documented miss, and the commit
-# gate's to catch.
-_FRESH_WINDOW_SECONDS = 12
-
-# And its bound: PostToolUse waits this process out, so a huge dirty tree is a
-# stall, not a license to judge everything in it.
-_MAX_COMMAND_FILES = 25
 
 # The closing line of each advisory that judged nothing: what to do next.
 _GIT_NEXT = "fix what git reports; until git can read this repository, no edit in it is judged"
@@ -94,20 +79,29 @@ def _advise(args, stream) -> int:
 
 
 def _run_step(payload: dict):
-    """Translate edited or Bash-picked files into a `StepEvent` and call `step.run`, or None."""
+    """Translate an edit or shell PostToolUse payload into a `StepEvent` and call `step.run`."""
     from .. import step
 
-    reader = step.StepState.reader(payload.get("session_id"))
-    paths = _event_paths(payload, reader)
-    if not paths:
+    edited = _edited_files(payload)
+    if edited:
+        paths = _measured(payload, edited)
+        if not paths:
+            return None
+        return step.run(step.StepEvent(
+            kind="end",
+            cwd=_event_cwd(payload),
+            session=step.valid_session(payload.get("session_id")),
+            paths=tuple(os.path.abspath(path) for path in paths),
+        ))
+    if not _command_event(payload):
         return None
-    event = step.StepEvent(
+    return step.run(step.StepEvent(
         kind="end",
         cwd=_event_cwd(payload),
-        session=reader.session,
-        paths=tuple(os.path.abspath(path) for path in paths),
-    )
-    return step.run(event)
+        session=step.valid_session(payload.get("session_id")),
+        paths=(),
+        shell=True,
+    ))
 
 
 def _advisory(payload: dict) -> list[str]:
@@ -124,22 +118,6 @@ def _step_packet(payload: dict) -> str:
     return "" if result is None else step.render_text(result)
 
 
-def _event_paths(payload: dict, reader=None) -> list[Path]:
-    """Edited files after suffix screening, or the Bash fallback's fresh Python files."""
-    edited = _edited_files(payload)
-    if edited:
-        return _measured(payload, edited)
-    return _command_paths(payload, reader)
-
-
-def _command_paths(payload: dict, reader=None) -> list[Path]:
-    """Fresh unjudged *.py files under the shell event's git worktree, or []."""
-    if not _command_event(payload):
-        return []
-    top = _worktree_top(_native_path(payload.get("cwd")))
-    return [] if top is None else _fresh_python(top, reader)
-
-
 def _event_cwd(payload: dict) -> Path:
     """The payload's `cwd` as a native path when given as a string, else the process cwd."""
     raw = payload.get("cwd")
@@ -154,7 +132,12 @@ def _is_git_unjudged(item) -> bool:
 
 def _render_protocol_1(result) -> list[str]:
     """Render a `StepResult` as protocol 1's advisory lines."""
-    return [line for step_root in result.roots for line in _render_root(step_root)]
+    lines = [line for step_root in result.roots for line in _render_root(step_root)]
+    if lines and result.omitted_files:
+        from ..step import MAX_COMMAND_FILES
+
+        lines.append(f"crapkit advisory: {result.omitted_files} more changed file(s) not judged (cap {MAX_COMMAND_FILES})")
+    return lines
 
 
 def _render_root(step_root) -> list[str]:
@@ -361,82 +344,15 @@ def _native_path(raw: str | None, stand: str | None = None) -> Path:
 def _command_event(payload: dict) -> bool:
     """Whether this is a PostToolUse for the shell tool, carrying its command.
 
-    Bash carries `tool_input.command` and never `file_path`, so protocol 1 has
-    no single file to judge and reads the working tree instead. Named rather
-    than shape-based: Codex's apply_patch carries its patch in `command`, and
-    VS Code's terminal tool reaches the hook whatever the matcher says, and
-    neither was registered for the working-tree scan.
+    Bash carries `tool_input.command` and never `file_path`, so `step.run` walks
+    the working tree from the session's `cwd` (ADR 0005). Named rather than
+    shape-based: Codex's apply_patch carries its patch in `command`, and VS
+    Code's terminal tool reaches the hook whatever the matcher says.
     """
     if payload.get("hook_event_name") not in _EVENTS or payload.get("tool_name") not in _SHELL_TOOLS:
         return False
     tool_input = payload.get("tool_input")
     return isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str)
-
-
-def _worktree_top(cwd: Path) -> Path | None:
-    """The git working-tree top above the command's own cwd (gitio's
-    worktree_root), or None: a cwd gone from disk, or no repository git opens.
-    The event's `cwd` is where the command ran, and the status records name
-    every file from this top whatever directory asks."""
-    from ..errors import GitError
-    from ..gitio import worktree_root
-
-    if not cwd.is_dir():
-        return None
-    try:
-        return worktree_root(cwd)
-    except GitError:
-        return None
-
-
-def _fresh_python(top: Path, reader=None) -> list[Path]:
-    """Absolute paths of the changed *.py files this command plausibly wrote,
-    at most `_MAX_COMMAND_FILES` of them."""
-    cutoff = time.time() - _FRESH_WINDOW_SECONDS
-    fresh: list[Path] = []
-    for status, rel in _status_entries(top):
-        if _unheard(top / rel, status, rel, cutoff, reader):
-            fresh.append(top / rel)
-        if len(fresh) == _MAX_COMMAND_FILES:
-            break
-    return fresh
-
-
-def _unheard(path: Path, status: str, rel: str, cutoff: float, reader=None) -> bool:
-    """Dirty or untracked per git, on disk, with an mtime inside the window, and
-    holding bytes no judgement in this session has read."""
-    already = reader is not None and reader.judged(path)
-    return _judgeable(status, rel) and _fresh(path, cutoff) and not already
-
-
-def _status_entries(top: Path) -> list:
-    """gitio's status records over the whole tree, each new file of a new
-    directory and each name in the bytes git gave it, or none when git cannot
-    answer: the fallback has no one file to name that failure against."""
-    from ..errors import GitError
-    from ..gitio import status_entries
-
-    try:
-        return status_entries(top)
-    except GitError:
-        return []
-
-
-def _judgeable(status: str, rel: str) -> bool:
-    """A *.py with content on disk. A deletion in either column has nothing
-    left to judge, and every other language stays the commit gate's business:
-    only Python is cheap enough to analyze per shell call."""
-    return rel.endswith(".py") and "D" not in status
-
-
-def _fresh(path: Path, cutoff: float) -> bool:
-    """mtime inside the window: the first approximation of "this command wrote
-    it", which step state narrows to bytes the session has not judged.
-    A path status names but disk lacks is not fresh, whatever the record said."""
-    try:
-        return path.stat().st_mtime >= cutoff
-    except OSError:
-        return False
 
 
 def _deliver_context(text: str) -> int:

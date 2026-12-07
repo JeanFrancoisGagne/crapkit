@@ -271,7 +271,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # packet renderer and protocol 2 (protocol-2-step-05, -06) added 55, and
 # syncing with 090/integration (dropping _unmeasured in favor of
 # score.published_coverage) met at 5,031.
-SRC_DEFS = 5031
+SRC_DEFS = 5037
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

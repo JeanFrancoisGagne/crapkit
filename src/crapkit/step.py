@@ -26,6 +26,8 @@ HISTORY_STATUSES = ("new", "changed", "same", "back_under")
 COVERAGE_SOURCES = ("last_run", "none")
 STORE_STATES = ("missing", "needs-migration", "unreadable")
 CAP_BYTES = 2000
+FRESH_WINDOW_SECONDS = 12
+MAX_COMMAND_FILES = 25
 
 STEP_STATE_DIR = (".crapkit", "steps")
 STATE_VERSION = 1
@@ -81,6 +83,7 @@ class StepEvent:
     cwd: Path
     session: str | None = None
     paths: tuple[str, ...] = ()
+    shell: bool = False
 
 
 @dataclass(frozen=True)
@@ -134,12 +137,16 @@ class StepResult:
     coverage_source: str = "none"
     store: str | None = None
     cap_bytes: int = CAP_BYTES
+    omitted_files: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {"cap_bytes": self.cap_bytes, "coverage_source": self.coverage_source,
-                "event": self.event, "outcome": self.outcome,
-                "roots": [_root_dict(item) for item in self.roots],
-                "session": self.session, "step": self.step, "store": self.store}
+        doc = {"cap_bytes": self.cap_bytes, "coverage_source": self.coverage_source,
+               "event": self.event, "outcome": self.outcome,
+               "roots": [_root_dict(item) for item in self.roots],
+               "session": self.session, "step": self.step, "store": self.store}
+        if self.omitted_files:
+            doc["omitted_files"] = self.omitted_files
+        return doc
 
 
 def _file_dict(item: StepFile) -> dict[str, Any]:
@@ -371,15 +378,125 @@ def _path_bytes_judged(path: Path, session: str) -> bool:
 
 def run(event: StepEvent) -> StepResult:
     """Judge one step event against each affected root's config, marks, store and session."""
-    if event.kind != "end" or not event.paths:
+    if event.kind != "end":
         return StepResult(event=event.kind, session=event.session, outcome="silent", roots=(), step=None)
     usable = valid_session(event.session)
-    judged = [_judge_root(root, rels, usable) for root, rels in _group_by_root(event.paths, event.cwd)]
+    paths, omitted = _resolve_event_paths(event, usable)
+    if not paths:
+        return StepResult(event=event.kind, session=event.session, outcome="silent", roots=(), step=None)
+    judged = [_judge_root(root, rels, usable) for root, rels in _group_by_root(paths, event.cwd)]
     roots = tuple(item[0] for item in judged)
     cov_source, store_reason = _merge_coverage_state(judged)
     return StepResult(event=event.kind, session=event.session,
                       outcome=_outcome(roots), roots=roots, step=_max_step(judged),
-                      coverage_source=cov_source, store=store_reason, cap_bytes=CAP_BYTES)
+                      coverage_source=cov_source, store=store_reason, cap_bytes=CAP_BYTES,
+                      omitted_files=omitted)
+
+
+def _resolve_event_paths(event: StepEvent, session: str | None) -> tuple[tuple[str, ...], int]:
+    """Explicit paths as given, or the working-tree walk when no paths were named."""
+    if event.paths:
+        return event.paths, 0
+    return _walk_tree(event.cwd, session, shell=event.shell)
+
+
+def _walk_root(cwd: Path) -> Path | None:
+    """Active config root at or above `cwd` (ADR 0002 and ADR 0005), or None."""
+    from .rootfind import find_root
+
+    if not cwd.is_dir():
+        return None
+    root = find_root(Path(os.path.abspath(cwd)))
+    return None if root is None or _sequencing(root) else root
+
+
+def _find_git_top(start: Path) -> Path | None:
+    """Nearest directory at or above `start` holding a `.git` file or directory."""
+    from .rootfind import MAX_LEVELS
+
+    for directory in [start, *start.parents][:MAX_LEVELS]:
+        if (directory / ".git").exists():
+            return directory
+    return None
+
+
+def _status_entries(root: Path) -> list:
+    """One `git status --porcelain -z -uall` read, or [] when git cannot answer."""
+    from .errors import GitError
+    from .gitio import status_entries
+
+    try:
+        return status_entries(root)
+    except GitError:
+        return []
+
+
+def _scored_suffixes() -> frozenset[str]:
+    """Every lowercase extension `universe.LANGUAGE_EXTENSIONS` scores."""
+    from .universe import LANGUAGE_EXTENSIONS
+
+    return frozenset(ext.lower() for exts in LANGUAGE_EXTENSIONS.values() for ext in exts)
+
+
+def _fresh(path: Path, cutoff: float) -> bool:
+    """Whether `path` exists on disk with mtime inside the shell freshness window."""
+    try:
+        return path.stat().st_mtime >= cutoff
+    except OSError:
+        return False
+
+
+def _walk_live(path: Path, cutoff: float | None, reader: SessionReader | None) -> bool:
+    """Live on disk, and for shell events, fresh and not yet judged by this session."""
+    if cutoff is None:
+        return path.exists()
+    return _fresh(path, cutoff) and not (reader is not None and reader.judged(path))
+
+
+def _walk_configured(path: Path) -> bool:
+    """Whether `path` sits under an active (non-sequencing) config root."""
+    from .rootfind import find_root
+
+    root = find_root(path.parent)
+    return root is not None and not _sequencing(root)
+
+
+def _walk_keep(path: Path, status: str, suffixes: frozenset[str],
+               cutoff: float | None, reader: SessionReader | None) -> bool:
+    """Whether one status entry is a live, scored, configured, unjudged candidate."""
+    if "D" in status or path.suffix.lower() not in suffixes:
+        return False
+    return _walk_live(path, cutoff, reader) and _walk_configured(path)
+
+
+def _shell_filters(session: str | None, shell: bool) -> tuple[float | None, SessionReader | None]:
+    """Freshness cutoff and session reader for shell events, or (None, None) for turn events."""
+    if not shell:
+        return None, None
+    reader = StepState.reader(session) if session is not None else None
+    return time.time() - FRESH_WINDOW_SECONDS, reader
+
+
+def _walk_matched(config_root: Path, top: Path, cutoff: float | None,
+                  reader: SessionReader | None) -> list[str]:
+    """Sorted relative paths of every changed, scored, configured file under `top`."""
+    suffixes = _scored_suffixes()
+    return sorted(
+        rel for status, rel in _status_entries(config_root)
+        if _walk_keep(top / rel, status, suffixes, cutoff, reader)
+    )
+
+
+def _walk_tree(cwd: Path, session: str | None, *, shell: bool) -> tuple[tuple[str, ...], int]:
+    """Find config at or above `cwd`, read status once, filter, sort, and cap at 25."""
+    config_root = _walk_root(cwd)
+    if config_root is None:
+        return (), 0
+    top = _find_git_top(config_root) or config_root
+    cutoff, reader = _shell_filters(session, shell)
+    matched = _walk_matched(config_root, top, cutoff, reader)
+    kept = tuple(os.path.abspath(top / rel) for rel in matched[:MAX_COMMAND_FILES])
+    return kept, max(0, len(matched) - MAX_COMMAND_FILES)
 
 
 def _max_step(judged: list[tuple[StepRoot, int | None, str, str | None]]) -> int | None:
@@ -1002,7 +1119,7 @@ def render_text(result: StepResult | dict[str, Any]) -> str:
     if not visible and not unjudged:
         return ""
     if not visible:
-        return _render_unjudged_packet(unjudged, cap)
+        return _render_unjudged_packet(unjudged, cap, _omitted_files_lines(doc))
     return _render_advice_packet(doc, visible, ceilings, unjudged, cap)
 
 
@@ -1206,12 +1323,20 @@ def _append_unjudged_fit(body: list[str], unjudged: list[dict[str, Any]],
             body.append(line)
 
 
+def _omitted_files_lines(doc: dict[str, Any]) -> list[str]:
+    """Tail note when the 25-file tree-walk cap left additional changed files unjudged."""
+    omitted = int(doc.get("omitted_files") or 0)
+    if omitted <= 0:
+        return []
+    return [f"files: {omitted} more changed file(s) not judged (cap {MAX_COMMAND_FILES})"]
+
+
 def _render_advice_packet(
     doc: dict[str, Any], visible: list[dict[str, Any]],
     ceilings: dict[str, int], unjudged: list[dict[str, Any]], cap: int,
 ) -> str:
     cmd = _invocation_cmd()
-    tail_lines = [_coverage_line(doc, visible, cmd), *_recipe_lines(cmd)]
+    tail_lines = [*_omitted_files_lines(doc), _coverage_line(doc, visible, cmd), *_recipe_lines(cmd)]
     total = len(visible)
     head = _fit_head(_packet_head(visible, ceilings), tail_lines, total, cap)
     kept: list[str] = []
@@ -1230,13 +1355,15 @@ def _render_advice_packet(
     return _finalize_packet([*body, *tail_lines], left_out, cap)
 
 
-def _render_unjudged_packet(unjudged: list[dict[str, Any]], cap: int) -> str:
+def _render_unjudged_packet(
+    unjudged: list[dict[str, Any]], cap: int, tail_lines: list[str] = (),
+) -> str:
     """Bounded packet when a step has unjudged files and no advisory function rows."""
     lines: list[str] = []
     for idx, item in enumerate(unjudged):
         line = _unjudged_line(item)
         rem = len(unjudged) - (idx + 1)
-        trial = _finalize_packet([*lines, line, *_rest_lines(rem)], rem, cap)
+        trial = _finalize_packet([*lines, line, *_rest_lines(rem), *tail_lines], rem, cap)
         if len(trial.encode("utf-8")) <= cap:
             lines.append(line)
             continue
@@ -1246,4 +1373,4 @@ def _render_unjudged_packet(unjudged: list[dict[str, Any]], cap: int) -> str:
             continue
         break
     left_out = len(unjudged) - len(lines)
-    return _finalize_packet([*lines, *_rest_lines(left_out)], left_out, cap)
+    return _finalize_packet([*lines, *_rest_lines(left_out), *tail_lines], left_out, cap)

@@ -277,13 +277,13 @@ upgrade, `crapkit doctor --plugin-root PATH` compares the two and exits 0 when t
 When it found the install under PATH rather than at it, it first prints `crapkit doctor:
 checking ROOT`, naming the install it read.
 
-The plugin registers that hook on `Edit|Write`. A session that writes source through a
-shell heredoc gets no advisory until the consumer adds a second entry of their own with
-matcher `Bash`, which costs one `git rev-parse` plus one `git status` per shell call and
-is therefore opt-in. The snippet is in the `crapkit-onboard` skill. `doctor --plugin-root`
-does not cover that entry: it reads the plugin's own `hooks/hooks.json` and nothing else, so
-a protocol bump shows up for the shipped matcher and stays silent for the one you wrote.
-Re-check it by hand after a CLI upgrade.
+The plugin registers that one async hook on `Edit|Write|Bash`, so shell writes in every
+scored language receive the same step packet without any settings edit. A `Bash` event walks
+up from the session directory for `crapkit.toml` ([ADR 0005](adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)),
+starting no git process when none sits at or above it; a repo whose only `crapkit.toml` sits
+below the session directory gets no `Bash` advisory, while `Edit` and `Write` still reach it.
+`doctor --plugin-root` also flags any leftover hand-registered `Bash` entry in your Claude
+settings files as a duplicate to remove.
 
 Codex users can install the three skills and MCP server through its own plugin manager,
 Codex 0.131.0 or newer:
@@ -309,7 +309,7 @@ Every other agent takes the MCP server from its own config file, and
 
 | Harness | What it gets |
 |---|---|
-| Claude Code | the plugin: three skills, the MCP server, the advisory hook |
+| Claude Code | the plugin: three skills, the MCP server, the advisory hook (`Edit`, `Write` and `Bash`) |
 | Codex | the plugin: three skills and the MCP server, or `crapkit init --skills` into `.agents/skills` (or `crapkit init --skills "$CODEX_HOME/skills"`) |
 | Continue | `crapkit mcp` from [its config](harnesses.md#continue), and the skills with `crapkit init --skills .continue/skills` (or `.claude/skills` or `~/.continue/skills`) |
 | Zed | `crapkit mcp` from [its config](harnesses.md#zed), and the skills with `crapkit init --skills ~/.agents/skills` |
@@ -335,12 +335,23 @@ gives the block for each of 27. The server's contract is in
 
 ## Any other host
 
-Any editor, runner or agent harness with an edit hook can get per-step complexity advice
-without a dedicated adapter by calling the neutral `crapkit step` command:
+Any editor, runner or agent harness with an edit or turn hook can get per-step complexity
+advice without a dedicated adapter by calling the neutral `crapkit step` command:
 
 ```
 crapkit step --json --path FILE --session ID
 ```
+
+For a turn hook that knows no edited paths, omit `--path`:
+
+```
+crapkit step --json --session ID
+```
+
+Without `--path`, `crapkit step` walks up from the working directory for `crapkit.toml`
+(stopping at `.git`, [ADR 0005](adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)),
+starts no git process when none sits above it, and otherwise judges every dirty scored-language
+file under its own nearest config (sorted, 25 at most, naming the count of any omitted files).
 
 `crapkit step` is advisory, never blocks, and writes nothing to the repository or snapshot
 store. Exit 0 means crapkit answered (advice, unjudged or silent); exit 2 is a usage error,

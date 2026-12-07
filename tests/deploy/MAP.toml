@@ -685,6 +685,8 @@ lin-claude-p1-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = 
 lin-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
 lin-claude-p2-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
 win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
+lin-claude-bash-upgrade = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }

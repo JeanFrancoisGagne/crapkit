@@ -47,27 +47,29 @@ the five-step loop lives in [AGENTS: the packet](https://github.com/JeanFrancois
 
 ## After a shell write
 
-A `Bash` PostToolUse event carries the command and never a file path, so source written
-through a heredoc or a `python - <<PY` block names no file for the hook to judge. It falls
-back to the working tree: the `*.py` files git reports dirty or untracked whose mtime
-lands inside a 12-second window, at most 25 of them, each through the same per-file ladder
-an Edit takes. Scope, sequencing, ratchet marks and the untracked rule mean what they
-already meant, and exit 2 means what it always meant: an advisory block naming the functions the write
-pushed over their ceiling, with nothing blocked. A Bash event judges each fresh file on
-its own, so one event can print one block per file.
+The shipped plugin registers `Edit|Write|Bash` in one async handler, so source written through
+a shell heredoc or a `python - <<PY` block draws the same step packet as an Edit, in every
+scored language. A `Bash` PostToolUse event carries the command and never a file path, so it
+walks up from the session directory for `crapkit.toml` (stopping at `.git`; with none, it
+starts no git process and stays silent). When a `crapkit.toml` is found, it reads the working
+tree once (`git status`) and judges the dirty or untracked scored-language files whose mtime
+lands inside a 12-second window, sorted, at most 25 of them (naming the count of any omitted
+files), each under its own nearest `crapkit.toml`. Scope, sequencing, ratchet marks and the
+untracked rule mean what they already meant, and nothing is blocked. Under protocol 2 the
+bounded step packet arrives as context on exit 0; under protocol 1 it arrives on stderr at
+exit 2.
 
-Only Python. Every other language stays the commit gate's business.
+A repository whose only `crapkit.toml` sits below the session directory gets no Bash advisory
+(while Edit and Write still reach it because they walk up from the edited file). A clean tree,
+a file older than the window, or a shell call with no `crapkit.toml` at or above the session
+directory all stay silent, so what an advisory names here is source written seconds ago, never
+the tree's standing debt.
 
-This fires only where the consumer registered a `Bash` matcher of their own; the shipped
-plugin registers `Edit|Write`. A clean tree, a file older than the window, or a shell call
-outside any repo all stay silent, so what an advisory names here is source written seconds
-ago, never the tree's standing debt.
-
-The hook remembers, per session, the bytes each advisory judged, so a touch, a same-bytes
-rewrite or a test run after your edit does not repeat an advisory you already heard. New
-bytes are judged again. Source that lands with an old mtime (a command that ran longer than
-the window, `cp -p`, `mv`, an unpacked archive) is never judged here; the commit gate
-catches it.
+The hook remembers, per session, the bytes each advisory judged under `.crapkit/steps/`, so a
+touch, a same-bytes rewrite or a test run after your edit does not repeat an advisory you
+already heard. New bytes are judged again. Source that lands with an old mtime (a command that
+ran longer than the window, `cp -p`, `mv`, an unpacked archive) is never judged here; the commit
+gate catches it.
 
 An advisory that says `<file> could not be read` or `git could not report what changed in
 <file>` judged nothing in that file. It is not a pass: fix what its second line quotes, the

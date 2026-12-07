@@ -106,7 +106,8 @@ def _named(text: str) -> list[str]:
 
 def _step_argv(golden: dict, repo: Path, *extra: str) -> list[str]:
     ev = golden["event"]
-    argv = ["step", "--event", ev["kind"], "--repo", str(repo)]
+    cwd = repo / ev["cwd_sub"] if ev.get("cwd_sub") else repo
+    argv = ["step", "--event", ev["kind"], "--repo", str(cwd)]
     if ev.get("session") is not None:
         argv.extend(["--session", ev["session"]])
     for rel in ev["paths"]:
@@ -226,8 +227,9 @@ def test_step_golden_ccn_matches_lizard_directly(golden: dict, tmp_path):
     """Every function ccn in a step golden equals lizard run directly on the file."""
     repo = _built(golden, tmp_path)
     for r in golden["expect"]["roots"]:
+        root_dir = Path(r["root"].replace("{REPO}", str(repo)))
         for fn in r["functions"]:
-            source = (repo / fn["path"]).read_text(encoding="utf-8")
+            source = (root_dir / fn["path"]).read_text(encoding="utf-8")
             analysis = lizard.analyze_file.analyze_source_code(fn["path"], source)
             by_line = {item.start_line: item.cyclomatic_complexity for item in analysis.function_list}
             assert fn["line"] in by_line, (golden["case"], fn, by_line)
@@ -237,18 +239,30 @@ def test_step_golden_ccn_matches_lizard_directly(golden: dict, tmp_path):
 # --- CLI behavior, errors, help, repeatability and demo walkthrough -----------
 
 
-def test_step_without_path_exits_3_naming_path_and_json_prints_error_envelope(tmp_path):
-    plain = run_cli(tmp_path, "step", timeout=300, encoding="utf-8",
+def test_step_without_path_is_silent_without_config_and_judges_dirty_files_with_config(tmp_path):
+    """Turn-hook mode: `crapkit step` without `--path` exits 0 silent with no
+    crapkit.toml, and judges dirty scored files when a config sits at or above cwd."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    plain = run_cli(empty, "step", timeout=300, encoding="utf-8",
                     errors="replace", env_extra=_child_overrides())
-    assert plain.returncode == 3
-    assert "--path" in plain.stderr and plain.stdout == ""
+    assert (plain.returncode, plain.stdout, plain.stderr) == (0, "", "")
 
-    as_json = run_cli(tmp_path, "step", "--json", timeout=300, encoding="utf-8",
+    as_json = run_cli(empty, "step", "--json", timeout=300, encoding="utf-8",
                       errors="replace", env_extra=_child_overrides())
-    assert as_json.returncode == 3
+    assert as_json.returncode == 0
     doc = json.loads(as_json.stdout)
-    assert (doc["schema"], doc["status"], doc["exit"], doc["error"]["kind"]) == (2, "error", 3, "config")
-    assert "--path" in doc["error"]["message"]
+    assert (doc["schema"], doc["status"], doc["exit"], doc["outcome"], doc["roots"]) == (
+        2, "ok", 0, "silent", [])
+
+    repo, base = _demo_repo(tmp_path / "demo_turn")
+    ch.write(repo, "calc/grade.py", base + "\n" + ch.BREACH)
+    turn = run_cli(repo, "step", "--json", "--session", "S", timeout=300,
+                   encoding="utf-8", errors="replace", env_extra=_child_overrides())
+    assert turn.returncode == 0, turn.stderr
+    turn_doc = json.loads(turn.stdout)
+    assert (turn_doc["outcome"], turn_doc["session"], turn_doc["step"]) == ("advice", "S", 1)
+    assert turn_doc["roots"][0]["functions"][0]["handle"] == "sprawl( n )"
 
 
 def test_step_unparseable_toml_exits_3_and_json_prints_error_envelope(tmp_path):

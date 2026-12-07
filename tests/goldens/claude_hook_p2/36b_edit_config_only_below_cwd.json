@@ -1,0 +1,38 @@
+{
+  "case": "edit_config_only_below_cwd",
+  "why": "ADR 0005 companion: when web/crapkit.toml sits only below cwd, Bash is silent while Edit to web/src/x.ts still advises.",
+  "fixture": "walk_config_only_below_cwd",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "permission_mode": "acceptEdits",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{REPO}/web/src/x.ts",
+      "old_string": "return 0;",
+      "new_string": "return 0;"
+    },
+    "tool_response": {
+      "filePath": "{REPO}/web/src/x.ts",
+      "success": true
+    }
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in src/x.ts\n  ccn 7  crap 7.0..56.0  src/x.ts:1  classify ( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 522 bytes (0 left out, cap 2000)",
+      "hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in src/x.ts\n  ccn 7  crap 7.0..56.0  src/x.ts:1  classify ( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 522 bytes (0 left out, cap 2000)"
+      }
+    }
+  }
+}

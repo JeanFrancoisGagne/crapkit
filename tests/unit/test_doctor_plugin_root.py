@@ -79,7 +79,7 @@ def plugin(root: Path, *, version: str = CLI, protocol: str | None = "2",
         _write(root / ".claude-plugin" / "plugin.json", {"name": name, "version": version})
     if protocol is not None:
         _write(root / "hooks" / "hooks.json",
-               {"hooks": {"PostToolUse": [{"matcher": "Edit|Write",
+               {"hooks": {"PostToolUse": [{"matcher": "Edit|Write|Bash",
                                            "hooks": [_handler(protocol)]}]}})
     return root
 
@@ -891,7 +891,7 @@ def test_hand_registered_overlapping_settings_hook_is_named_as_duplicate(tmp_pat
         "hooks": {
             "PostToolUse": [
                 {"matcher": "Edit", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 1"}]},
-                {"matcher": "Bash", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+                {"matcher": "NotebookEdit", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
             ]
         }
     })
@@ -901,7 +901,33 @@ def test_hand_registered_overlapping_settings_hook_is_named_as_duplicate(tmp_pat
     assert (code, err) == (1, "")
     assert len(lines) == 1, lines
     assert str(settings) in lines[0] and "duplicate" in lines[0] and "Edit" in lines[0], lines[0]
-    assert "Bash" not in lines[0], lines[0]
+    assert "NotebookEdit" not in lines[0], lines[0]
+
+
+def test_hand_registered_bash_snippet_from_08x_readme_is_named_as_duplicate(tmp_path, capsys, monkeypatch):
+    """The 0.8.x README's hand-registered Bash snippet now overlaps the shipped
+    plugin's Edit|Write|Bash matcher, so `doctor --plugin-root` flags it."""
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.chdir(tmp_path)
+    settings = config / "settings.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {
+                    "matcher": "Bash",
+                    "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 1", "timeout": 20}],
+                }
+            ]
+        }
+    })
+
+    code, lines, err = check(REPO_PLUGIN, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "(Bash)" in lines[0], lines[0]
+    assert "Edit|Write|Bash" in lines[0], lines[0]
 
 
 def test_hand_registered_project_settings_overlapping_hook_is_named_as_duplicate(tmp_path, capsys, monkeypatch):

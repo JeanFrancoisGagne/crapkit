@@ -78,19 +78,19 @@ def _groups(plugin: Path, reader: Reader) -> dict:
     return json.loads((plugin / HOOKS).read_text(encoding="utf-8"))["hooks"]
 
 
-def _matches(reader: Reader, matcher: str) -> bool:
+def _matches(reader: Reader, matcher: str, tool: str | None = None) -> bool:
     if not reader.matcher or matcher in ("", "*"):
         return True
-    return re.fullmatch(matcher, reader.tool) is not None
+    return re.fullmatch(matcher, tool or reader.tool) is not None
 
 
-def _if_allows(reader: Reader, handler: dict) -> bool:
+def _if_allows(reader: Reader, handler: dict, tool: str | None = None) -> bool:
     """Claude Code's `if`: "Edit(*.py)" fires for that tool on a matching file."""
     rule = handler.get("if")
     if not rule or "if" not in reader.keeps:
         return True
-    tool, _, pattern = rule.partition("(")
-    return tool == reader.tool and fnmatch.fnmatch(Path(EDITED).name, pattern.rstrip(")"))
+    name, _, pattern = rule.partition("(")
+    return name == (tool or reader.tool) and fnmatch.fnmatch(Path(EDITED).name, pattern.rstrip(")"))
 
 
 def _argv(reader: Reader, handler: dict) -> list[str]:
@@ -99,12 +99,12 @@ def _argv(reader: Reader, handler: dict) -> list[str]:
     return [*shlex.split(handler["command"]), *kept]
 
 
-def spawns(reader: Reader, plugin: Path = PLUGIN) -> list[list[str]]:
-    """Every process one edit of EDITED starts in this harness."""
+def spawns(reader: Reader, plugin: Path = PLUGIN, *, tool: str | None = None) -> list[list[str]]:
+    """Every process one call of `tool` (or the reader's default edit tool) starts."""
     return [_argv(reader, handler)
             for group in _groups(plugin, reader).get("PostToolUse", [])
-            if _matches(reader, group.get("matcher", ""))
-            for handler in group["hooks"] if _if_allows(reader, handler)]
+            if _matches(reader, group.get("matcher", ""), tool)
+            for handler in group["hooks"] if _if_allows(reader, handler, tool)]
 
 
 @pytest.mark.parametrize("reader", READERS, ids=IDS)
@@ -128,6 +128,17 @@ def test_codex_registers_no_crapkit_hook():
     (codex,) = [reader for reader in READERS if reader.manifest]
 
     assert spawns(codex) == []
+    assert spawns(codex, tool="Bash") == []
+
+
+@pytest.mark.parametrize("reader", [r for r in READERS if not r.manifest], ids=lambda r: r.name)
+def test_one_bash_call_spawns_once_in_every_harness_and_vscode_count_stays_one(reader):
+    """Widening the single handler's matcher to Edit|Write|Bash fires once per
+    Bash call in every importing harness without adding a second handler, so VS
+    Code's per-tool-call spawn count stays 1 rather than doubling to 2."""
+    assert spawns(reader, tool="Bash") == [INVOCATION]
+    if not reader.matcher:
+        assert spawns(reader, tool="read_file") == [INVOCATION]
 
 
 def _exec_form_plugin(root: Path) -> Path:

@@ -269,6 +269,90 @@ def fx_twin_ambiguity(repo: Path) -> None:
     probed(repo, f"{SIGNED}\n\n{SIGNED}")
 
 
+# TypeScript ccn 7 (6 ifs + 1 base): breaches ceiling 6.
+TS_CCN7 = (
+    "export function classify(n: number): number {\n"
+    "  if (n === 1) { return 1; }\n"
+    "  if (n === 2) { return 2; }\n"
+    "  if (n === 3) { return 3; }\n"
+    "  if (n === 4) { return 4; }\n"
+    "  if (n === 5) { return 5; }\n"
+    "  if (n === 6) { return 6; }\n"
+    "  return 0;\n"
+    "}\n"
+)
+# TypeScript ccn 5 (4 ifs + 1 base): breaches ceiling 4 (web), passes ceiling 6.
+TS_CCN5 = (
+    "export function narrow(n: number): number {\n"
+    "  if (n === 1) { return 1; }\n"
+    "  if (n === 2) { return 2; }\n"
+    "  if (n === 3) { return 3; }\n"
+    "  if (n === 4) { return 4; }\n"
+    "  return 0;\n"
+    "}\n"
+)
+TS_TOML = '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+WEB_TOML_4 = '[crapkit]\ntarget = 4\n\n[[scope]]\nname = "web"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+LIB_TOML_6 = '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "lib"\npaths = ["lib"]\nlanguages = ["python"]\n'
+
+
+def fx_walk_config_at_cwd(repo: Path) -> None:
+    """crapkit.toml at repo root (TypeScript scope) with a ccn-7 heredoc write."""
+    init(repo)
+    write(repo, "crapkit.toml", TS_TOML)
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "src/a.ts", TS_CCN7)
+
+
+def fx_walk_config_above_cwd(repo: Path) -> None:
+    """crapkit.toml at repo root claiming web/; caller stands in web/."""
+    init(repo)
+    write(repo, "crapkit.toml",
+          '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "web"\npaths = ["web"]\nlanguages = ["typescript"]\n')
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "web/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "web/a.ts", TS_CCN7)
+
+
+def fx_walk_config_only_below_cwd(repo: Path) -> None:
+    """web/crapkit.toml only, no root config; Bash at repo top is silent while Edit advises."""
+    init(repo)
+    write(repo, "web/crapkit.toml", TS_TOML)
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "web/src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "web/src/x.ts", TS_CCN7)
+
+
+def fx_walk_root_and_nested_configs(repo: Path) -> None:
+    """Root crapkit.toml (ceiling 6, lib/*.py) and web/crapkit.toml (ceiling 4, src/*.ts)."""
+    init(repo)
+    write(repo, "crapkit.toml", LIB_TOML_6)
+    write(repo, "web/crapkit.toml", WEB_TOML_4)
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "lib/ok.py", CLEAN)
+    write(repo, "web/src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "lib/b.py", BREACH)
+    write(repo, "web/src/a.ts", TS_CCN5)
+
+
+def fx_walk_linked_worktree(repo: Path) -> None:
+    """Real linked worktree at repo/wt (`.git` is a file) checked out from repo/main."""
+    main_repo = repo / "main"
+    init(main_repo)
+    write(main_repo, "crapkit.toml", TS_TOML)
+    write(main_repo, ".gitignore", ".crapkit/\n")
+    write(main_repo, "src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(main_repo)
+    wt = repo / "wt"
+    git(main_repo, "worktree", "add", "-q", str(wt))
+    write(wt, "src/a.ts", TS_CCN7)
+
+
 FIXTURES = {
     "carried_mark": fx_carried_mark,
     "carried_rise": fx_carried_rise,
@@ -290,6 +374,11 @@ FIXTURES = {
     "stale_breach": fx_stale_breach,
     "unborn_staged_breach": fx_unborn_staged_breach,
     "claimed_non_utf8_name": fx_claimed_non_utf8_name,
+    "walk_config_at_cwd": fx_walk_config_at_cwd,
+    "walk_config_above_cwd": fx_walk_config_above_cwd,
+    "walk_config_only_below_cwd": fx_walk_config_only_below_cwd,
+    "walk_root_and_nested_configs": fx_walk_root_and_nested_configs,
+    "walk_linked_worktree": fx_walk_linked_worktree,
 }
 # What a golden's `needs` asks of the machine: a name that is not UTF-8 is a
 # file only where the file system stores any byte (not NTFS, not APFS).
@@ -734,7 +823,7 @@ def test_protocol_2_goldens_cover_every_protocol_1_golden():
     p1_names = sorted(p.name for p in GOLDENS.glob("*.json"))
     p2_names = sorted(p.name for p in GOLDENS_P2.glob("*.json"))
 
-    assert p2_names == p1_names
+    assert set(p1_names) <= set(p2_names)
 
 
 @pytest.mark.parametrize("golden", PARAMS_P2)

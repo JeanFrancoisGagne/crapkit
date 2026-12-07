@@ -82,6 +82,7 @@ def test_the_next_item_rules_the_row_dropped_sit_in_agent_json():
 
 
 def test_the_bash_window_the_hook_section_names_is_the_one_the_hook_reads():
-    window, most = claude_hook._FRESH_WINDOW_SECONDS, claude_hook._MAX_COMMAND_FILES
+    from crapkit import step
+    window, most = step.FRESH_WINDOW_SECONDS, step.MAX_COMMAND_FILES
 
     assert f"touched in the last {window} seconds, {most} at most" in _section("claude-hook")

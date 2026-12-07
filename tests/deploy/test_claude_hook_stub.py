@@ -50,9 +50,20 @@ from test_claude_plugin import (BREACH, CLAUDE, cli_venv, edit_settings, fence_h
 PACKET = "deploy-plugins"
 READS = 5
 RETRIES = 2
-# Tools whose hook Claude Code runs before its next request: the README's Bash entry has no "async".
-SYNC_TOOLS = {"Bash"}
-TS_SOURCE = 'export function route(kind: string): number {\n  return kind === "a" ? 1 : 2;\n}\n'
+# Tools whose hook Claude Code runs before its next request: the shipped
+# Edit|Write|Bash plugin hook is async, so SYNC_TOOLS is empty.
+SYNC_TOOLS: set[str] = set()
+TS_SOURCE = (
+    "export function route(n: number): number {\n"
+    "  if (n === 1) { return 1; }\n"
+    "  if (n === 2) { return 2; }\n"
+    "  if (n === 3) { return 3; }\n"
+    "  if (n === 4) { return 4; }\n"
+    "  if (n === 5) { return 5; }\n"
+    "  if (n === 6) { return 6; }\n"
+    "  return 0;\n"
+    "}\n"
+)
 
 
 def advisory(path: str) -> str:
@@ -79,7 +90,7 @@ def write_turns(repo: Path) -> dict[str, list[dict]]:
 
 
 EXPECTED = {"edit": advisory("calc/grade.py"), "write-new": advisory("calc/big.py"),
-            "bash-python": advisory("calc/big.py"), "bash-typescript": None}
+            "bash-python": advisory("calc/big.py"), "bash-typescript": advisory("calc/big.ts")}
 
 
 def hook_launches(box) -> list[dict]:
@@ -222,16 +233,21 @@ def add_bash_entry(box, entry: dict) -> None:
 
 
 def ready(box, candidate, templates) -> Path:
-    """The CLI, a measured repo, the plugin from the README lines, the README Bash
-    entry in the user's settings, and the shim first on PATH."""
+    """The CLI, a measured repo (with Python + TypeScript in scope `calc`), the
+    plugin from the README lines (which already registers Edit|Write|Bash), and
+    the shim first on PATH."""
     real = cli_venv(box)
     repo = measured_repo(box, templates)
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace('languages = ["python"]', 'languages = ["python", "typescript"]'),
+        encoding="utf-8",
+    )
     box.run(["git", "add", "-A"], cwd=repo, expect=0)
     box.run(["git", "commit", "-q", "-m", "adopt crapkit"], cwd=repo, env=box.commit_env(), expect=0)
     github(box, candidate)
     harness_on_path(box)
     run_lines(box, page_lines(CLAUDE), cwd=repo)
-    add_bash_entry(box, bash_entry())
     box.prepend_path(shim.install(box, real))
     return repo
 
@@ -242,15 +258,15 @@ def every_case(box, repo: Path) -> dict[str, dict]:
 
 def assert_cases(results: dict[str, dict]) -> None:
     counts = {name: result["advisories"] for name, result in results.items()}
-    assert counts == {"edit": 1, "write-new": 1, "bash-python": 1, "bash-typescript": 0}, results
+    assert counts == {"edit": 1, "write-new": 1, "bash-python": 1, "bash-typescript": 1}, results
     assert "MultiEdit" not in results["edit"]["tools"]
     assert {"Edit", "Write", "Bash"} <= set(results["edit"]["tools"])
 
 
-@cell("lin-claude-hook-stub", channel="Claude marketplace + README Bash entry", harness="Claude Code -p, stub Messages API",
-      scenario="fresh: Edit, Write new file, Bash heredoc; up to 5 Read turns until the advisory is in a request; "
-      "silence on a non-Python heredoc; MultiEdit is not a tool Claude Code offers",
-      use_cases="PostToolUse hook (Edit|Write), Bash matcher", os="linux", image="core", cadence="nightly")
+@cell("lin-claude-hook-stub", channel="Claude marketplace", harness="Claude Code -p, stub Messages API",
+      scenario="fresh: Edit, Write new file, Bash heredoc (Python and TypeScript); up to 5 Read turns until "
+      "the advisory is in a request; MultiEdit is not a tool Claude Code offers",
+      use_cases="PostToolUse hook (Edit|Write|Bash)", os="linux", image="core", cadence="nightly")
 def test_claude_hook_advises_each_write(box, candidate, templates):
     results = every_case(box, ready(box, candidate, templates))
     box.transcript.attach("cases", results)
