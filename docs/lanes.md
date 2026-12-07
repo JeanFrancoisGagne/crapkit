@@ -2398,8 +2398,10 @@ It runs only by name, `crapkit coverage --lane NAME`, into a run of kind `held_o
 
 What agents never see: no agent payload names the lane, its tests, the lines only it ran,
 or its runs. That covers `brief`, `next-item`, `worklist`, `explain`, the claude-hook
-advisory, every MCP tool, verify's failure names and a bare coverage's lane lines. An agent
-reading those gets the bytes it would get from the same repo with the lane not declared.
+advisory, every MCP tool (including `initialize` instructions), verify's failure names, a
+bare coverage's lane lines, and every [step result, session notice, stop check and host
+adapter](agent-json.md#step-result). An agent reading those gets the bytes it would get
+from the same repo with the lane not declared.
 
 What the harness sees: `crapkit coverage --lane NAME --json` prints the held-out run on
 stdout, its `run_id` and its `lanes` provenance, with the lane's exit code and failing tests.

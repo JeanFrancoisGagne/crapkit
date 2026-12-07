@@ -172,6 +172,7 @@
 - `crapkit init --skills` also writes a short crapkit block in AGENTS.md between markers, and docs/adoption.md shows the committed settings that turn the plugin on for a whole team.
 - A stop check: Claude Code's Stop runs the gate once over the dirty tree and blocks the stop at most once per session when `rescore --gate` would refuse it. `stop_check = false` turns it off.
 - The Codex plugin registers its own hooks: after an edit or a shell write, the step packet reaches the Codex agent.
+- The step packet, session notice, stop check and every host adapter never show a held-out lane.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

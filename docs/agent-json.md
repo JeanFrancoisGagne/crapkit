@@ -1935,6 +1935,12 @@ A harness that wants its own wording calls `crapkit step --json`, reads every ro
 `roots[].functions[]` (the JSON is never truncated), and applies `cap_bytes` in its own
 renderer. Protocol 1 (`crapkit claude-hook --protocol 1`) keeps its existing text.
 
+No step result, session notice or stop verdict shows a held-out lane or run: a lane with
+`role = "held_out"`, its tests, its failures, the lines only it ran and its runs never
+change `crapkit step` (text or JSON), the protocol-1 advisory, the protocol-2 PostToolUse,
+SessionStart or Stop answers, the MCP `initialize` instructions, or the Codex, Cursor and
+pi adapters ([Held-out lanes](lanes.md#held-out-lanes)).
+
 | Exit | Means | Output |
 |---|---|---|
 | `0` | crapkit answered (`silent`, `advice` or `unjudged`) | One schema 2 JSON object under `--json`; the bounded step packet without `--json` (empty when `silent`). |
