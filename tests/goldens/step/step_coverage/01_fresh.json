@@ -1,0 +1,68 @@
+{
+  "cap_bytes": 2000,
+  "commands": {
+    "step_coverage": "crapkit step-coverage"
+  },
+  "coverage_source": "step",
+  "event": "end",
+  "exit": 0,
+  "outcome": "advice",
+  "roots": [
+    {
+      "files": [
+        {
+          "ceiling": 6,
+          "path": "calc/grade.py",
+          "reason": null,
+          "scope": "calc",
+          "state": "judged"
+        }
+      ],
+      "functions": [
+        {
+          "base_ccn": null,
+          "carried_from": null,
+          "ccn": 8,
+          "cov": 0.07142857142857142,
+          "crap": 59.24198250728863,
+          "crap_bounds": null,
+          "finding": "over_ceiling",
+          "handle": "sprawl( n )",
+          "history": {
+            "status": "new",
+            "was": null
+          },
+          "line": 7,
+          "loaded": true,
+          "mark": null,
+          "mark_ambiguity": null,
+          "path": "calc/grade.py",
+          "uncovered_changed_lines": [
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22
+          ]
+        }
+      ],
+      "root": "{REPO}"
+    }
+  ],
+  "schema": 2,
+  "session": null,
+  "status": "ok",
+  "step": null,
+  "step_answer": {
+    "state": "fresh"
+  },
+  "store": null
+}

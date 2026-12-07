@@ -245,7 +245,11 @@ measures with no template behind it, which is the gap to close.
 In a repo that turned per-step coverage on (`[crapkit.step_coverage]`), the packet also
 carries `commands.step_coverage` (`crapkit step-coverage FILE`), quoted the same way: run
 it verbatim to measure the step before `verify`. It is `null` (with no note key) when the
-scope declares no template.
+scope declares no template. While the measured files keep those bytes, the step packet
+(`crapkit step` and the host hooks) shows that step's coverage (`coverage: step`, each
+function's `cov`, and its uncovered changed lines or `no test loads this file`) without
+running a measurement itself; once a measured file changes, or when no current answer
+exists, the step packet keeps last-run coverage and names `crapkit step-coverage`.
 
 This needs one template per scope in crapkit.toml. `crapkit init` writes the block at the
 end of the file, one entry per scope it found under a comment line naming the form it

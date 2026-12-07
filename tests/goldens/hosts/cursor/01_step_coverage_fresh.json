@@ -1,0 +1,40 @@
+{
+  "case": "cursor_fresh_step_coverage",
+  "why": "Cursor postToolUse Write in a repo with a fresh mission-6 step-coverage answer carries the step coverage block as additionalContext on exit 0.",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "conversation_id": "sc-cursor-1",
+    "generation_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f1",
+    "model": "auto",
+    "hook_event_name": "postToolUse",
+    "cursor_version": "2026.09.23-86fc751",
+    "workspace_roots": [
+      "{REPO}"
+    ],
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{REPO}/calc/grade.py",
+      "content": "def sprawl(n):"
+    },
+    "tool_output": "{}",
+    "duration": 12,
+    "tool_use_id": "tool_sc_1",
+    "cwd": "{REPO}"
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  cov 7%  crap 59.2  calc/grade.py:7  sprawl( n )  new\n    changed lines no test ran: 10,11,12,13,14,15,16,17,18,19,20,21,22\ncoverage: step\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 554 bytes (0 left out, cap 2000)",
+      "hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  cov 7%  crap 59.2  calc/grade.py:7  sprawl( n )  new\n    changed lines no test ran: 10,11,12,13,14,15,16,17,18,19,20,21,22\ncoverage: step\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 554 bytes (0 left out, cap 2000)"
+      }
+    }
+  },
+  "step_golden_txt": "step_coverage/01_fresh.txt"
+}

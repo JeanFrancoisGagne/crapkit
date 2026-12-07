@@ -596,3 +596,66 @@ def test_a_leaked_step_payload_turns_the_step_property_red(tmp_path: Path, monke
     with_hidden = _masked(held, _run_extended_steps(held, target)["p2 post-tool edit"])
     without = _masked(plain, _run_extended_steps(plain, target)["p2 post-tool edit"])
     assert with_hidden.encode("utf-8") != without.encode("utf-8")
+
+
+def test_held_out_lane_with_mission_6_on_changes_no_byte_of_step_result(tmp_path: Path):
+    """With `[crapkit.step_coverage]` configured, a held-out lane and its runs change no byte
+    of `crapkit step` JSON or text (for both fresh and moved step answers)."""
+    e2e = _load_e2e()
+    spec = _build_generated_spec(
+        "hidden",
+        f_exec=[1, 2, 3, 4],
+        g_exec=[7, 8, 9, 10],
+        f_branches=2,
+        g_branches=2,
+        failures=[("test_secret_m6", "secret_m6_failure")],
+    )
+    step_block = (
+        '\n[crapkit.step_coverage]\n'
+        f'src = "{Path(sys.executable).as_posix()} make_cov.py unit"\n'
+    )
+    held_cfg = e2e.SCOPE + e2e.lane("unit") + e2e.lane("hidden", role=True) + step_block
+    plain_cfg = e2e.SCOPE + e2e.lane("unit") + step_block
+
+    held = e2e.build(tmp_path / "m6" / "held" / "repo", held_cfg)
+    plain = e2e.build(tmp_path / "m6" / "plain" / "repo", plain_cfg)
+    spec_text = json.dumps(spec, sort_keys=True)
+    for repo in (held, plain):
+        (repo / "make_cov.py").write_text(GEN_MAKE_COV, encoding="utf-8")
+        (repo / "measured.json").write_text(spec_text, encoding="utf-8")
+        e2e.git_commit_all(repo, "configure mission-6 and generated lane data")
+
+    e2e.coverage(plain)
+    e2e.coverage(held)
+    held_run = e2e.coverage(held, "--lane", "hidden", expect=0)
+    assert held_run["kind"] == "held_out"
+
+    for repo in (held, plain):
+        (repo / "src" / "app.py").write_text(BREACH_SOURCE, encoding="utf-8")
+        e2e._cli_step(repo, ("step-coverage",))
+
+    # Fresh step answer: JSON and text must be byte-identical across held and plain.
+    for argv in (
+        ("step", "--path", "src/app.py", "--json"),
+        ("step", "--path", "src/app.py"),
+    ):
+        raw_held = e2e._cli_step(held, argv)
+        raw_plain = e2e._cli_step(plain, argv)
+        assert _masked(held, raw_held).encode("utf-8") == _masked(plain, raw_plain).encode("utf-8")
+        assert "hidden" not in raw_held and "test_secret_m6" not in raw_held
+    assert '"coverage_source": "step"' in e2e._cli_step(held, ("step", "--path", "src/app.py", "--json"))
+    assert "coverage: step" in e2e._cli_step(held, ("step", "--path", "src/app.py"))
+
+    # Moved step answer: JSON and text stay byte-identical and keep last-run coverage (no held-out leak).
+    for repo in (held, plain):
+        (repo / "src" / "app.py").write_text(BREACH_SOURCE + "# moved\n", encoding="utf-8")
+    for argv in (
+        ("step", "--path", "src/app.py", "--json"),
+        ("step", "--path", "src/app.py"),
+    ):
+        raw_held = e2e._cli_step(held, argv)
+        raw_plain = e2e._cli_step(plain, argv)
+        assert _masked(held, raw_held).encode("utf-8") == _masked(plain, raw_plain).encode("utf-8")
+        assert "hidden" not in raw_held and "test_secret_m6" not in raw_held
+    moved_json = e2e._cli_step(held, ("step", "--path", "src/app.py", "--json"))
+    assert '"state": "moved"' in moved_json and '"coverage_source": "last_run"' in moved_json
