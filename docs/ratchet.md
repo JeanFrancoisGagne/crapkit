@@ -1826,3 +1826,19 @@ ceiling (`target`) breaches only; it does not pardon `ccn_max` or
 `verify --override REASON` and `CRAPKIT_OVERRIDE_REASON` on `hook-precommit`
 grant them through the same audited path as `gate_violation`. Repos that leave
 both keys unset behave unchanged.
+
+### Limits vs goals
+
+crapkit separates enforceable **limits** from non-blocking steering **goals**:
+
+- **Limits** (`target`, `ccn_max`, `coverage_min`) fail the gate at exit 6 when
+  a touched function breaches them (`hook-precommit` and `claude-hook` enforce
+  `target` and `ccn_max`; `rescore --gate` and `verify` enforce all three where
+  measured coverage exists).
+- **Goals** (`crap_goal`, `ccn_goal`, `coverage_goal`) never fail any gate and
+  never change the exit code of `hook-precommit`, `claude-hook`, `rescore
+  --gate`, or `verify`. Instead, they steer `worklist`, `next-item`, `brief`,
+  `digest`, and `report`: `worklist` and `next-item` tag each item with `tier`
+  (`limit` ranked strictly ahead of `goal`) and `tier_reason`, `brief` shows
+  active limits and goals in `gate_rule` and text output, and `digest` and
+  `report` surface per-scope `coverage_pct` and `coverage_goal_met`.

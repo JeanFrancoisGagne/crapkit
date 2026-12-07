@@ -1613,6 +1613,21 @@ depends on the command:
 and a ratchet regression together report 6. A run that takes any of them fails, so it
 neither advances the baseline nor tightens the ratchet, exit 9 included.
 
+### Limits vs goals
+
+Optional per-scope and repo-wide thresholds split into two groups:
+
+- **Limits** (`target`, `ccn_max`, `coverage_min`) fail the gate at exit 6 on touched
+  functions that breach them (`coverage_min` requires measured coverage, so
+  `hook-precommit` and `coverage_optional = true` scopes do not enforce it).
+- **Goals** (`crap_goal`, `ccn_goal`, `coverage_goal`) never fail any gate and never
+  turn a passing run red. They steer `worklist`, `next-item`, `brief`, `digest`, and
+  `report`, with `limit` items always ranked ahead of `goal` items in the queue.
+
+See [Multi-scope limits and goals](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#multi-scope-limits-and-goals)
+for a worked configuration and [Limits vs goals](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/ratchet.md#limits-vs-goals)
+for gate and override details.
+
 ## Quickstart: Python
 
 A repo with `calc/grade.py`, `tests/test_grade.py`, and a `pyproject.toml`. Commit first;
