@@ -123,9 +123,13 @@ ROWS = {"istanbul": [FnCoverage("f", 1, 6, True, 2, 1, 3, 2, full_listing=True)]
         "lcov": [], "cobertura": [], "jacoco": [], "coverprofile": []}
 # read()'s second value: the control's one file, its dead line 5 as missed_lines.
 # istanbul and coverage.py keep their own function records, so hit_lines is
-# None; lcov's, Cobertura's and JaCoCo's evidence holds their hit lines and their arms.
+# None; istanbul's control carries branch arcs while coverage.py's omits them.
+# lcov's, Cobertura's and JaCoCo's evidence holds their hit lines and their arms.
 DEAD = FileEvidence(hit_lines=None, missed_lines=array("I", [5]))
-EVIDENCE = {"istanbul": DEAD, "coveragepy": DEAD,
+EVIDENCE = {"istanbul": FileEvidence(hit_lines=None, missed_lines=array("I", [5]),
+                                     arcs=((1, 6, (2, 0, 0, 0), True),
+                                           (1, 6, (2, 0, 0, 1), False))),
+            "coveragepy": DEAD,
             "lcov": FileEvidence(array("I", [1, 2, 3]), array("I", [5]), ((2, 2, 1),)),
             "cobertura": FileEvidence(array("I", [1, 2, 3]), array("I", [5]), ((2, 2, 1),)),
             "jacoco": FileEvidence(array("I", [1, 2, 3]), array("I", [5]), ((2, 2, 1),)),
@@ -209,7 +213,7 @@ def test_every_format_reads_its_control_in_one_walk_with_the_digest_of_its_bytes
 def test_the_same_document_laid_out_another_way_reads_the_same(tmp_path, fmt, layout):
     raw = json.dumps(CONTROLS[fmt](tmp_path), **layout).encode("utf-8")
 
-    assert _read(tmp_path, fmt, raw)[:2] == ({KEYS[fmt]: ROWS[fmt]}, {KEYS[fmt]: DEAD})
+    assert _read(tmp_path, fmt, raw)[:2] == ({KEYS[fmt]: ROWS[fmt]}, {KEYS[fmt]: EVIDENCE[fmt]})
 
 
 def test_an_lcov_tracefile_with_crlf_endings_and_blank_lines_reads_the_same(tmp_path):
@@ -643,9 +647,9 @@ def test_a_coveragepy_lane_reads_the_contexts_of_one_file_through_its_adapter(tm
 # field a recorded artifact holds is removed once, so a reader added to _FORMATS
 # is checked field by field the day it lands.
 
-from coverage_fields import (CRITERIA, FIELDS, MAPS, WRONG, coverprofile_edit,  # noqa: E402
-                             coverprofile_locators, field_paths, generic, lcov_edit,
-                             lcov_locators, minimal_artifact, xml_edit, xml_locators)
+from coverage_fields import (CRITERIA, FIELDS, MAPS, MINIMAL_EVIDENCE, WRONG,  # noqa: E402
+                             coverprofile_edit, coverprofile_locators, field_paths, generic,
+                             lcov_edit, lcov_locators, minimal_artifact, xml_edit, xml_locators)
 from crapkit.repotext import json_kind  # noqa: E402
 
 RECORDED = Path(__file__).parents[1] / "accuracy" / "coverage_oracles" / "recorded"
@@ -686,7 +690,7 @@ READ_AS_ABSENT = {
         "*.fnMap.*.decl.start.column", "*.fnMap.*.loc.start", "*.fnMap.*.loc.start.line",
         "*.fnMap.*.loc.start.column", "*.fnMap.*.loc.end.column",
         "*.statementMap.*.start.column", "*.branchMap.0.loc.start.column",
-        "*.branchMap.0.locations")} | {
+        "*.branchMap.0.locations", "*.branchMap.2.loc", "*.branchMap.2.loc.start")} | {
     ("coveragepy", locator) for locator in ("meta", "meta.branch_coverage")}
 # null on these optional fields reads as the field left out, with no refusal:
 # its row's `reads`. null on any other optional field must be refused.
@@ -695,7 +699,8 @@ NULL_READS_AS_LEFT_OUT = {
         "*.fnMap.*.name", "*.fnMap.*.decl.start.column", "*.fnMap.*.loc.start",
         "*.fnMap.*.loc.start.line", "*.fnMap.*.loc.start.column", "*.fnMap.*.loc.end.column",
         "*.statementMap.*.start.line", "*.statementMap.*.start.column",
-        "*.branchMap.0.loc.start.column", "*.branchMap.0.locations")} | {
+        "*.branchMap.0.loc.start.column", "*.branchMap.0.locations",
+        "*.branchMap.2.loc", "*.branchMap.2.loc.start")} | {
     ("coveragepy", locator) for locator in ("meta", "meta.branch_coverage")}
 # `{}` on these optional fields reads as the field left out too: an empty start
 # has no line, which leaves its statement out, and an empty name is (anonymous).
@@ -853,7 +858,7 @@ def test_the_minimal_artifact_reads_one_function_with_its_branches_and_a_dead_li
     (row,) = per_file[KEYS[fmt]]
     assert (row.name, row.start, row.invoked, row.statements_covered) == ("f", 1, True, 2)
     assert row.branches_total > row.branches_covered > 0
-    assert evidence == {KEYS[fmt]: DEAD}
+    assert evidence == {KEYS[fmt]: MINIMAL_EVIDENCE[fmt]}
 
 
 def test_the_minimal_lcov_artifact_reads_its_lines_and_arms_and_no_function(tmp_path):

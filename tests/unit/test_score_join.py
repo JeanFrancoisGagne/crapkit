@@ -12,8 +12,8 @@ only ever be a faster route to the same winner, so the whole join is diffed
 against the pre-index scan, kept verbatim below as its oracle.
 
 Records score joins from line evidence enter the same candidate list, one set
-per lane, so two lanes' evidence for one file is selected between exactly as
-two lanes' producer records are: never unioned, the better one kept.
+per lane, and two lanes' evidence for one file is unioned on each span: hit
+lines union across lanes, and the better single-lane figure floors the result.
 """
 from array import array
 import random
@@ -86,18 +86,29 @@ def test_a_coverage_optional_scope_still_scores_as_its_own_complexity():
 _SCAN_RANK = {"branch": 2, "statement": 1, "invoked": 0}
 
 
+def _scan_collapse(candidates):
+    """Collapse identical-span twins by best measurement before geometric scan."""
+    groups = {}
+    for fn in candidates:
+        groups.setdefault((fn.start, fn.end), []).append(fn)
+    merged = []
+    for group in groups.values():
+        best = max(group, key=lambda fn: (fn.measure()[0], _SCAN_RANK[fn.measure()[1]]))
+        merged.append(best)
+    return merged
+
+
 def _scan_best_match(row, candidates):
-    """score._best_match as it stood before the start index, kept as the oracle."""
+    """Unindexed geometric scan over collapsed candidates, kept as the oracle."""
     def overlap(a_start, a_end, b_start, b_end):
         return max(0, min(a_end, b_end) - max(a_start, b_start) + 1)
 
     best, best_key = None, None
-    for fn in candidates:
+    for fn in _scan_collapse(candidates):
         o = overlap(row.start, row.end, fn.start, fn.end)
         if o <= 0:
             continue
-        cov, crit = fn.measure()
-        key = (fn.start == row.start, o, -(fn.end - fn.start), cov, _SCAN_RANK[crit])
+        key = (fn.start == row.start, o, -(fn.end - fn.start))
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
@@ -233,13 +244,13 @@ def _lines(hit, missed):
 
 
 def test_two_lanes_evidence_joins_separately_never_as_a_union_of_hits():
-    """Each lane ran line 11 or line 12 of three, so each reads 1/3. A union of
-    hits would read 2/3: a lane merge that moves scores, which score never does."""
+    """Each lane ran line 11 or line 12 of three, so the union across lanes
+    runs two of the three statements (2/3) in either declaration order."""
     row = _row(start=10, end=20)
     first, second = _lines([11], [12, 13]), _lines([12], [11, 13])
     for lanes in ([first, second], [second, first]):
         (out,) = score_rows([row], {}, lane_scopes=LANE, evidence_by_path={"src/a.ts": lanes})
-        assert (out.cov, out.flag) == (1 / 3, "measured")
+        assert (out.cov, out.flag) == (2 / 3, "measured")
 
 
 def test_two_lanes_evidence_on_one_span_keeps_the_better_record():

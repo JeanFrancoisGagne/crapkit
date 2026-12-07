@@ -143,13 +143,15 @@ class FileEvidence(NamedTuple):
     """One file's coverage evidence from one lane.
 
     hit_lines and missed_lines are compact sorted arrays of line numbers
-    (array("I")), and branches holds (line, total, covered) triples. hit_lines
-    is None when the adapter keeps its own function records (coverage.py,
-    istanbul): the join then builds nothing, and missed_lines still feeds the
-    dead-line fold."""
+    (array("I")), branches holds (line, total, covered) triples for line
+    readers, and arcs holds (fn_start, fn_end, arc_key, hit) entries for
+    readers that keep their own function records (coverage.py, istanbul).
+    hit_lines is None for those readers, so join_evidence builds nothing
+    and missed_lines feeds both the dead-line fold and statement union."""
     hit_lines: array | None
     missed_lines: array
     branches: tuple[tuple[int, int, int], ...] = ()
+    arcs: tuple[tuple[int, int, tuple, bool], ...] = ()
 
 
 # A joined span keeps FnCoverage's eight counted fields first, as the istanbul
@@ -510,16 +512,13 @@ def _best_match(row: InventoryRow, candidates: list[FnCoverage]) -> FnCoverage |
     # Exact start beats raw overlap, and on remaining ties the tightest span wins:
     # a nested function must join its own entry, never its enclosing function's
     # (an enclosing match would inherit the parent's coverage and understate risk).
-    # Identical-span twins (two lanes measuring the same file) keep the BETTER
-    # measurement — the true union of branch hits is at least the max, and lane
-    # declaration order must never change a score.
+    # Identical spans across lanes are already merged before selection runs.
     best, best_key = None, None
     for fn in candidates:
         o = _overlap(row.start, row.end, fn.start, fn.end)
         if o <= 0 or not _speaks_for(row, fn):
             continue
-        cov, crit = fn.measure()
-        key = (fn.start == row.start, o, -(fn.end - fn.start), cov, _CRITERION_RANK[crit])
+        key = (fn.start == row.start, o, -(fn.end - fn.start))
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
@@ -724,8 +723,7 @@ def _best_exact(row, bucket) -> FnCoverage | None:
         o = min(row.end, fn.end) - row.start + 1
         if o <= 0 or not _speaks_for(row, fn):
             continue
-        cov, crit = fn.measure()
-        key = (o, -(fn.end - fn.start), cov, _CRITERION_RANK[crit])
+        key = (o, -(fn.end - fn.start))
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
@@ -981,25 +979,265 @@ def _rows_by_path(rows, paths) -> dict[str, list[InventoryRow]]:
     return by_path
 
 
-def _with_evidence(rows, coverage_by_path: dict, evidence_by_path: Mapping | None) -> dict:
-    """The candidates with each lane's joined records after the producer
-    records on that path. Every lane joins on its own: hits are never unioned,
-    and on identical spans the selection keeps the better record."""
-    if not evidence_by_path:
-        return coverage_by_path
-    by_path = _rows_by_path(rows, evidence_by_path)
-    merged = dict(coverage_by_path)
+def _fn_rank(fn: FnCoverage) -> tuple[float, int]:
+    """Ranking key for merging records on one span: higher coverage wins,
+    breaking ties by criterion precedence (branch > statement > invoked)."""
+    cov, crit = fn.measure()
+    return cov, _CRITERION_RANK[crit]
+
+
+def _union_branch_triples(lanes: list[FileEvidence]) -> tuple[tuple[int, int, int], ...]:
+    """Per-line maximum (total, covered) across line-evidence lanes."""
+    by_line: dict[int, tuple[int, int]] = {}
+    for ev in lanes:
+        for line, total, covered in ev.branches:
+            prev_t, prev_c = by_line.get(line, (0, 0))
+            by_line[line] = (max(prev_t, total), max(prev_c, covered))
+    return tuple((line, tot, cov) for line, (tot, cov) in sorted(by_line.items()))
+
+
+def _union_line_evidence(lanes: list[FileEvidence]) -> FileEvidence:
+    """Combine line-evidence lanes: union hit lines, keep lines missed by all,
+    and take the per-line maximum on branch triples."""
+    hit: set[int] = set()
+    listed: set[int] = set()
+    for ev in lanes:
+        hit.update(ev.hit_lines)
+        listed.update(ev.missed_lines)
+    missed = listed - hit
+    return FileEvidence(array("I", sorted(hit)), array("I", sorted(missed)),
+                        _union_branch_triples(lanes))
+
+
+def _union_arcs(lanes: list[FileEvidence]) -> dict[tuple[int, int], tuple[int, int]]:
+    """(fn_start, fn_end) -> (total arcs, hit arcs) across all lanes' arcs."""
+    by_span: dict[tuple[int, int], dict[tuple, bool]] = {}
+    for ev in lanes:
+        for start, end, key, hit in ev.arcs:
+            span_arcs = by_span.setdefault((start, end), {})
+            span_arcs[key] = span_arcs.get(key, False) or hit
+    return {span: (len(arcs), sum(arcs.values())) for span, arcs in by_span.items()}
+
+
+def _lane_missed_by_span(owners: dict, ev: FileEvidence) -> dict[tuple[int, int], set[int]]:
+    """Map each owning (start, end) span to the lines this lane missed in it."""
+    found: dict[tuple[int, int], set[int]] = {}
+    for line in ev.missed_lines:
+        span = owners.get((line, 0))
+        if span is not None:
+            found.setdefault((span[1], span[2]), set()).add(line)
+    return found
+
+
+def _missed_points(lanes: list[FileEvidence]) -> set[tuple[int, int]]:
+    points: set[tuple[int, int]] = set()
+    for ev in lanes:
+        for line in ev.missed_lines:
+            points.add((line, 0))
+    return points
+
+
+def _collect_span_missed(per_lane: list[dict[tuple[int, int], set[int]]]
+                         ) -> dict[tuple[int, int], list[set[int]]]:
+    keys: set[tuple[int, int]] = set()
+    for lane_map in per_lane:
+        keys.update(lane_map)
+    return {span: [lane_map.get(span, set()) for lane_map in per_lane] for span in keys}
+
+
+def _producer_spans(groups: Mapping[tuple[int, int], list[FnCoverage]]) -> list[list]:
+    """Mutable spans for every group carrying a producer FnCoverage record."""
+    return [["", start, end, False, 0, 0, 0, 0, (start, 0), None, (end, sys.maxsize)]
+            for (start, end), group in sorted(groups.items())
+            if _span_class(group) is FnCoverage]
+
+
+def _missed_by_span(groups: Mapping[tuple[int, int], list[FnCoverage]],
+                    lanes: list[FileEvidence]) -> dict[tuple[int, int], list[set[int]]]:
+    """(start, end) -> one missed-line set per producer lane, innermost FnCoverage span."""
+    spans = _producer_spans(groups) if len(lanes) >= 2 else []
+    if not spans:
+        return {}
+    points = _missed_points(lanes)
+    if not points:
+        return {}
+    owners = span_owners(spans, points, _LINE_OPENS)
+    return _collect_span_missed([_lane_missed_by_span(owners, ev) for ev in lanes])
+
+
+def _full_lane_count(fns: list[FnCoverage]) -> int:
+    count = 0
+    for fn in fns:
+        if fn.statements_covered == fn.statements_total:
+            count += 1
+    return count
+
+
+def _trim_absent_lanes(fns: list[FnCoverage], missed_sets: list[set[int]]) -> list[set[int]]:
+    """Drop empty missed-line sets from lanes that did not measure this span."""
+    if len(missed_sets) <= len(fns):
+        return missed_sets
+    nonempty = [s for s in missed_sets if s]
+    empties = min(_full_lane_count(fns), len(missed_sets) - len(nonempty))
+    return nonempty + [set() for _ in range(empties)]
+
+
+def _statement_excess(stmt_fns: list[FnCoverage], kept: list[set[int]],
+                      common: set[int]) -> int:
+    if not common:
+        return 0
+    min_missed = min(fn.statements_total - fn.statements_covered for fn in stmt_fns)
+    max_lines = max(len(s) for s in kept)
+    return max(0, min_missed - max_lines)
+
+
+def _stmt_fns(fns: list[FnCoverage]) -> list[FnCoverage]:
+    return [fn for fn in fns if fn.statements_total > 0]
+
+
+def _union_statements(fns: list[FnCoverage], missed_sets: list[set[int]]) -> tuple[int, int] | None:
+    """Unioned (statements_total, statements_covered) from dead-line intersection."""
+    stmt_fns = _stmt_fns(fns)
+    if len(stmt_fns) < 2 or len(missed_sets) < 2:
+        return None
+    kept = _trim_absent_lanes(stmt_fns, missed_sets)
+    if len(kept) < 2:
+        return None
+    common = set.intersection(*kept)
+    total = max(fn.statements_total for fn in stmt_fns)
+    excess = _statement_excess(stmt_fns, kept, common)
+    return total, max(0, min(total, total - len(common) - excess))
+
+
+def _has_any_branch(fns: list[FnCoverage]) -> bool:
+    for fn in fns:
+        if fn.branches_total > 0:
+            return True
+    return False
+
+
+def _union_stmt_counts(measured: list[FnCoverage], b_tot: int,
+                       span_missed: list[set[int]]) -> tuple[int, int] | None:
+    if b_tot > 0 or not _has_any_branch(measured):
+        return _union_statements(measured, span_missed)
+    return None
+
+
+def _any_invoked(measured: list[FnCoverage], b_cov: int, s_cov: int) -> bool:
+    if b_cov > 0 or s_cov > 0:
+        return True
+    return any(fn.invoked for fn in measured)
+
+
+def _union_record(measured: list[FnCoverage], best: FnCoverage, cls,
+                  arc_counts: tuple[int, int] | None,
+                  span_missed: list[set[int]]) -> FnCoverage | None:
+    """Build the union record on one span when arcs or dead-line sets apply."""
+    b_tot, b_cov = arc_counts or (0, 0)
+    s_pair = _union_stmt_counts(measured, b_tot, span_missed)
+    if b_tot == 0 and s_pair is None:
+        return None
+    s_tot, s_cov = s_pair or (best.statements_total, best.statements_covered)
+    invoked = _any_invoked(measured, b_cov, s_cov)
+    return cls(best.name, best.start, best.end, invoked, b_tot, b_cov, s_tot, s_cov, False, False)
+
+
+def _span_class(group: list[FnCoverage]):
+    for fn in group:
+        if type(fn) is not _JoinedCoverage:
+            return FnCoverage
+    return _JoinedCoverage
+
+
+def _choose_merged(measured: list[FnCoverage], best: FnCoverage, cls,
+                   arc_counts: tuple[int, int] | None,
+                   span_missed: list[set[int]]) -> FnCoverage:
+    union = _union_record(measured, best, cls, arc_counts, span_missed)
+    if union is not None and _fn_rank(union) > _fn_rank(best):
+        return union
+    return best
+
+
+def _merge_span_group(group: list[FnCoverage], arc_counts: tuple[int, int] | None,
+                      span_missed: list[set[int]]) -> FnCoverage:
+    """Merge identical-span records from several lanes, floored at the best lane."""
+    measured = [fn for fn in group if not fn.excluded]
+    if not measured:
+        return group[0]
+    best = max(measured, key=_fn_rank)
+    cls = _span_class(group)
+    chosen = _choose_merged(measured, best, cls, arc_counts, span_missed)
+    full = any(fn.full_listing for fn in group)
+    return cls(chosen.name, chosen.start, chosen.end, chosen.invoked,
+               chosen.branches_total, chosen.branches_covered,
+               chosen.statements_total, chosen.statements_covered, False, full)
+
+
+def _group_by_span(candidates: list[FnCoverage]) -> dict[tuple[int, int], list[FnCoverage]]:
+    groups: dict[tuple[int, int], list[FnCoverage]] = {}
+    for fn in candidates:
+        groups.setdefault((fn.start, fn.end), []).append(fn)
+    return groups
+
+
+def _collapse_groups(groups: dict[tuple[int, int], list[FnCoverage]],
+                     producer_lanes: list[FileEvidence]) -> list[FnCoverage]:
+    arcs = _union_arcs(producer_lanes) if len(producer_lanes) >= 2 else {}
+    missed = _missed_by_span(groups, producer_lanes)
+    out = []
+    for span, group in groups.items():
+        if len(group) == 1:
+            out.append(group[0])
+        else:
+            out.append(_merge_span_group(group, arcs.get(span), missed.get(span, [])))
+    return out
+
+
+def _collapse_path(candidates: list[FnCoverage],
+                   producer_lanes: list[FileEvidence]) -> list[FnCoverage]:
+    """Collapse identical-span candidates on one path using branch arcs and
+    dead-line intersection when several lanes measured it."""
+    if len(candidates) < 2:
+        return candidates
+    groups = _group_by_span(candidates)
+    if len(groups) == len(candidates):
+        return candidates
+    return _collapse_groups(groups, producer_lanes)
+
+
+def _apply_evidence(merged: dict, by_path: dict, evidence_by_path: Mapping) -> None:
     for path, lanes in evidence_by_path.items():
         joined = _joined_records(by_path.get(path, ()), lanes)
         if joined:
             merged[path] = [*merged.get(path, ()), *joined]
         elif lanes:
             merged.setdefault(path, [])
+
+
+def _producer_lanes(evidence_by_path: Mapping | None, path: str) -> list[FileEvidence]:
+    if not evidence_by_path:
+        return []
+    return [ev for ev in evidence_by_path.get(path, ()) if ev.hit_lines is None]
+
+
+def _with_evidence(rows, coverage_by_path: dict, evidence_by_path: Mapping | None) -> dict:
+    """Join line-evidence lanes onto each path's candidates and merge identical
+    spans across lanes so statements and branch arcs union with the single-lane
+    floor."""
+    merged = dict(coverage_by_path)
+    if evidence_by_path:
+        _apply_evidence(merged, _rows_by_path(rows, evidence_by_path), evidence_by_path)
+    for path, candidates in list(merged.items()):
+        merged[path] = _collapse_path(candidates, _producer_lanes(evidence_by_path, path))
     return merged
 
 
 def _joined_records(rows_of_path, lanes) -> list[FnCoverage]:
-    return [fn for evidence in lanes for fn in join_evidence(rows_of_path, evidence)]
+    line_lanes = [ev for ev in lanes if ev.hit_lines is not None]
+    records = [fn for ev in line_lanes for fn in join_evidence(rows_of_path, ev)]
+    if len(line_lanes) >= 2:
+        records.extend(join_evidence(rows_of_path, _union_line_evidence(line_lanes)))
+    return records
 
 
 def score_rows(

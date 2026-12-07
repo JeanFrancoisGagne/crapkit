@@ -1,7 +1,7 @@
 path	sha256	change
 tests/accuracy/kit/fixtures/seed-goldens/coverage.json	63aacf26816dc4a855bc3f6ee8b181f7f7764624717e0b772f633bc266decee6	K21
 tests/accuracy/kit/fixtures/seed-goldens/coverage.sarif	8cbb4ba54c4ca5273d407b5bd284ab3cb8cf2a5b9ba3cd42408a8ca6b1613633	K11
-tests/accuracy/kit/fixtures/seed-goldens/doctor.json	951a105967fb9ee53c49938cfb2a470614b93f2cb8172d7857ac6cdc0518aabf	K25
+tests/accuracy/kit/fixtures/seed-goldens/doctor.json	e77028f87a1bfe7ac7fa5ca0019b5ade7d825b649f5e31c36cbbb258a1bc5faa	K26
 tests/accuracy/kit/fixtures/seed-goldens/duplication.json	6b747132560b03a995fddb7be9c39565b5be8041bc00dbce32866304d587d97c	K15
 tests/accuracy/kit/fixtures/seed-goldens/inventory.tsv	a52fc2555f9e4df5e88a3a68f094d7d189272c42dd4c5514aba9073347258790	K18
 tests/accuracy/kit/fixtures/seed-goldens/inventory.txt	154af596bad2848db36b939728f47f2b85e496068271f3f1f98ae43660f5f27c	K2

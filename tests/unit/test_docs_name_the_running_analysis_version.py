@@ -33,12 +33,13 @@ CLAIMS = [
 @pytest.mark.parametrize(("page", "claim"), CLAIMS, ids=[f"{p}:{c[:24]}" for p, c in CLAIMS])
 def test_the_page_names_the_running_analysis_version(page, claim):
     text = (ROOT / page).read_text(encoding="utf-8")
-    found = re.search(claim, text, re.M)
+    matches = [int(found) for found in re.findall(claim, text, re.M)]
 
-    assert found, f"{page} lost the sentence {claim!r}"
+    assert matches, f"{page} lost the sentence {claim!r}"
     running = ANALYSIS_VERSIONS["python"] if "#scope" in claim else ANALYSIS_VERSION
-    assert int(found.group(1)) == running, (
-        f"{page} names analysis version {found.group(1)}; crapkit runs {running}")
+    version = max(matches) if page == "docs/upgrading.md" else matches[0]
+    assert version == running, (
+        f"{page} names analysis version {version}; crapkit runs {running}")
 
 
 def test_agent_json_doctor_example_names_the_running_version_tables():

@@ -291,19 +291,34 @@ def _points(entries: dict, point_of) -> set[tuple[int, int]]:
     return points
 
 
-def _attach_branches(fn_spans: list[list], cov: dict) -> None:
+def _record_branch_arcs(best: list, pt: tuple[int, int], ordinal: int, hits: list,
+                        arcs: list[tuple[int, int, tuple, bool]]) -> None:
+    best[_B_TOTAL] += len(hits)
+    best[_B_COV] += sum(1 for h in hits if h > 0)
+    arcs.extend((best[1], best[2], (pt[0], pt[1], ordinal, idx), h > 0)
+                for idx, h in enumerate(hits))
+
+
+def _attach_branches(fn_spans: list[list], cov: dict) -> tuple[tuple[int, int, tuple, bool], ...]:
     """A function holds branches from its signature on: a default argument's
     arm sits between its name and its body. A ternary that opens ahead of a
     function on the same line (`flag ? (x) => x : y`) is the code around it."""
     branches = cov.get("branchMap", {})
     owners = score.span_owners(fn_spans, _points(branches, _branch_point), _SIGNATURE)
     hits_by_id = cov.get("b", {})
-    for bid, branch in branches.items():
-        best = owners.get(_branch_point(bid, branch))
+    ordered = sorted(branches.items(),
+                     key=lambda item: (_branch_point(item[0], item[1]),
+                                       len(hits_by_id.get(item[0], ()))))
+    seen: dict[tuple[int, int], int] = {}
+    arcs: list[tuple[int, int, tuple, bool]] = []
+    for bid, branch in ordered:
+        pt = _branch_point(bid, branch)
+        best = owners.get(pt)
         if best is not None:
-            hits = hits_by_id.get(bid, [])
-            best[_B_TOTAL] += len(hits)
-            best[_B_COV] += sum(1 for h in hits if h > 0)
+            ordinal = seen.get(pt, 0)
+            seen[pt] = ordinal + 1
+            _record_branch_arcs(best, pt, ordinal, hits_by_id.get(bid, []), arcs)
+    return tuple(arcs)
 
 
 def _attach_statements(fn_spans: list[list], cov: dict) -> None:
@@ -329,14 +344,19 @@ def _instrumented(cov: dict) -> bool:
     return bool(cov.get("statementMap"))
 
 
-def _file_coverage(cov: dict) -> list[score.FnCoverage]:
+def _file_coverage_with_arcs(cov: dict) -> tuple[list[score.FnCoverage],
+                                                 tuple[tuple[int, int, tuple, bool], ...]]:
     clamped = _admit_hits(cov)
     fn_spans = _fn_spans(cov)
-    _attach_branches(fn_spans, cov)
+    arcs = _attach_branches(fn_spans, cov)
     _attach_statements(fn_spans, cov)
     full = _instrumented(cov)
     rows = [score.FnCoverage(*s[_COUNTS], full_listing=full) for s in fn_spans]
-    return ClampedBranchCounts(rows, clamped) if clamped else rows
+    return (ClampedBranchCounts(rows, clamped) if clamped else rows), arcs
+
+
+def _file_coverage(cov: dict) -> list[score.FnCoverage]:
+    return _file_coverage_with_arcs(cov)[0]
 
 
 def _named_file(rel: str, read):
@@ -396,8 +416,10 @@ def _istanbul_both(w, repo_root: str, keys: Reported | None = None) -> tuple[dic
     each file."""
     per_file, evidence = {}, {}
     for rel, cov in _records(w, repo_root, keys):
-        per_file[rel] = _named_file(rel, lambda: _file_coverage(cov))
-        evidence[rel] = _missed_only(_dead_lines(cov))
+        rows, arcs = _named_file(rel, lambda: _file_coverage_with_arcs(cov))
+        per_file[rel] = rows
+        ev = _missed_only(_dead_lines(cov))
+        evidence[rel] = ev._replace(arcs=arcs) if arcs else ev
     return per_file, evidence
 
 
