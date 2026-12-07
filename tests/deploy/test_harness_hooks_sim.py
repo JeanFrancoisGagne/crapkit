@@ -18,7 +18,6 @@ Copilot CLI. BUGS names a harness whose cell fails on a known deploy bug.
 from __future__ import annotations
 
 import json
-from collections import Counter
 
 import pytest
 
@@ -65,6 +64,29 @@ def quiet_terminal(profile, step) -> list[str]:
             f"stdout {step.stdout[:80]!r}, stderr {step.stderr[:80]!r}"]
 
 
+def quiet_session_start(profile, step) -> list[str]:
+    """An importing harness's SessionStart spawn must exit 0 silently without printing or blocking."""
+    if profile.key == "claude-code":
+        if step.exit == 0 and step.stderr == "" and "crapkit:" in hooks_rules._hook_specific_context(step.stdout):
+            return []
+        return [f"{profile.name} SessionStart failed or missed notice: exit {step.exit}, stdout {step.stdout[:80]!r}"]
+    if step.exit == 0 and step.stdout == "" and step.stderr == "":
+        return []
+    return [f"{profile.name} SessionStart spawn spoke or failed: exit {step.exit}, "
+            f"stdout {step.stdout[:80]!r}, stderr {step.stderr[:80]!r}"]
+
+
+def session_start_problems(box, repo, profile, fired: list, *, session_id: str = "deploy-cell-start") -> list[str]:
+    payload = json.dumps(hooks_rules.payload(repo, tool="", profile=profile,
+                                             event="SessionStart", session_id=session_id))
+    found = []
+    for argv in dict.fromkeys(tuple(hooks_rules.argv(profile, handler)) for handler in fired):
+        step = box.run(list(argv), cwd=repo, input=payload, note=f"{profile.name} SessionStart hook spawn")
+        found.extend(hooks_rules.problems(profile, list(argv), step.exit))
+        found.extend(quiet_session_start(profile, step))
+    return found
+
+
 def record_hooks_evidence(record_property, profile) -> None:
     inferred = profile.inferred([f"hooks.{name}" for name in profile.hooks])
     record_property("evidence_inferred", ",".join(inferred) or "none")
@@ -91,7 +113,7 @@ def test_lin_hooks_sim(profile_key, box, templates, candidate, record_property):
     plugin = candidate.staged / "plugin"
     declared = hooks_rules.handlers(plugin)
     record_hooks_evidence(record_property, profile)
-    assert declared and Counter(handler.event for handler in declared)["PostToolUse"] == len(declared)
+    assert declared and all(handler.event in hooks_rules.PLUGIN_EVENTS for handler in declared)
 
     repo = profiles.measured_repo(box, templates)
     breach(repo)
@@ -107,3 +129,9 @@ def test_lin_hooks_sim(profile_key, box, templates, candidate, record_property):
     record_property("hook_spawns_per_bash", str(len(bash_fired)))
 
     assert problems(box, repo, profile, bash_fired, tool="Bash", session_id="deploy-cell-bash") == []
+
+    start_fired = hooks_rules.fired(profile, plugin, tool="", path="", event="SessionStart")
+    box.transcript.note(f"{profile.name} fires {len(start_fired)} handler(s) on SessionStart")
+    record_property("hook_spawns_per_session_start", str(len(start_fired)))
+
+    assert session_start_problems(box, repo, profile, start_fired) == []

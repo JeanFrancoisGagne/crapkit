@@ -1155,12 +1155,33 @@ def _respond(msg_id, result=None, error=None) -> dict:
     return resp
 
 
+def _session_notice(session: _Session) -> str:
+    """Session notice for the session's served root, or '' when absent, off or unreadable."""
+    served = session.served()
+    if not isinstance(served, str):
+        return ""
+    from .step import session_notice
+
+    try:
+        cfg = _load_repo_config(Path(served))
+    except (CrapkitError, OSError):
+        return ""
+    return session_notice(cfg) if cfg.session_notice else ""
+
+
+def _instructions(session: _Session) -> str:
+    """Server instructions: base guidance, any workspace hint, and the repo's session notice."""
+    base = _INSTRUCTIONS + session.hint()
+    notice = _session_notice(session)
+    return f"{base}\n\n{notice}" if notice else base
+
+
 def _initialize_result(params, session: _Session) -> dict:
     session.greet(params)
     return {"protocolVersion": _negotiated(params),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "crapkit", "version": _version()},
-            "instructions": _INSTRUCTIONS + session.hint()}
+            "instructions": _instructions(session)}
 
 
 # The methods that need no repo, keyed as the wire spells them. ping answers

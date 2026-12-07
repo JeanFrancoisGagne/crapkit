@@ -14,6 +14,7 @@ session works in does not hold those pages.
 
 | Moment | What answers it |
 |---|---|
+| At session start | The short session notice (within 600 bytes, delivered at Claude Code `SessionStart`, in `crapkit mcp` `initialize` instructions, or via `crapkit step --event start`): CRAP in words, each scope's ceiling, capped repo/scope notes, tests first, and that advisories follow edits (`session_notice = false` turns it off) |
 | Before opening the file | `crapkit brief PATH NAME --json`, or the MCP `get_function_brief` tool where the server is registered. A `carried_from` value means the mark followed the function through a signature edit: it is the function's own debt, and a passing `crapkit verify` re-keys it |
 | Which house rules bind here | `notes.repo` and `notes.scope` in the packet |
 | An advisory fired on the edit you just made | Decompose that function now, not at the commit wall, or sign it as new debt with `crapkit ratchet seed --reason TEXT` (which the pull request shows its reviewer). The edit landed and nothing was blocked, but the gate refuses the same function later |

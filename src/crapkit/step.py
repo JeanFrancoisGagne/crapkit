@@ -26,6 +26,7 @@ HISTORY_STATUSES = ("new", "changed", "same", "back_under")
 COVERAGE_SOURCES = ("last_run", "none")
 STORE_STATES = ("missing", "needs-migration", "unreadable")
 CAP_BYTES = 2000
+NOTICE_CAP_BYTES = 600
 FRESH_WINDOW_SECONDS = 12
 MAX_COMMAND_FILES = 25
 
@@ -138,6 +139,7 @@ class StepResult:
     store: str | None = None
     cap_bytes: int = CAP_BYTES
     omitted_files: int = 0
+    notice: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         doc = {"cap_bytes": self.cap_bytes, "coverage_source": self.coverage_source,
@@ -146,6 +148,8 @@ class StepResult:
                "session": self.session, "step": self.step, "store": self.store}
         if self.omitted_files:
             doc["omitted_files"] = self.omitted_files
+        if self.event == "start" or self.notice is not None:
+            doc["notice"] = self.notice
         return doc
 
 
@@ -183,6 +187,73 @@ def _root_dict(item: StepRoot) -> dict[str, Any]:
 def head_line(count: int, ceiling: int) -> str:
     """The one builder of the advisory prefix for functions over their ceiling."""
     return f"crapkit advisory: {count} function(s) over ceiling {ceiling}"
+
+
+_NOTICE_CRAP = (
+    "crapkit: CRAP combines cyclomatic complexity and uncovered risk "
+    "(coverage cannot save ccn over Ceiling)."
+)
+_NOTICE_RULES = "Make failing tests pass first. Advisories follow edits."
+_NOTICE_STOP = "One gate check runs at stop."
+
+
+def _notice_notes(cfg) -> list[str]:
+    """Repo-wide notes followed by per-scope notes in config order."""
+    scoped = [f"[{scope}] {note}" for scope, items in cfg.scope_notes.items() for note in items]
+    return [*cfg.notes, *scoped]
+
+
+def _notice_ceilings(cfg, max_bytes: int) -> str:
+    """`Ceilings: default N, ...` formatted from `cfg.ceilings`, bounded to `max_bytes`."""
+    parts = ", ".join(f"{name} {limit}" for name, limit in cfg.ceilings.items())
+    line = f"Ceilings: {parts}."
+    return line if len(line.encode("utf-8")) <= max_bytes else _truncate_utf8(line, max_bytes)
+
+
+def _notice_omitted_line(kept: int, omitted: int) -> str:
+    if kept == 0:
+        return f"Notes: {omitted} note(s) omitted; `crapkit brief` shows them."
+    return f"... {omitted} more note(s) omitted; `crapkit brief` shows them."
+
+
+def _notice_with_notes(header: list[str], kept: list[str], omitted: int) -> list[str]:
+    if not kept:
+        return [*header, _notice_omitted_line(0, omitted)]
+    tail = [_notice_omitted_line(len(kept), omitted)] if omitted else []
+    return [*header, "Notes:", *kept, *tail]
+
+
+def _fit_notice_notes(header: list[str], notes: list[str]) -> list[str]:
+    """Append as many notes as fit under `NOTICE_CAP_BYTES`, naming any omitted count."""
+    if not notes:
+        return header
+    kept: list[str] = []
+    total = len(notes)
+    for note in notes:
+        trial_kept = [*kept, f"- {note}"]
+        trial = "\n".join(_notice_with_notes(header, trial_kept, total - len(trial_kept)))
+        if len(trial.encode("utf-8")) > NOTICE_CAP_BYTES:
+            break
+        kept = trial_kept
+    return _notice_with_notes(header, kept, total - len(kept))
+
+
+def _notice_reserve(notes: list[str]) -> int:
+    """Bytes reserved so a non-empty notes list always fits at least its omitted line."""
+    return len(f"\n{_notice_omitted_line(0, len(notes))}".encode("utf-8")) if notes else 0
+
+
+def session_notice(cfg) -> str:
+    """Short session notice (<= 600 UTF-8 bytes) built from crapkit.toml alone.
+
+    Shared by SessionStart, `crapkit step --event start`, and MCP `initialize`.
+    Opens no store, starts no git process and imports no lizard.
+    """
+    notes = _notice_notes(cfg)
+    rules = f"{_NOTICE_RULES} {_NOTICE_STOP}" if getattr(cfg, "stop_check", False) else _NOTICE_RULES
+    fixed = len(f"{_NOTICE_CRAP}\n\n{rules}".encode("utf-8")) + _notice_reserve(notes)
+    header = [_NOTICE_CRAP, _notice_ceilings(cfg, max(16, NOTICE_CAP_BYTES - fixed)), rules]
+    return "\n".join(_fit_notice_notes(header, notes))
 
 
 class SessionReader:
@@ -376,8 +447,24 @@ def _path_bytes_judged(path: Path, session: str) -> bool:
     return StepState(root, session).bytes_judged(rel, raw)
 
 
+def _start_notice(cwd: Path) -> str | None:
+    """Session notice for the nearest `crapkit.toml` at or above `cwd`, or None."""
+    from .rootfind import find_root
+
+    if not cwd.is_dir():
+        return None
+    root = find_root(Path(os.path.abspath(cwd)))
+    if root is None:
+        return None
+    cfg = _config(root)
+    return session_notice(cfg) if cfg.session_notice else None
+
+
 def run(event: StepEvent) -> StepResult:
     """Judge one step event against each affected root's config, marks, store and session."""
+    if event.kind == "start":
+        return StepResult(event="start", session=event.session, outcome="silent",
+                          roots=(), step=None, notice=_start_notice(event.cwd))
     if event.kind != "end":
         return StepResult(event=event.kind, session=event.session, outcome="silent", roots=(), step=None)
     usable = valid_session(event.session)
@@ -1103,15 +1190,8 @@ def _scored_overlay_map(
 # --- pure step packet renderer ------------------------------------------------
 
 
-def render_text(result: StepResult | dict[str, Any]) -> str:
-    """Render a step result JSON object into the bounded step packet text.
-
-    Pure over the result JSON: opens no file, starts no process and reads no
-    store. Orders changed functions highest CRAP first, drops rows once the
-    packet would pass `cap_bytes`, counts omitted rows, and prints its own
-    UTF-8 byte length.
-    """
-    doc = result.to_dict() if isinstance(result, StepResult) else result
+def _render_end_packet(doc: dict[str, Any]) -> str:
+    """Render an `end` step result into a bounded packet, or '' when silent."""
     if doc.get("outcome") == "silent":
         return ""
     cap = int(doc.get("cap_bytes", CAP_BYTES))
@@ -1121,6 +1201,20 @@ def render_text(result: StepResult | dict[str, Any]) -> str:
     if not visible:
         return _render_unjudged_packet(unjudged, cap, _omitted_files_lines(doc))
     return _render_advice_packet(doc, visible, ceilings, unjudged, cap)
+
+
+def render_text(result: StepResult | dict[str, Any]) -> str:
+    """Render a step result JSON object into the bounded step packet text.
+
+    Pure over the result JSON: opens no file, starts no process and reads no
+    store. Orders changed functions highest CRAP first, drops rows once the
+    packet would pass `cap_bytes`, counts omitted rows, and prints its own
+    UTF-8 byte length.
+    """
+    doc = result.to_dict() if isinstance(result, StepResult) else result
+    if doc.get("event") == "start":
+        return doc.get("notice") or ""
+    return _render_end_packet(doc)
 
 
 def _invocation_cmd() -> str:

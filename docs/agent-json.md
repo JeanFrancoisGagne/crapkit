@@ -1849,7 +1849,8 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 
 | Key | Type | Meaning |
 |---|---|---|
-| `event` | string | Step event kind: `"start"`, `"end"` or `"stop"`. `"start"` and `"stop"` answer `"silent"`. |
+| `event` | string | Step event kind: `"start"`, `"end"` or `"stop"`. `"start"` carries the session notice in `notice` (or `null` when no config exists or `session_notice = false`); `"stop"` answers `"silent"`. |
+| `notice` | string or null | Present on `"start"` events: the short session notice (`crapkit.step.session_notice`, within 600 bytes) built from `crapkit.toml` alone, or `null` when absent or `session_notice = false`. Omitted on `"end"` and `"stop"`. |
 | `session` | string or null | Session identifier passed with `--session`, or `null` when omitted. |
 | `step` | integer or null | 1-based ordinal of this step in the session (persisted under `.crapkit/steps/<session>.json`, last 20 steps kept); `null` when no usable session id (`[A-Za-z0-9_-]{1,128}`) was given or no config root was judged. |
 | `outcome` | string | `"silent"` when there is nothing to advise (including when every finding has `history.status` `"same"`), `"advice"` when a changed function needs attention or dropped back under, `"unjudged"` when a changed file could not be read or diffed. |
@@ -1980,6 +1981,25 @@ Protocol-2 answer shape (exit 0, one line of JSON on stdout, same object for eve
 ```json
 {"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 529 bytes (0 left out, cap 2000)", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
 ```
+
+### SessionStart
+
+Under protocol 2, Claude Code's synchronous `SessionStart` hook sends one JSON payload on stdin
+(`hook_event_name`: `"SessionStart"`, `cwd`, `session_id`, `source` in `"startup"`, `"resume"`,
+`"clear"`, `"compact"`). When a `crapkit.toml` sits at or above `cwd` and `session_notice` is
+not `false`, `claude-hook --protocol 2` answers exit 0 with one line of JSON on stdout (and
+empty stderr) built from `crapkit.toml` alone (within 600 bytes, no store open, no git spawn):
+
+```json
+{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "crapkit: CRAP combines cyclomatic complexity and uncovered risk (coverage cannot save ccn over Ceiling).\nCeilings: default 6.\nMake failing tests pass first. Advisories follow edits."}}
+```
+
+When `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json` carries a different plain release than the
+`crapkit` CLI on `PATH`, one version-skew line naming both versions and
+`crapkit doctor --plugin-root` is appended after the notice. With no `crapkit.toml` at or above
+`cwd`, with `session_notice = false`, under protocol 1, or for any other importing harness's
+start payload (Cursor's `sessionStart`, VS Code's or Copilot CLI's start payload), `claude-hook`
+exits 0 with empty stdout and empty stderr.
 
 Protocol-1 stderr text (kept for one minor release), captured from a real run on a file whose
 `route` reached ccn 7 under a ceiling of 6:

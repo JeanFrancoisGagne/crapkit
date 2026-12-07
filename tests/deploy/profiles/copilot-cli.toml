@@ -54,7 +54,7 @@ startup_seconds = 0
 loads = "plugin"
 manifest = ""
 fields = ["type", "command", "timeout", "matcher"]
-events = ["PostToolUse"]
+events = ["PostToolUse", "SessionStart"]
 matcher = "mapped"
 exit2 = "feedback"
 

@@ -23,6 +23,13 @@ PROTOCOLS = frozenset({"1", "2"})
 # as Cursor does.
 _EVENTS = ("PostToolUse", "postToolUse")
 
+# Claude Code's SessionStart `source` values. Copilot CLI and VS Code send
+# `timestamp` (and Copilot CLI sends `initialPrompt` or `source: "new"`), and
+# Cursor spells `sessionStart` in camelCase, so only Claude Code's payload
+# answers the session notice.
+_CLAUDE_SESSION_SOURCES = frozenset({"startup", "resume", "clear", "compact"})
+_IMPORTER_START_KEYS = frozenset({"timestamp", "initialPrompt", "conversation_id"})
+
 # Where an Edit or Write names its file: Claude Code and Cursor, then Copilot CLI.
 _PATH_KEYS = ("file_path", "path")
 
@@ -69,13 +76,74 @@ def cmd_claude_hook(args) -> int:
 
 
 def _advise(args, stream) -> int:
-    """Translate a PostToolUse payload into a step event, run step, and deliver."""
+    """Translate a PostToolUse or SessionStart payload into a step event and deliver."""
     payload = _payload(stream)
     if args.protocol not in PROTOCOLS:
         return 0
     if args.protocol == "2":
+        if _is_claude_session_start(payload):
+            return _deliver_session_start(_session_start_text(payload))
         return _deliver_context(_step_packet(payload))
     return _deliver(payload, _advisory(payload))
+
+
+def _is_claude_session_start(payload: dict) -> bool:
+    """Whether `payload` is Claude Code's own SessionStart event, not an importer's."""
+    if payload.get("hook_event_name") != "SessionStart" or _IMPORTER_START_KEYS.intersection(payload):
+        return False
+    source = payload.get("source")
+    return source is None or source in _CLAUDE_SESSION_SOURCES
+
+
+def _plugin_manifest_version(plugin_root: str) -> str | None:
+    """Read `version` from `<plugin_root>/.claude-plugin/plugin.json`, or None."""
+    from ..repotext import lenient
+
+    try:
+        raw = lenient((Path(plugin_root) / ".claude-plugin" / "plugin.json").read_bytes())
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    version = data.get("version") if isinstance(data, dict) else None
+    return version if isinstance(version, str) else None
+
+
+def _plugin_version_line() -> str | None:
+    """Version-skew line from `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json`, or None."""
+    plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    if not plugin_root:
+        return None
+    plugin_version = _plugin_manifest_version(plugin_root)
+    if not plugin_version:
+        return None
+    from .. import __version__
+    from ..doctor import session_version_line
+
+    return session_version_line(plugin_version, __version__)
+
+
+def _session_start_text(payload: dict) -> str:
+    """SessionStart notice from `step.run`, plus the version-skew line when set."""
+    from .. import step
+
+    result = step.run(step.StepEvent(
+        kind="start",
+        cwd=_event_cwd(payload),
+        session=step.valid_session(payload.get("session_id")),
+    ))
+    notice = result.notice or ""
+    if not notice:
+        return ""
+    skew = _plugin_version_line()
+    return f"{notice}\n{skew}" if skew else notice
+
+
+def _deliver_session_start(text: str) -> int:
+    """Print `text` as Claude Code's SessionStart context JSON on exit 0, or stay silent."""
+    if not text:
+        return 0
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
+    return 0
 
 
 def _run_step(payload: dict):

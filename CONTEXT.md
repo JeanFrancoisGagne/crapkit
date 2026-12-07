@@ -248,6 +248,9 @@ One agent edit event judged through the gate module (`crapkit.step.run` and `cra
 **Step result**:
 The structured answer `step.run` returns and `crapkit step --json` prints: `event`, `session`, `step`, `outcome` (`silent`, `advice` or `unjudged`), `coverage_source` (`last_run` or `none`), `store` (`null` or a `StoreUnavailable` reason), `cap_bytes` (`2000`), and `roots[]`, where each root holds its config `root`, its `files[]` (`path`, `scope`, `ceiling`, `state`, `reason`) and its `functions[]` (`path`, `line`, `handle`, `ccn`, `crap`, `cov`, `crap_bounds`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`, `history`).
 
+**Session notice**:
+The short notice (`crapkit.step.session_notice`, within 600 bytes) built from `crapkit.toml` alone with no store open and no git spawn: CRAP in words, each scope's ceiling from `Config.ceilings`, capped repo and scope `notes` (naming the omitted count and `crapkit brief` when cut), tests first, and that advisories follow edits. Delivered synchronously at Claude Code `SessionStart` (with the plugin/CLI version-skew line appended when `$CLAUDE_PLUGIN_ROOT` disagrees with the CLI on `PATH`), in `crapkit step --event start`, and in `crapkit mcp` `initialize` instructions (without the version-skew line). Turned off with `session_notice = false` under `[crapkit]`.
+
 **Step packet**:
 The bounded text `crapkit step` prints and `crapkit.step.render_text` renders purely from the step result JSON: the advisory head line, visible changed functions highest CRAP first (with last-run coverage or CRAP bounds and step history), the count of rows left out, the coverage source, the four-line recipe, and the exact UTF-8 byte length within `cap_bytes` (2,000 bytes). A harness that wants its own wording renders the step result JSON itself.
 

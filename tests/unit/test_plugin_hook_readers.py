@@ -99,10 +99,11 @@ def _argv(reader: Reader, handler: dict) -> list[str]:
     return [*shlex.split(handler["command"]), *kept]
 
 
-def spawns(reader: Reader, plugin: Path = PLUGIN, *, tool: str | None = None) -> list[list[str]]:
-    """Every process one call of `tool` (or the reader's default edit tool) starts."""
+def spawns(reader: Reader, plugin: Path = PLUGIN, *, tool: str | None = None,
+           event: str = "PostToolUse") -> list[list[str]]:
+    """Every process one `event` (default PostToolUse for `tool`) starts."""
     return [_argv(reader, handler)
-            for group in _groups(plugin, reader).get("PostToolUse", [])
+            for group in _groups(plugin, reader).get(event, [])
             if _matches(reader, group.get("matcher", ""), tool)
             for handler in group["hooks"] if _if_allows(reader, handler, tool)]
 
@@ -139,6 +140,18 @@ def test_one_bash_call_spawns_once_in_every_harness_and_vscode_count_stays_one(r
     assert spawns(reader, tool="Bash") == [INVOCATION]
     if not reader.matcher:
         assert spawns(reader, tool="read_file") == [INVOCATION]
+
+
+@pytest.mark.parametrize("reader", READERS, ids=IDS)
+def test_session_start_spawns_at_most_one_claude_hook_in_every_harness(reader):
+    """Every reader in READERS spawns `crapkit claude-hook --protocol 2` at most
+    once at session start (0 for Codex whose manifest registers no hooks; 1 for
+    each reader that loads hooks/hooks.json)."""
+    started = spawns(reader, event="SessionStart")
+
+    expected = [] if reader.manifest else [INVOCATION]
+    assert len(started) <= 1, f"{reader.name} starts {len(started)} processes at session start"
+    assert started == expected, (reader.name, started)
 
 
 def _exec_form_plugin(root: Path) -> Path:

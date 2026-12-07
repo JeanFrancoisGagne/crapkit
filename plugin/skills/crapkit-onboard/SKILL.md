@@ -109,7 +109,9 @@ Any other agent takes the MCP server from its own config file:
 
 One install carries all three skills and the read-side MCP server, at a version that
 tracks the CLI's; in Claude Code, Cursor, Copilot CLI and VS Code it also carries the
-advisory hook.
+advisory hook. In Claude Code it also carries the synchronous `SessionStart` notice (within
+600 bytes from `crapkit.toml` alone; other MCP hosts receive the same notice in `crapkit mcp`
+`initialize` instructions, and `session_notice = false` turns it off).
 `crapkit doctor --plugin-root` reports drift between the two later. With no path it
 reads Claude Code's own plugin directory, then Codex's when Claude Code holds none; with a
 path it takes the plugin root or any directory above it, `~/.claude` and `~/.codex`

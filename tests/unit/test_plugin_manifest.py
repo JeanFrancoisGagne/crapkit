@@ -322,11 +322,19 @@ def test_the_recorded_schema_spells_both_async_fields_the_way_the_harness_reads_
 
 
 def test_hooks_json_is_the_recorded_handler_once_on_edit_write_and_bash():
-    """One handler for Edit, Write and Bash. Keeping a single handler avoids
-    doubling spawns in VS Code, which drops matchers and runs every handler on
-    every tool call; the file-type screen lives in `claude-hook` and `step`."""
-    assert _json(HOOKS_JSON) == {"hooks": {"PostToolUse": [
-        {"matcher": "|".join(TOOLS), "hooks": [_recorded_handler()]}]}}
+    """One handler for Edit, Write and Bash, plus one synchronous SessionStart handler.
+    Keeping a single PostToolUse handler avoids doubling spawns in VS Code, which drops
+    matchers and runs every handler on every tool call; the file-type screen lives in
+    `claude-hook` and `step`."""
+    assert _json(HOOKS_JSON) == {"hooks": {
+        "PostToolUse": [{"matcher": "|".join(TOOLS), "hooks": [_recorded_handler()]}],
+        "SessionStart": [{"hooks": [{
+            "type": "command",
+            "command": "crapkit claude-hook --protocol 2",
+            "timeout": 20,
+            "statusMessage": "crapkit session notice",
+        }]}],
+    }}
 
 
 def test_bash_matcher_requires_the_no_git_no_lizard_seam_test():
@@ -404,21 +412,31 @@ def test_the_subcommand_reader_finds_the_one_the_hook_actually_spawns():
     assert _spawned_subcommand({"command": "crapkit claude-hook --protocol 2"}) == "claude-hook"
 
 
-def test_the_plugin_registers_post_tool_use_and_nothing_else():
-    """Safety contract #2. Exit 2 on Stop blocks the stop, and the gate reads the
-    filesystem rather than the conversation, so every non-actionable verdict loops
-    forever."""
-    assert list(_json(HOOKS_JSON)["hooks"]) == ["PostToolUse"]
+def test_the_plugin_registers_post_tool_use_and_session_start():
+    """Exact event list pinned by contract: PostToolUse for edit/shell advisories
+    and SessionStart for the session notice."""
+    assert list(_json(HOOKS_JSON)["hooks"]) == ["PostToolUse", "SessionStart"]
 
 
-@pytest.mark.parametrize("field,value", [("async", True), ("asyncRewake", True),
-                                         ("timeout", 20),
-                                         ("command", "crapkit claude-hook --protocol 2")])
-def test_every_handler_stays_async_bare_exe_and_bounded(field: str, value: object):
-    """Sync hooks run serially: a 19-edit batch becomes a 3.6 s pause. `python`
-    resolves to the WindowsApps stub and to six venvs without crapkit; the console
-    script is what every harness's shell finds on PATH."""
-    assert {h[field] for h in _committed_handlers()} == {value}
+def _event_handlers(event: str) -> list[dict]:
+    return [handler for group in _json(HOOKS_JSON)["hooks"][event] for handler in group["hooks"]]
+
+
+@pytest.mark.parametrize("event,is_async", [
+    ("PostToolUse", True),
+    ("SessionStart", False),
+])
+def test_every_handler_stays_async_bare_exe_and_bounded(event: str, is_async: bool):
+    """PostToolUse stays async so edits never wait; SessionStart is synchronous so the
+    notice lands before the first edit. Every handler spawns the bare console script
+    under a 20 s timeout."""
+    handlers = _event_handlers(event)
+    assert len(handlers) == 1
+    handler = handlers[0]
+    assert handler["command"] == "crapkit claude-hook --protocol 2"
+    assert handler["timeout"] == 20
+    assert bool(handler.get("async", False)) is is_async
+    assert bool(handler.get("asyncRewake", False)) is is_async
 
 
 # --- the MCP server -----------------------------------------------------------
