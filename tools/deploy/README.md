@@ -378,6 +378,22 @@ The last `core` built on that machine before the move took 5.78 GB on disk and
 built on `core`, which now holds the oh-my-pi tree that `full`'s own stage
 used to hold.
 
+## Criterion cells
+
+`tests/deploy/test_criterion.py` holds four push cells (`packet = "criterion-13"`)
+that verify coverage criterion reporting (`branch`, `statement`, `invoked`, and
+`null` before rerun) and the `crapkit.record_fields` entry-point hook on a
+three-lane repository (pytest with `--cov-branch`, pytest without branch
+coverage, and vitest istanbul with an empty-body function) across every MCP
+harness profile and TypeScript SDK alias:
+
+| Cell | OS / Image | Cadence | Scenario |
+|---|---|---|---|
+| `lin-criterion-fresh` | linux (`core`) | push | fresh: init and coverage in three-lane repo (branch, statement, invoked); brief, next-item, worklist, export, all MCP profiles + TS SDKs, and record-fields .pth hook |
+| `win-criterion-fresh` | windows (native) | push | fresh: init and coverage in three-lane repo (branch, statement, invoked); brief, next-item, worklist, export, all Windows MCP profiles + TS SDKs, and record-fields .pth hook |
+| `lin-criterion-upgrade` | linux (`core`) | push | upgrade from N-1: 0.8.1 run shows not-recorded note and null criterion on every surface and MCP profile until coverage reruns; downgrade to 0.8.1 reads store with exit 0 |
+| `win-criterion-upgrade` | windows (native) | push | upgrade from N-1: 0.8.1 run shows not-recorded note and null criterion on every surface and MCP profile until coverage reruns; downgrade to 0.8.1 reads store with exit 0 |
+
 ## The GitHub Actions cache
 
 `--cache gha` makes BuildKit read and write an image's layers in the GitHub
