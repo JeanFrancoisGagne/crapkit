@@ -77,6 +77,7 @@ WRONG = {
     "count": ["2", 1.5, True, -1, [1], {}, None],
     "branch count": ["2", 1.5, True, [1], {}, None],
     "line numbers": [None, 5, "5", {"5": 1}, ["5"], [1.5], [True], [None]],
+    "branch arcs": [None, 5, "5", {"5": 1}, ["5"], [1.5], [True], [None], [[1]], [["2", 3]]],
     "string": [5, 1.5, True, [1], {}, None],
     "boolean": ["2", 1, 1.5, [1], {}, None],
     # lcov is text: a field holds whatever characters stand between its commas,
@@ -121,23 +122,38 @@ FILE_KEYS = {"istanbul": "src/app.ts", "coveragepy": "src/a.py", "lcov": "src/a.
 GO_MODULE = "example.com/m"
 
 _FN = "*.fnMap.*"
-_B0, _B1 = "*.branchMap.0", "*.branchMap.1"
+_B0, _B1, _B2 = "*.branchMap.0", "*.branchMap.1", "*.branchMap.2"
 _PY_FN = "files.*.functions.*"
 
 
-def _reads(format: str, *functions: FnCoverage, dead: tuple[int, ...] = (5,)) -> tuple[dict, dict]:
-    """What read() gives for the format's minimal artifact: these functions and
-    these dead lines in its one file."""
+def _reads(format: str, *functions: FnCoverage, dead: tuple[int, ...] = (5,),
+           arcs: tuple = ()) -> tuple[dict, dict]:
+    """What read() gives for the format's minimal artifact: these functions,
+    these dead lines and these branch arcs in its one file."""
     key = FILE_KEYS[format]
-    return {key: list(functions)}, {key: FileEvidence(None, array("I", dead))}
+    return {key: list(functions)}, {key: FileEvidence(None, array("I", dead), arcs=arcs)}
 
 
 # The function each minimal artifact (below) holds, as read() gives it. f holds
 # istanbul's statements on lines 2, 3 and 5, and with its body read from the
 # signature, or to the end of its last line, one more that ran.
-_F = FnCoverage("f", 1, 6, True, 4, 2, 3, 2, full_listing=True)
+_F = FnCoverage("f", 1, 6, True, 6, 3, 3, 2, full_listing=True)
 _F_WIDER = _F._replace(statements_total=4, statements_covered=3)
+_IST_ARCS = ((1, 6, (2, 2, 0, 0), True), (1, 6, (2, 2, 0, 1), False),
+             (1, 6, (3, 0, 0, 0), False), (1, 6, (3, 0, 0, 1), True),
+             (1, 6, (4, 2, 0, 0), True), (1, 6, (4, 2, 0, 1), False))
+_IST_ARCS_B0_COL0 = ((1, 6, (2, 0, 0, 0), True), (1, 6, (2, 0, 0, 1), False),
+                     (1, 6, (3, 0, 0, 0), False), (1, 6, (3, 0, 0, 1), True),
+                     (1, 6, (4, 2, 0, 0), True), (1, 6, (4, 2, 0, 1), False))
+_IST_ARCS_B2_COL0 = ((1, 6, (2, 2, 0, 0), True), (1, 6, (2, 2, 0, 1), False),
+                     (1, 6, (3, 0, 0, 0), False), (1, 6, (3, 0, 0, 1), True),
+                     (1, 6, (4, 0, 0, 0), True), (1, 6, (4, 0, 0, 1), False))
 _PY_F = FnCoverage("f", 1, 5, True, 2, 1, 3, 2)
+_PY_ARCS = ((1, 5, (2, 3), True), (1, 5, (2, 5), False))
+MINIMAL_EVIDENCE = {
+    "istanbul": FileEvidence(None, array("I", [5]), arcs=_IST_ARCS),
+    "coveragepy": FileEvidence(None, array("I", [5]), arcs=_PY_ARCS),
+}
 # lcov hands no function records: its one file reads as its DA lines 1-3 hit,
 # line 5 missed, and the two arms on line 2, one taken.
 _LCOV_READS = ({FILE_KEYS["lcov"]: []},
@@ -160,44 +176,52 @@ FIELDS = [
     Field("istanbul", _FN, True, "object", None, "fnMap['0']"),
     Field("istanbul", f"{_FN}.name", False, "string",
           ReadsAs("(anonymous)", "the function is named (anonymous)",
-                  _reads("istanbul", _F._replace(name="(anonymous)"))), "name"),
+                  _reads("istanbul", _F._replace(name="(anonymous)"), arcs=_IST_ARCS)), "name"),
     Field("istanbul", f"{_FN}.decl", True, "object", (), "decl.start.line"),
     Field("istanbul", f"{_FN}.decl.start", True, "object", (), "decl.start.line"),
     Field("istanbul", f"{_FN}.decl.start.line", True, "integer", (), "decl.start.line"),
     Field("istanbul", f"{_FN}.decl.start.column", False, "integer",
-          ReadsAs(0, "the signature starts the line", _reads("istanbul", _F)), "column"),
+          ReadsAs(0, "the signature starts the line", _reads("istanbul", _F, arcs=_IST_ARCS)),
+          "column"),
     Field("istanbul", f"{_FN}.loc", True, "object", (), "loc.end.line"),
     Field("istanbul", f"{_FN}.loc.start", False, "object",
-          ReadsAs({}, "the body starts at the signature", _reads("istanbul", _F_WIDER)),
+          ReadsAs({}, "the body starts at the signature",
+                  _reads("istanbul", _F_WIDER, arcs=_IST_ARCS)),
           "loc.start"),
     Field("istanbul", f"{_FN}.loc.start.line", False, "integer",
-          ReadsAs(None, "the body starts at the signature", _reads("istanbul", _F_WIDER)),
+          ReadsAs(None, "the body starts at the signature",
+                  _reads("istanbul", _F_WIDER, arcs=_IST_ARCS)),
           "loc.start.line"),
     Field("istanbul", f"{_FN}.loc.start.column", False, "integer",
-          ReadsAs(0, "the body starts the line", _reads("istanbul", _F_WIDER)), "column"),
+          ReadsAs(0, "the body starts the line", _reads("istanbul", _F_WIDER, arcs=_IST_ARCS)),
+          "column"),
     Field("istanbul", f"{_FN}.loc.end", True, "object", (), "loc.end.line"),
     Field("istanbul", f"{_FN}.loc.end.line", True, "integer", (), "loc.end.line"),
     Field("istanbul", f"{_FN}.loc.end.column", False, "integer",
-          ReadsAs(None, "the function ends with its last line", _reads("istanbul", _F_WIDER)),
+          ReadsAs(None, "the function ends with its last line",
+                  _reads("istanbul", _F_WIDER, arcs=_IST_ARCS)),
           "column"),
     Field("istanbul", "*.f", True, "object", (), "`f`"),
     Field("istanbul", "*.f.*", True, "count", None, "f['0']"),
     Field("istanbul", "*.statementMap", False, "object",
           ReadsAs({}, "no statement is measured, so the fnMap may not list every function",
                   _reads("istanbul", _F._replace(statements_total=0, statements_covered=0,
-                                                 full_listing=False), dead=())),
+                                                 full_listing=False), dead=(), arcs=_IST_ARCS)),
           "`statementMap`"),
     Field("istanbul", "*.statementMap.*", True, "object", None, "`statementMap['0']`"),
     Field("istanbul", "*.statementMap.*.start", False, "object",
           ReadsAs({}, "the statement is left out",
-                  _reads("istanbul", _F._replace(statements_total=2, statements_covered=1))),
+                  _reads("istanbul", _F._replace(statements_total=2, statements_covered=1),
+                         arcs=_IST_ARCS)),
           "`statementMap['0'].start`"),
     Field("istanbul", "*.statementMap.*.start.line", False, "integer",
           ReadsAs(None, "the statement is left out",
-                  _reads("istanbul", _F._replace(statements_total=2, statements_covered=1))),
+                  _reads("istanbul", _F._replace(statements_total=2, statements_covered=1),
+                         arcs=_IST_ARCS)),
           "`statementMap['0'].start.line`"),
     Field("istanbul", "*.statementMap.*.start.column", False, "integer",
-          ReadsAs(0, "the statement starts the line", _reads("istanbul", _F)), "column"),
+          ReadsAs(0, "the statement starts the line", _reads("istanbul", _F, arcs=_IST_ARCS)),
+          "column"),
     Field("istanbul", "*.s", True, "object", (), "`s`"),
     Field("istanbul", "*.s.*", True, "count", None, "s['0']"),
     Field("istanbul", "*.branchMap", False, "object",
@@ -211,28 +235,38 @@ FIELDS = [
     Field("istanbul", f"{_B0}.loc.start.line", True, "integer", (),
           "branchMap['0'] has no loc.start.line"),
     Field("istanbul", f"{_B0}.loc.start.column", False, "integer",
-          ReadsAs(0, "the branch starts the line", _reads("istanbul", _F)), "column"),
+          ReadsAs(0, "the branch starts the line",
+                  _reads("istanbul", _F, arcs=_IST_ARCS_B0_COL0)), "column"),
     Field("istanbul", f"{_B0}.locations", False, "array",
           ReadsAs(None, "the hit counts are not checked against the branch's paths",
-                  _reads("istanbul", _F)), "locations"),
+                  _reads("istanbul", _F, arcs=_IST_ARCS)), "locations"),
     # A branch with no loc sits on the `line` producers write beside it.
     Field("istanbul", _B1, True, "object", None, "branchMap['1']"),
     Field("istanbul", f"{_B1}.line", True, "integer", (), "branchMap['1'] has no loc.start.line"),
+    # When a branch carries both `line` and `loc`, dropping `loc` or `loc.start`
+    # falls back to column 0 of `line`.
+    Field("istanbul", f"{_B2}.loc", False, "object",
+          ReadsAs({}, "the branch sits at column 0 of its line",
+                  _reads("istanbul", _F, arcs=_IST_ARCS_B2_COL0)), "loc"),
+    Field("istanbul", f"{_B2}.loc.start", False, "object",
+          ReadsAs({}, "the branch sits at column 0 of its line",
+                  _reads("istanbul", _F, arcs=_IST_ARCS_B2_COL0)), "loc.start"),
     Field("istanbul", "*.b", True, "object", (), "`b`"),
     Field("istanbul", "*.b.*", True, "array", None, "`b['0']`"),
     Field("istanbul", "*.b.*.*", True, "branch count", None, "b['0'][0]"),
 
     Field("coveragepy", "meta", False, "object",
           ReadsAs({}, "branches are measured when a function carries branch counts",
-                  _reads("coveragepy", _PY_F)), "meta"),
+                  _reads("coveragepy", _PY_F, arcs=_PY_ARCS)), "meta"),
     Field("coveragepy", "meta.branch_coverage", False, "boolean",
           ReadsAs(False, "branches are measured when a function carries branch counts",
-                  _reads("coveragepy", _PY_F)), "branch_coverage"),
+                  _reads("coveragepy", _PY_F, arcs=_PY_ARCS)), "branch_coverage"),
     Field("coveragepy", "files", False, "object",
           ReadsAs({}, "no file is measured", ({}, {})), "'files'"),
     Field("coveragepy", "files.*", True, "object", None, "the file entry"),
     Field("coveragepy", "files.*.missing_lines", False, "line numbers",
-          ReadsAs([], "no line of the file is dead", _reads("coveragepy", _PY_F, dead=())),
+          ReadsAs([], "no line of the file is dead",
+                  _reads("coveragepy", _PY_F, dead=(), arcs=_PY_ARCS)),
           "missing_lines"),
     Field("coveragepy", "files.*.functions", True, "object", ("coverage>=7.13.1",), "function"),
     Field("coveragepy", _PY_FN, True, "object", None, "f: no summary object"),
@@ -240,13 +274,22 @@ FIELDS = [
           ("no start_line", "coverage>=7.13.1"), "start_line"),
     Field("coveragepy", f"{_PY_FN}.executed_lines", False, "line numbers",
           ReadsAs([], "the region ends on its last missing or excluded line",
-                  _reads("coveragepy", _PY_F)), "executed_lines"),
+                  _reads("coveragepy", _PY_F, arcs=_PY_ARCS)), "executed_lines"),
     Field("coveragepy", f"{_PY_FN}.missing_lines", False, "line numbers",
           ReadsAs([], "the region ends on its last executed or excluded line",
-                  _reads("coveragepy", _PY_F._replace(end=3))), "missing_lines"),
+                  _reads("coveragepy", _PY_F._replace(end=3),
+                         arcs=((1, 3, (2, 3), True), (1, 3, (2, 5), False)))), "missing_lines"),
     Field("coveragepy", f"{_PY_FN}.excluded_lines", False, "line numbers",
           ReadsAs([], "the region ends on its last executed or missing line",
-                  _reads("coveragepy", _PY_F)), "excluded_lines"),
+                  _reads("coveragepy", _PY_F, arcs=_PY_ARCS)), "excluded_lines"),
+    Field("coveragepy", f"{_PY_FN}.executed_branches", False, "branch arcs",
+          ReadsAs([], "no branch arc of the function ran",
+                  _reads("coveragepy", _PY_F, arcs=((1, 5, (2, 5), False),))),
+          "executed_branches"),
+    Field("coveragepy", f"{_PY_FN}.missing_branches", False, "branch arcs",
+          ReadsAs([], "no branch arc of the function was missed",
+                  _reads("coveragepy", _PY_F, arcs=((1, 5, (2, 3), True),))),
+          "missing_branches"),
     Field("coveragepy", f"{_PY_FN}.summary", True, "object", (), "summary"),
     Field("coveragepy", f"{_PY_FN}.summary.num_statements", True, "count", (), "num_statements"),
     Field("coveragepy", f"{_PY_FN}.summary.covered_lines", True, "count", (), "covered_lines"),
@@ -254,7 +297,8 @@ FIELDS = [
     Field("coveragepy", f"{_PY_FN}.summary.covered_branches", True, "count", (),
           "covered_branches"),
     Field("coveragepy", f"{_PY_FN}.summary.excluded_lines", False, "count",
-          ReadsAs(0, "no line of the function is excluded", _reads("coveragepy", _PY_F)),
+          ReadsAs(0, "no line of the function is excluded",
+                  _reads("coveragepy", _PY_F, arcs=_PY_ARCS)),
           "excluded_lines"),
 
     # lcov: TAG is the first record with that tag, TAG.n its n-th comma field.
@@ -375,9 +419,10 @@ def lcov_locators(lines: list[str]) -> list[str]:
 
 def _istanbul() -> dict:
     """One function on lines 1-6: an if on line 2 (loc only) with one arm taken, a
-    branch on line 3 (line only) with one arm taken, statements on lines 2, 3 and 5,
-    the last never run. Two more statements ran outside the function: one on line
-    1 between the signature and the body, one on line 6 past the closing brace."""
+    branch on line 3 (line only) with one arm taken, a branch on line 4 (line and
+    loc) with one arm taken, statements on lines 2, 3 and 5, the last never run.
+    Two more statements ran outside the function: one on line 1 between the
+    signature and the body, one on line 6 past the closing brace."""
     return {FILE_KEYS["istanbul"]: {
         "path": FILE_KEYS["istanbul"],
         "fnMap": {"0": {"name": "f", "decl": {"start": {"line": 1, "column": 0}},
@@ -386,8 +431,9 @@ def _istanbul() -> dict:
         "f": {"0": 1},
         "branchMap": {"0": {"loc": {"start": {"line": 2, "column": 2}},
                             "locations": [{"start": {"line": 2}}, {"start": {"line": 4}}]},
-                      "1": {"line": 3}},
-        "b": {"0": [1, 0], "1": [0, 1]},
+                      "1": {"line": 3},
+                      "2": {"line": 4, "loc": {"start": {"line": 4, "column": 2}}}},
+        "b": {"0": [1, 0], "1": [0, 1], "2": [1, 0]},
         "statementMap": {"0": {"start": {"line": 2, "column": 2}},
                          "1": {"start": {"line": 3, "column": 2}},
                          "2": {"start": {"line": 5, "column": 2}},
@@ -400,6 +446,7 @@ def _coveragepy() -> dict:
     """One function on lines 1-5 with 2 of 3 statements and 1 of 2 branches run,
     and the module's own bucket, which no row reads."""
     fn = {"start_line": 1, "executed_lines": [2, 3], "missing_lines": [5], "excluded_lines": [],
+          "executed_branches": [[2, 3]], "missing_branches": [[2, 5]],
           "summary": {"num_statements": 3, "covered_lines": 2, "num_branches": 2,
                       "covered_branches": 1, "excluded_lines": 0}}
     module = {"start_line": 1, "executed_lines": [1], "missing_lines": [],

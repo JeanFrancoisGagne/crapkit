@@ -208,7 +208,7 @@ def test_a_lane_added_to_a_cc_only_scope_reads_as_the_coverage_move(repo: Path):
 
     res = run_cli(repo, "verify")
     assert res.returncode == 3, (res.returncode, res.stdout, res.stderr)
-    assert "src (coverage cc-only to istanbul=1)" in res.stderr, res.stderr
+    assert "src (coverage cc-only to istanbul=2)" in res.stderr, res.stderr
 
 
 # A second scope the lane never measures, holding a copy of tangled.

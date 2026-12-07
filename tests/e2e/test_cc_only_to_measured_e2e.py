@@ -233,7 +233,7 @@ def test_doctor_warns_once_for_a_flipped_scope_and_names_its_seed(repo, capsys):
 
     assert code == 0
     assert len(found) == 1, found
-    assert "py (coverage cc-only to coveragepy=1)" in found[0]
+    assert "py (coverage cc-only to coveragepy=2)" in found[0]
     assert "ratchet seed --scope py`" in found[0] and FLIP_PROCEDURE in found[0]
 
 
@@ -267,6 +267,7 @@ def test_doctor_warns_for_a_single_number_file_whose_scope_has_a_lane_0_8_x_neve
                                                    file_name=MARKS), encoding="utf-8", newline="\n")
     monkeypatch.setitem(coverage_format._FORMATS, "lcov", coverage_format._FORMATS["coveragepy"])
     monkeypatch.setitem(coverage_format.READER_VERSIONS, "lcov", 1)
+    monkeypatch.setitem(coverage_format.READER_VERSIONS, "coveragepy", 1)
     measured = load_config_text(MEASURED, root=repo)
     lcov = measured._replace(lanes=tuple(lane._replace(parser="lcov") for lane in measured.lanes))
     coveragepy_only = load_config_text(CC_ONLY, root=repo)
@@ -297,7 +298,7 @@ def test_verify_refuses_the_flip_before_any_lane_runs(repo, capsys):
 
     assert code == 3, (out, err)
     assert lane_runs(repo) == runs
-    assert "1 scope(s): py (coverage cc-only to coveragepy=1)" in err, err
+    assert "1 scope(s): py (coverage cc-only to coveragepy=2)" in err, err
     assert "py was cc-only and is now measured by its coveragepy lane(s)" in err
     assert "ratchet seed --scope py`" in err and FLIP_PROCEDURE in err
 
@@ -399,7 +400,7 @@ def test_measured_to_cc_only_is_no_flip_and_the_seed_tightens_to_ccn(repo, capsy
     configure(repo, CC_ONLY)
 
     code, out, err = cli(repo, capsys, "verify")
-    assert code == 3 and "py (coverage coveragepy=1 to cc-only)" in err, err
+    assert code == 3 and "py (coverage coveragepy=2 to cc-only)" in err, err
     assert "upgrading.md" not in err
     _measure(repo, capsys)
     assert cli(repo, capsys, "ratchet", "seed", "--scope", "py")[0] == 0

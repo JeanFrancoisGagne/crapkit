@@ -276,7 +276,7 @@ the scope as cc-only, so crapkit reads the change from that stamp:
 2. Run `crapkit doctor`. Its report holds one WARN for the scope, and doctor still exits 0:
 
    ```
-   WARN `crapkit verify` refuses crapkit-ratchet.tsv at exit 3: ratchet marks were recorded under [crapkit-stamp=2 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): py (coverage cc-only to coveragepy=1) - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed --scope py`; py was cc-only and is now measured by its coveragepy lane(s), so its marks hold no coverage yet: follow docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one
+   WARN `crapkit verify` refuses crapkit-ratchet.tsv at exit 3: ratchet marks were recorded under [crapkit-stamp=2 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 1 scope(s): py (coverage cc-only to coveragepy=2) - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed --scope py`; py was cc-only and is now measured by its coveragepy lane(s), so its marks hold no coverage yet: follow docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one
    ```
 
    `crapkit verify` refuses the same way, at exit 3, before any lane runs.
@@ -598,6 +598,14 @@ The change raises the Python analysis number and the analysis version to 14. You
 `crapkit verify` under 0.9.0 names each scope that reads Python as a scope whose rules
 moved. For each one, run `crapkit coverage`, then `crapkit ratchet seed --scope NAME`, and
 commit `crapkit-ratchet.tsv`. Scopes that read no Python keep their marks and stamps.
+
+### Analysis version 17
+
+A function measured by two or more lanes now scores the statements and branches they ran
+together (exact for coverage.py and istanbul; per-line maximum for readers that keep no
+branch arcs), instead of the better single lane's record alone, so its CRAP can fall.
+Every coverage reader in `READER_VERSIONS` moves to 2 and `ANALYSIS_VERSION` moves to 17.
+The 0.9.0 reseed covers it; no second migration step is needed.
 <!-- /0.9.0:hash-cost -->
 
 ## 0.8.0 to 0.8.1, in order
@@ -1172,7 +1180,7 @@ can move what an existing config scores. None of them moves the analysis version
 asks for a re-seed of its own: the re-seed for [analysis version
 13](#analysis-version-13) is the one 0.8.1 asks for, [analysis version
 14](#analysis-version-14) the one 0.9.0 asks for in Python scopes, and [analysis version
-15](#analysis-version-15) and [analysis version 16](#analysis-version-16) the ones 0.9.0 asks for in TypeScript, TSX and JavaScript scopes. Before upgrading, run
+15](#analysis-version-15) and [analysis version 16](#analysis-version-16) the ones 0.9.0 asks for in TypeScript, TSX and JavaScript scopes, and [analysis version 17](#analysis-version-17) the one 0.9.0 asks for in measured scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.

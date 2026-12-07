@@ -180,7 +180,7 @@
      "python": "<python>"
     },
     "readers": {
-     "coveragepy": 1
+     "coveragepy": 2
     }
    },
    "crapkit": "<crapkit>",
@@ -368,7 +368,7 @@
      "python": "<python>"
     },
     "readers": {
-     "coveragepy": 1
+     "coveragepy": 2
     }
    },
    "crapkit": "<crapkit>",

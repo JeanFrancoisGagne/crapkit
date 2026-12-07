@@ -39,7 +39,7 @@ from .lane_command import command_steps
 from .repopath import Placing, Reported, Unplaced, absolute, file_separators
 from .repotext import json_kind, utf8_spelling
 from .named import first_few
-from .score import FileEvidence, FnCoverage, coverage_count
+from .score import FileEvidence, FnCoverage, coverage_count, span_owners
 
 if TYPE_CHECKING:
     from .config import Lane
@@ -363,9 +363,80 @@ class _Files:
             self.regionless.append(raw_path)
             return
         self.per_file[path] = _read_functions(path, data)
+        arcs = _branch_arcs(path, data, self.per_file[path])
+        if arcs:
+            self.evidence[path] = self.evidence[path]._replace(arcs=arcs)
         branchless = _branchless(path, data)
         self.branchless += branchless
         self.branch_counted += len(self.per_file[path]) - len(branchless)
+
+
+def _is_arc(entry: object) -> bool:
+    return (isinstance(entry, list) and len(entry) == 2
+            and type(entry[0]) is int and type(entry[1]) is int)
+
+
+def _arc_list(name: str, data: dict, key: str) -> list[tuple[int, int]]:
+    """One executed_branches or missing_branches array as (from, to) pairs."""
+    raw = data.get(key, [])
+    if not isinstance(raw, list):
+        raise ValueError(f"{name}: {key} holds {json_kind(raw)}, not a list of [from, to] pairs; "
+                         f"{_REGENERATE}")
+    _require_entries(name, key, raw, _is_arc, "a [from, to] line pair")
+    return [(pair[0], pair[1]) for pair in raw]
+
+
+def _fn_arcs(path: str, name: str, fn: dict,
+             span: tuple[int, int]) -> list[tuple[int, int, tuple, bool]]:
+    label = f"{path}: {name}"
+    out = [(span[0], span[1], arc, True) for arc in _arc_list(label, fn, "executed_branches")]
+    out.extend((span[0], span[1], arc, False) for arc in _arc_list(label, fn, "missing_branches"))
+    return out
+
+
+def _assign_arcs(owners: dict, arcs: list[tuple[int, int]],
+                 hit: bool) -> list[tuple[int, int, tuple, bool]]:
+    out = []
+    for arc in arcs:
+        span = owners.get((arc[0], 0))
+        if span is not None:
+            out.append((span[1], span[2], arc, hit))
+    return out
+
+
+def _file_level_arcs(path: str, data: dict,
+                     fns: list[FnCoverage]) -> list[tuple[int, int, tuple, bool]]:
+    """Attribute file-level executed/missing_branches when regions omit them."""
+    if not fns:
+        return []
+    if "executed_branches" not in data and "missing_branches" not in data:
+        return []
+    spans = [[fn.name, fn.start, fn.end, False, 0, 0, 0, 0, (fn.start, 0), None,
+              (fn.end, sys.maxsize)] for fn in fns]
+    exec_arcs = _arc_list(path, data, "executed_branches")
+    miss_arcs = _arc_list(path, data, "missing_branches")
+    owners = span_owners(spans, {(arc[0], 0) for arc in (*exec_arcs, *miss_arcs)}, 8)
+    return _assign_arcs(owners, exec_arcs, True) + _assign_arcs(owners, miss_arcs, False)
+
+
+def _has_region_arcs(functions: dict) -> bool:
+    for name, fn in functions.items():
+        if name and isinstance(fn, dict) and ("executed_branches" in fn or "missing_branches" in fn):
+            return True
+    return False
+
+
+def _branch_arcs(path: str, data: dict,
+                 fns: list[FnCoverage]) -> tuple[tuple[int, int, tuple, bool], ...]:
+    """Per-function branch arcs from coverage.py regions, else file-level arcs."""
+    functions = data["functions"]
+    if _has_region_arcs(functions):
+        by_name = {fn.name: (fn.start, fn.end) for fn in fns}
+        arcs = [entry for name, fn in functions.items() if name in by_name
+                for entry in _fn_arcs(path, name, fn, by_name[name])]
+    else:
+        arcs = _file_level_arcs(path, data, fns)
+    return tuple(sorted(arcs))
 
 
 def _dead_lines(path: str, data: object) -> set[int]:

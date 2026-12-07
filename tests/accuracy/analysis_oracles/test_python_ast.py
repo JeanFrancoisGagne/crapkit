@@ -262,7 +262,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # added 1, criterion JSON/MCP surfaces (criterion-06..08, -11, -12) and the
 # record-field hook, side table and export/JSON/MCP surfaces (criterion-09, -10)
 # added 34, and the sync with 090/integration met at 4,906.
-SRC_DEFS = 4906
+SRC_DEFS = 4941
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -20,6 +20,8 @@ CHECKS = [
      "pytest": [_CO + "test_adversarial_artifacts.py"]},
     {"name": "coverage join by position, lane metamorphics", "seconds": 9,
      "pytest": [_CO + "test_join.py"]},
+    {"name": "lane union against coverage combine", "seconds": 8,
+     "pytest": [_CO + "test_lane_union.py"]},
 ]
 CHECKS += [
     {"name": "shared span and def-line floor", "seconds": 5,

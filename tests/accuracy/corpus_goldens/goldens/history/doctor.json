@@ -23,12 +23,12 @@
    "zig": 13
   },
   "readers": {
-   "cobertura": 1,
-   "coveragepy": 1,
-   "coverprofile": 1,
-   "istanbul": 1,
-   "jacoco": 1,
-   "lcov": 1
+   "cobertura": 2,
+   "coveragepy": 2,
+   "coverprofile": 2,
+   "istanbul": 2,
+   "jacoco": 2,
+   "lcov": 2
   }
  },
  "exit": 1,

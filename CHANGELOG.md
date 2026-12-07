@@ -169,6 +169,7 @@
 
 <!-- 0.9.0:hash-cost -->
 - The Python reader reads a same-quote nested f-string (PEP 701), so the functions after one keep their rows and scores; Python scopes reseed after upgrading. The Python analysis number and analysis version 14 record the move. [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-14) (accuracy change C196)
+- A function measured by several lanes scores the statements and branches they ran together, instead of the better lane's record alone; a reader that keeps no branch arcs counts each branch line by the lane that ran most of it (analysis version 17; every coverage reader in `READER_VERSIONS` moves to 2). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-17) (accuracy change C235)
 <!-- /0.9.0:hash-cost -->
 
 - `crapkit.toml` gains five optional threshold keys on `[crapkit]` and `[[scope]]`: `ccn_max` and `coverage_min` (limits, off when absent) plus `crap_goal`, `ccn_goal` and `coverage_goal` (steering goals that never fail a gate, off when absent), with `0..100` schema bounds, `coverage_optional` scope checks, and contradictory limit/goal refusals at load (exit 3). [`[crapkit]`](docs/configuration.md#crapkit)
