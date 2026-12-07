@@ -738,10 +738,10 @@ lin-mcp-session-notice-opencode = { packet = "protocol-2-step-08", cadence = "ni
 lin-mcp-session-notice-vscode-test-electron = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
 lin-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
 lin-codex-adapter-upgrade = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
-win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows" }
 lin-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
 lin-cursor-adapter-upgrade = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
-win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows" }
 lin-pi-adapter-fresh = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
 lin-pi-adapter-upgrade = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
 # protocol-2-step-10: held-out lane changes no step payload on the four adapter hosts, fresh and upgrade
@@ -1780,7 +1780,9 @@ runs = ["--native --os windows --cadence {cadence} --packet deploy-plugins -n 4 
         "--native --os windows --cadence {cadence} --packet deploy-kit -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet protocol-2-step-03a -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet protocol-2-step-06 -n 4 {prebuilt}",
-        "--native --os windows --cadence {cadence} --packet protocol-2-step-07 -n 4 {prebuilt}"]
+        "--native --os windows --cadence {cadence} --packet protocol-2-step-07 -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet protocol-2-step-11 -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet protocol-2-step-12 -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
