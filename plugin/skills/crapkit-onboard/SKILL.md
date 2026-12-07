@@ -79,6 +79,13 @@ and lists it like any other lane, so run it in your own shell to check that lane
 tool `check_config` sends `doctor --visible-only` and leaves held-out lanes and runs out,
 and `list_runs` sends `runs --visible-only`.
 
+When calling `--json` commands (`crapkit doctor --json`, `crapkit coverage --json`) or MCP
+tools (`check_config`, `list_runs`), read `status` first (`"ok"`, `"fail"` or `"error"`).
+A `doctor` FAIL finding stamps `status: "fail"` at `exit: 1`, and `check_config` returns it
+with `isError: false` and the report in `structuredContent` (non-empty `problems`), never as
+a tool error; `isError: true` (`status: "error"`, or the text-only no-config pointer) means
+the check could not run.
+
 Then run [README: quickstart, Python](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-python)
 or [README: quickstart, TypeScript](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-typescript)
 for the mechanics, in order.

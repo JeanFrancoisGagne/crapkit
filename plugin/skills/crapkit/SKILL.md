@@ -14,7 +14,7 @@ session works in does not hold those pages.
 
 | Moment | What answers it |
 |---|---|
-| Before opening the file | `crapkit brief PATH NAME --json`, or the MCP `get_function_brief` tool where the server is registered. A `carried_from` value means the mark followed the function through a signature edit: it is the function's own debt, and a passing `crapkit verify` re-keys it |
+| Before opening the file | `crapkit brief PATH NAME --json`, or the MCP `get_function_brief` tool where the server is registered. Read `status` first (`"ok"` to proceed, `"error"` to route to `crapkit-recover`, never read an error envelope as an empty packet). A `carried_from` value means the mark followed the function through a signature edit: it is the function's own debt, and a passing `crapkit verify` re-keys it |
 | Which house rules bind here | `notes.repo` and `notes.scope` in the packet |
 | An advisory fired on the edit you just made | Decompose that function now, not at the commit wall, or sign it as new debt with `crapkit ratchet seed --reason TEXT` (which the pull request shows its reviewer). The edit landed and nothing was blocked, but the gate refuses the same function later |
 | An advisory says a file could not be read | No function in it was judged, and the commit gate refuses the file once staged. Change what the `UNREAD` line's reason names, or list the file under `[exclude]` |
@@ -74,15 +74,24 @@ reader's reason or git's error, before you trust silence from the hook on that f
 
 ## Two fields decide whether a number is worth reading
 
-Read `scored_changes` and `uncovered_lines_note` first. `scored_changes` counts the files
-the run scored whose content changed since, your own uncommitted edits included. Anything
-but `0`, `null` included, means run `commands.refresh` before anything else. `stale: true`
-says only that HEAD moved past the run's commit, which an amend does with no byte moved.
+On every `--json` command (`crapkit brief --json`, `crapkit next-item`) and every MCP tool
+(`get_function_brief`, `get_next_item`), read `status` first: `"ok"` means the command
+answered, `"fail"` means a verdict payload, and `"error"` means the command failed (read
+`error.kind` and `error.message` and route to `crapkit-recover`; never take an error
+envelope for an empty queue or empty packet). On a nonzero exit from `crapkit next-item`,
+stdout is empty and stderr holds the reason.
+
+Once `status` is `"ok"`, read `scored_changes` and `uncovered_lines_note` first.
+`scored_changes` counts the files the run scored whose content changed since, your own
+uncommitted edits included. Anything but `0`, `null` included, means run `commands.refresh`
+before anything else. `stale` agrees with `scored_changes` (`true` when a scored file's
+content changed, `false` when none did, `null` when unknown: an amend with no byte moved
+stays `false`, and an uncommitted edit sets `stale: true`).
 Before you trust a line number, read `lanes.<name>.fresh` on `next-item` and `worklist
 --json`, or `lane.fresh` on `brief --json`: `false` lists the moved files in `changed`, and
 their uncovered lines are withheld until `commands.refresh` runs.
-The loop is done when `crapkit next-item` says `empty: true` with `scored_changes: 0`,
-`skipped_claimed` absent and `reasons.no_lane_over_target` 0. `uncovered_lines: null`
+The loop is done when `crapkit next-item` says `status: "ok"` and `empty: true` with
+`scored_changes: 0`, `skipped_claimed` absent and `reasons.no_lane_over_target` 0. `uncovered_lines: null`
 means no artifact named lines for this file, and `flag` says which case you are in:
 
 - `untested`: write the first test at the public seam, then `crapkit coverage`. The lines appear. The exception is `remedy: split-lines`: another function shares the source lines, or a Python def's body starts on the line its signature ends, so no test moves the score. Put each definition on its own lines, and such a def's body on its own line after the signature, first.
