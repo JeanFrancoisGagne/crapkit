@@ -143,6 +143,9 @@ modules = ["tests/deploy/test_claude_p2_cells.py"]
 [packets.protocol-2-step-07]
 modules = ["tests/deploy/test_claude_bash_cells.py"]
 
+[packets.protocol-2-step-08]
+modules = ["tests/deploy/test_claude_session_cells.py"]
+
 [packets.protocol-2-step-11]
 modules = ["tests/deploy/test_codex_adapter_cells.py"]
 
@@ -691,6 +694,26 @@ win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os =
 lin-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 lin-claude-bash-upgrade = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-claude-session-fresh = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
+lin-claude-session-upgrade = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
+lin-claude-session-skew = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
+lin-mcp-session-notice-aider = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-amp = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-claude-agent-sdk = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-claude-agent-sdk-py = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-claude-code = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-cline = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-codex = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-continue = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-copilot-cli = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-crush = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-cursor-agent = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-gemini-cli = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-goose = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-junie = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-omp = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "core", row = "protocol-2-step-08" }
+lin-mcp-session-notice-opencode = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
+lin-mcp-session-notice-vscode-test-electron = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 lin-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
 lin-cursor-adapter-upgrade = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }

@@ -1,0 +1,21 @@
+{
+  "case": "session_start_no_toml",
+  "why": "Claude Code SessionStart in a repo with no crapkit.toml exits 0 silently after upward stat calls, with no git spawn and no analysis import.",
+  "fixture": "no_toml",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "hook_event_name": "SessionStart",
+    "source": "startup"
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

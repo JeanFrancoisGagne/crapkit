@@ -544,6 +544,20 @@ mtime is never judged by the `Bash` half: a file moved or copied in (`mv`, `cp -
 unpacked archive), or one a long command wrote well before it returned. The commit gate
 still judges those.
 
+The plugin also registers a synchronous `SessionStart` handler (`crapkit claude-hook --protocol 2`,
+20-second timeout). When a Claude Code session opens in a repo with `crapkit.toml`, it hands
+the model a short session notice (within 600 bytes, built from `crapkit.toml` alone with no
+store open and no git spawn): CRAP in words, each scope's ceiling, capped repo and scope
+`notes` (naming the omitted count and `crapkit brief` when cut), tests first, and that
+advisories follow edits. When `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json` and the
+`crapkit` on `PATH` are different releases, it appends one version-skew line naming both and
+`crapkit doctor --plugin-root`. With no `crapkit.toml` at or above the session directory, or
+in any other importing harness's start payload, it exits 0 silently after the upward `stat`
+calls (the same silent no-op cost on Windows, with no git spawn or analysis import). Hosts
+without hooks receive the same notice in `crapkit mcp`'s `initialize` instructions (without
+the version-skew line). Set `session_notice = false` under `[crapkit]` in `crapkit.toml` to
+turn the notice off in both places.
+
 ### Codex
 
 Codex 0.131.0 or newer installs the same marketplace's plugin through its own manager;

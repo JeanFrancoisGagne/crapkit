@@ -142,6 +142,10 @@
           "minimum": 0,
           "maximum": 100,
           "description": "repo-wide steering coverage percentage goal per scope (0 to 100); never fails a gate (absent = off)"
+        },
+        "session_notice": {
+          "type": "boolean",
+          "description": "emit the short session notice at SessionStart and in MCP server instructions (default true; set false to turn off)"
         }
       }
     },

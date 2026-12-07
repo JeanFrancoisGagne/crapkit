@@ -2642,7 +2642,7 @@ def _hook_protocols(root: Path) -> tuple[str, ...] | None:
         named = [_named_protocol(handler) for handler in _hook_handlers(hooks)]
     except (AttributeError, TypeError, ValueError):
         return None
-    return tuple(p for p in named if p is not None)
+    return tuple(dict.fromkeys(p for p in named if p is not None))
 
 
 def _manifest_field(root: Path, field: str) -> str | None:

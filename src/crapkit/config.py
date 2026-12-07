@@ -326,6 +326,7 @@ class Config(NamedTuple):
     crap_goal: float | None = None
     ccn_goal: int | None = None
     coverage_goal: float | None = None
+    session_notice: bool = True
 
 
 def load_config_text(text: str, *, root: str | os.PathLike | None = None) -> Config:
@@ -622,6 +623,7 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
         crap_goal=_optional_float(main.get("crap_goal")),
         ccn_goal=main.get("ccn_goal"),
         coverage_goal=_optional_float(main.get("coverage_goal")),
+        session_notice=main.get("session_notice", True),
     )
     _validate_thresholds(config)
     return config

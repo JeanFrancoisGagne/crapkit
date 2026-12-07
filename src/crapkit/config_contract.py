@@ -162,7 +162,12 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                              'description': 'repo-wide steering coverage '
                                                                             'percentage goal per scope '
                                                                             '(0 to 100); never fails a '
-                                                                            'gate (absent = off)'}}},
+                                                                            'gate (absent = off)'},
+                                           'session_notice': {'type': 'boolean',
+                                                              'description': 'emit the short session notice '
+                                                                             'at SessionStart and in MCP '
+                                                                             'server instructions (default '
+                                                                             'true; set false to turn off)'}}},
                 'scope': {'type': 'array',
                           'minItems': 1,
                           'items': {'type': 'object',
@@ -395,10 +400,13 @@ def _value(value, rule: dict, label: str) -> None:
         _array(value, rule, label)
 
 
+_TYPE_FIX = {"boolean": "; set it to true or false"}
+
+
 def _scalar(value, rule: dict, label: str) -> None:
     kind = rule.get("type")
     if kind and type(value) not in _TYPES[kind]:
-        raise ConfigError(f"{label} must be {kind}, got {value!r}")
+        raise ConfigError(f"{label} must be {kind}, got {value!r}{_TYPE_FIX.get(kind, '')}")
     if "enum" in rule and value not in rule["enum"]:
         raise ConfigError(f"{label}: unsupported value {value!r}; expected {rule['enum']}")
     _finite_number(value, kind, label)

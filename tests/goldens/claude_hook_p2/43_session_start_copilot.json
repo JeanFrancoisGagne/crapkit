@@ -1,0 +1,21 @@
+{
+  "case": "session_start_copilot",
+  "why": "GitHub Copilot CLI loads the plugin hooks.json and sends timestamp and initialPrompt on SessionStart; claude-hook exits 0 silently for Copilot CLI.",
+  "fixture": "measured_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "hook_event_name": "SessionStart",
+    "timestamp": "2026-09-25T17:00:51.656Z",
+    "cwd": "{REPO}",
+    "source": "new",
+    "initialPrompt": ""
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

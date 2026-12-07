@@ -1,9 +1,10 @@
 # crapkit plugin
 
 The crapkit plugin ships three skills (`crapkit`, `crapkit-recover`, `crapkit-onboard`), the
-read-side MCP server (`crapkit mcp`), and the advisory PostToolUse hook on `Edit`, `Write` and
+read-side MCP server (`crapkit mcp`), the advisory `PostToolUse` hook on `Edit`, `Write` and
 `Bash` that hands the bounded step packet to the model as context on exit 0 whenever an edit
-or shell write pushes a function over its ceiling.
+or shell write pushes a function over its ceiling, and a synchronous `SessionStart` hook that
+delivers a short session notice (within 600 bytes) before the first edit.
 
 ## Install
 
@@ -27,26 +28,29 @@ crapkit doctor --plugin-root
 ## Hooks
 
 `hooks/hooks.json` registers shell-form handlers so every harness that loads the plugin runs
-each command as written. Every handler is async and bounded by a 20-second timeout so no edit
-waits on it.
+each command as written. `PostToolUse` is async so no edit waits on it; `SessionStart` is
+synchronous so the notice lands before the first edit. Both carry a 20-second timeout.
 
 | Event | Matcher | Command | Timeout | Mode |
 |---|---|---|---|---|
 | `PostToolUse` | `Edit\|Write\|Bash` | `crapkit claude-hook --protocol 2` | 20 s | async |
+| `SessionStart` |  | `crapkit claude-hook --protocol 2` | 20 s | sync |
 
-## Host adapters
-
-| Harness | File | Event | Command | Delivery |
-|---|---|---|---|---|
-| pi (oh-my-pi) | `pi/crapkit.ts` | `turn_end` (held in `context` up to 20 s) | `crapkit step --json --session ID` | Steer message (`deliverAs: "steer"`), dropped if the next model call already started |
-
-One handler covers `Edit`, `Write` and `Bash`: keeping a single handler avoids doubling spawns
+One `PostToolUse` handler covers `Edit`, `Write` and `Bash`: keeping a single handler avoids doubling spawns
 in VS Code, which drops matchers and runs every plugin hook on every tool call. On a `Bash`
 event, the hook walks up from the session directory for `crapkit.toml` (ADR 0005) and starts
 no git process when none sits at or above it. Protocol 2 delivers the bounded step packet on
 exit 0 as JSON (`additionalContext` and `hookSpecificOutput.additionalContext`), and exits 0
 with empty stdout when silent. Protocol 1 remains accepted for one minor release for
 hand-registered hooks.
+
+On Claude Code's `SessionStart`, protocol 2 delivers the short session notice (within 600 bytes,
+read from `crapkit.toml` alone with no store open or git spawn) as
+`hookSpecificOutput.additionalContext` (`hookEventName`: `"SessionStart"`), appending the
+version-skew line when `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json` disagrees with the
+`crapkit` on `PATH`. Set `session_notice = false` under `[crapkit]` to turn it off. Importing
+harnesses' start payloads (`sessionStart` in Cursor, and VS Code's and Copilot CLI's start
+payloads) exit 0 with empty stdout.
 
 ## Checking an install with `crapkit doctor --plugin-root`
 
@@ -70,3 +74,9 @@ under `crapkit/_plugin/`) also ships standalone hook files:
 | Host | File | Copy to | Event | Command |
 |---|---|---|---|---|
 | Cursor | `plugin/cursor/hooks.json` | `.cursor/hooks.json` | `postToolUse` | `crapkit claude-hook --protocol 2` |
+
+## Host adapters
+
+| Harness | File | Event | Command | Delivery |
+|---|---|---|---|---|
+| pi (oh-my-pi) | `pi/crapkit.ts` | `turn_end` (held in `context` up to 20 s) | `crapkit step --json --session ID` | Steer message (`deliverAs: "steer"`), dropped if the next model call already started |

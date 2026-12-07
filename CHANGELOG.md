@@ -168,6 +168,7 @@
 - A Bash event finds its config from the session's directory only (ADR 0005). A repo whose only crapkit.toml sits below that directory gets no Bash advisory, including from a hand-registered protocol-1 hook.
 - A Cursor hook file: copy `plugin/cursor/hooks.json` into `.cursor/hooks.json`, and `crapkit claude-hook` answers Cursor's postToolUse hook with the step packet as additional context.
 - A pi adapter: `plugin/pi/crapkit.ts` sends the step packet as a steer message after each turn that changed code.
+- A session notice at SessionStart and in the MCP server's instructions: CRAP, this repo's ceilings and notes, tests first, within 600 bytes. `session_notice = false` turns it off.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

@@ -79,3 +79,28 @@ def test_an_absent_empty_or_out_of_range_value_is_named(text, words):
 def test_a_value_doctor_judges_rather_than_admission_loads_as_written(text, read, value):
     """A lane with no scope or no command is doctor's finding, not a parse error."""
     assert read(load_config_text(text)) == value
+
+
+@pytest.mark.parametrize("raw, shown", [
+    ('"no"', "'no'"),
+    ("0", "0"),
+    ("1", "1"),
+    ("[]", "[]"),
+])
+def test_session_notice_rejects_non_boolean_naming_file_key_value_and_fix(raw, shown):
+    with pytest.raises(ConfigError) as caught:
+        load_config_text(f"[crapkit]\nsession_notice={raw}\n" + SCOPE)
+    message = str(caught.value)
+    assert "crapkit.toml" in message
+    assert "session_notice" in message
+    assert shown in message
+    assert "true or false" in message
+
+
+def test_session_notice_defaults_true_and_doctor_knows_the_key():
+    from crapkit.config_contract import known_keys
+
+    assert "session_notice" in known_keys()["crapkit"]
+    assert load_config_text(SCOPE).session_notice is True
+    assert load_config_text("[crapkit]\nsession_notice=false\n" + SCOPE).session_notice is False
+    assert load_config_text("[crapkit]\nsession_notice=true\n" + SCOPE).session_notice is True

@@ -1,0 +1,27 @@
+{
+  "case": "session_start_claude",
+  "why": "Claude Code SessionStart in a measured repo answers exit 0 with hookSpecificOutput.hookEventName SessionStart and the short session notice in additionalContext.",
+  "fixture": "measured_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "hook_event_name": "SessionStart",
+    "source": "startup"
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": "crapkit: CRAP combines cyclomatic complexity and uncovered risk (coverage cannot save ccn over Ceiling).\nCeilings: default 6.\nMake failing tests pass first. Advisories follow edits."
+      }
+    }
+  }
+}

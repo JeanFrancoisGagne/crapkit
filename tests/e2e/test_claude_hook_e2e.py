@@ -428,7 +428,8 @@ def _child_overrides() -> dict:
     src = str(Path(crapkit.__file__).resolve().parent.parent)
     inherited = os.environ.get("PYTHONPATH", "")
     return {"PYTHONPATH": os.pathsep.join(p for p in (src, inherited) if p),
-            "CRAPKIT_OVERRIDE_REASON": None}
+            "CRAPKIT_OVERRIDE_REASON": None,
+            "CLAUDE_PLUGIN_ROOT": None}
 
 
 def run_hook(golden: dict, repo: Path, cwd: Path, *, env_extra=None) -> subprocess.CompletedProcess:
@@ -695,6 +696,12 @@ _STRICT = pytest.mark.skipif(os.environ.get("CRAPKIT_STRICT_TIMING") != "1",
 # marked_rise reads the marks file and the HEAD blob on top of the breach path,
 # so it gets 50 ms more above the floor than scoped_breach.
 BUDGETS = {"no_toml": (500.0, 40.0), "scoped_breach": (2000.0, 140.0), "marked_rise": (2000.0, 190.0)}
+BUDGETS_P2_ONLY = {"session_start_no_toml": (500.0, 40.0)}
+ALL_BUDGETS = {**BUDGETS, **BUDGETS_P2_ONLY}
+BUDGET_CASES = [
+    *((name, protocol) for name in sorted(BUDGETS) for protocol in ("1", "2")),
+    *((name, "2") for name in sorted(BUDGETS_P2_ONLY)),
+]
 
 
 def _case(name: str, protocol: str = "1") -> dict:
@@ -756,10 +763,9 @@ def _budget_miss(name: str, warm: float, hard: float, floor: float) -> str:
             f"python -c pass took {floor:.2f} ms here in the same test")
 
 
-@pytest.mark.parametrize("protocol", ["1", "2"])
-@pytest.mark.parametrize("name", sorted(BUDGETS))
+@pytest.mark.parametrize("name,protocol", BUDGET_CASES, ids=[f"{n}-p{p}" for n, p in BUDGET_CASES])
 def test_the_warm_path_stays_inside_the_ci_budget(name: str, protocol: str, tmp_path):
-    hard, _ = BUDGETS[name]
+    hard, _ = ALL_BUDGETS[name]
     _excuse_a_saturated_box()
 
     warm = _warm_ms(name, tmp_path, protocol)
@@ -799,22 +805,22 @@ def test_a_quiet_box_is_held_to_the_wall_clock_ceiling(monkeypatch):
 
 
 @_STRICT
-@pytest.mark.parametrize("name", sorted(BUDGETS))
-def test_the_warm_path_costs_little_more_than_starting_python(name: str, tmp_path):
-    """no_toml: a stdlib-only module scope and a 0.058 ms toml stat before any
-    crapkit import, so an unmeasured repo pays for the interpreter and almost
-    nothing else. scoped_breach: the scoped `git diff` started before the lizard
-    import and finishing inside it, and the ratchet answered off the TSV's own
-    lines rather than through 40,303 parsed entries. marked_rise: that path,
-    plus the one `git cat-file --batch` that reads the HEAD blob.
+@pytest.mark.parametrize("name,protocol", BUDGET_CASES, ids=[f"{n}-p{p}" for n, p in BUDGET_CASES])
+def test_the_warm_path_costs_little_more_than_starting_python(name: str, protocol: str, tmp_path):
+    """no_toml and session_start_no_toml: a stdlib-only module scope and upward
+    stat calls before any crapkit import, so an unmeasured repo pays for the
+    interpreter and almost nothing else. scoped_breach: the scoped `git diff`
+    started before the lizard import and finishing inside it, and the ratchet
+    answered off the TSV's own lines rather than through 40,303 parsed entries.
+    marked_rise: that path, plus the one `git cat-file --batch` that reads the
+    HEAD blob.
     """
-    _, allowed = BUDGETS[name]
+    _, allowed = ALL_BUDGETS[name]
     floor = _floor_ms()
 
-    for protocol in ("1", "2"):
-        work = tmp_path / f"p{protocol}"
-        work.mkdir()
-        assert _warm_ms(name, work, protocol) - floor < allowed
+    work = tmp_path / f"p{protocol}"
+    work.mkdir()
+    assert _warm_ms(name, work, protocol) - floor < allowed
 
 
 # --- protocol 2: goldens, exit-0 context JSON, and 3-step session parity ------

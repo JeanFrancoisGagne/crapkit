@@ -2080,6 +2080,10 @@ _STEP_FUNCTION = {
 _STEP = {
     "event": {"type": "string", "enum": ("start", "end", "stop"),
               "description": "the step event kind: start, end or stop"},
+    "notice": {"type": ("string", "null"),
+               "description": ("present on start events: short session notice (within 600 bytes) "
+                               "built from crapkit.toml alone, or null when no config exists or "
+                               "session_notice is false; omitted on end and stop")},
     "session": {"type": ("string", "null"),
                 "description": "session identifier passed with --session; null when omitted"},
     "step": {"type": ("integer", "null"),

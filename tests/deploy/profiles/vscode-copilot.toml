@@ -53,7 +53,7 @@ startup_seconds = 0
 loads = "plugin"
 manifest = ""
 fields = ["type", "command", "timeout", "env", "cwd"]
-events = ["PostToolUse"]
+events = ["PostToolUse", "SessionStart"]
 matcher = "dropped"
 exit2 = "block"
 

@@ -30,6 +30,7 @@ from pathlib import Path
 
 DEFAULT = "hooks/hooks.json"
 BLOCKING = ("block", "deny")
+PLUGIN_EVENTS = ("PostToolUse", "SessionStart")
 
 
 @dataclass(frozen=True)
@@ -128,23 +129,30 @@ def problems(profile, spawned: list[str], exit_code: int) -> list[str]:
 
 def payload(repo: Path, relative: str = "", tool: str = "Edit", profile=None, *,
             command: str = "cat > calc/grade.py <<'EOF'\nEOF",
-            session_id: str = "deploy-cell") -> dict:
-    """A PostToolUse event for an edit of repo/relative or a Bash call in repo,
+            session_id: str = "deploy-cell", event: str = "PostToolUse",
+            source: str = "startup") -> dict:
+    """A hook event for an edit, Bash call, or SessionStart in repo,
     as the profile's harness sends it; Claude Code's shape when it has no
     dialect of its own."""
+    if event == "SessionStart":
+        base = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"),
+                "cwd": str(repo), "hook_event_name": "SessionStart", "source": source}
+        if profile is not None and profile.key in SESSION_START_DIALECTS:
+            return SESSION_START_DIALECTS[profile.key](repo, session_id)
+        return base
     if tool in ("Bash", "Shell"):
-        event = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
-                 "hook_event_name": "PostToolUse", "tool_name": "Bash",
-                 "tool_input": {"command": command},
-                 "tool_response": {"stdout": "", "stderr": "", "interrupted": False}}
-        return ({**event, **BASH_DIALECTS[profile.key](command)}
-                if profile is not None and profile.key in BASH_DIALECTS else event)
+        body = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
+                "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                "tool_input": {"command": command},
+                "tool_response": {"stdout": "", "stderr": "", "interrupted": False}}
+        return ({**body, **BASH_DIALECTS[profile.key](command)}
+                if profile is not None and profile.key in BASH_DIALECTS else body)
     path = str(repo / relative)
-    event = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
-             "hook_event_name": "PostToolUse", "tool_name": tool,
-             "tool_input": {"file_path": path, "old_string": "", "new_string": ""},
-             "tool_response": {"filePath": path, "success": True}}
-    return {**event, **DIALECTS[profile.key](path)} if profile is not None and profile.key in DIALECTS else event
+    body = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
+            "hook_event_name": "PostToolUse", "tool_name": tool,
+            "tool_input": {"file_path": path, "old_string": "", "new_string": ""},
+            "tool_response": {"filePath": path, "success": True}}
+    return {**body, **DIALECTS[profile.key](path)} if profile is not None and profile.key in DIALECTS else body
 
 
 # Where a harness's PostToolUse event differs from Claude Code's, read off the
@@ -167,6 +175,30 @@ BASH_DIALECTS = {
     "vscode-copilot": lambda command: {"tool_name": "run_in_terminal",
                                        "tool_input": {"command": command, "explanation": "shell",
                                                       "isBackground": False}},
+}
+
+SESSION_START_DIALECTS = {
+    "copilot-cli": lambda repo, session_id: {
+        "hook_event_name": "SessionStart",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "cwd": str(repo),
+        "source": "new",
+        "initialPrompt": "",
+    },
+    "cursor": lambda repo, session_id: {
+        "hook_event_name": "sessionStart",
+        "conversation_id": session_id,
+        "cursor_version": "2026.09.23-86fc751",
+        "workspace_roots": [str(repo)],
+        "cwd": str(repo),
+    },
+    "vscode-copilot": lambda repo, session_id: {
+        "hook_event_name": "SessionStart",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "session_id": session_id,
+        "transcript_path": str(repo / ".transcript.jsonl"),
+        "cwd": str(repo),
+    },
 }
 
 
