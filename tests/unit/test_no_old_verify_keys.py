@@ -23,7 +23,8 @@ exemptions:
   `--json` error object (`x["error"]`, `json_fields()`, or a variable every
   value of which was read off `["error"]`, never a variable named `error`
   alone), the crapkit.toml table `[crapkit]` and brief's `gate_rule`
-  (`diff_uncovered_max`);
+  (`diff_uncovered_max`), or a `step-coverage --json` payload
+  (`step_answer["unread_files"]`);
 - it runs only when the payload has no `findings`: a reader that also serves a
   crapkit before 0.9.0, which the accuracy suite's retro replays run, names the
   old key in that branch alone, so dropping the keys changes nothing it reads;
@@ -34,8 +35,9 @@ under names one of those other objects (`"counts": {...}`, `"gate": {...}`,
 `"error": {...}`, `"gate_rule": {...}`). The scan reads every file under
 tests/ but Python, so a verify payload a fixture or golden records, as a .json
 file or as a line of a text one, is read like code; records of runs an older
-crapkit made keep theirs (RECORDS). It reads the fenced examples on every page
-below the same way.
+crapkit made keep theirs (RECORDS), and `step-coverage --json` goldens keep
+their own top-level `unread_files` (STEP_COVERAGE_GOLDENS). It reads the
+fenced examples on every page below the same way.
 
 Markdown under docs/, README.md, AGENTS.md and the plugin's skills: every
 mention of the three names no 0.9.0 field reuses fails. The other five also
@@ -49,8 +51,9 @@ that opens with one of the five fails too, unless its table is the findings
 kind table and the name a kind, or lists one of the other objects' keys, which
 the line just above the table or the nearest heading names first (`counts`,
 `gate_rule`, `[crapkit]`). Dated records (upgrading.md, releases/, specs/,
-architecture/) keep theirs, and so does docs/agent-json.md's Errors section,
-whose `unread_files` is the error object's.
+architecture/) keep theirs, and so do docs/agent-json.md's Errors section
+(whose `unread_files` is the error object's) and its `step-coverage --json`
+section (whose top-level `unread_files` is step-coverage's own).
 """
 from __future__ import annotations
 
@@ -73,7 +76,8 @@ GONE = ("gate_violations", "ratchet_regressions", "new_failures")
 # read off `["error"]` (_Source._holds_error), never by its name alone.
 OTHER_OWNERS = frozenset({"counts", "gate", "error", "json_fields"})
 OTHER_READS = frozenset({("main", "diff_uncovered_max"), ("rule", "diff_uncovered_max"),
-                         ("gate_rule", "diff_uncovered_max"), ("crapkit", "diff_uncovered_max")})
+                         ("gate_rule", "diff_uncovered_max"), ("crapkit", "diff_uncovered_max"),
+                         ("step_answer", "unread_files")})
 
 BUILDER = frozenset({
     # Builds payloads the 0.8.1 way to show the Action's comment reads none of these keys.
@@ -430,6 +434,13 @@ def i(printed, refusal=None):
 # them, so their old keys are evidence, not readers.
 RECORDS = ("tests/accuracy/suite_strength/retro/", "tests/accuracy/verdict_model/retro.tsv")
 
+# step-coverage --json carries its own top-level `unread_files` array
+# ({path, reason, dirty} items); other retired verify keys still fail there.
+STEP_COVERAGE_GOLDENS = (
+    "tests/goldens/step_coverage/",
+    "tests/accuracy/kit/fixtures/seed-goldens/step-coverage.json",
+)
+
 # A JSON string, with the colon that makes it a key, or a bracket. A string
 # ends on its own line, so a stray quote in prose costs one line, not the file.
 _JSON_TOKEN = re.compile(r'"((?:[^"\\\n]|\\.)*)"(\s*:)?|[{}\[\]]')
@@ -470,11 +481,20 @@ def _text(path: Path) -> str:
         return ""
 
 
+def _fixture_old_keys(rel: str, text: str) -> list[tuple[int, str | None, str]]:
+    if rel.startswith(RECORDS):
+        return []
+    keys = old_json_keys(text)
+    if rel.startswith(STEP_COVERAGE_GOLDENS):
+        return [hit for hit in keys if not (hit[1] is None and hit[2] == "unread_files")]
+    return keys
+
+
 def test_no_fixture_or_golden_under_tests_holds_an_old_verify_key():
     hits = {}
     for path in _fixture_files():
         rel = path.relative_to(ROOT).as_posix()
-        keys = [] if rel.startswith(RECORDS) else old_json_keys(_text(path))
+        keys = _fixture_old_keys(rel, _text(path))
         if keys:
             hits[rel] = keys
     assert hits == {}, hits
@@ -547,9 +567,18 @@ def _section(lines: list[str], heading: str) -> range:
     return range(start, end)
 
 
-def _error_object_lines(path: str, lines: list[str]) -> set[int]:
-    """docs/agent-json.md's Errors section, which documents the error object."""
-    return set(_section(lines, "## Errors")) if path == "docs/agent-json.md" else set()
+def _agent_json_other_lines(path: str, lines: list[str]) -> set[int]:
+    """docs/agent-json.md sections that document another object's `unread_files`:
+    Errors (the error object) and `step-coverage --json` (its own top-level
+    `unread_files`, not any other retired verify key)."""
+    if path != "docs/agent-json.md":
+        return set()
+    other_shared = tuple(k for k in SHARED if k != "unread_files")
+    step_unread = {
+        i for i in _section(lines, "## `step-coverage --json`")
+        if "unread_files" in lines[i] and not any(k in lines[i] for k in other_shared)
+    }
+    return set(_section(lines, "## Errors")) | step_unread
 
 
 def _shared_key_lines(text: str) -> set[int]:
@@ -613,7 +642,7 @@ def gone_key_mentions(path: str, text: str) -> list[tuple[int, str]]:
     lines = text.split("\n")
     gone = {i for i, line in enumerate(lines) if _GONE.search(line)}
     shared = _shared_key_lines(text) | _example_key_lines(lines) | _table_key_lines(lines)
-    shared -= _error_object_lines(path, lines)
+    shared -= _agent_json_other_lines(path, lines)
     return [(i + 1, lines[i]) for i in sorted(gone | shared)]
 
 
@@ -723,3 +752,45 @@ def test_agent_json_errors_section_lists_the_error_objects_unread_files():
 
     assert gone_key_mentions("docs/agent-json.md", page) == [(4, "`unread_files` lists every one")]
     assert len(gone_key_mentions("docs/lanes.md", page)) == 2
+
+
+def test_step_coverage_unread_files_exemptions_keep_other_old_keys_flagged():
+    """step-coverage --json owns its top-level unread_files across code, goldens
+    and docs/agent-json.md, while retired verify keys stay flagged everywhere."""
+    py_source = '''
+def f(step_answer, payload):
+    return step_answer["unread_files"], step_answer["gate_violations"], payload["unread_files"]
+'''
+    assert old_key_reads(py_source) == [
+        (3, "payload", "unread_files"),
+        (3, "step_answer", "gate_violations"),
+    ]
+
+    sample = '{\n  "unread_files": [],\n  "overridden": []\n}'
+    assert _fixture_old_keys("tests/goldens/step_coverage/01_demo_ok.json", sample) == [
+        (3, None, "overridden")
+    ]
+    assert _fixture_old_keys("tests/accuracy/kit/fixtures/seed-goldens/step-coverage.json", sample) == [
+        (3, None, "overridden")
+    ]
+    assert _fixture_old_keys("tests/fixtures/verify.json", sample) == [
+        (2, None, "unread_files"),
+        (3, None, "overridden"),
+    ]
+
+    page = "\n".join([
+        "## `step-coverage --json`",
+        "```json",
+        '{"unread_files": [], "writes_run": false}',
+        '{"diff_uncovered_count": 1}',
+        "```",
+        "| Key | Meaning |",
+        "|---|---|",
+        "| `unread_files` | Unread changed files. |",
+        "| `overridden` | Not a step-coverage key. |",
+        "a `gate_violations` note",
+        "## MCP server",
+        "`unread_files` lists every one",
+    ])
+    assert [line for line, _ in gone_key_mentions("docs/agent-json.md", page)] == [4, 9, 10, 12]
+    assert 3 in [line for line, _ in gone_key_mentions("docs/other.md", page)]

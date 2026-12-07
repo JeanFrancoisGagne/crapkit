@@ -1,0 +1,25 @@
+{
+  "commit": "<sha>",
+  "exit": 0,
+  "functions": [],
+  "parent": "<sha>",
+  "schema": 2,
+  "scopes": [
+    {
+      "lane": "py",
+      "runner_exit": 0,
+      "scope": "pkg",
+      "seconds": "<seconds>"
+    }
+  ],
+  "status": "ok",
+  "tree": "<sha>",
+  "unread_files": [
+    {
+      "dirty": true,
+      "path": "pkg/broken.ts",
+      "reason": "pkg/broken.ts: the file reads as UTF-16 LE with no byte-order mark (a NUL at every other byte), and the scorer reads UTF-16 only behind its mark, so the file is not scored. Save it as UTF-8, or as UTF-16 with its byte-order mark"
+    }
+  ],
+  "writes_run": false
+}

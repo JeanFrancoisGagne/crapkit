@@ -1,0 +1,9 @@
+{
+  "error": {
+    "kind": "config",
+    "message": "no [crapkit.step_coverage] template for scope 'other'"
+  },
+  "exit": 3,
+  "schema": 2,
+  "status": "error"
+}

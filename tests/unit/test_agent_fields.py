@@ -11,8 +11,10 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -556,6 +558,7 @@ def payloads(repo, template_repo, capsys, monkeypatch, tmp_path_factory) -> dict
     _empty_scope(out, repo, capsys)
     _print(out, repo, capsys, "runs prune --json", "runs", "prune", "--json")
     out["mutate --json"] = [_mutate_payload(capsys)]
+    out["step-coverage --json"] = _step_coverage_payloads(capsys, tmp_path_factory.mktemp("step-cov"))
     out[VERSION] = _version_payloads(capsys, monkeypatch, tmp_path_factory.mktemp("version"))
     extra = tmp_path_factory.mktemp("extra-nulls") / "repo"
     shutil.copytree(template_repo, extra)
@@ -952,6 +955,7 @@ PRINT_JSON_SITES: dict[tuple[str, str], tuple[str, ...]] = {
     ("src/crapkit/cli/scoring.py", "cmd_inventory"): ("inventory --json",),
     ("src/crapkit/cli/scoring.py", "_print_coverage"): ("coverage --json",),
     ("src/crapkit/cli/scoring.py", "_rescore_json"): ("rescore --json", "rescore --gate --json"),
+    ("src/crapkit/cli/step_coverage.py", "cmd_step_coverage"): ("step-coverage --json",),
     ("src/crapkit/cli/verifying.py", "_report_verify"): ("verify --json",),
     ("src/crapkit/cli/verifying.py", "_stopped"): ("verify --json",),
 }
@@ -1603,4 +1607,212 @@ def test_every_declared_nullable_field_prints_null_in_fixtures(payloads):
     assert {k: _null_forms(payloads, by_key[k]) for k in both_forms} == {
         k: {True, False} for k in both_forms
     }
+
+
+# --- step-coverage --json ----------------------------------------------------
+
+STEP_GOLDENS = ROOT / "tests" / "goldens" / "step_coverage"
+_SHA_HEX = re.compile(r"^[0-9a-f]{40}$")
+_STEP_BAND = (
+    "\n\ndef band_of(score, curve):\n"
+    "    if curve > 10:\n        curve = 10\n"
+    "    if score + curve >= 90:\n        return 'top'\n"
+    "    if score + curve >= 50:\n        return 'middle'\n"
+    "    if score < 0:\n        return 'invalid'\n"
+    "    return 'bottom'\n"
+)
+_STEP_FRESH = "def fresh(x):\n    if x:\n        return 1\n    return 2\n"
+_STEP_RUNNER = (
+    "import subprocess, sys\n"
+    "exit_code = int(sys.argv[1])\n"
+    "write_art = sys.argv[2] == 'write'\n"
+    "if write_art:\n"
+    "    subprocess.run([sys.executable, '-m', 'coverage', 'run', '--branch', '--source=pkg', 'drive.py'], check=True)\n"
+    "    subprocess.run([sys.executable, '-m', 'coverage', 'json', '-q', '-o', '.crapkit/cov/py.json'], check=True)\n"
+    "sys.exit(exit_code)\n"
+)
+
+
+def _step_repo(root: Path, *, exit_code: int = 0, write_art: bool = True) -> Path:
+    py = Path(sys.executable).as_posix()
+    mode = "write" if write_art else "skip"
+    cmd = f'"{py}" runner.py {exit_code} {mode}'
+    toml = (
+        '[crapkit]\ntarget = 6\n\n'
+        '[[scope]]\nname = "pkg"\npaths = ["pkg"]\nlanguages = ["python", "typescript"]\n\n'
+        '[[scope]]\nname = "other"\npaths = ["other"]\nlanguages = ["python"]\n\n'
+        '[[lane]]\nname = "py"\n'
+        f"command = '{cmd}'\n"
+        'artifact = ".crapkit/cov/py.json"\nparser = "coveragepy"\nscopes = ["pkg"]\n'
+        'container_ok = true\n'
+        'env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "", COVERAGE_RCFILE = "" }\n\n'
+        f"[crapkit.step_coverage]\npkg = '{cmd}'\n"
+    )
+    tree = {
+        "crapkit.toml": toml,
+        ".gitignore": ".crapkit/\n.coverage\n__pycache__/\n",
+        "pkg/__init__.py": "",
+        "pkg/calc.py": "def double(x):\n    return x * 2\n",
+        "other/x.py": "def x():\n    return 1\n",
+        "drive.py": "import pkg.calc\n\npkg.calc.double(2)\n",
+        "runner.py": _STEP_RUNNER,
+    }
+    for rel, body in tree.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(body.encode("utf-8"))
+    git(root, "init", "-q", "-b", "main")
+    commit_all(root, "base")
+    return root
+
+
+def _append_bytes(path: Path, text: str) -> None:
+    with open(path, "ab") as handle:
+        handle.write(text.encode("utf-8"))
+
+
+def _run_step(repo: Path, capsys, *extra: str) -> tuple[int, dict, str]:
+    code = main(["step-coverage", *extra, "--json", "--repo", str(repo)])
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
+    assert doc["schema"] == 2 and doc["exit"] == code, (code, doc)
+    return code, doc, captured.err
+
+
+def _step_coverage_payloads(capsys, work: Path) -> list[dict]:
+    samples: list[dict] = []
+    # 1) Empty step (clean working tree)
+    empty = _step_repo(work / "empty")
+    samples.append(_run_step(empty, capsys)[1])
+    # 2) Loaded + unloaded + unread in one working tree
+    rich = _step_repo(work / "rich")
+    _append_bytes(rich / "pkg" / "calc.py", _STEP_BAND)
+    _append_bytes(rich / "drive.py", "pkg.calc.band_of(95, 0)\n")
+    (rich / "pkg" / "fresh.py").write_bytes(_STEP_FRESH.encode("utf-8"))
+    (rich / "pkg" / "broken.ts").write_bytes(UNREAD_TS)
+    samples.append(_run_step(rich, capsys)[1])
+    # 3) Runner exit 1 with rows from artifact
+    failed = _step_repo(work / "failed", exit_code=1)
+    _append_bytes(failed / "pkg" / "calc.py", _STEP_BAND)
+    _append_bytes(failed / "drive.py", "pkg.calc.band_of(95, 0)\n")
+    samples.append(_run_step(failed, capsys)[1])
+    return samples
+
+
+def _mask_step(doc: dict) -> dict:
+    masked = dict(doc)
+    for key in ("tree", "commit", "parent"):
+        if key in masked:
+            assert isinstance(masked[key], str) and _SHA_HEX.match(masked[key]), (key, masked[key])
+            masked[key] = "<sha>"
+    if "scopes" in masked:
+        scopes = []
+        for scope in masked["scopes"]:
+            assert not isinstance(scope["seconds"], bool) and isinstance(scope["seconds"], (int, float))
+            assert scope["seconds"] >= 0
+            scopes.append({**scope, "seconds": "<seconds>"})
+        masked["scopes"] = scopes
+    return masked
+
+
+def _check_step_golden(name: str, doc: dict) -> None:
+    masked = _mask_step(doc)
+    rendered = json.dumps(masked, indent=2, sort_keys=True) + "\n"
+    path = STEP_GOLDENS / name
+    if os.environ.get("CRAPKIT_WRITE_GOLDENS") == "1":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(rendered.encode("utf-8"))
+    assert path.is_file(), f"missing golden {path}"
+    assert masked == json.loads(path.read_text(encoding="utf-8")), name
+
+
+def test_step_coverage_declaration_types_cov_non_nullable_and_has_no_mcp_tool():
+    assert "step-coverage --json" in PAYLOADS
+    assert "step-coverage --json" not in MCP_TOOLS
+    cov_field = _declared("step-coverage --json")["functions[].cov"]
+    assert cov_field.types == ("number",) and not cov_field.nullable
+    sample = {
+        "schema": 2, "status": "ok", "exit": 0, "tree": "a" * 40, "commit": "b" * 40,
+        "parent": "c" * 40, "scopes": [], "unread_files": [], "writes_run": False,
+        "functions": [{"path": "pkg/a.py", "function": "f()", "line": 1, "ccn": 1, "crap": 1.0,
+                       "cov": None, "uncovered_changed_lines": [], "loaded": False, "remedy": "ok"}],
+    }
+    assert _mistyped("step-coverage --json", [sample]) == ["step-coverage --json functions[].cov = None"]
+
+
+def test_step_coverage_json_goldens(tmp_path, capsys):
+    # 1) Demo-fixture answer: status ok, exit 0
+    demo = _step_repo(tmp_path / "demo")
+    _append_bytes(demo / "pkg" / "calc.py", _STEP_BAND)
+    _append_bytes(demo / "drive.py", "pkg.calc.band_of(95, 0)\n")
+    code, doc, _ = _run_step(demo, capsys)
+    assert (code, doc["status"], doc["writes_run"]) == (0, "ok", False)
+    _check_step_golden("01_demo_ok.json", doc)
+
+    # 2) Unloaded file: loaded false, cov 0.0 (never null)
+    unloaded = _step_repo(tmp_path / "unloaded")
+    (unloaded / "pkg" / "fresh.py").write_bytes(_STEP_FRESH.encode("utf-8"))
+    code, doc, _ = _run_step(unloaded, capsys)
+    assert (code, doc["status"]) == (0, "ok")
+    assert doc["functions"][0]["loaded"] is False and doc["functions"][0]["cov"] == 0.0
+    assert type(doc["functions"][0]["cov"]) is float
+    _check_step_golden("02_unloaded.json", doc)
+
+    # 3) Unread file: dirty always true
+    unread = _step_repo(tmp_path / "unread")
+    (unread / "pkg" / "broken.ts").write_bytes(UNREAD_TS)
+    code, step_answer, _ = _run_step(unread, capsys)
+    assert (code, step_answer["status"]) == (0, "ok")
+    assert len(step_answer["unread_files"]) == 1 and sorted(step_answer["unread_files"][0]) == ["dirty", "path", "reason"]
+    assert step_answer["unread_files"][0]["dirty"] is True
+    _check_step_golden("03_unread.json", step_answer)
+
+    # 4) Runner exit 1: status fail, exit 1, with rows from the artifact
+    failed = _step_repo(tmp_path / "failed", exit_code=1)
+    _append_bytes(failed / "pkg" / "calc.py", _STEP_BAND)
+    _append_bytes(failed / "drive.py", "pkg.calc.band_of(95, 0)\n")
+    code, doc, _ = _run_step(failed, capsys)
+    assert (code, doc["status"], len(doc["functions"])) == (1, "fail", 1)
+    _check_step_golden("04_runner_exit_1.json", doc)
+
+    # 5) Empty step (no changed function)
+    empty = _step_repo(tmp_path / "empty")
+    code, doc, _ = _run_step(empty, capsys)
+    assert (code, doc["status"], doc["functions"], doc["scopes"]) == (0, "ok", [], [])
+    _check_step_golden("05_empty_step.json", doc)
+
+    # 6) Exit 3: no template for the named FILE's scope; error.message matches text mode
+    no_tmpl = _step_repo(tmp_path / "no_tmpl")
+    _append_bytes(no_tmpl / "other" / "x.py", "\n")
+    text_code = main(["step-coverage", "other/x.py", "--repo", str(no_tmpl)])
+    text_err = capsys.readouterr().err.strip().removeprefix("crapkit: ")
+    code, doc, _ = _run_step(no_tmpl, capsys, "other/x.py")
+    assert (text_code, code, doc["status"], doc["error"]["kind"]) == (3, 3, "error", "config")
+    assert doc["error"]["message"] == text_err
+    _check_step_golden("06_exit_3_no_template.json", doc)
+
+    # 7) Exit 5: template exited 0 and wrote no artifact; error.message matches text mode
+    no_art = _step_repo(tmp_path / "no_art", exit_code=0, write_art=False)
+    _append_bytes(no_art / "pkg" / "calc.py", _STEP_BAND)
+    text_code = main(["step-coverage", "--repo", str(no_art)])
+    text_err = capsys.readouterr().err.strip().removeprefix("crapkit: ")
+    code, doc, _ = _run_step(no_art, capsys)
+    assert (text_code, code, doc["status"], doc["error"]["kind"]) == (5, 5, "error", "tool")
+    assert doc["error"]["message"] == text_err
+    _check_step_golden("07_exit_5_no_artifact.json", doc)
+
+
+def test_step_coverage_json_file_args_and_no_args_share_item_shape(tmp_path, capsys):
+    repo_dir = _step_repo(tmp_path / "both")
+    _append_bytes(repo_dir / "pkg" / "calc.py", _STEP_BAND)
+    _append_bytes(repo_dir / "drive.py", "pkg.calc.band_of(95, 0)\n")
+    (repo_dir / "pkg" / "fresh.py").write_bytes(_STEP_FRESH.encode("utf-8"))
+
+    code_all, doc_all, _ = _run_step(repo_dir, capsys)
+    code_one, doc_one, _ = _run_step(repo_dir, capsys, "pkg/calc.py")
+
+    assert (code_all, code_one) == (0, 0)
+    assert sorted(doc_all) == sorted(doc_one)
+    assert sorted(doc_all["scopes"][0]) == sorted(doc_one["scopes"][0])
+    assert sorted(doc_all["functions"][0]) == sorted(doc_one["functions"][0])
+    assert doc_one["functions"] == [row for row in doc_all["functions"] if row["path"] == "pkg/calc.py"]
 

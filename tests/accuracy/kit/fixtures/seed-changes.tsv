@@ -24,3 +24,4 @@ K22	2026-12-05	none					doctor --json reports 118784 store bytes after functions
 K23	2026-12-05	feature	coverage criterion			0.9.0	criterion column added, no score moved		
 K24	2026-12-06	feature	coverage criterion				criterion field added, no score moved		
 K25	2026-12-06	none					doctor --json reports 131072 store bytes (up 12288 bytes from 118784) after SnapshotStore gains field_names and row_fields tables for extender record fields; no seed function or score moved		
+K26	2026-12-07	none					add step-coverage.json seed golden over the seed-step overlay; no existing seed golden moved		

@@ -1,0 +1,40 @@
+# The kit's seed-step overlay: adds [crapkit.step_coverage] for scope py,
+# copying recorded/step-py.json into .crapkit/cov/py.json so step-coverage
+# needs no test runner and runs inside the accuracy container image.
+[crapkit]
+target = 6
+
+[[scope]]
+name = "py"
+paths = ["src/py"]
+languages = ["python"]
+
+[[scope]]
+name = "ts"
+paths = ["src/ts"]
+languages = ["typescript"]
+
+[exclude]
+globs = ["tests/**", "recorded/**"]
+
+[[lane]]
+name = "py"
+command = "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/py.json .crapkit/cov/py.json recorded/py-junit.xml .crapkit/cov/py-junit.xml"
+artifact = ".crapkit/cov/py.json"
+parser = "coveragepy"
+scopes = ["py"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true
+results_artifact = ".crapkit/cov/py-junit.xml"
+
+[[lane]]
+name = "ts"
+command = "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/ts.json .crapkit/cov/ts.json"
+artifact = ".crapkit/cov/ts.json"
+parser = "istanbul"
+scopes = ["ts"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true
+
+[crapkit.step_coverage]
+py = "python -c \"import os,shutil,sys,time;a=sys.argv[1:];p=list(zip(a[::2],a[1::2]));[os.makedirs(os.path.dirname(d) or '.',exist_ok=True) for s,d in p];[shutil.copyfile(s,d) for s,d in p];t=time.time_ns();[os.utime(d,ns=(t,t)) for s,d in p]\" recorded/step-py.json .crapkit/cov/py.json"

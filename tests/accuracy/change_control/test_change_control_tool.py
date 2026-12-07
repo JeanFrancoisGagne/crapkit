@@ -589,11 +589,13 @@ def _seed_tree() -> dict[str, str]:
     with a regenerator that remeasures them."""
     corpus = {f"{SMALL}/{path}": data.decode("utf-8")
               for path, data in repos.tree(corpus_run.SEED).items()}
+    step = {f"{SMALL}-step/{path}": data.decode("utf-8")
+            for path, data in repos.tree(corpus_run.SEED_STEP).items()}
     goldens = {f"{GOLDENS}/{path.name}": path.read_text(encoding="utf-8")
                for path in sorted((corpus_run.SEED.parent / "seed-goldens").iterdir())}
     tree = {path: text for path, text in seeds.uninitialized().items()
             if not path.startswith("tests/accuracy/corpus_goldens/")}
-    return {**tree, **corpus, **goldens, cc.REGENERATE: REGENERATOR}
+    return {**tree, **corpus, **step, **goldens, cc.REGENERATE: REGENERATOR}
 
 
 def _initialized(make_repo) -> tuple[Path, dict]:

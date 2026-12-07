@@ -1,0 +1,12 @@
+{
+  "commit": "<sha>",
+  "exit": 0,
+  "functions": [],
+  "parent": "<sha>",
+  "schema": 2,
+  "scopes": [],
+  "status": "ok",
+  "tree": "<sha>",
+  "unread_files": [],
+  "writes_run": false
+}

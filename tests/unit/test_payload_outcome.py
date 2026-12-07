@@ -190,6 +190,7 @@ def test_verify_and_rescore_gate_read_their_rows_from_the_tables_that_decide_the
     assert _verdict_codes(GATE) == set(scoring.GATE_VERDICT_EXITS) == {3, 6}
     assert _verdict_codes(("ratchet", "report", "--enforce", "--json")) == {1}
     assert _verdict_codes(DOCTOR) == {1}
+    assert _verdict_codes(("step-coverage", "--json")) == {1}
 
 
 @pytest.mark.parametrize("argv", [
@@ -235,10 +236,10 @@ def test_every_command_that_takes_json_has_a_row():
     assert commands - set(_VERDICT_EXITS) == set()
 
 
-def test_only_four_rows_answer_a_nonzero_exit():
+def test_only_five_rows_answer_a_nonzero_exit():
     rows = {command for command, (_needs, exits) in _VERDICT_EXITS.items() if exits()}
 
-    assert rows == {"verify", "rescore", "ratchet", "doctor"}
+    assert rows == {"verify", "rescore", "ratchet", "doctor", "step-coverage"}
 
 
 # --- the README pins the three rows ------------------------------------------
