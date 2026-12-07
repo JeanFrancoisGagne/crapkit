@@ -778,7 +778,7 @@ WARN lane 'unit' declares no results_artifact: the crashed-worker check and the 
   <text x="450" y="262" text-anchor="middle" class="sm mono">notes.repo · notes.scope: the written-down traps</text>
   <text x="450" y="280" text-anchor="middle" class="sm mono">attempts · regrowth: has someone tried this before, did it hold</text>
   <path class="arrow" d="M450 206 V 216"/>
-  <text x="450" y="330" text-anchor="middle" class="sm">33 top-level fields (additive-only, so this number only grows) · schema pinned at 1 · full reference in docs/agent-json.md</text>
+  <text x="450" y="330" text-anchor="middle" class="sm">33 top-level fields (plus status and exit in schema 2) · full reference in docs/agent-json.md</text>
 </svg>
 <figcaption>The packet, grouped by the question each field answers. Nothing here requires opening the file.</figcaption>
 </figure>
@@ -826,7 +826,7 @@ WARN lane 'unit' declares no results_artifact: the crashed-worker check and the 
   <div class="card"><h3>MCP server</h3><p><code>crapkit mcp</code> exposes discovery, briefing and gate checks over stdio. It does not run coverage lanes or claim items. Tools can populate caches or initialize and migrate local state. In an unmeasured directory it returns setup guidance.</p></div>
   <div class="card"><h3>The plugin</h3><p><code>plugin/</code> is the agent surface as one installable artifact: three skills (the loop, the failure router, the onboarding walk), the MCP server, and the advisory hook. Contract tests pin their text and the hook's handlers to the CLI so they cannot drift.</p></div>
   <div class="card"><h3>Notes</h3><p>Repo and scope <code>notes</code> in crapkit.toml ride into every packet. The channel for hard-won operational traps, delivered at the moment of use.</p></div>
-  <div class="card"><h3>Pinned JSON</h3><p>Every read command emits JSON under <code>--json</code>, with <code>next-item</code> always and <code>digest</code> alone staying plain lines by design. Payloads carry <code>schema: 1</code> and change additively only.</p></div>
+  <div class="card"><h3>Pinned JSON</h3><p>Every read command emits JSON under <code>--json</code>, with <code>next-item</code> always and <code>digest</code> alone staying plain lines by design. Payloads carry <code>schema: 2</code>, <code>status</code> and <code>exit</code>, and change additively only within a schema version.</p></div>
 </div>
 
 <!-- ============================ 14 CABINET ============================ -->
@@ -1095,7 +1095,7 @@ decompose before committing (coverage cannot save a function above the target).<
   <li><strong>The gate binds the future.</strong> Standing debt is pardoned and ratcheted; only touched functions are judged. A gate a team turns off is worse than no gate.</li>
   <li><strong>Above the ceiling, decompose.</strong> Coverage cannot save a function past its target. The design pressure is the point, and crapkit's own source is held to its own rule.</li>
   <li><strong>One enforcement point.</strong> Advisories annotate; the commit gate blocks. Two things that can refuse your work are two rules to keep in your head.</li>
-  <li><strong>Versioned JSON.</strong> Outputs declare <code>schema: 1</code>, and contract tests pin the fields callers depend on. Consumers should check the schema and tolerate added fields.</li>
+  <li><strong>Versioned JSON.</strong> Outputs declare <code>schema: 2</code>, <code>status</code> and <code>exit</code>, and contract tests pin the fields callers depend on. Consumers should check <code>status</code> and <code>schema</code>, and tolerate added fields.</li>
   <li><strong>Your test commands, not ours.</strong> Lanes run what the repo already runs and crapkit reads artifacts. There is no embedded test framework to fight.</li>
   <li><strong>Failure is data.</strong> A failed lane, a stale artifact, an abstaining scope: each is counted and named, never papered over with a zero that reads as health.</li>
   <li><strong>Docs are contracts.</strong> Tests diff this page and the README against the argument parser, and the shipped skills against the CLI, both directions. Documentation that can drift, will, so it is not allowed to.</li>
