@@ -193,10 +193,13 @@ def test_the_table_risk_is_ccn_times_the_recency_weight(full):
 README_RULES = {6: "complexity gate", 7: "ratchet regressions", 8: "new test failures",
                 9: "diff-coverage ceiling"}
 CEILING = 4
-VERIFY = {"ok": False, "run_id": 3, "baseline_run": 2, "changed_files": 1, "findings": [],
-          "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": CEILING}}
+VERIFY = {"ok": False, "run_id": 3, "baseline_run": 2, "baseline_commit": "a" * 40,
+          "changed_files": 1, "changed_paths": [], "findings": [],
+          "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": CEILING},
+          "lanes_without_results": [], "lanes_without_baseline_results": []}
 COVERAGE = {"functions": 2, "files": 2, "over_target": 1, "crap_load": 8.0, "grade": "F",
-            "target": 6, "exit": 0, "schema": 2, "status": "ok"}
+            "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": {},
+            "exit": 0, "schema": 2, "status": "ok"}
 
 
 def _readme_rule(exit_code: int, ceiling) -> str:
@@ -231,7 +234,7 @@ def _failing(exit_code: int) -> dict:
 def _comment(tmp_path: Path, verify: dict, exit_code: int, reason: str | None = None) -> str:
     """comment.py of the crapkit under test, over hand-written payloads."""
     files = {"coverage.json": COVERAGE, "verify.json": verify,
-             "worklist.json": {"active": [], "dormant_top": [],
+             "worklist.json": {"active": [], "dormant_top": [], "shallow": False,
                                "exit": 0, "schema": 2, "status": "ok"}}
     for name, payload in files.items():
         (tmp_path / name).write_text(json.dumps(payload), encoding="utf-8")

@@ -111,6 +111,35 @@ _CARRIED_DESCRIPTIONS = {
     "mark": "carried: the recorded mark that pardons the function, its CRAP at or under it"}
 
 
+_ANALYSIS_VERSION_FULL = {
+    "type": "object",
+    "description": ("per-language analysis numbers and per-reader coverage versions: "
+                    "{languages: {language: number}, readers: {parser: number}}"),
+    "properties": {
+        "languages": {
+            "type": "object",
+            "description": "each language's analysis number",
+            "additionalProperties": {"type": "integer", "description": "analysis number"}},
+        "readers": {
+            "type": "object",
+            "description": "each coverage reader's version",
+            "additionalProperties": {"type": "integer", "description": "reader version"}}}}
+_ANALYSIS_VERSION_ROW = {
+    "type": "object",
+    "description": ("this row's language analysis numbers and its lane's coverage reader "
+                    "version: {languages: {language: number}, readers: {parser: number}}; "
+                    "readers is {} when no lane measures the row"),
+    "properties": {
+        "languages": {
+            "type": "object",
+            "description": "analysis number of each language that claims this row's file",
+            "additionalProperties": {"type": "integer", "description": "analysis number"}},
+        "readers": {
+            "type": "object",
+            "description": ("version of the coverage reader of the lane that measures this "
+                            "row's scope, or {} when no lane measures it"),
+            "additionalProperties": {"type": "integer", "description": "reader version"}}}}
+
 # The key brief and explain read a carried mark under, said once for both.
 _CARRIED_FROM = ("the key the mark was recorded under when a signature edit carried it to this "
                  "function, the one marked key of its bare name that left the file; a passing "
@@ -266,7 +295,7 @@ _ADDED = (
     AgentField("mutate --json", "timed_out", ("integer",),
                "mutants whose suite ran past mutation_timeout_seconds, a count inside killed"),
     AgentField("mutate --json", "no_verdict", ("integer",),
-               "mutants whose suite ran no test (exit 5), a count inside killed"),
+               "mutants whose suite ran no test (exit 5), counted outside killed"),
     AgentField(VERSION, "version", ("string",),
                "the installed distribution's version, the number the text line prints"),
     AgentField(VERSION, "commit", ("string", "null"),
@@ -278,9 +307,8 @@ _ADDED = (
                "true when that checkout holds changes the commit does not (for an installed "
                "wheel, held them when it was built): staged or unstaged edits, or a file git "
                "neither tracks nor ignores; null when commit is null"),
-    AgentField(VERSION, "analysis_version", ("integer",),
-               "the revision of the analysis tables, raised whenever a language or reader "
-               "number rises"),
+    AgentField(VERSION, "analysis_version", ("object",),
+               _ANALYSIS_VERSION_FULL["description"]),
     AgentField("doctor --json", "lanes[].refusal", ("string", "null"),
                "why --reuse-artifacts will not score the lane's artifact on disk: the lane's "
                "last attempt wrote no artifact and the file predates it, or "
@@ -449,16 +477,16 @@ _UNMEASURED_SCHEMA = schema_of("next-item", "item.unmeasured")
 _CRITERION_SCHEMA = {**schema_of("next-item", "item.criterion"), "enum": (*_CRITERIA, None)}
 
 # Whether the ranked run still describes the files on disk, said once for every
-# payload that carries it. `stale` keeps its schema 1 meaning, the run's commit
-# against HEAD; `scored_changes`, the content answer beside it, and the
-# commands.refresh that answers both are 0.8.1 fields, declared once in
-# agent_fields.
+# payload that carries it. In schema 2 `stale` answers the content question
+# beside `scored_changes`: true when any scored file differs from the run's
+# recorded content, false when none does, null when crapkit cannot tell.
 _STALE = {
-    "type": "boolean",
-    "description": ("true when the run's commit is not HEAD. It judges the commit, not the "
-    "files: an amend or a commit that touched no scored file sets it, and an uncommitted "
-    "edit leaves it false; scored_changes counts the files whose content moved. "
-    "Schema 2 redefines it as that content difference")}
+    "type": ("boolean", "null"),
+    "description": ("true when at least one file the run scored holds other content now than "
+                    "the run recorded (deleted files included), false when none does, null "
+                    "when crapkit cannot compare (the run recorded no content or git failed "
+                    "reading the tree); always agrees with scored_changes (> 0 is true, 0 is "
+                    "false, null is null)")}
 # brief's commands.refresh is 0.8.0's field; it names the same call the added one does.
 _REFRESH_SCHEMA = schema_of("next-item", "commands.refresh")
 
@@ -1046,10 +1074,7 @@ _BRIEF = {
             "python": {
                 "type": "string",
                 "description": "interpreter version"},
-            "analysis_version": {
-                "type": "integer",
-                "description": ("the revision of the analysis tables, raised whenever a "
-                "language or reader number rises")}}},
+            "analysis_version": _ANALYSIS_VERSION_ROW}},
     "notes": {
         "type": "object",
         "description": "prose the config carries for whoever edits here",
@@ -1312,10 +1337,7 @@ _DOCTOR = {
             "python": {
                 "type": "string",
                 "description": "interpreter version"}}},
-    "analysis_version": {
-        "type": "integer",
-        "description": ("the revision of the analysis tables, raised whenever a language or "
-        "reader number rises")},
+    "analysis_version": _ANALYSIS_VERSION_FULL,
     "resources": {
         "type": "object",
         "description": "effective resource policy; limits and estimates, not sampled utilization",
@@ -1388,7 +1410,9 @@ _DOCTOR = {
                 "refusal": schema_of("doctor --json", "lanes[].refusal"),
                 "seconds": {
                     "type": ("number", "null"),
-                    "description": "how long the lane took last time, null when it never ran"},
+                    "description": ("how long the lane took last time (its recorded stamp "
+                                    "duration, or the JUnit report's wall seconds when "
+                                    "unstamped); null when the duration is unknown")},
                 "toolchain": {
                     **schema_of("doctor --json", "lanes[].toolchain"),
                     "properties": {
@@ -1753,15 +1777,22 @@ _COVERAGE = {
                 "parser": {"type": "string", "description": "the artifact parser"},
                 "scopes": _strings("the scopes the lane measures"),
                 "results_artifact_sha256": {
-                    "type": "string",
-                    "description": "digest of the junit read; present when the lane declares a "
-                                   "results_artifact"},
-                "failures": _strings("the failing test ids the junit names; present with "
-                                     "results_artifact_sha256"),
-                "tests_total": _count("tests the junit counts; present with "
-                                      "results_artifact_sha256"),
-                "tests_skipped": _count("tests it counts skipped; present with "
-                                        "results_artifact_sha256"),
+                    "type": ("string", "null"),
+                    "description": "digest of the junit read; null when the lane recorded no "
+                                   "readable results"},
+                "failures": {
+                    "type": ("array", "null"),
+                    "description": "the failing test ids the junit names; [] when none failed; "
+                                   "null when the lane recorded no readable results",
+                    "items": {"type": "string"}},
+                "tests_total": {
+                    "type": ("integer", "null"),
+                    "description": "tests the junit counts; null when the lane recorded no "
+                                   "readable results"},
+                "tests_skipped": {
+                    "type": ("integer", "null"),
+                    "description": "tests it counts skipped; null when the lane recorded no "
+                                   "readable results"},
                 "rerun_reason": {"type": "string",
                                  "description": ("under --reuse-unchanged: empty when the "
                                                  "artifact was reused, else why the lane "
@@ -1915,8 +1946,8 @@ _VERIFY = {
 
 _MUTATE = {
     "mutants": _count("mutants run, after --max-mutants"),
-    "killed": _count("mutants the suite failed on, timed_out and no_verdict included"),
-    "survived": _count("mutants the suite passed on; killed + survived is mutants"),
+    "killed": _count("mutants the suite failed on or timed out on, timed_out included; no_verdict excluded"),
+    "survived": _count("mutants the suite passed on; killed + survived + no_verdict is mutants"),
     "timed_out": schema_of("mutate --json", "timed_out"),
     "no_verdict": schema_of("mutate --json", "no_verdict"),
     "survivors": {
@@ -1932,8 +1963,8 @@ _MUTATE = {
                                "sorted; they grew no mutants")}
 
 _VERSION = {
-    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty",
-                                                "analysis_version")}}
+    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty")},
+    "analysis_version": _ANALYSIS_VERSION_FULL}
 
 _ERROR = {
     "error": {
@@ -2094,6 +2125,45 @@ CHANGED_IN_2: tuple[SchemaChange, ...] = (
                  "null when nothing measured the row, where schema 1 printed ccn"),
     SchemaChange("*", "remedy",
                  "run-coverage where add-tests rested on an unmeasured row a coverage run would measure"),
+    SchemaChange("mutate --json", "killed",
+                 "excludes exit-5 no-verdict mutants; killed + survived + no_verdict equals mutants"),
+    SchemaChange("mutate --json", "no_verdict",
+                 "counted outside killed and outside the printed kill rate"),
+    SchemaChange("next-item", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("brief --json", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("brief --batch", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("worklist --json", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("worklist --batches --json", "stale",
+                 "true when a scored file's content differs from the run's, false when none does, "
+                 "null when unknown (where schema 1 compared the run's commit with HEAD)"),
+    SchemaChange("doctor --json", "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}}, where schema 1 printed one integer"),
+    SchemaChange("brief --json", "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}} narrowed to the row's language(s) and lane reader, where schema 1 printed one integer"),
+    SchemaChange("brief --batch", "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}} narrowed to each row's language(s) and lane reader, where schema 1 printed one integer"),
+    SchemaChange(VERSION, "analysis_version",
+                 "now {languages: {language: number}, readers: {parser: number}}, where schema 1 printed one integer"),
+    SchemaChange("coverage --json", "lanes.*.tests_total",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("coverage --json", "lanes.*.tests_skipped",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("coverage --json", "lanes.*.failures",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("coverage --json", "lanes.*.results_artifact_sha256",
+                 "always present; null when the lane recorded no readable junit, where schema 1 omitted the key"),
+    SchemaChange("doctor --json", "lanes[].seconds",
+                 "declared number or null; reads recorded stamp duration or JUnit wall seconds, null when unknown"),
+    SchemaChange("verify --json", "findings",
+                 "replaces the eight 0.8.1 per-kind keys with one findings list in exit order and a counts object"),
 )
 
 

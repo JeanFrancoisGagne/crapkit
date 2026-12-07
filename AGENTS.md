@@ -44,9 +44,9 @@ Automatic reuse requires the same clean HEAD and unchanged configuration,
 environment, crapkit version and coverage/JUnit bytes, or, for a lane that lists its `inputs`, no
 change under those paths, its lane table or its `env` since the artifact's commit;
 every other lane reruns. That is what
-`stale: true` and a `scored_changes` above `0` ask for. Nothing else answers them: `stale`
-clears only when a run lands on the current commit, and `scored_changes` falls to `0` only
-when a run records the content on disk now. `commands.refresh_writes_run: true` marks that ledger write.
+`stale: true` (or `null`) and a `scored_changes` other than `0` ask for. Nothing else answers
+them: `stale` clears to `false` and `scored_changes` falls to `0` together only when a run
+records the content on disk now. `commands.refresh_writes_run: true` marks that ledger write.
 The other commands can still write caches or test artifacts; the field does not
 promise filesystem read-only execution.
 
@@ -83,7 +83,7 @@ do next.
 | `ratchet_mark`, `carried_from` | the mark the gate judges this function by, also `gate_rule.ratchet_mark`. A `carried_from` key means a signature edit carried the mark from that key: it is your debt, not new debt, and a passing verify re-keys it |
 | `commands` | the literal strings for steps 3, 4 and 5, plus `refresh` and `refresh_writes_run` |
 | `scored_changes` | how many files the run scored hold other content now, your own edits included. Anything but `0`, `null` included: run `commands.refresh` before trusting `cov` or `source` |
-| `stale` | `true` means HEAD moved past the run's commit; it says nothing about the files |
+| `stale` | `true` when at least one file the run scored holds other content now, `false` when none does, `null` when crapkit cannot tell (git failed or the run recorded no content); always agrees with `scored_changes` |
 | `file_functions`, `file_totals` | the siblings an extracted helper lands beside, and the file's rollup |
 | `regrowth` | `regrown: true` says an earlier decomposition of this function did not hold |
 | `attempts` | every claim already taken on it, oldest first. Not empty: read `regrowth.history` before repeating their split |
@@ -484,7 +484,7 @@ Where a packet's `PATH` and `FUNCTION` come from when no orchestrator handed you
 `next-item` always prints one JSON object on stdout and has no `--json` flag. One real
 payload, one line, sorted keys:
 
-    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "f6e9bde18a7b4a4d4a0610c16b0526bd9aefc6c6", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 11, "ccn_std": 11, "cognitive": 15, "commits": 6, "cov": 0.0, "crap": 132.0, "end": 84, "est_splits": 2, "est_uncovered_paths": 11, "flag": "measured", "function": "curve( scores , mode , floor , ceiling , skip_none )", "handle": "curve", "nesting": 3, "nloc": 17, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 67, "target": 6, "uncovered_lines": [69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84], "unmeasured": false}, "run_id": 5, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
+    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "f6e9bde18a7b4a4d4a0610c16b0526bd9aefc6c6", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 11, "ccn_std": 11, "cognitive": 15, "commits": 6, "cov": 0.0, "crap": 132.0, "end": 84, "est_splits": 2, "est_uncovered_paths": 11, "flag": "measured", "function": "curve( scores , mode , floor , ceiling , skip_none )", "handle": "curve", "nesting": 3, "nloc": 17, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 67, "target": 6, "uncovered_lines": [69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 5, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
 
 Act on these fields:
 
@@ -499,7 +499,7 @@ Act on these fields:
 | `handle` | the shorter name form, and the one to use on a function printed as `(anonymous)`: `(anonymous)#2` names a position in the file, so it outlives your own edit |
 | `start` | the other name form `brief` takes; a line number, so an edit above it invalidates it |
 | `scored_changes` | how many files the run scored hold other content now, your own uncommitted edits included. Anything but `0`, `null` included, means run `commands.refresh` before acting on `cov` or the span; `null` means the run recorded no content (crapkit 0.8.0 and older) or git could not read the tree to compare |
-| `stale` | `true` means HEAD moved past the run's commit. It judges the commit, not the files: an amend or an empty commit sets it with every number still true, and an uncommitted edit leaves it `false`, so read `scored_changes` for the content |
+| `stale` | `true` when at least one file the run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content or git failed, with a stderr line naming the cause and `commands.refresh`). Always agrees with `scored_changes`: a moved HEAD with unchanged scored bytes is `false`, and an uncommitted edit is `true` |
 | `unmeasured` | `true` means no measurement stands behind `cov` (`flag` `cc-only`, `no-lane`, or a scope whose lane failed or `--lane` left out), so `cov` and `est_uncovered_paths` are `null`, and `brief`'s text prints `not measured`. A test does not move `no-lane` or `cc-only` rows: a `no-lane` scope needs a lane, and a `cc-only` scope has none by design |
 | `shallow` | on the envelope: `true` means the checkout is a shallow clone, so `commits`, `authors` and churn count only the commits it holds (one per file at depth 1), and stderr names the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow` |
 
@@ -541,19 +541,20 @@ before:**
     reasons.no_lane_over_target  0, or absent
     scored_changes               0
 
-    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "8d10c13303dfd9ef4172d9f736582ff4ffa96e60", "empty": true, "exit": 0, "reasons": {"all_remaining_at_or_under_target": 4, "below_floor": 1, "churn_window_months": 12, "excluded_by_flag": 0, "no_churn_in_window": 0, "no_lane": 0, "no_lane_over_target": 0}, "run_id": 3, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
+    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "8d10c13303dfd9ef4172d9f736582ff4ffa96e60", "empty": true, "exit": 0, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "reasons": {"all_remaining_at_or_under_target": 4, "below_floor": 1, "churn_window_months": 12, "excluded_by_flag": 0, "no_churn_in_window": 0, "no_lane": 0, "no_lane_over_target": 0}, "run_id": 3, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
 
-That payload is a finished burn-down. `empty: true` on its own is not: it says the queue
+That payload is a finished burn-down (`status: "ok"`). `empty: true` on its own is not: it says the queue
 has nothing to hand out, and three things stop it handing out work that still exists. A
 claim hides a row from every session, yours included. A `no-lane` row never reaches this
-queue, because its `cov = 0` is a tooling gap rather than a testing one, and
+queue, because its unmeasured `cov: null` is a tooling gap rather than a testing one, and
 `no_lane_over_target` counts how many of those rows are over their ceiling anyway. Either
 count non-zero means work is left somewhere the queue cannot reach. `crapkit worklist` does
 rank those rows, marked `no-lane`, so the gap stays visible somewhere. And the queue ranks
 the run, not the tree: `scored_changes` counts the files the run scored whose content
 changed since, your own last edit included. Anything but `0`, `null` included, means run
-`commands.refresh` and ask again. `stale` is not part of the rule: it says HEAD moved past
-the run's commit, which an amend does with no byte moved.
+`commands.refresh` and ask again. `stale: false` and `scored_changes: 0` now agree: both
+judge the scored files' content, so a moved HEAD with unchanged bytes stays `false` and an
+uncommitted edit sets `stale: true`.
 
 The two read the same run, the newest trusted one, so where they disagree it is about
 ranking and never about which snapshot each is describing. `ratchet seed` and `prune` pick
@@ -604,7 +605,7 @@ prints one line per claim, `claims --json` one object:
     1 open claim(s)
       2026-08-23T01:43:36Z  2bac6bded4d  calc/report.py  spread( counts , low , high , invert , label , pad )
 
-    {"claims": [{"commit": "2bac6bded4d9853f5749017a6b897a7f942437fa", "created_at": "2026-08-23T01:43:36Z", "id": 4, "long_name": "spread( counts , low , high , invert , label , pad )", "path": "calc/report.py"}], "exit": 0, "open": 1, "schema": 2, "status": "ok"}
+    {"claims": [{"commit": "2bac6bded4d9853f5749017a6b897a7f942437fa", "created_at": "2026-08-23T01:43:36Z", "handle": "spread", "id": 4, "long_name": "spread( counts , low , high , invert , label , pad )", "path": "calc/report.py"}], "exit": 0, "open": 1, "schema": 2, "status": "ok"}
 
 Two things close a claim for you: `verify` releases it once the function sits at or
 under its ceiling, or once the commit you claimed at leaves the history. Everything
@@ -720,15 +721,19 @@ not one JSON object gets no reply, and the server reads the next line. After a
 `pip install -U` under a running server, every call answers a tool result that names both
 versions and says to restart the server, instead of loading the new files into the old
 process.
-`structuredContent` rides beside the text whenever the CLI exited 0 and the client
-negotiated `2025-06-18`; a client on an older revision gets the text alone. An answer over
-7,500 characters loses the end of its largest lists, then of its strings, then of its
-objects, at any depth (`gate.breaches` counts as a field), and carries `truncated` with
-what each kept and the CLI command that prints it whole. A `doctor` that finds
-a FAIL exits 1 and answers its JSON text with `isError: true` and no `structuredContent`.
-`check_gate` is the one tool whose non-zero exit is an answer: exit 6 (a breach) comes
-back with `isError: false`, `structuredContent` and `gate.ok` false; exits 3, 4 and 5 stay
-tool errors, as does 1 (no scored run yet).
+`structuredContent` rides beside the text on every JSON reply when the client
+negotiated `2025-06-18`, error envelopes included; a client on an older revision gets the
+text alone, and text-only refusals (argument checks and the no-config pointer) carry no
+`structuredContent`. An answer over 7,500 characters loses the end of its largest lists,
+then of its strings, then of its objects, at any depth (`gate.breaches` counts as a field),
+and carries `truncated` with what each kept and the CLI command that prints it whole. All
+12 tools follow one `isError` rule: `isError` is true only when `status` is `"error"` (or
+the command printed no JSON). Verdict exits answer `isError: false` with `status: "fail"`
+and `structuredContent`: `check_config` on a `doctor` FAIL finding (exit 1, findings in
+`problems`), and `check_gate` on a breach or unread file (exit 6, or exit 3 for a
+non-UTF-8 path, `gate.ok` false). Error exits (`status: "error"`, such as exit 1 with no
+scored run yet, or exits 3, 4 and 5) stay tool errors with `isError: true` and the schema 2
+error envelope in `structuredContent`.
 
 The tools inspect scores and source without running test suites or editing source files.
 Calls can write caches, initialize or migrate the snapshot store, and fill rollups.

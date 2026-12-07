@@ -121,8 +121,9 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/common.cts	form
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/esm.mjs	parseFlags	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/esm.mjs	retry	criterion		statement			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/esm.mts	wrapItem	criterion					
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	(anonymous)#1	criterion		branch			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	firstOf	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	label	criterion		branch			
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	mapKeep	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/generic.ts	naïveSum	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	firstSet	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	withDefaults	criterion		branch			
@@ -311,6 +312,7 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	isPl
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	mergeHeaderContainers	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	mergeHeaders	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	mergeHooks	criterion					
+tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	newHookValue	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	normalizeHeaderObject	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	replaceOption	criterion					
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	vendor/ky/merge.ts	validateAndMerge	criterion					
@@ -569,8 +571,9 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/common.cts	format
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/esm.mjs	parseFlags	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/esm.mjs	retry	criterion		statement			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/esm.mts	wrapItem	criterion					
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	(anonymous)#1	criterion		branch			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	firstOf	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	label	criterion		branch			
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	mapKeep	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/generic.ts	naïveSum	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	firstSet	criterion		branch			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDefaults	criterion		branch			
@@ -759,6 +762,7 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	isPlai
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	mergeHeaderContainers	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	mergeHeaders	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	mergeHooks	criterion					
+tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	newHookValue	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	normalizeHeaderObject	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	replaceOption	criterion					
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	vendor/ky/merge.ts	validateAndMerge	criterion					

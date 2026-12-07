@@ -116,7 +116,11 @@ _POOL_THRESHOLD = 16
 # ends it, so a same-quote nested f-string no longer hides the defs after it.
 # Version 15 raises typescript, tsx and javascript to 14: `??`, `??=` and `?.`
 # each count once in ccn and 0 in cognitive, and regex literals read as one token.
-ANALYSIS_VERSION = 15
+# Version 16 raises typescript, tsx and javascript to 15: functions end on their
+# closing braces, later-line arrow bodies keep their decisions, generic
+# declarations get a row, function/constructor types list no row, and a
+# conditional type's `?` adds nothing to ccn or cognitive.
+ANALYSIS_VERSION = 16
 # 13: 0.8.1's one bump from 11; 12 was an unreleased step. The
 #                       nesting column reads crapkit's cognitive pass in every
 #                       language, and that pass charges each language's own structures,
@@ -194,9 +198,9 @@ FIRST_ANALYSIS_VERSION = 13
 # One number per key of languages.LANGUAGE_EXTENSIONS (tests/unit/test_analysis_versions.py
 # holds the two equal and pins the values).
 ANALYSIS_VERSIONS = {
-    "typescript": 14,
-    "tsx": 14,
-    "javascript": 14,
+    "typescript": 15,
+    "tsx": 15,
+    "javascript": 15,
     "python": 14,
     "swift": 13,
     "go": 13,
@@ -227,7 +231,10 @@ _SWITCH_TOKENS = frozenset({"switch", "match", "case", "select", "=>"})
 # block: `def pick(switch): return switch` scored ccn_mod 3. Exact class names,
 # the discriminator lizardcognitive uses for the same reason.
 _NO_SWITCH_READERS = frozenset({"PythonReader", "PythonSignatureReader", "RustReader",
-                                "CorrectedRustReader", "ShellReader"})
+                                "CorrectedRustReader", "ShellReader",
+                                "RubyReader", "CorrectedRubyReader",
+                                "LuaReader", "CorrectedLuaReader",
+                                "KotlinReader", "CorrectedKotlinReader"})
 
 
 def _switch_delta(token: str, reader, previous) -> int:

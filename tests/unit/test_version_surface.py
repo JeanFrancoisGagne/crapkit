@@ -16,7 +16,8 @@ from cli_inproc_repo import commit_all, git
 
 import crapkit
 from crapkit import __version__
-from crapkit.analyze import ANALYSIS_VERSION
+from crapkit.analyze import ANALYSIS_VERSIONS
+from crapkit.coverage_format import READER_VERSIONS
 from crapkit.cli import main, parser
 from crapkit.cli.parser import _version_line
 
@@ -114,9 +115,20 @@ def test_version_json_is_one_object_naming_the_commit_a_checkout_is_at(monkeypat
     commit = _checkout(tmp_path)
     _runs_from(monkeypatch, tmp_path / "src" / "crapkit")
 
-    assert _version_json(capsys, *argv) == {
-        "analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": False, "exit": 0,
+    payload = _version_json(capsys, *argv)
+
+    assert payload == {
+        "analysis_version": {"languages": dict(ANALYSIS_VERSIONS),
+                             "readers": dict(READER_VERSIONS)},
+        "commit": commit, "dirty": False, "exit": 0,
         "schema": 2, "status": "ok", "version": _version_line().split()[1]}
+    assert "analysis_versions" not in payload and "reader_versions" not in payload
+
+
+def test_top_level_help_describes_version_json_analysis_version_as_tables():
+    rendered = " ".join(parser.build_parser().format_help().split())
+
+    assert "--version --json reports analysis_version as the language and reader version tables" in rendered
 
 
 @pytest.mark.parametrize("change", ["edited", "staged", "untracked"])

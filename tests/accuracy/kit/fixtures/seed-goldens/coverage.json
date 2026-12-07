@@ -7,7 +7,7 @@
    "over_target": 0
   },
   "ts": {
-   "crap_load": 13.4,
+   "crap_load": 16.4,
    "functions": 4,
    "grade": "A+",
    "over_target": 0
@@ -19,7 +19,7 @@
   "default": 6
  },
  "commit": "7d3c8e5207600c12307119cb006a526b8e16e039",
- "crap_load": 32.51,
+ "crap_load": 35.51,
  "db": "<root>/repo/.crapkit/crap.sqlite",
  "dirty": false,
  "empty_scopes": {},
@@ -51,13 +51,17 @@
    "artifact_sha256": "17887e7a447a4a16982c8df110cc507b30efcce7666894e1c7f7ad515d4977a3",
    "changed": [],
    "exit_code": 0,
+   "failures": null,
    "fresh": true,
    "git_error": null,
    "parser": "istanbul",
+   "results_artifact_sha256": null,
    "scopes": [
     "ts"
    ],
-   "state": "fresh"
+   "state": "fresh",
+   "tests_skipped": null,
+   "tests_total": null
   }
  },
  "measured": 8,

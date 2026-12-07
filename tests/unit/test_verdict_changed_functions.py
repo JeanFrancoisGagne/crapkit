@@ -40,8 +40,10 @@ def judge(base, fresh, spans, **more):
 
 
 def payload(verdict):
-    return json.loads(json.dumps(verifying._verify_result(
-        verdict, 3, {"id": 1, "commit": "a" * 40}, "b" * 40, {PATH: [(1, 200)]}, [], None, 0)))
+    result = verifying._verify_result(
+        verdict, 3, {"id": 1, "commit": "a" * 40}, "b" * 40, {PATH: [(1, 200)]}, [], None, 0)
+    result.update({"lanes_without_results": [], "lanes_without_baseline_results": []})
+    return json.loads(json.dumps(result))
 
 
 def comment(verdict) -> list[str]:

@@ -1,13 +1,44 @@
 {
  "isError": false,
  "structuredContent": {
-  "analysis_version": 15,
+  "analysis_version": {
+   "languages": {
+    "cpp": 13,
+    "csharp": 13,
+    "go": 13,
+    "java": 13,
+    "javascript": 15,
+    "kotlin": 13,
+    "lua": 13,
+    "objectivec": 13,
+    "php": 13,
+    "powershell": 13,
+    "python": "<python>",
+    "ruby": 13,
+    "rust": 13,
+    "scala": 13,
+    "shell": 13,
+    "swift": 13,
+    "tsx": 15,
+    "typescript": 15,
+    "vue": 13,
+    "zig": 13
+   },
+   "readers": {
+    "cobertura": 1,
+    "coveragepy": 1,
+    "coverprofile": 1,
+    "istanbul": 1,
+    "jacoco": 1,
+    "lcov": 1
+   }
+  },
   "exit": 1,
   "lanes": [
    {
     "artifact": ".crapkit/cov/py.json",
     "artifact_present": true,
-    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "name": "py",
     "refusal": null,
     "seconds": "<seconds>",
@@ -19,7 +50,7 @@
    {
     "artifact": ".crapkit/cov/js.json",
     "artifact_present": true,
-    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "name": "js",
     "refusal": null,
     "seconds": "<seconds>",
@@ -53,13 +84,44 @@
   "warnings": []
  },
  "text": {
-  "analysis_version": 15,
+  "analysis_version": {
+   "languages": {
+    "cpp": 13,
+    "csharp": 13,
+    "go": 13,
+    "java": 13,
+    "javascript": 15,
+    "kotlin": 13,
+    "lua": 13,
+    "objectivec": 13,
+    "php": 13,
+    "powershell": 13,
+    "python": "<python>",
+    "ruby": 13,
+    "rust": 13,
+    "scala": 13,
+    "shell": 13,
+    "swift": 13,
+    "tsx": 15,
+    "typescript": 15,
+    "vue": 13,
+    "zig": 13
+   },
+   "readers": {
+    "cobertura": 1,
+    "coveragepy": 1,
+    "coverprofile": 1,
+    "istanbul": 1,
+    "jacoco": 1,
+    "lcov": 1
+   }
+  },
   "exit": 1,
   "lanes": [
    {
     "artifact": ".crapkit/cov/py.json",
     "artifact_present": true,
-    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "name": "py",
     "refusal": null,
     "seconds": "<seconds>",
@@ -71,7 +133,7 @@
    {
     "artifact": ".crapkit/cov/js.json",
     "artifact_present": true,
-    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "name": "js",
     "refusal": null,
     "seconds": "<seconds>",

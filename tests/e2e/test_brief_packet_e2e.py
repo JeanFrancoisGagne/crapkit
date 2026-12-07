@@ -223,10 +223,15 @@ def test_an_unconfigured_scope_gets_a_null_test_command_and_a_reason(repo: Path)
 
 
 def test_the_packet_names_the_versions_that_produced_the_numbers(repo: Path):
+    from crapkit.analyze import ANALYSIS_VERSIONS
+    from crapkit.coverage_format import READER_VERSIONS
+
     versions = brief(repo, "core/alpha.py", "alpha")["versions"]
 
     assert set(versions) == {"crapkit", "lizard", "analysis_version", "python"}
-    assert isinstance(versions["analysis_version"], int)
+    assert versions["analysis_version"] == {
+        "languages": {"python": ANALYSIS_VERSIONS["python"]},
+        "readers": {"coveragepy": READER_VERSIONS["coveragepy"]}}
 
 
 def test_the_packet_reads_the_signature_off_the_long_name(repo: Path):
@@ -278,13 +283,19 @@ def test_notes_are_null_until_the_config_carries_them(repo: Path):
     assert brief(repo, "core/alpha.py", "alpha")["notes"] == {"repo": None, "scope": None}
 
 
-def test_a_settled_tree_is_not_stale_and_a_moved_head_is(repo: Path):
+def test_a_moved_head_with_unchanged_scored_content_is_not_stale(repo: Path):
     assert brief(repo, "core/alpha.py", "alpha")["stale"] is False
 
     write(repo, "clean/second.py", "def second(a):\n    return a\n")
-    _commit(repo, "move HEAD past the run")
+    _commit(repo, "move HEAD past the run without changing scored files")
 
-    assert brief(repo, "core/alpha.py", "alpha")["stale"] is True
+    out = brief(repo, "core/alpha.py", "alpha")
+    assert (out["stale"], out["scored_changes"]) == (False, 0)
+
+    write(repo, "core/alpha.py",
+          (repo / "core" / "alpha.py").read_text(encoding="utf-8") + "\n# changed\n")
+    edited = brief(repo, "core/alpha.py", "alpha")
+    assert (edited["stale"], edited["scored_changes"]) == (True, 1)
 
 
 # --- the fields that were already there ------------------------------------------
@@ -412,14 +423,17 @@ def test_the_same_run_produces_the_same_batch_twice(repo: Path):
 
 # --- next-item gains the same staleness verdict -----------------------------------
 
-def test_next_item_says_whether_its_snapshot_still_describes_head(repo: Path):
+def test_next_item_says_whether_its_snapshot_still_describes_scored_content(repo: Path):
     res = run_cli(repo, "next-item")
     assert res.returncode == 0, res.stdout + res.stderr
     assert json.loads(res.stdout)["stale"] is False
 
     write(repo, "clean/second.py", "def second(a):\n    return a\n")
     _commit(repo, "move HEAD past the run")
+    assert json.loads(run_cli(repo, "next-item").stdout)["stale"] is False
 
+    write(repo, "core/alpha.py",
+          (repo / "core" / "alpha.py").read_text(encoding="utf-8") + "\n# changed\n")
     assert json.loads(run_cli(repo, "next-item").stdout)["stale"] is True
 
 
@@ -614,3 +628,73 @@ def test_unmeasured_cc_only_row_matches_across_next_item_brief_and_mcp(tmp_path)
     assert mcp_brief == cli_brief
     assert "cov not measured" in brief_text
     assert "cov    -" in worklist_text
+    from crapkit.analyze import ANALYSIS_VERSIONS
+    assert cli_brief["versions"]["analysis_version"] == {
+        "languages": {"python": ANALYSIS_VERSIONS["python"]}, "readers": {}}
+
+
+def test_brief_narrows_analysis_version_across_languages_lanes_and_no_lane(tmp_path):
+    """Python+coveragepy, TypeScript+istanbul, no-lane and brief --batch 2 --json
+    each publish only the language and lane reader that apply to their own row."""
+    from crapkit.analyze import ANALYSIS_VERSIONS
+    from crapkit.coverage_format import READER_VERSIONS
+
+    root = tmp_path / "polyglot-versions"
+    for d in ("py", "web", "orphan"):
+        (root / d).mkdir(parents=True)
+    (root / "py" / "alpha.py").write_text(ALPHA, encoding="utf-8", newline="\n")
+    (root / "orphan" / "lonely.py").write_text(ALPHA, encoding="utf-8", newline="\n")
+    ts_body = ("export function knotty(a: number): number {\n  let r = 0;\n"
+               + "".join(f"  if (a > {i}) r += {i};\n" for i in range(1, 9))
+               + "  return r;\n}\n")
+    (root / "web" / "app.ts").write_text(ts_body, encoding="utf-8", newline="\n")
+    (root / "make_cov.py").write_text(
+        'import json, os, sys\n'
+        'py_cov = {"meta": {"branch_coverage": True}, "files": {"py/alpha.py": {\n'
+        '  "functions": {"alpha": {"start_line": 1, "executed_lines": [1, 2, 3],\n'
+        '    "missing_lines": [], "summary": {"covered_lines": 3, "num_statements": 17,\n'
+        '    "num_branches": 2, "covered_branches": 0}}}, "missing_lines": [4, 6]}}}\n'
+        'open(".crapkit/cov/py.json", "w", encoding="utf-8").write(json.dumps(py_cov))\n'
+        'ts_key = os.path.join(os.getcwd(), "web", "app.ts")\n'
+        'ts_cov = {ts_key: {"path": ts_key, "fnMap": {"0": {"name": "knotty",\n'
+        '  "decl": {"start": {"line": 1}}, "loc": {"start": {"line": 1}, "end": {"line": 12}}}},\n'
+        '  "f": {"0": 1}, "statementMap": {"0": {"start": {"line": 2}, "end": {"line": 2}}},\n'
+        '  "s": {"0": 1}, "branchMap": {}, "b": {}}}\n'
+        'open(".crapkit/cov/ts.json", "w", encoding="utf-8").write(json.dumps(ts_cov))\n',
+        encoding="utf-8", newline="\n",
+    )
+    (root / ".gitignore").write_text(".crapkit/\n", encoding="utf-8", newline="\n")
+    (root / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\nworklist_floor = 5\n\n'
+        '[[scope]]\nname = "py"\npaths = ["py"]\nlanguages = ["python"]\n\n'
+        '[[scope]]\nname = "web"\npaths = ["web"]\nlanguages = ["typescript"]\n\n'
+        '[[scope]]\nname = "orphan"\npaths = ["orphan"]\nlanguages = ["python"]\n\n'
+        '[[lane]]\nname = "py"\ncommand = "python make_cov.py"\n'
+        'artifact = ".crapkit/cov/py.json"\nparser = "coveragepy"\nscopes = ["py"]\n\n'
+        '[[lane]]\nname = "ts"\ncommand = "python make_cov.py"\n'
+        'artifact = ".crapkit/cov/ts.json"\nparser = "istanbul"\nscopes = ["web"]\n',
+        encoding="utf-8", newline="\n",
+    )
+    (root / ".crapkit" / "cov").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"],
+                   cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
+                    "commit", "-q", "-m", "init"], cwd=root, check=True)
+    _ok(root, "coverage")
+
+    py_brief = json.loads(_ok(root, "brief", "py/alpha.py", "alpha", "--json").stdout)
+    ts_brief = json.loads(_ok(root, "brief", "web/app.ts", "knotty", "--json").stdout)
+    no_lane = json.loads(_ok(root, "brief", "orphan/lonely.py", "alpha", "--json").stdout)
+    batch = json.loads(_ok(root, "brief", "--batch", "2", "--json").stdout)
+
+    want_py = {"languages": {"python": ANALYSIS_VERSIONS["python"]},
+               "readers": {"coveragepy": READER_VERSIONS["coveragepy"]}}
+    want_ts = {"languages": {"typescript": ANALYSIS_VERSIONS["typescript"]},
+               "readers": {"istanbul": READER_VERSIONS["istanbul"]}}
+    assert py_brief["versions"]["analysis_version"] == want_py
+    assert ts_brief["versions"]["analysis_version"] == want_ts
+    assert no_lane["versions"]["analysis_version"] == {
+        "languages": {"python": ANALYSIS_VERSIONS["python"]}, "readers": {}}
+    by_path = {p["path"]: p["versions"]["analysis_version"] for p in batch["packets"]}
+    assert by_path == {"py/alpha.py": want_py, "web/app.ts": want_ts}

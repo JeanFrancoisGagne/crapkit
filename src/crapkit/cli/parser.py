@@ -242,13 +242,16 @@ def _version_json_asked(argv: list[str] | None) -> bool:
 
 def _print_version_json() -> int:
     """The version, the build's commit and dirty flag (null for a build made
-    with no checkout at hand), and the analysis version the ratchet stamp and
-    doctor carry."""
-    from ..analyze import ANALYSIS_VERSION
+    with no checkout at hand), and the per-language and per-reader analysis
+    version tables doctor carries."""
+    from ..analyze import ANALYSIS_VERSIONS
+    from ..coverage_format import READER_VERSIONS
     from ._shared import _print_json
 
     commit, dirty, _release = _build_identity()
-    _print_json({"analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": dirty,
+    _print_json({"analysis_version": {"languages": dict(ANALYSIS_VERSIONS),
+                                      "readers": dict(READER_VERSIONS)},
+                 "commit": commit, "dirty": dirty,
                  "version": _version_number()})
     return 0
 
@@ -366,9 +369,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action=_VersionAction, default=argparse.SUPPRESS,
                         help="print the program name and its version; on a terminal, a crapkit "
                              "built from a git checkout, other than a release, adds that commit "
-                             "and whether the checkout was dirty. --version --json prints one "
-                             "object: version, commit, dirty, analysis_version, schema, status "
-                             "and exit")
+                             "and whether the checkout was dirty. --version --json reports "
+                             "analysis_version as the language and reader version tables; "
+                             "--version --json prints one object: version, commit, dirty, "
+                             "analysis_version, schema, status and exit")
     sub = parser.add_subparsers(dest="command", required=True)
 
     inv = sub.add_parser("inventory", help="build the per-function complexity inventory snapshot")

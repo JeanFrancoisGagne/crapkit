@@ -13,7 +13,7 @@
   "scoped_tests": "crapkit test-scoped src/py/twins.py",
   "verify": "crapkit verify"
  },
- "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
+ "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
  "coupling": [],
  "duplication_twins": [],
  "est_splits": 0,
@@ -146,7 +146,14 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 15,
+  "analysis_version": {
+   "languages": {
+    "python": "<python>"
+   },
+   "readers": {
+    "coveragepy": 1
+   }
+  },
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

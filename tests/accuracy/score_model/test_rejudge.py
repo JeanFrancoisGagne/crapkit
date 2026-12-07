@@ -203,17 +203,22 @@ def test_worklist_keeps_the_run_s_stored_verdict(make_repo):
 
 @pytest.mark.nightly
 @pytest.mark.process
-def test_stale_flag_follows_head(make_repo):
-    """agent-json.md:107: stale is true when the ranked run's commit is not HEAD."""
+def test_stale_flag_follows_scored_content(make_repo):
+    """Schema 2: stale is true when a scored file changed, false on an empty commit."""
     built, cli = _cli(make_repo)
     assert cli.run("coverage").code == 0
     before = cli.json("brief", "src/a/mod.py", "dark")["stale"]
     repos.git(built.top, "commit", "-q", "--allow-empty", "-m", "later", date=repos.EPOCH + 60)
     head = repos.git(built.top, "rev-parse", "HEAD").strip()
-    after = cli.json("brief", "src/a/mod.py", "dark")
+    after_empty = cli.json("brief", "src/a/mod.py", "dark")
 
-    assert (before, after["stale"]) == (False, True)
+    assert (before, after_empty["stale"]) == (False, False)
     assert cli.run("next-item").json()["commit"] != head
+
+    mod = built.root / "src" / "a" / "mod.py"
+    mod.write_text(mod.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+    after_edit = cli.json("brief", "src/a/mod.py", "dark")
+    assert (after_edit["stale"], after_edit["scored_changes"]) == (True, 1)
 
 
 @pytest.mark.nightly

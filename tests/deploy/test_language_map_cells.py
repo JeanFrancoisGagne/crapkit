@@ -3,9 +3,11 @@
 Upgrade cells (`lin-up-languages-0.8.1`, `win-up-languages-0.8.1`, pip and uv
 tool): a repo seeded under 0.8.1 holds `.ts`, `.mts`, `.cpp`, `.hh` and `.php`
 functions over the ceiling. After upgrading to the candidate, the walkthrough
-in `docs/upgrading.md` runs verbatim (diffed against the page), `.mts` and `.hh`
-warn unmarked and seed without `--reason` as held at baseline, `.php` stays
-opt-in with a doctor WARN, and adding `php` to a scope causes no stamp conflict.
+in `docs/upgrading.md` runs verbatim (diffed against the page): `doctor` warns
+on unlisted `.php` and on the moved `typescript` scope stamp, `ratchet seed`
+restamps and signs `.mts` and `.hh` without `--reason` as held at baseline,
+`verify` passes, `.php` stays opt-in, and adding `php` to a scope causes no
+stamp conflict.
 
 Fresh cells (row `mission-2-14`, one per pinned harness in `pins.toml`, nightly
 = "core"): the README 60-second start on a Kotlin + C# repo and on a repo
@@ -193,23 +195,24 @@ def _run_walkthrough(box, repo: Path) -> tuple[list[str], list[tuple[str, object
     return page_commands, steps
 
 
-def _check_walkthrough_outputs(box, repo: Path, steps: list[tuple[str, object]], before: dict) -> None:
-    """Assert doctor WARN on .php, unmarked warnings on .mts/.hh only, seed without
-    --reason, added_mark held_at_baseline=True, and unchanged existing marks."""
+def _check_walkthrough_outputs(box, repo: Path, candidate, steps: list[tuple[str, object]], before: dict) -> None:
+    """Assert doctor WARN on .php and the moved typescript scope stamp, seed without
+    --reason, added_mark held_at_baseline=True on .mts/.hh only, and unchanged existing marks."""
     doctor_out = output(steps[0][1])
     assert "WARN" in doctor_out and "web/route.php" in doctor_out and "php" in doctor_out, box.transcript.text()
+    ts_new = state.analysis_version(candidate, "typescript")
+    assert f"typescript analysis 13 to {ts_new}" in doctor_out, box.transcript.text()
 
     verifies = [step for line, step in steps if line == "crapkit verify"]
-    assert len(verifies) == 2, box.transcript.text()
-    first_warn = verifies[0].stderr
-    assert "carry no ratchet mark" in first_warn, box.transcript.text()
-    assert "web/esm.mts" in first_warn and "native/bounds.hh" in first_warn, first_warn
-    assert "web/route.php" not in first_warn, first_warn
+    assert len(verifies) == 1, box.transcript.text()
+    verify_step = verifies[0]
 
     assert not (repo / "crapkit-reasons.tsv").exists(), box.transcript.text()
-    assert "carry no ratchet mark" not in verifies[1].stderr, verifies[1].stderr
-    second_out = output(verifies[1])
-    assert "MARKED ON THIS BRANCH" in second_out and "(held at the baseline commit)" in second_out, second_out
+    assert "carry no ratchet mark" not in verify_step.stderr, verify_step.stderr
+    verify_out = output(verify_step)
+    assert "MARKED ON THIS BRANCH" in verify_out and "(held at the baseline commit)" in verify_out, verify_out
+    assert "web/esm.mts" in verify_out and "native/bounds.hh" in verify_out, verify_out
+    assert "web/route.php" not in verify_out, verify_out
 
     payload = json.loads(box.run(["crapkit", "verify", "--json", "--no-tighten"], cwd=repo, expect=0).stdout)
     assert payload["ok"] is True and payload["unmarked_over_target"] == 0, payload
@@ -245,14 +248,14 @@ def _run_upgrade_languages_cell(box, candidate, channel: str) -> None:
     before = _mark_map(repo)
     state.upgrade_to(box, repo, candidate, state.upgrade_line(UPGRADE_ROWS[channel]))
     _, steps = _run_walkthrough(box, repo)
-    _check_walkthrough_outputs(box, repo, steps, before)
+    _check_walkthrough_outputs(box, repo, candidate, steps, before)
     _check_php_opt_in(box, repo)
 
 
 @cell("lin-up-languages-0.8.1", channel="pip venv, uv tool", harness="none",
       scenario="upgrade from 0.8.1 via pip and uv tool: docs/upgrading.md walkthrough verbatim; "
-               ".mts and .hh warn unmarked and seed without --reason as held at baseline; "
-               ".php stays opt-in with doctor WARN and opts in with no stamp conflict",
+               "doctor warns on .php and moved typescript stamp; .mts and .hh seed without --reason "
+               "as held at baseline; .php stays opt-in and opts in with no stamp conflict",
       use_cases=USE_CASES_UP, os="linux", image="core", cadence="nightly")
 @pytest.mark.parametrize("channel", ["pip", "uv-tool"])
 def test_lin_up_languages_0_8_1(box, candidate, channel):
@@ -261,8 +264,8 @@ def test_lin_up_languages_0_8_1(box, candidate, channel):
 
 @cell("win-up-languages-0.8.1", channel="pip venv, uv tool", harness="cmd.exe",
       scenario="upgrade from 0.8.1 on Windows via pip and uv tool: docs/upgrading.md walkthrough verbatim; "
-               ".mts and .hh warn unmarked and seed without --reason as held at baseline; "
-               ".php stays opt-in with doctor WARN and opts in with no stamp conflict",
+               "doctor warns on .php and moved typescript stamp; .mts and .hh seed without --reason "
+               "as held at baseline; .php stays opt-in and opts in with no stamp conflict",
       use_cases=USE_CASES_UP, os="windows", image=None, cadence="nightly")
 @pytest.mark.parametrize("channel", ["pip", "uv-tool"])
 def test_win_up_languages_0_8_1(box, candidate, channel):

@@ -155,3 +155,27 @@ def test_the_worklist_example_shows_every_field_an_entry_carries(scored, capsys)
     entry = json.loads(capsys.readouterr().out)["active"][0]
 
     assert set(_documented_worklist_entry()) == set(entry)
+
+
+def test_check_config_and_get_function_brief_validate_analysis_version_tables(scored):
+    from crapkit.analyze import ANALYSIS_VERSIONS
+    from crapkit.coverage_format import READER_VERSIONS
+
+    jsonschema = pytest.importorskip("jsonschema")
+    doctor = mcp_server._call_tool(scored, "check_config", {})["structuredContent"]
+    brief = mcp_server._call_tool(
+        scored, "get_function_brief", {"path": "src/app.ts", "name": "knotty"}
+    )["structuredContent"]
+
+    for name, result in (("check_config", doctor), ("get_function_brief", brief)):
+        schema = json.loads(json.dumps(_output_schema(name)))
+        jsonschema.Draft202012Validator(schema).validate(result)
+
+    assert doctor["analysis_version"] == {
+        "languages": dict(ANALYSIS_VERSIONS), "readers": dict(READER_VERSIONS)}
+    assert "analysis_versions" not in doctor and "reader_versions" not in doctor
+    assert brief["versions"]["analysis_version"] == {
+        "languages": {"typescript": ANALYSIS_VERSIONS["typescript"]},
+        "readers": {"istanbul": READER_VERSIONS["istanbul"]}}
+    assert "analysis_versions" not in brief["versions"]
+    assert "reader_versions" not in brief["versions"]

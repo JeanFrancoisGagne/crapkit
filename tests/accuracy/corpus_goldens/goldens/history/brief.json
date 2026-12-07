@@ -13,7 +13,7 @@
   "scoped_tests": "crapkit test-scoped src/web/arrows.js",
   "verify": "crapkit verify"
  },
- "commit": "34ec6d2e1a2afe6880e1bb503f2910108c9244ed",
+ "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
  "coupling": [
   {
    "confidence": 0.9231,
@@ -163,7 +163,14 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 15,
+  "analysis_version": {
+   "languages": {
+    "javascript": 15
+   },
+   "readers": {
+    "istanbul": 1
+   }
+  },
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

@@ -51,7 +51,7 @@ def _builder():
 
 def _coverage(**failures) -> dict:
     return {"functions": 12, "files": 3, "over_target": 2, "crap_load": 45.2, "grade": "B",
-            "ceilings": {"default": 6}, "lane_failures": failures}
+            "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": failures}
 
 
 def _failed_coverage(payload: dict):
@@ -100,8 +100,11 @@ def test_the_base_reason_is_quoted_plain(tmp_path):
     crapkit-base.reason, and the verdict line quotes it."""
     verify = tmp_path / "verify.json"
     verify.write_text(
-        json.dumps({"baseline_run": 1, "changed_files": 0, "exit": 0, "ok": True,
-                    "run_id": 2, "schema": 2, "status": "ok"}),
+        json.dumps({"baseline_run": 1, "baseline_commit": "a" * 40, "changed_files": 0,
+                    "changed_paths": [], "findings": [],
+                    "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+                    "lanes_without_results": [], "lanes_without_baseline_results": [],
+                    "exit": 0, "ok": True, "run_id": 2, "schema": 2, "status": "ok"}),
         encoding="utf-8",
     )
     (tmp_path / "base.sha").write_text("", encoding="utf-8")

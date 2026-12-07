@@ -4,7 +4,7 @@
   "exit": 0,
   "runs": [
    {
-    "avg": 3.9788,
+    "avg": 4.0165,
     "by_scope": {
      "legacy": {
       "crap_load": 32.0,
@@ -31,23 +31,23 @@
       "over_target": 0
      },
      "vendor": {
-      "crap_load": 1151.0,
-      "functions": 313,
+      "crap_load": 1158.0,
+      "functions": 314,
       "grade": "B",
       "over_target": 12
      },
      "web": {
-      "crap_load": 139.73,
-      "functions": 32,
+      "crap_load": 157.73,
+      "functions": 33,
       "grade": "D",
-      "over_target": 5
+      "over_target": 6
      }
     },
-    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
-    "crap_load": 1790.46,
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
+    "crap_load": 1815.46,
     "created_at": "<created_at>",
-    "functions": 450,
-    "over_target": 31,
+    "functions": 452,
+    "over_target": 32,
     "run_id": 2
    }
   ],
@@ -59,7 +59,7 @@
   "exit": 0,
   "runs": [
    {
-    "avg": 3.9788,
+    "avg": 4.0165,
     "by_scope": {
      "legacy": {
       "crap_load": 32.0,
@@ -86,23 +86,23 @@
       "over_target": 0
      },
      "vendor": {
-      "crap_load": 1151.0,
-      "functions": 313,
+      "crap_load": 1158.0,
+      "functions": 314,
       "grade": "B",
       "over_target": 12
      },
      "web": {
-      "crap_load": 139.73,
-      "functions": 32,
+      "crap_load": 157.73,
+      "functions": 33,
       "grade": "D",
-      "over_target": 5
+      "over_target": 6
      }
     },
-    "commit": "701a632e47e03b95a3609d5773a6ae70d61e167e",
-    "crap_load": 1790.46,
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
+    "crap_load": 1815.46,
     "created_at": "<created_at>",
-    "functions": 450,
-    "over_target": 31,
+    "functions": 452,
+    "over_target": 32,
     "run_id": 2
    }
   ],

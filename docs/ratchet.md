@@ -29,7 +29,7 @@ Commit it.
 # crapkit-stamp=2 lizard=1.24.0: crapkit-ratchet.tsv holds one stamp per scope, which crapkit 0.9.0 or later reads
 # crapkit-keys=1
 #scope	calc	analysis python=14; coverage coveragepy=1
-#scope	web	analysis tsx=14 typescript=14; coverage istanbul=1
+#scope	web	analysis tsx=15 typescript=15; coverage istanbul=1
 path	long_name	crap
 calc/grade.py	classify( score , attempts , late , bonus )	66.0714
 calc/report.py	render( rows , wide , totals , header )	56.0000
@@ -770,7 +770,7 @@ the identity review below first.
 ### Analysis version 8: a re-seed that only restamps
 
 This historical transition changed analysis version 7 to 8. The verify refusal quoted
-above belongs to that upgrade; the current reader uses version 15, and a 0.9.0 crapkit
+above belongs to that upgrade; the current reader uses version 16, and a 0.9.0 crapkit
 reads the file below as a single-number file. Follow [Upgrading](upgrading.md) for current
 saved-state checks. In the older transition, reseeding from a fresh coverage run updated the stamp as follows:
 

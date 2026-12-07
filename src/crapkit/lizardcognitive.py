@@ -355,6 +355,8 @@ class _Dialect(NamedTuple):
     `enumerators`: a `for`'s header is its enumerators, in parentheses, in
     braces or up to its `do` or `yield`, so a guard sits at the for's level
     (Scala; see _after_for and _enumerators_end).
+    `equals_body`: a `=` outside parameter brackets opens an expression body
+    with no braces (Kotlin; see _equals_body).
     """
 
     rust: bool = False
@@ -396,6 +398,7 @@ class _Dialect(NamedTuple):
     dot_words: frozenset = frozenset()
     indented_bodies: bool = False
     enumerators: bool = False
+    equals_body: bool = False
 
 
 # --- the type a function is defined in, where lizard does not name it --------------
@@ -545,7 +548,7 @@ _DIALECTS = {
     "ZigReader": _Dialect(counting=_ZIG_COUNTING, do_loops=frozenset(), goto=False,
                           labels=_zig_label, word_ops=_AND_OR, braceless=True, types=_zig_type,
                           list_commas=True),
-    "KotlinReader": _LIST_VALUES,
+    "KotlinReader": _LIST_VALUES._replace(equals_body=True),
     # No do-while either way: Scala 3 dropped it, and Scala 2's `do {} while (c)`
     # pays once at its `while`, its body read one level shallower than the hand's.
     "ScalaReader": _LIST_VALUES._replace(counting=_SCALA_COUNTING, do_loops=frozenset(), goto=False,
@@ -578,6 +581,9 @@ _SELF_RECEIVERS = frozenset({"self", "this", "Self", "cls"})
 
 # How lizard qualifies a name: `detail::pow10`, `K::fact`, `outer.inner`.
 _QUALIFIER = re.compile(r"::|\.")
+# Lua colon methods qualify with `:` (`M:walk`, `A.B:walk`); kept Lua-only so
+# Objective-C selectors (`walk:to:`) stay intact.
+_LUA_QUALIFIER = re.compile(r"::|[.:]")
 
 # A Go method's receiver, which opens lizard's long name: `(c*Command)Traverse`.
 _GO_RECEIVER = re.compile(r"^\((\w+)")
@@ -788,7 +794,7 @@ class _FnState:
         self.question_pending = False
         self.bool_op = None
         self.recursed = False
-        self.body_started = False  # Python only: past the colon that ends the signature
+        self.body_started = False  # past a signature that opens no brace: :, ), =>, Kotlin =
         self.signature_depth = 0   # brackets open in that signature
         self.prev = ""
         self.prev2 = ""           # the token before prev: a call's receiver
@@ -2361,6 +2367,13 @@ def _arrow(state: _FnState, _token: str, _is_python: bool) -> None:
     state.body_started = True
 
 
+def _equals_body(state: _FnState, _token: str, _is_python: bool) -> None:
+    """A Kotlin expression body starts after its `=` outside parameter
+    brackets (`fun fact(n: Int): Int = ...`), not after a default parameter's."""
+    if state.dialect.equals_body and not state.runs:
+        state.body_started = True
+
+
 def _import(state: _FnState, token: str, _is_python: bool) -> None:
     """An import statement binds the names it lists (see _binds). In a
     language without one the word is a name."""
@@ -2376,7 +2389,8 @@ def _statement_end(state: _FnState, _token: str, _is_python: bool) -> None:
 
 # The words the jump and recursion rules read, each to the rule that reads it.
 _WORD_STEPS = {"?": _question, "break": _jump, "continue": _jump, "goto": _goto,
-               "=>": _arrow, "import": _import, "use": _import, ";": _statement_end}
+               "=>": _arrow, "=": _equals_body, "import": _import, "use": _import,
+               ";": _statement_end}
 
 # In an import statement a name after one of these is one the statement binds:
 # `from json import loads, dumps`, `use std::os::unix::fs::symlink;`.
@@ -2401,8 +2415,9 @@ def _recursion(state: _FnState, token: str) -> None:
 
 def _in_body(state: _FnState) -> bool:
     """Past the declaration. A shell function's state holds its body alone, and
-    a Ruby method's holds its parameters and body; a Lua function's header runs
-    through its first `)` (see _lua_paren)."""
+    a Ruby method's holds its parameters and body; Python opens after `:`,
+    Lua after `)` (_lua_paren), arrows after `=>` (_arrow), and Kotlin
+    expression bodies after `=` (_equals_body)."""
     dialect = state.dialect
     return (state.body_started or state.brace_depth > 0
             or dialect.shell_blocks or dialect.end_blocks == "ruby")
@@ -2444,12 +2459,13 @@ def _own(state: _FnState) -> _Own:
 def _own_of(state: _FnState) -> _Own:
     fn = state.fn
     name = getattr(fn, "name", "")
-    parts = _QUALIFIER.split(name)
+    is_lua = state.dialect.end_blocks == "lua"
+    parts = (_LUA_QUALIFIER if is_lua else _QUALIFIER).split(name)
     go_receiver = _GO_RECEIVER.findall(getattr(fn, "long_name", ""))
     parameters = _parameters(state)
     method, cls = _membership(state.home, parts[-1])
     receivers = _SELF_RECEIVERS.union(parts[-2:-1], go_receiver, cls)
-    qualified = state.dialect.end_blocks == "lua" and len(parts) > 1
+    qualified = is_lua and len(parts) > 1
     return _Own(name, parts[-1], receivers, _arity(parameters),
                 _bare_calls(state.dialect, parts[-1], parameters,
                             method or bool(go_receiver) or qualified),

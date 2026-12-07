@@ -2440,7 +2440,7 @@ the held-out lane after the agent's session ends, or in a checkout the agent can
    ```
 
    ```json
-   {"kind": "held_out", "run_id": 2, "lanes": {"hidden": {"exit_code": 0, "parser": "coveragepy", "scopes": ["src"], "state": "fresh"}}}
+   {"exit": 0, "kind": "held_out", "lanes": {"hidden": {"exit_code": 0, "parser": "coveragepy", "scopes": ["src"], "state": "fresh"}}, "run_id": 2, "schema": 2, "status": "ok"}
    ```
 
 A run recorded before the lane had the role is a `coverage` run, and agents keep reading

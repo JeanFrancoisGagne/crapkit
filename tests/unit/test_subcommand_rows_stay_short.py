@@ -58,7 +58,7 @@ MOVED_RULES = {
     "doctor": ("7.13.1", "`container_ok`", "2.1.139", "`crapkit doctor: checking PATH`"),
     "mutate": ("`n-->0` reads as `n-- > 0`", "`static_cast<T&&>(x)`",
                "Shell and PowerShell files are refused by name",
-               "`no verdict: N of the K killed ran no test (exit 5), so no test caught them`"),
+               "`no verdict: N ran no test (exit 5), left out of the score`"),
     "claude-hook": ("`crapkit advisory: PATH could not be read, so no function in it was judged`",),
     "duplication": ("`**options`, `*out = x;`", "so a Rust lifetime opens nothing",
                     "in Rust and Swift too, where block comments nest"),

@@ -8,8 +8,6 @@ tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/nullish.ts	w
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	listing	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	stripTicks	end	28	19			
-tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/history/inventory.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	
@@ -35,8 +33,6 @@ tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/nullish.ts	with
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	listing	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	stripTicks	end	28	19			
-tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/history/scored.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	
@@ -59,8 +55,6 @@ tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/nullish.ts	wit
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	listing	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	stripTicks	end	28	19			
-tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/small/inventory.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	
@@ -86,8 +80,6 @@ tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/nullish.ts	withDe
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	(anonymous)#1	row	present	absent			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	afterTemplates	row	absent	present			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	listing	row	absent	present			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	stripTicks	end	28	19			
-tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/templates.ts	stripTicks	nloc	17	8			
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	h	ccn	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	h	ccn_mod	3	2	eslint	2	
 tests/accuracy/corpus_goldens/goldens/small/scored.tsv	src/web/widget.tsx	h	ccn_std	3	2	eslint	2	

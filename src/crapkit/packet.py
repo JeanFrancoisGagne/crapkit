@@ -423,10 +423,16 @@ def _note_of(holder) -> list[str] | str | None:
     return list(found) if isinstance(found, tuple) else found
 
 
-def versions_block(report: dict, analysis_version: int) -> dict:
-    """What produced these numbers: the tools, plus the metric's own version.
+def versions_block(report: dict, path: str, reader: str | None = None) -> dict:
+    """What produced these numbers: the tools, plus this row's analysis and reader versions.
 
-    A packet outlives the run it describes. Without the analysis version, marks
-    and scores from two metric generations read as one series.
+    A packet outlives the run it describes. Narrowing `analysis_version` to the
+    row's language(s) and its lane's reader keeps an unrelated language or reader
+    bump from breaking the series.
     """
-    return {**report, "analysis_version": analysis_version}
+    from .analyze import analysis_version_of
+    from .coverage_format import READER_VERSIONS
+
+    readers = {reader: READER_VERSIONS[reader]} if reader is not None else {}
+    return {**report, "analysis_version": {"languages": dict(analysis_version_of(path)),
+                                           "readers": readers}}
