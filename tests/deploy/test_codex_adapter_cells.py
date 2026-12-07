@@ -153,8 +153,9 @@ def test_codex_adapter_fresh(box, candidate, templates):
       use_cases=USE_CASES, os="linux", image="core", cadence="push")
 def test_codex_adapter_upgrade(box, candidate, templates):
     mirror = gitmirror.make(box)
+    hosts.prepare(box, "codex", "upgrade", mirror=mirror)
+    box.run(["python", "-m", "pip", "install", "-q", "pytest", "pytest-cov"], expect=0)
     repo = measured_repo(box, templates)
-    hosts.prepare(box, "codex", "upgrade", mirror=mirror, repo=repo)
 
     mirror.publish(candidate.staged, candidate.version)
     upgrade_cli(box)

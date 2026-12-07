@@ -777,6 +777,22 @@ def test_a_codex_plugin_behind_the_cli_names_codex_s_refresh_and_no_claude_comma
                     "crapkit@crapkit`, and start a new Codex task.")
 
 
+def test_a_codex_plugin_behind_with_protocol_1_omits_claude_protocol_2_note(tmp_path, capsys):
+    """A 0.7.6 Codex cache still carries hooks/hooks.json with `--protocol 1`,
+    but Codex runs `.codex-plugin/plugin.json`'s hooks; doctor must emit only
+    the Codex version-gap line and no `--protocol 2` deprecation note."""
+    import re
+
+    root = plugin(tmp_path / CODEX_CACHE / "0.7.6", version="0.7.6", protocol="1")
+    code, lines, err = check(root, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert "--protocol 2" not in lines[0], lines[0]
+    repairs = re.findall(r"`([^`]+)`", lines[0].split("The plugin is behind; update it", 1)[-1])
+    assert repairs and all(command.startswith("codex ") for command in repairs), repairs
+
+
 def test_the_codex_refresh_adds_the_marketplace_the_way_the_readme_does(tmp_path, capsys):
     """A Codex marketplace added at a release tag stays at it, so `codex plugin
     marketplace upgrade` moves nothing; the refresh adds it again at the CLI's
