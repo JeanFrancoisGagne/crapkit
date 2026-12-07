@@ -1,0 +1,26 @@
+{
+  "case": "stop_unread",
+  "why": "Claude Code Stop on a dirty unread file blocks with the unread line.",
+  "fixture": "broken_syntax",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "decision": "block",
+      "reason": "crapkit advisory: calc/grade.py could not be judged: calc/grade.py: the Python reader reached no body for 1 def(s): calc/grade.py:1 sprawl( n : if n == 1 : n += 1 if n == 2 : n += 2 if n == 3 : n += 3 if n == 4 : n += 4 if n == 5 : n += 5 if n == 6 : n += 6 if n == 7 : n += 7 return n; a def read no further than its signature would score ccn 1 whatever its body holds, so the file is not scored. Check that the file parses (a signature cut off at the end of the file reads this way); if it does, report the signature at https://github.com/JeanFrancoisGagne/crapkit/issues\npacket: 614 bytes (0 left out, cap 2000)"
+    }
+  }
+}

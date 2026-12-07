@@ -558,6 +558,20 @@ without hooks receive the same notice in `crapkit mcp`'s `initialize` instructio
 the version-skew line). Set `session_notice = false` under `[crapkit]` in `crapkit.toml` to
 turn the notice off in both places.
 
+The plugin also registers a synchronous `Stop` handler (`crapkit claude-hook --protocol 2`,
+20-second timeout). When a Claude Code turn tries to stop with a dirty tree that
+`crapkit rescore --gate` would refuse (up to 25 dirty claimed files from `git status`, sorted,
+judged through `gate.judge` over the last run's coverage read through `SnapshotStore.read_only`
+or the ccn-only bound, with no test suite or coverage run and no store migration), `Stop`
+blocks once per session on exit 0 with `{"decision": "block", "reason": "<step packet>"}` and
+records the block in `.crapkit/steps/<session_id>.json`. A second `Stop` in that session, any
+payload with `stop_hook_active: true`, and any importing harness's stop payload (Cursor's
+`stop`, VS Code's and Copilot CLI's `Stop`) exit 0 with empty stdout. Set `stop_check = false`
+under `[crapkit]` in `crapkit.toml` to turn the stop check off (which also drops the stop line
+from the session notice). On the demo fixture with one breaching file, the stop check takes
+~346 ms median on Windows (Python 3.12). Other hosts get the same verdict from
+`crapkit step --event stop --json`.
+
 ### Codex
 
 Codex 0.131.0 or newer installs the same marketplace's plugin through its own manager;
@@ -766,7 +780,7 @@ full verdict. The preview and hooks differ in what their available evidence can 
 
 | Surface | Fires | Power |
 |---|---|---|
-| `crapkit claude-hook` | after an agent's edit lands | **advisory.** Under protocol 2 (the shipped plugin), hands the bounded step packet as added context on exit 0 in Claude Code, Cursor, Copilot CLI and VS Code (protocol 1 keeps stderr on exit 2 in Claude Code for one minor release). Blocks nothing, because PostToolUse runs after the write |
+| `crapkit claude-hook` | at session start, after an agent's edit lands, and at Claude Code stop | **advisory + once-per-session stop check.** Under protocol 2 (the shipped plugin), `PostToolUse` hands the bounded step packet as added context on exit 0 in Claude Code, Cursor, Copilot CLI and VS Code (protocol 1 keeps stderr on exit 2 in Claude Code for one minor release); `SessionStart` delivers the short session notice; and `Stop` runs the gate once over the dirty tree and blocks a Claude Code stop at most once per session when `rescore --gate` would refuse it (`stop_check = false` turns it off) |
 | `crapkit rescore FILE --gate` | when you ask, after the first coverage run | **preview.** A stricter preview of the commit gate, sub-second, before you stage: a ratchet mark pardons a function only while its CRAP is at or under the mark. With no run behind it, exit 1 and `no snapshot`. `--coverage PATH` joins the artifact of your own run of the tests you choose instead, with the lane's coverage flags, needs no run, and gates CRAP as `verify` does. Part of the suite covers no more than the whole, so that CRAP is an upper bound on verify's. Choosing the tests stays with you: a function whose only covering test sits outside your selection reads over the ceiling, a false alarm, never a missed failure |
 | `crapkit hook-precommit` | `git commit`, or by hand | **blocks.** The hook exits 6; git reports 1. Inside a commit it judges the staged blobs only, so it costs the size of the commit and needs no coverage. A marked function passes while its ccn sits at or under its mark and is refused once its ccn passes it; when that ccn rose since the diff base, it still passes, named in a warn on stderr. Run outside a commit with nothing staged, as `pre-commit run --all-files` does, it judges every tracked file and fails on committed debt no ratchet mark covers; `crapkit coverage`, then `crapkit ratchet seed`, records that debt |
 | `crapkit verify` | before you push, and in CI | **the verdict.** Gate, ratchet, ceiling crossings, new test failures, diff coverage, against the trusted baseline. It also lists each coverage-suppression comment and coverage-setting edit the change makes; a listing is not a refusal |

@@ -322,10 +322,10 @@ def test_the_recorded_schema_spells_both_async_fields_the_way_the_harness_reads_
 
 
 def test_hooks_json_is_the_recorded_handler_once_on_edit_write_and_bash():
-    """One handler for Edit, Write and Bash, plus one synchronous SessionStart handler.
-    Keeping a single PostToolUse handler avoids doubling spawns in VS Code, which drops
-    matchers and runs every handler on every tool call; the file-type screen lives in
-    `claude-hook` and `step`."""
+    """One handler for Edit, Write and Bash, one synchronous SessionStart handler,
+    and one synchronous Stop handler. Keeping a single PostToolUse handler avoids
+    doubling spawns in VS Code, which drops matchers and runs every handler on every
+    tool call; the file-type screen lives in `claude-hook` and `step`."""
     assert _json(HOOKS_JSON) == {"hooks": {
         "PostToolUse": [{"matcher": "|".join(TOOLS), "hooks": [_recorded_handler()]}],
         "SessionStart": [{"hooks": [{
@@ -333,6 +333,12 @@ def test_hooks_json_is_the_recorded_handler_once_on_edit_write_and_bash():
             "command": "crapkit claude-hook --protocol 2",
             "timeout": 20,
             "statusMessage": "crapkit session notice",
+        }]}],
+        "Stop": [{"hooks": [{
+            "type": "command",
+            "command": "crapkit claude-hook --protocol 2",
+            "timeout": 20,
+            "statusMessage": "crapkit stop check",
         }]}],
     }}
 
@@ -412,10 +418,10 @@ def test_the_subcommand_reader_finds_the_one_the_hook_actually_spawns():
     assert _spawned_subcommand({"command": "crapkit claude-hook --protocol 2"}) == "claude-hook"
 
 
-def test_the_plugin_registers_post_tool_use_and_session_start():
-    """Exact event list pinned by contract: PostToolUse for edit/shell advisories
-    and SessionStart for the session notice."""
-    assert list(_json(HOOKS_JSON)["hooks"]) == ["PostToolUse", "SessionStart"]
+def test_the_plugin_registers_post_tool_use_session_start_and_stop():
+    """Exact event list pinned by contract: PostToolUse for edit/shell advisories,
+    SessionStart for the session notice, and Stop for the dirty-tree gate check."""
+    assert list(_json(HOOKS_JSON)["hooks"]) == ["PostToolUse", "SessionStart", "Stop"]
 
 
 def _event_handlers(event: str) -> list[dict]:
@@ -425,11 +431,12 @@ def _event_handlers(event: str) -> list[dict]:
 @pytest.mark.parametrize("event,is_async", [
     ("PostToolUse", True),
     ("SessionStart", False),
+    ("Stop", False),
 ])
 def test_every_handler_stays_async_bare_exe_and_bounded(event: str, is_async: bool):
-    """PostToolUse stays async so edits never wait; SessionStart is synchronous so the
-    notice lands before the first edit. Every handler spawns the bare console script
-    under a 20 s timeout."""
+    """PostToolUse stays async so edits never wait; SessionStart and Stop are
+    synchronous so the notice lands before the first edit and Stop can block once.
+    Every handler spawns the bare console script under a 20 s timeout."""
     handlers = _event_handlers(event)
     assert len(handlers) == 1
     handler = handlers[0]
@@ -437,6 +444,7 @@ def test_every_handler_stays_async_bare_exe_and_bounded(event: str, is_async: bo
     assert handler["timeout"] == 20
     assert bool(handler.get("async", False)) is is_async
     assert bool(handler.get("asyncRewake", False)) is is_async
+    assert not {"args", "if"} & set(handler)
 
 
 # --- the MCP server -----------------------------------------------------------

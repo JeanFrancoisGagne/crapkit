@@ -1,0 +1,20 @@
+{
+  "case": "stop_copilot",
+  "why": "GitHub Copilot CLI loads the plugin hooks.json and sends timestamp and reason on Stop; claude-hook exits 0 with empty stdout on a breaching tree so Copilot CLI is never blocked.",
+  "fixture": "measured_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "hook_event_name": "Stop",
+    "timestamp": "2026-09-25T17:00:51.656Z",
+    "cwd": "{REPO}",
+    "reason": "complete"
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

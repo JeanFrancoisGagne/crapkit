@@ -154,6 +154,18 @@ def test_session_start_spawns_at_most_one_claude_hook_in_every_harness(reader):
     assert started == expected, (reader.name, started)
 
 
+@pytest.mark.parametrize("reader", READERS, ids=IDS)
+def test_stop_spawns_at_most_one_claude_hook_in_every_harness(reader):
+    """Every reader in READERS spawns `crapkit claude-hook --protocol 2` at most
+    once at stop (0 for Codex whose manifest registers no hooks; 1 for each
+    reader that loads hooks/hooks.json)."""
+    started = spawns(reader, event="Stop")
+
+    expected = [] if reader.manifest else [INVOCATION]
+    assert len(started) <= 1, f"{reader.name} starts {len(started)} processes at stop"
+    assert started == expected, (reader.name, started)
+
+
 def _exec_form_plugin(root: Path) -> Path:
     """The shape the plugin shipped through 0.8.0: exec form, one `if` per file type."""
     handlers = [{"type": "command", "command": "crapkit",

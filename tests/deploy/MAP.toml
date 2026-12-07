@@ -146,6 +146,9 @@ modules = ["tests/deploy/test_claude_bash_cells.py"]
 [packets.protocol-2-step-08]
 modules = ["tests/deploy/test_claude_session_cells.py"]
 
+[packets.protocol-2-step-09]
+modules = ["tests/deploy/test_claude_stop_cells.py"]
+
 [packets.protocol-2-step-11]
 modules = ["tests/deploy/test_codex_adapter_cells.py"]
 
@@ -701,6 +704,8 @@ win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os
 lin-claude-session-fresh = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
 lin-claude-session-upgrade = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
 lin-claude-session-skew = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
+lin-claude-stop-fresh = { packet = "protocol-2-step-09", cadence = "push", os = "linux", image = "core" }
+lin-claude-stop-upgrade = { packet = "protocol-2-step-09", cadence = "push", os = "linux", image = "core" }
 lin-mcp-session-notice-aider = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
 lin-mcp-session-notice-amp = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }
 lin-mcp-session-notice-claude-agent-sdk = { packet = "protocol-2-step-08", cadence = "nightly", os = "linux", image = "full", row = "protocol-2-step-08" }

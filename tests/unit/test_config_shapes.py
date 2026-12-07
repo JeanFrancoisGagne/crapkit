@@ -104,3 +104,28 @@ def test_session_notice_defaults_true_and_doctor_knows_the_key():
     assert load_config_text(SCOPE).session_notice is True
     assert load_config_text("[crapkit]\nsession_notice=false\n" + SCOPE).session_notice is False
     assert load_config_text("[crapkit]\nsession_notice=true\n" + SCOPE).session_notice is True
+
+
+@pytest.mark.parametrize("raw, shown", [
+    ('"no"', "'no'"),
+    ("0", "0"),
+    ("1", "1"),
+    ("[]", "[]"),
+])
+def test_stop_check_rejects_non_boolean_naming_file_key_value_and_fix(raw, shown):
+    with pytest.raises(ConfigError) as caught:
+        load_config_text(f"[crapkit]\nstop_check={raw}\n" + SCOPE)
+    message = str(caught.value)
+    assert "crapkit.toml" in message
+    assert "stop_check" in message
+    assert shown in message
+    assert "true or false" in message
+
+
+def test_stop_check_defaults_true_and_doctor_knows_the_key():
+    from crapkit.config_contract import known_keys
+
+    assert "stop_check" in known_keys()["crapkit"]
+    assert load_config_text(SCOPE).stop_check is True
+    assert load_config_text("[crapkit]\nstop_check=false\n" + SCOPE).stop_check is False
+    assert load_config_text("[crapkit]\nstop_check=true\n" + SCOPE).stop_check is True

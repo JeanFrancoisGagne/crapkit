@@ -1,0 +1,38 @@
+{
+  "case": "stop_claimed_non_utf8",
+  "why": "Stop event on a dirty claimed non-UTF-8 file returns outcome unjudged with the rename sentence.",
+  "fixture": "claimed_non_utf8_name",
+  "needs": "any_byte_names",
+  "event": {
+    "kind": "stop",
+    "session": "S-stop",
+    "paths": []
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "stop",
+    "exit": 0,
+    "outcome": "unjudged",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "src/caf\\xe9.py",
+            "reason": "git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; rename it to a UTF-8 name",
+            "scope": "src",
+            "state": "unreadable_name"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "S-stop",
+    "status": "ok",
+    "step": null,
+    "store": null
+  }
+}

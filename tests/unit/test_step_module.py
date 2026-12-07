@@ -145,13 +145,20 @@ def test_no_config_starts_no_git_and_imports_no_lizard(tmp_path):
 # --- event kinds and session ids ----------------------------------------------
 
 
-@pytest.mark.parametrize("kind", ["start", "stop"])
-def test_start_and_stop_events_answer_silent(tmp_path, kind):
-    repo = _repo(tmp_path / "repo")
+def test_start_is_silent_and_stop_judges_dirty_tree(tmp_path):
+    clean_repo = _repo(tmp_path / "clean", edited=None)
+    start_res = step.run(step.StepEvent("start", clean_repo, "sess-1", ("calc/grade.py",)))
+    assert (start_res.event, start_res.session, start_res.outcome, start_res.roots) == (
+        "start", "sess-1", "silent", ())
 
-    result = step.run(step.StepEvent(kind, repo, "sess-1", ("calc/grade.py",)))
+    stop_clean = step.run(step.StepEvent("stop", clean_repo, "sess-1"))
+    assert (stop_clean.event, stop_clean.session, stop_clean.outcome, stop_clean.roots) == (
+        "stop", "sess-1", "silent", ())
 
-    assert (result.event, result.session, result.outcome, result.roots) == (kind, "sess-1", "silent", ())
+    dirty_repo = _repo(tmp_path / "dirty")
+    stop_dirty = step.run(step.StepEvent("stop", dirty_repo, "sess-1"))
+    assert (stop_dirty.event, stop_dirty.session, stop_dirty.outcome) == ("stop", "sess-1", "advice")
+    assert stop_dirty.roots[0].functions[0].handle == "sprawl( n )"
 
 
 def test_session_id_outside_alphanumeric_pattern_is_accepted(tmp_path):

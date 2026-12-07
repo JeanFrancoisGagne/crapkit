@@ -274,9 +274,11 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # doctor.session_version_line (protocol-2-step-19) added 1, for 5,033,
 # moving Bash/pathless tree walk into step._walk_tree (protocol-2-step-07)
 # added 5, for 5,038, adding the session notice across step, claude_hook
-# and mcp_server added 16, for 5,054, and adding agents_block and init
-# --skills AGENTS.md wiring (protocol-2-step-18) added 20, for 5,074.
-SRC_DEFS = 5074
+# and mcp_server added 16, for 5,054, adding agents_block and init
+# --skills AGENTS.md wiring (protocol-2-step-18) added 20, for 5,074, and
+# adding the stop check in step, claude_hook and config (protocol-2-step-09)
+# added 25, for 5,099.
+SRC_DEFS = 5099
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
