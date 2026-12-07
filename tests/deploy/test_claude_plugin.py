@@ -230,8 +230,12 @@ def spawn_handlers(box, plugin_root: Path, repo: Path) -> list[Spawn]:
     (repo / "calc" / "big.py").write_text(BREACH, encoding="utf-8", newline="\n")
     (repo / "notes.md").write_text("# Notes\n", encoding="utf-8", newline="\n")
     verdicts = []
-    for tool, path, argv in hooks_rules.spawns(profiles.load("claude-code"), plugin_root, EDITS):
-        step = box.run(argv, cwd=repo, input=json.dumps(hooks_rules.payload(repo, path, tool)))
+    # Distinct session_id per spawn: protocol 2 deduplicates identical findings
+    # within one session via .crapkit/steps/, and this contract checks that
+    # both Edit and Write handlers fire independently on calc/big.py.
+    for index, (tool, path, argv) in enumerate(hooks_rules.spawns(profiles.load("claude-code"), plugin_root, EDITS)):
+        payload = hooks_rules.payload(repo, path, tool, session_id=f"deploy-cell-{index}")
+        step = box.run(argv, cwd=repo, input=json.dumps(payload))
         verdicts.append(Spawn(path, argv, step.exit, step.stderr, step.stdout))
     return verdicts
 
@@ -332,13 +336,13 @@ def install_old_plugin(box, version: str, cwd: Path) -> gitmirror.Mirror:
     return mirror
 
 
-def upgrade_both(box, mirror: gitmirror.Mirror, candidate, cwd: Path):
+def upgrade_both(box, mirror: gitmirror.Mirror, candidate, cwd: Path, *, expect: int | None = 0):
     """The release lands, the CLI upgrades first, then the README update lines run.
     Returns what doctor printed between the two."""
     mirror.publish(candidate.staged, candidate.version)
     upgrade_cli(box)
     gap = doctor_plugin(box, cwd=cwd)
-    steps = run_lines(box, page_lines(CLAUDE, index=1), cwd=cwd)
+    steps = run_lines(box, page_lines(CLAUDE, index=1), cwd=cwd, expect=expect)
     return gap, steps
 
 

@@ -276,19 +276,50 @@ def head_mode(box, repo: Path, path: str) -> str:
 AGENT_DOC = "docs/agent-json.md"
 
 
-def advise(box, cwd: Path, edited: Path):
+def advise(box, cwd: Path, edited: Path, *, protocol: str = "2"):
     """One Claude Code PostToolUse Edit event for `edited`, sent the way the
     plugin's hook sends it, from the session's cwd."""
     payload = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "cwd": str(cwd),
                "tool_input": {"file_path": str(edited)}}
-    return box.run(["crapkit", "claude-hook", "--protocol", "1"], cwd=cwd, input=json.dumps(payload))
+    return box.run(["crapkit", "claude-hook", "--protocol", protocol], cwd=cwd, input=json.dumps(payload))
+
+
+def _p2_sample_lines() -> list[str]:
+    fence = docsnip.fence(AGENT_DOC, "`claude-hook`", contains="crapkit advisory:", lang="json")
+    return json.loads(fence.text)["additionalContext"].splitlines()
+
+
+def _p1_sample_lines() -> list[str]:
+    found = [block for block in docsnip.fences(AGENT_DOC)
+             if block.lang == "" and "(the edit landed; nothing was blocked)" in block.text]
+    if not found:
+        raise docsnip.DocSnipError(f"{AGENT_DOC}: no protocol-1 advisory fence")
+    return found[0].text.splitlines()
+
+
+def _assert_advised_p1(step, rel: str) -> None:
+    lines = _p1_sample_lines()
+    expected = [lines[0].replace("app/m.py", rel), lines[-1]]
+    assert step.stdout == "" and [line for line in expected if line not in step.stderr] == [], step.stderr
+
+
+def _assert_advised_p2(step, rel: str) -> None:
+    assert step.exit == 0 and step.stderr == "", (step.exit, step.stderr, step.stdout)
+    data = json.loads(step.stdout)
+    context = data["additionalContext"]
+    assert data["hookSpecificOutput"] == {"hookEventName": "PostToolUse", "additionalContext": context}, data
+    sample = _p2_sample_lines()
+    expected = [sample[0].replace("calc/grade.py", rel), sample[3], sample[4], sample[5], sample[7]]
+    assert [line for line in expected if line not in context] == [] and "packet:" in context, context
 
 
 def assert_advised(step, rel: str) -> None:
-    """Exit 2 with the head and tail lines docs/agent-json.md captured, naming `rel`."""
-    lines = docsnip.fence(AGENT_DOC, "`claude-hook`", contains="crapkit advisory:").text.splitlines()
-    expected = [lines[0].replace("app/m.py", rel), lines[-1]]
-    assert step.exit == 2 and [line for line in expected if line not in step.stderr] == [], step.stderr
+    """Protocol-2 exit 0 JSON carrying the advisory lines docs/agent-json.md
+    captured, or protocol-1 exit 2 stderr when protocol 1 was run, naming `rel`."""
+    if step.exit == 2:
+        _assert_advised_p1(step, rel)
+    else:
+        _assert_advised_p2(step, rel)
 
 
 def next_item_text(client, arguments: dict) -> tuple[bool, str]:

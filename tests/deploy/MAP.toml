@@ -705,15 +705,15 @@ win-step-coverage-vitest-fresh = { packet = "unowned", cadence = "nightly", os =
 # protocol-2-step-03a, -06, -07, -11 and -12
 lin-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
 lin-step-neutral-upgrade = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
-win-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "nightly", os = "windows" }
 lin-claude-p1-fresh = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
 lin-claude-p1-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
 lin-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
 lin-claude-p2-upgrade = { packet = "protocol-2-step-06", cadence = "push", os = "linux", image = "core" }
-win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-claude-p2-fresh = { packet = "protocol-2-step-06", cadence = "nightly", os = "windows" }
 lin-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 lin-claude-bash-upgrade = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
-win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows" }
 lin-claude-session-fresh = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
 lin-claude-session-upgrade = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
 lin-claude-session-skew = { packet = "protocol-2-step-08", cadence = "push", os = "linux", image = "core" }
@@ -1777,7 +1777,10 @@ when = ["nightly", "release"]
 harness = "full"
 runs = ["--native --os windows --cadence {cadence} --packet deploy-plugins -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet deploy-harnesses -n 4 {prebuilt}",
-        "--native --os windows --cadence {cadence} --packet deploy-kit -n 4 {prebuilt}"]
+        "--native --os windows --cadence {cadence} --packet deploy-kit -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet protocol-2-step-03a -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet protocol-2-step-06 -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet protocol-2-step-07 -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
