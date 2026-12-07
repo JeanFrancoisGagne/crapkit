@@ -597,6 +597,11 @@ def build_parser() -> argparse.ArgumentParser:
     stp.add_argument("files", nargs="*", metavar="FILE", help=_STEP_FILES)
     stp.add_argument("--repo", **_REPO_FLAG)
     stp.add_argument("--json", action="store_true", help="print the answer as JSON")
+    stp.add_argument("--last", action="store_true",
+                     help="print the last recorded answer and its delivery state without running any test")
+    stp.add_argument("--deadline", type=float, default=None, metavar="SECONDS",
+                     help="seconds before a slow measurement is killed and recorded as expired "
+                          "(default: largest owning lane timeout_seconds, else 300)")
     stp.set_defaults(func=_Handler("step_coverage", "cmd_step_coverage"))
 
     step_p = sub.add_parser("step", help="advisory: judge only the functions one agent step "

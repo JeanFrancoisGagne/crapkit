@@ -1,5 +1,7 @@
 {
   "commit": "<sha>",
+  "deadline": 300,
+  "delivery": "fresh",
   "exit": 1,
   "functions": [
     {
@@ -21,7 +23,11 @@
       ]
     }
   ],
+  "git_error": null,
+  "moved_files": [],
   "parent": "<sha>",
+  "requested_at": "<timestamp>",
+  "reused": false,
   "schema": 2,
   "scopes": [
     {

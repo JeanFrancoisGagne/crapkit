@@ -195,6 +195,24 @@ _ADDED = (
     AgentField("brief --json", "commands.step_coverage", ("string", "null"),
                "since 0.9.0: the crapkit step-coverage call for this literal file, or null when "
                "the scope declares no [crapkit.step_coverage] template"),
+    AgentField("step-coverage --json", "requested_at", ("string",),
+               "UTC timestamp, ISO 8601, when the step measurement was requested; empty string "
+               "when delivery is none"),
+    AgentField("step-coverage --json", "deadline", ("number",),
+               "request deadline in seconds (from --deadline, else largest owning lane "
+               "timeout_seconds, else 300); 0 when delivery is none"),
+    AgentField("step-coverage --json", "delivery", ("string",),
+               "delivery state of this answer: fresh, moved (recorded files changed on disk), "
+               "unknown (git failed checking disk), expired (deadline passed), none (no recorded "
+               "answer), or dropped (an overlapping newer step finished first)"),
+    AgentField("step-coverage --json", "moved_files", ("array",),
+               "recorded step files whose bytes on disk now differ from the measured tree; [] "
+               "unless delivery is moved"),
+    AgentField("step-coverage --json", "git_error", ("string", "null"),
+               "git's error message when delivery is unknown; null otherwise"),
+    AgentField("step-coverage --json", "reused", ("boolean",),
+               "true when a fresh recorded answer for the same tree was returned without starting "
+               "a runner; false on --last and on fresh measurements"),
     *(AgentField(payload, "scored_changes", ("integer", "null"), _SCORED_CHANGES)
       for payload in ("worklist --json", "next-item", "brief --json")),
     *(AgentField(payload, "commands.refresh", ("string",), _REFRESH)
@@ -411,6 +429,9 @@ ADDED = (
              "brief --batch", "packets[]."),
     *_copied("rescore --gate --json", ("functions[].criterion", "functions[].unmeasured"),
              "rescore --json"),
+    *_copied("step-coverage --json",
+             ("requested_at", "deadline", "delivery", "moved_files", "git_error", "reused"),
+             "step-coverage --last --json"),
 )
 
 
@@ -2078,13 +2099,22 @@ _BRIEF_BATCH = {
                          for key in ("shallow", "scored_changes", "unmeasured")}}}}}
 
 
+_STEP_DELIVERY_STATES = ("fresh", "moved", "unknown", "expired", "none", "dropped")
+
 _STEP_COVERAGE = {
     "tree": {"type": "string",
-             "description": "git tree sha of the working-tree snapshot measured"},
+             "description": "git tree sha of the working-tree snapshot measured; empty string when delivery is none"},
     "commit": {"type": "string",
-               "description": "git commit sha of the unreferenced snapshot written on top of parent"},
+               "description": "git commit sha of the unreferenced snapshot written on top of parent; empty string when delivery is none"},
     "parent": {"type": "string",
-               "description": "HEAD commit sha the step diff was taken against"},
+               "description": "HEAD commit sha the step diff was taken against; empty string when delivery is none"},
+    "requested_at": schema_of("step-coverage --json", "requested_at"),
+    "deadline": schema_of("step-coverage --json", "deadline"),
+    "delivery": {**schema_of("step-coverage --json", "delivery"), "enum": _STEP_DELIVERY_STATES},
+    "moved_files": {**schema_of("step-coverage --json", "moved_files"),
+                    "items": {"type": "string", "description": "repo-relative path of a moved file"}},
+    "git_error": schema_of("step-coverage --json", "git_error"),
+    "reused": schema_of("step-coverage --json", "reused"),
     "scopes": {
         "type": "array",
         "description": "each scope whose [crapkit.step_coverage] template ran, in scope order",
@@ -2288,6 +2318,7 @@ _RAW_PAYLOADS: dict[str, dict] = {
     "mutate --json": _MUTATE,
     "step --json": _STEP,
     "step-coverage --json": _STEP_COVERAGE,
+    "step-coverage --last --json": _STEP_COVERAGE,
     VERSION: _VERSION,
     ERROR_OBJECT: _ERROR,
 }

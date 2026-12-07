@@ -41,7 +41,7 @@ MARKER = "@crapkit-record-v1"
 # host (cpus, cache directory, pool limits), which no calculation decides.
 VOLATILE_KEYS = frozenset({"generated_at", "created_at", "timestamp", "duration", "elapsed",
                            "seconds", "resources", "crapkit", "python", "crapkit_version",
-                           "python_version"})
+                           "python_version", "requested_at"})
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?")
 _FINDING = re.compile(r"CRAP (?P<crap>[\d.]+)(?: over ceiling (?P<ceiling>\d+))? "
                       r"\(ccn (?P<ccn>\d+), cov (?P<cov>\d+)%\) -> (?P<remedy>[\w-]+)")

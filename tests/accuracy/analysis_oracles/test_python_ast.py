@@ -292,7 +292,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # JS lanes, scope isolation, workspace provider install lines and doctor
 # --tune lane slots (protocol-2-step-20) added 10, for 5,128.
 # Landing 090/protocol-2-step onto 090/integration met at 5,223.
-SRC_DEFS = 5223
+# Adding tree_record and persisted step-coverage delivery with --last and
+# --deadline (m6-step-coverage-07) added 33, for 5,256.
+SRC_DEFS = 5256
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
