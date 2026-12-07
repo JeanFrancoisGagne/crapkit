@@ -3,7 +3,8 @@
 Runs the TypeScript extension under Node's built-in type stripping against a
 stubbed oh-my-pi (`omp`) ExtensionAPI, verifying:
 - Byte-for-byte parity with `crapkit.step.render_text` across every step golden
-  (advice, unjudged, silent, covered, and byte-cap truncation).
+  and every step-coverage golden (advice, unjudged, silent, covered,
+  step-coverage delivery states, and byte-cap truncation).
 - Every field the extension reads from the step result is declared in
   `crapkit.agent_fields.PAYLOADS["step --json"]`.
 - Delivery rule: holds the next model call in `context` up to 20 s,
@@ -240,6 +241,13 @@ def _step_golden_pairs() -> list:
         else:
             txt_path = json_path.with_suffix(".txt")
             pairs.append(pytest.param(doc["expect"], txt_path, id=json_path.stem))
+    sc_paths = sorted((GOLDENS / "step_coverage").glob("*.json"))
+    assert sc_paths
+    for json_path in sc_paths:
+        doc = json.loads(json_path.read_text(encoding="utf-8"))
+        expect = doc["expect"] if "expect" in doc else doc
+        txt_path = json_path.with_suffix(".txt")
+        pairs.append(pytest.param(expect, txt_path, id=f"step_coverage/{json_path.stem}"))
     assert pairs
     return pairs
 
@@ -340,6 +348,68 @@ def test_pi_extension_matches_render_text_on_covered_and_truncated_packets(monke
         assert res["sent"][0]["message"]["content"] == expected
 
 
+def test_pi_extension_matches_render_text_on_step_coverage_edge_cases(monkeypatch):
+    monkeypatch.setattr(invocation, "_self", lambda: "crapkit")
+    partial_step_doc = {
+        "schema": 2, "status": "ok", "exit": 0, "event": "end", "session": "s-sc-partial",
+        "step": 1, "outcome": "advice", "coverage_source": "step", "store": None, "cap_bytes": 2000,
+        "step_answer": {"state": "fresh"},
+        "commands": {"step_coverage": "crapkit step-coverage"},
+        "roots": [{
+            "root": "/home/user/repo",
+            "files": [{"path": "calc/grade.py", "scope": "calc", "ceiling": 6, "state": "judged", "reason": None}],
+            "functions": [
+                {
+                    "path": "calc/grade.py", "line": 4, "handle": "unloaded_only( n )", "ccn": 8,
+                    "crap": 72.0, "cov": 0.0, "crap_bounds": None, "finding": "over_ceiling",
+                    "mark": None, "base_ccn": None, "carried_from": None, "mark_ambiguity": None,
+                    "history": {"status": "new", "was": None},
+                    "loaded": False, "uncovered_changed_lines": [],
+                },
+                {
+                    "path": "calc/grade.py", "line": 40, "handle": "absent_from_step( n )", "ccn": 8,
+                    "crap": None, "cov": None, "crap_bounds": {"low": 8.0, "high": 72.0}, "finding": "over_ceiling",
+                    "mark": None, "base_ccn": None, "carried_from": None, "mark_ambiguity": None,
+                    "history": {"status": "new", "was": None},
+                },
+            ],
+        }],
+    }
+    moved_many_doc = {
+        "schema": 2, "status": "ok", "exit": 0, "event": "end", "session": "s-sc-moved",
+        "step": 1, "outcome": "advice", "coverage_source": "none", "store": None, "cap_bytes": 2000,
+        "step_answer": {"state": "moved", "moved_files": ["a.py", "b.py", "c.py", "d.py", "e.py"]},
+        "commands": {"step_coverage": "uvx crapkit step-coverage"},
+        "roots": [{
+            "root": "/home/user/repo",
+            "files": [{"path": "a.py", "scope": "calc", "ceiling": 6, "state": "judged", "reason": None}],
+            "functions": [{
+                "path": "a.py", "line": 1, "handle": "sprawl( n )", "ccn": 8,
+                "crap": None, "cov": None, "crap_bounds": {"low": 8.0, "high": 72.0}, "finding": "over_ceiling",
+                "mark": None, "base_ccn": None, "carried_from": None, "mark_ambiguity": None,
+                "history": {"status": "new", "was": None},
+            }],
+        }],
+    }
+    long_err_doc = {
+        **moved_many_doc,
+        "session": "s-sc-longerr",
+        "step_answer": {"state": "unknown", "git_error": "fatal: " + ("x" * 200)},
+    }
+    for doc in (partial_step_doc, moved_many_doc, long_err_doc):
+        expected = step.render_text(doc)
+        res = _run_extension({
+            "cwd": "/home/user/repo",
+            "sessionId": doc["session"],
+            "execResponses": [{"stdout": json.dumps(doc), "stderr": "", "code": 0, "killed": False}],
+            "actions": [
+                {"kind": "emit", "type": "turn_end", "event": {"type": "turn_end", "turnIndex": 0, "toolResults": []}},
+            ],
+        })
+        assert len(res["sent"]) == 1
+        assert res["sent"][0]["message"]["content"] == expected
+
+
 # --- Grep contract: every step result field read is in agent_fields ----------
 
 
@@ -351,6 +421,8 @@ def _declared_step_fields() -> dict[str, set[str]]:
     bounds_props = fn_props["crap_bounds"]["properties"]
     history_props = fn_props["history"]["properties"]
     was_props = history_props["was"]["properties"]
+    answer_props = payload["step_answer"]["properties"]
+    commands_props = payload["commands"]["properties"]
     return {
         "StepResult": set(payload),
         "StepRoot": set(root_props),
@@ -359,6 +431,8 @@ def _declared_step_fields() -> dict[str, set[str]]:
         "StepBounds": set(bounds_props),
         "StepHistory": set(history_props),
         "StepWas": set(was_props),
+        "StepAnswer": set(answer_props),
+        "StepCommands": set(commands_props),
     }
 
 
@@ -379,6 +453,8 @@ def _grep_result_property_reads(source: str) -> dict[str, set[str]]:
         "bounds": "StepBounds",
         "hist": "StepHistory",
         "was": "StepWas",
+        "answer": "StepAnswer",
+        "commands": "StepCommands",
     }
     found: dict[str, set[str]] = {name: set() for name in _declared_step_fields()}
     for var, schema_name in var_to_type.items():
