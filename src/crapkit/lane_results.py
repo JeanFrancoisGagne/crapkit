@@ -30,11 +30,12 @@ SUITE_DROP_FRACTION = 0.1
 
 class LaneResults(NamedTuple):
     """One lane's test results as a run recorded them. None is "not recorded":
-    no count, or no failure list a baseline may forgive from."""
+    no count, no failure list a baseline may forgive from, or no skipped-id list."""
     tests: int | None
     skipped: int | None
     failures: frozenset[str] | None
     retried: frozenset[str]
+    skipped_ids: tuple[tuple[str, str], ...] | None = None
 
     @property
     def carried(self) -> frozenset[str]:
@@ -52,7 +53,8 @@ def read_results(prov: dict, *, failures_trusted: bool = True) -> LaneResults:
     int of 0 or more, and a list names test ids."""
     failures = _ids(prov.get("failures")) if failures_trusted else None
     return LaneResults(_count(prov.get("tests_total")), _count(prov.get("tests_skipped")),
-                       failures, _ids(prov.get("retried_passes")) or frozenset())
+                       failures, _ids(prov.get("retried_passes")) or frozenset(),
+                       _skipped_ids(prov.get("skipped_ids")))
 
 
 def _count(value) -> int | None:
@@ -65,6 +67,28 @@ def _ids(value) -> frozenset[str] | None:
     if isinstance(value, (list, tuple)) and all(isinstance(item, str) for item in value):
         return frozenset(value)
     return None
+
+
+def _is_str_pair(item) -> bool:
+    return (isinstance(item, (list, tuple)) and len(item) == 2
+            and all(isinstance(part, str) for part in item))
+
+
+def _skipped_entry(item) -> tuple[str, str] | None:
+    if isinstance(item, str):
+        return (item, "")
+    if _is_str_pair(item):
+        return (item[0], item[1])
+    return None
+
+
+def _skipped_ids(value) -> tuple[tuple[str, str], ...] | None:
+    """Recorded skipped tests as (id, message) pairs, from [[id, msg], ...]
+    or portable [id, ...]; None for absent or malformed values."""
+    if not isinstance(value, (list, tuple)):
+        return None
+    pairs = [_skipped_entry(item) for item in value]
+    return None if any(pair is None for pair in pairs) else tuple(pairs)  # type: ignore[arg-type]
 
 
 def recorded_failures(provenance: dict, name: str) -> frozenset[str]:
@@ -254,8 +278,14 @@ def portable_results(run: dict) -> dict:
     return {name: fields for name, fields in lanes.items() if fields}
 
 
+def _portable_skipped(run: dict, name: str) -> dict:
+    skipped = results_of(run, name).skipped_ids
+    return {"skipped_ids": [test_id for test_id, _ in skipped]} if skipped else {}
+
+
 def _portable_lane(run: dict, name: str) -> dict:
     prov = run["lanes"][name]
     keys = ((_COUNTS if _counted(run, name) else ())
             + (_FAILURES if _failures_recorded(run, name) else ()))
-    return {key: prov[key] for key in keys if key in prov}
+    out = {key: prov[key] for key in keys if key in prov}
+    return {**out, **_portable_skipped(run, name)}

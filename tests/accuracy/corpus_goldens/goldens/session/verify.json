@@ -652,6 +652,7 @@
    "changed": [],
    "fresh": true,
    "git_error": null,
+   "newly_skipped": null,
    "state": "fresh"
   },
   "py": {
@@ -661,6 +662,7 @@
    ],
    "fresh": false,
    "git_error": null,
+   "newly_skipped": null,
    "state": "changed"
   }
  },

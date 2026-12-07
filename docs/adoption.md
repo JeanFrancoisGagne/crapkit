@@ -414,3 +414,63 @@ Parse stdout as one JSON object carrying `schema`, `status`, `exit`, `event`, `s
 Without `--json`, `crapkit step --path FILE` prints plain ASCII lines when `outcome` is
 `"advice"` or `"unjudged"`, and prints nothing when `outcome` is `"silent"`. Full schema
 reference: [Step result](agent-json.md#step-result).
+
+## Advanced: per-step coverage
+
+Per-step coverage (`crapkit step-coverage`) is an advanced, opt-in mode that measures the
+functions your working tree changed before `crapkit verify` runs. It stays off unless you
+write a `[crapkit.step_coverage]` table in `crapkit.toml`: `init` never writes it, `doctor`
+never asks for it, and no default flip is planned. It writes no run to `.crapkit/crap.sqlite`
+and never becomes a baseline. Pilots did not show uncovered-lines feedback helping agents
+finish debt items faster, so keep it off unless your workflow specifically wants mid-step
+coverage numbers. See
+[configuration.md](configuration.md#advanced-per-step-coverage) for the worked config and
+[lanes.md](lanes.md#a-step-run-is-never-a-baseline) for isolation, `--last` delivery states
+and pool mechanics.
+
+In a repository without `[crapkit.step_coverage]`, the command exits 3 and names the table:
+
+```
+$ crapkit step-coverage
+crapkit: none of the 1 changed file(s) is in a scope with a [crapkit.step_coverage] template; add one for the scope you changed under [crapkit.step_coverage], or let verify judge the step
+```
+
+With `[crapkit.step_coverage]` configured on the demo fixture, adding an untested ccn-5
+function (`band_of`) to `calc/report.py` prints its CRAP score and uncovered changed lines:
+
+```
+$ crapkit step-coverage
+step-coverage: 1 changed file(s), 1 function(s) touched (advisory, writes no run)
+  scope 'calc': lane 'py', runner exit 0, 0.9s
+  calc/report.py:38  band_of( score , curve )  ccn 5  cov 0%  crap 30.0  add-tests; changed lines no test ran: 39,40,41,42,43,44,45,46,47
+```
+
+Adding a new module (`calc/fresh.py`) that no test imports marks it `no test loads this file`:
+
+```
+$ crapkit step-coverage
+step-coverage: 2 changed file(s), 2 function(s) touched (advisory, writes no run)
+  scope 'calc': lane 'py', runner exit 0, 0.9s
+  calc/fresh.py:1  fresh( x )  ccn 2  cov 0%  crap 6.0  ok; no test loads this file; changed lines no test ran: 1,2,3,4
+  calc/report.py:38  band_of( score , curve )  ccn 5  cov 0%  crap 30.0  add-tests; changed lines no test ran: 39,40,41,42,43,44,45,46,47
+```
+
+Editing a measured file after that run marks the saved answer `moved` when `--last` reads it
+without re-running tests:
+
+```
+$ crapkit step-coverage --last
+step-coverage: 2 changed file(s), 2 function(s) touched (advisory, writes no run)
+  scope 'calc': lane 'py', runner exit 0, 0.9s
+  calc/fresh.py:1  fresh( x )  ccn 2  cov 0%  crap 6.0  ok; no test loads this file; changed lines no test ran: 1,2,3,4
+  calc/report.py:38  band_of( score , curve )  ccn 5  cov 0%  crap 30.0  add-tests; changed lines no test ran: 39,40,41,42,43,44,45,46,47
+  delivery: moved (calc/report.py)
+```
+
+Measured on AMD Ryzen 9 9950X 16-Core Processor (32 cores), Linux x86_64, Python 3.12.14 on
+2026-12-07 (five runs each at commit `32720d034d94` via `tools/testing/measure_step_cost.py`;
+raw runs in [notes/step-coverage-cost.tsv](notes/step-coverage-cost.tsv)): on the demo fixture,
+`crapkit step-coverage` median wall time was 0.47 s on a first lend and 0.44 s warm next to
+0.42 s for a full `crapkit verify`; on crapkit's own repository (in a scratch clone with
+`[crapkit.step_coverage]` added there), `crapkit step-coverage` median wall time was 518.29 s
+on a first lend and 546.85 s warm next to 766.30 s for a full `crapkit verify`.

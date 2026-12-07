@@ -2015,6 +2015,24 @@ function at or under its ceiling, that function is a
 [crossing](ratchet.md#a-function-that-crosses-its-ceiling-untouched) and verify exits 7,
 naming the lane and how many fewer tests it ran.
 
+When a lane skips more tests than the baseline, `verify` names the tests that skip now and
+ran in the baseline, with the first line of each skip message (cut at 200 characters), the
+first 10 in id order and the count of the rest:
+
+```
+warning: lane 'py' skips 12 more tests than the baseline; newly skipped (first 10):
+  tests/test_api.py::test_live_call: needs NETWORK=1
+  ...
+  and 2 more
+```
+
+`verify --json` carries every newly skipped `[id, message]` pair under
+`lanes.<name>.newly_skipped` (`null` when skips did not rise or a baseline stored before
+0.9.0 holds no names; the warning then says `the baseline holds no names`). Each stored run
+keeps every skipped id and reason in its lane record, and `verify --emit-baseline` writes
+the ids alone without messages into the baseline file's stamp line so `--baseline-tsv`
+names the new skips with their fresh messages.
+
 Both counts are optional and neither absence is an error. A baseline recorded before the
 lane declared a `results_artifact` carries no count and compares nothing. A lane that
 declares no junit this run gets one line naming the gap. Here the baseline had a junit and
@@ -2867,6 +2885,22 @@ git-index fast path, so a same-size edit whose previous modification time was re
 A row says `no test loads this file` when no test imported the file at all, so none of
 its lines ran. The changed lines no test ran follow when the report lists the file anyway,
 as coverage.py does for a module under its `source` that nothing imports.
+
+For an istanbul lane (vitest, jest), `no test loads this file` means the artifact names
+no line of the file because no test loaded it and the runner omitted it from
+`coverage-final.json`. A runner configured to list untested files (vitest's
+`coverage.include`, jest's `collectCoverageFrom`) writes those files with zero counts
+instead, so they print `cov 0%` with every changed line listed rather than
+`no test loads this file`.
+
+When a `package.json` sits at an owning lane's `cwd` or at the config root,
+`crapkit step-coverage` links the live checkout's `node_modules` directory into the lent
+worktree (a symlink on POSIX, a directory junction on Windows). It never copies or
+installs packages, and removes every link it made as a link before returning the tree to
+the pool and before any pool reset or removal, so cleanup never walks into the live
+`node_modules`. A tracked `node_modules` in the repository is left as checked out, and a
+repository with no installed `node_modules` prints one line naming the missing directory
+ahead of the runner's failure line and exits `1`.
 
 A template whose tests import the live checkout, through an editable install of it,
 measures the live code and not the step, and is refused before any row prints a number:

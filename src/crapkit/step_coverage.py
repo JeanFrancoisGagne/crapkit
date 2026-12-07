@@ -520,6 +520,43 @@ def _tail(proc) -> tuple[str, ...]:
     return tuple((proc.stdout + proc.stderr).splitlines()[-_TAIL_LINES:])
 
 
+def _norm_cwd(cwd: str) -> str:
+    cleaned = cwd.strip().strip("/")
+    return "" if cleaned in ("", ".") else cleaned
+
+
+def _package_dirs(root: Path, cwds) -> tuple[str, ...]:
+    seen = dict.fromkeys(_norm_cwd(cwd) for cwd in cwds)
+    return tuple(rel for rel in seen if (root / rel / "package.json").is_file())
+
+
+def _node_module_links(root: Path, lanes: dict) -> tuple[str, ...]:
+    """Every `node_modules` beside a `package.json` at an owning lane's cwd or
+    at the config root."""
+    cwds = ("", *(lane.cwd for lane in lanes.values()))
+    return tuple(posixpath.join(rel, "node_modules") for rel in _package_dirs(root, cwds))
+
+
+def _missing_node_modules(live: Path, lent_root: Path, lane) -> tuple[str, ...]:
+    candidates = tuple(posixpath.join(rel, "node_modules")
+                       for rel in _package_dirs(live, (lane.cwd, "")))
+    if not candidates or any((lent_root / rel).is_dir() for rel in candidates):
+        return ()
+    return candidates
+
+
+def _failed_tail(proc, lane, lent: _Lent) -> tuple[str, ...]:
+    if proc.returncode == 0:
+        return ()
+    tail = _tail(proc)
+    missing = _missing_node_modules(lent.live, lent.root, lane)
+    if not missing:
+        return tail
+    note = (f"crapkit: missing {', '.join(missing)} in the live checkout; "
+            "install packages before running step-coverage")
+    return (note, *tail)
+
+
 def _run_template(scope: str, lane, template: str, files: list[str], lent: _Lent) -> ScopeRun:
     import subprocess
     from .lane_command import launch_spec
@@ -533,46 +570,47 @@ def _run_template(scope: str, lane, template: str, files: list[str], lent: _Lent
     started = time.monotonic()
     proc = run_owned(command, timeout=remaining, cwd=spec.cwd, env=spec.child_env(additions),
                      owner=lent.owner, capture_output=True)
-    return ScopeRun(scope, lane.name, proc.returncode, time.monotonic() - started, _tail(proc))
+    return ScopeRun(scope, lane.name, proc.returncode, time.monotonic() - started,
+                    _failed_tail(proc, lane, lent))
 
 
-def _places(reported, key: str) -> bool:
-    reported(key)
-    return key not in reported.unplaced
+def _live_measured(reported, key: str, measured: set[str]) -> bool:
+    rel = reported(key)
+    return key not in reported.unplaced and rel in measured
 
 
-def _refuse_live_keys(keys, lane, live: Path) -> None:
+def _refuse_live_keys(keys, lane, live: Path, measured: set[str]) -> None:
     from .named import first_few
     from .repopath import Reported
 
     reported = Reported(live)
-    inside = sorted(key for key in keys if _places(reported, key))
+    inside = sorted(key for key in keys if _live_measured(reported, key, measured))
     if inside:
         raise ToolError(_LIVE_CHECKOUT.format(lane=lane.name, n=len(inside),
                                               names=first_few(inside), table=TABLE))
 
 
-def _placed(fmt, lane, artifact: Path, lent: _Lent) -> _Coverage:
+def _placed(fmt, lane, artifact: Path, lent: _Lent, measured: set[str]) -> _Coverage:
     from .repopath import Reported
 
     functions, evidence, _digest = fmt.read(lane, lent.root, artifact)
     missing = fmt.missing(lane, lent.root, artifact)
     reported = Reported(lent.root)
     keys = {key: reported(key) for key in {*functions, *evidence, *missing}}
-    _refuse_live_keys(list(reported.unplaced), lane, lent.live)
+    _refuse_live_keys(list(reported.unplaced), lane, lent.live, measured)
     return _Coverage(*({keys[key]: value for key, value in found.items()}
                        for found in (functions, evidence, missing)))
 
 
 def _measured(scope: str, lane, template: str, files: list[str],
-              lent: _Lent) -> tuple[ScopeRun, _Coverage | None]:
+              lent: _Lent, measured: set[str]) -> tuple[ScopeRun, _Coverage | None]:
     from .coverage_format import lane_format
 
     artifact = lent.root / lane.artifact
     artifact.unlink(missing_ok=True)
     run = _run_template(scope, lane, template, files, lent)
     if artifact.is_file():
-        return run, _placed(lane_format(lane), lane, artifact, lent)
+        return run, _placed(lane_format(lane), lane, artifact, lent, measured)
     if run.runner_exit == 0:
         raise ToolError(_NO_ARTIFACT.format(table=TABLE, scope=scope, artifact=lane.artifact,
                                             lane=lane.name))
@@ -641,8 +679,10 @@ class _Scope(NamedTuple):
 
 def _scope_answer(scope: str, files: list[str], step: _Step, lane, cfg, lent: _Lent,
                   ranges: dict) -> _Scope:
-    run, coverage = _measured(scope, lane, dict(cfg.step_coverage)[scope], files, lent)
-    records = _records(_held(step.scored[scope], lent.root), lent.root)
+    scored_files = _held(step.scored[scope], lent.root)
+    run, coverage = _measured(scope, lane, dict(cfg.step_coverage)[scope], files, lent,
+                              set(scored_files))
+    records = _records(scored_files, lent.root)
     if coverage is None:
         return _Scope(run, [], _unread(records))
     scored = _scored_rows(scope, records, coverage, cfg)
@@ -666,9 +706,10 @@ def _lent_answers(root: Path, cfg, step: _Step, lanes: dict, snapshot,
     from .procs import own_processes
 
     ranges = changed_ranges(snapshot_patch(root, snapshot))
+    links = _node_module_links(root, lanes)
     end = time.monotonic() + limit
     try:
-        with lend_tree(root, snapshot.commit) as tree, own_processes(()) as owner:
+        with lend_tree(root, snapshot.commit, links=links) as tree, own_processes(()) as owner:
             lent = _Lent(tree / _below_top(root), root, owner, end)
             held = {scope: _held(step.routed[scope], lent.root) for scope in sorted(step.routed)}
             return [_scope_answer(scope, files, step, lanes[scope], cfg, lent, ranges)

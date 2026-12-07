@@ -44,7 +44,7 @@ from .gitio import head_commit, status_names, worktree_add, worktree_remove, wor
 from .lane_command import child_environment, first_word
 from .mutate import apply_mutant
 from .procs import own_processes, run_bounded
-from .repotext import source_bytes, source_text
+from .repotext import repo_json, source_bytes, source_text
 
 
 class MutantVerdict(Enum):
@@ -183,13 +183,17 @@ def _snapshot_file(path: Path) -> tuple[bytes, int] | None:
     return path.read_bytes(), path.stat().st_mode
 
 
+def _is_link(info: os.stat_result) -> bool:
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return bool(stat.S_ISLNK(info.st_mode) or reparse)
+
+
 def _refuse_link(path: Path) -> None:
     try:
         info = path.lstat()
     except FileNotFoundError:
         return
-    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-    if stat.S_ISLNK(info.st_mode) or reparse:
+    if _is_link(info):
         raise ToolError(f"mutation path {path} is a link; use private regular files")
 
 
@@ -250,18 +254,113 @@ def pool_dir(root: Path) -> Path:
     return root / ".crapkit" / "mutate-pool"
 
 
-@contextmanager
-def lend_tree(root: Path, commit: str):
-    """One detached worktree at `commit`, for a caller that runs something
-    outside the live checkout. `commit` is a sha, and no ref has to point to it.
+def _link_record(tree: Path) -> Path:
+    return tree.with_name(tree.name + ".links")
 
-    The pool's `w0` when this process wins the pool's lock, a temporary tree
-    when a run holds it. The other kept trees stay as they are: a lend never
-    trims the pool. The tree goes back as the block left it, and the next run
-    or lend resets it.
-    """
+
+def _normalize_link(rel: str | Path) -> Path:
+    path = Path(rel)
+    parts = tuple(part for part in path.parts if part not in ("", "."))
+    if path.anchor or ".." in parts or not parts:
+        raise ToolError(f"lent link {rel!r} must be a relative subdirectory")
+    return Path(*parts)
+
+
+def _write_link_record(tree: Path, rels: list[str]) -> None:
+    record = _link_record(tree)
+    temporary = record.with_suffix(".links.tmp")
+    temporary.write_text(json.dumps({"links": rels}), encoding="utf-8")
+    temporary.replace(record)
+
+
+def _read_link_record(tree: Path) -> list[str]:
+    record = _link_record(tree)
+    if not record.is_file():
+        return []
+    return list(repo_json(_private_file(tree.parent, record.name), record.name).get("links", ()))
+
+
+def _create_link(live: Path, dst: Path) -> None:
+    """Link `dst` to `live`: a directory junction on Windows, a symlink on POSIX."""
+    target = os.path.abspath(live)
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(target, str(dst))
+    else:
+        os.symlink(target, dst, target_is_directory=True)
+
+
+def _remove_link(path: Path, info: os.stat_result) -> None:
+    if os.name == "nt" and stat.S_ISDIR(info.st_mode):
+        os.rmdir(path)
+    else:
+        os.unlink(path)
+
+
+def _planned_links(root: Path, tree: Path, links) -> list[tuple[Path, str, Path]]:
+    prefix = root.resolve().relative_to(worktree_root(root))
+    planned: list[tuple[Path, str, Path]] = []
+    for rel in dict.fromkeys(_normalize_link(item) for item in links):
+        live = root / rel
+        tree_rel = (prefix / rel).as_posix()
+        dst = tree / tree_rel
+        if live.is_dir() and not os.path.lexists(dst):
+            _unlinked_path(tree, tree_rel)
+            planned.append((live, tree_rel, dst))
+    return planned
+
+
+def _link_into(root: Path, tree: Path, links) -> None:
+    """Record every link in `<tree>.links` before creating any of them."""
+    planned = _planned_links(root, tree, links)
+    if not planned:
+        return
+    _write_link_record(tree, [tree_rel for _, tree_rel, _ in planned])
+    for live, _, dst in planned:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        _create_link(live, dst)
+
+
+def _unlink_one(tree: Path, rel: str) -> str | None:
+    target = tree / _normalize_link(rel)
+    try:
+        info = target.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if _is_link(info):
+        _remove_link(target, info)
+        return None
+    return rel
+
+
+def _unlink_links(tree: Path) -> None:
+    """Remove each recorded link without following it and clear `<tree>.links`.
+    A recorded path that is now a real directory raises ToolError and stays on disk."""
+    rels = _read_link_record(tree)
+    if not rels:
+        _link_record(tree).unlink(missing_ok=True)
+        return
+    stuck = [rel for rel in rels if _unlink_one(tree, rel) is not None]
+    if stuck:
+        _write_link_record(tree, stuck)
+        raise ToolError(f"lent link {tree / stuck[0]} is a real directory, not a link; "
+                        "remove it before resetting the worktree pool")
+    _link_record(tree).unlink(missing_ok=True)
+
+
+@contextmanager
+def lend_tree(root: Path, commit: str, *, links=()):
+    """One detached worktree at `commit`, for a caller that runs something
+    outside the live checkout. `links` names root-relative directories linked
+    in after reset and removed as links when the block ends."""
     with _owned_worktrees(root, 1, commit, lend=True) as (trees, _owner):
-        yield trees[0]
+        tree = trees[0]
+        try:
+            if links:
+                _link_into(root, tree, links)
+            yield tree
+        finally:
+            _unlink_links(tree)
 
 
 @contextmanager
@@ -365,6 +464,7 @@ def _reset_to(head: str, root: Path, tree: Path, *, owner) -> bool:
     """`_on_every_tree` hands its action (root, tree); the commit rides in
     front. The main repo's sha, never the literal HEAD, which inside a linked
     worktree means the commit that worktree was built at."""
+    _unlink_links(tree)
     try:
         worktree_reset(tree, head, owner=owner)
     except GitError:
@@ -377,6 +477,7 @@ def _drop(root: Path, base: Path, trees: list, *, owner) -> None:
     leaves an entry in `git worktree list` that outlives the directory."""
     for tree in trees:
         _unlinked_path(base, tree)
+        _unlink_links(tree)
     if trees:
         _on_every_tree(worktree_remove, root, trees, owner=owner)
 

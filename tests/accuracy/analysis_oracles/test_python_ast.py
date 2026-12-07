@@ -294,7 +294,10 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Landing 090/protocol-2-step onto 090/integration met at 5,223.
 # Adding tree_record and persisted step-coverage delivery with --last and
 # --deadline (m6-step-coverage-07) added 33, for 5,256.
-SRC_DEFS = 5276
+# Syncing 090/integration (5,276) with newly skipped test reporting
+# (m6-step-coverage-14) and node_modules linking in lent worktrees
+# (m6-step-coverage-08) met at 5,308.
+SRC_DEFS = 5308
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

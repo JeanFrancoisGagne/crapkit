@@ -213,7 +213,10 @@ Three rules decide what it judges:
 
 Exit 0 is not a verify. `rescore` overlays fresh complexity on the last run's stale
 coverage and writes no run, so a new function at exactly the ceiling with no tests
-passes here and still fails verify on CRAP.
+passes here and still fails verify on CRAP. In a repo that turned per-step coverage on
+with `[crapkit.step_coverage]`, `crapkit step-coverage` flags that function with
+`add-tests` between the gate and verify; in a repo without `[crapkit.step_coverage]`,
+nothing measures coverage between the two.
 
 `--coverage PATH` closes that gap before verify. Run the tests you choose for your
 change with the lane's own coverage flags, then hand their artifact over:
@@ -342,14 +345,19 @@ The lines verify prints, one per finding kind, collected here from separate runs
     crapkit: lane 'py' FAILED: lane 'py' produced no artifact at .crapkit/cov/py.json (command exit 4); lane log: /repo/.crapkit/lane-py.log; last output: ...
     verify FAILED @ 3a45b8a9b6c vs baseline 03d9cac1397 (1 changed files)
       changed files: calc/report.py
-      GATE  crap     42.0  ccn   6 cov 0%  calc/report.py:22  bucket( counts , low , high , invert , label )  -> add-tests  [dirty]
+      GATE  crap     42.0  ccn   6 cov 0%  calc/report.py:38  bucket( counts , low , high , invert , label )  -> add-tests  [dirty]
       RATCHET  calc/report.py  spread( counts , low , high , invert , label , pad ): 8.0 -> 72.0
       NEW FAILURE  tests.test_curve::test_normalized  [dirty]
       findings: 1 committed / 0 dirty (uncommitted edits and untracked files)
     diff coverage: 3 uncovered changed line(s) over the ceiling 0
 
 That GATE line is the difference between step 3 and step 5: ccn 6 sits at the ceiling,
-so `rescore --gate` passes it, and CRAP 42 at 0% coverage still fails verify.
+so `rescore --gate` passes it, and CRAP 42 at 0% coverage still fails verify. In a repo
+without `[crapkit.step_coverage]`, nothing measures coverage between step 3 and step 5.
+In a repo that wrote `[crapkit.step_coverage]`, `crapkit step-coverage` flags `bucket`
+before verify runs:
+
+    calc/report.py:38  bucket( counts , low , high , invert , label )  ccn 6  cov 0%  crap 42.0  add-tests; changed lines no test ran: 39,40,41,42,43,44,45,47,48,49,50,51,52
 
 Findings tagged `[dirty]` come from uncommitted edits and untracked files, and the
 summary line splits them. In a shared checkout, dirty findings may not be yours.
