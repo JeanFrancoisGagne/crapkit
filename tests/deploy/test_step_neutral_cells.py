@@ -43,6 +43,7 @@ command = "python -m pytest -q --cov=calc --cov-branch --cov-report=json:.crapki
 artifact = ".crapkit/cov/py.json"
 parser = "coveragepy"
 scopes = ["calc"]
+container_ok = true
 """
 
 CLEAN = "def grade(n):\n    if n > 1:\n        return n + 1\n    return n\n"

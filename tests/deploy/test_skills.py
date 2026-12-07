@@ -1,8 +1,7 @@
 """The plugin's skills, followed as an agent or a user would follow them.
 
     lin-onboard-skill   every fence of crapkit-onboard/SKILL.md in page order: init first, then the
-                        install lines run, each printed line is reproduced and compared, the Bash
-                        settings object parses
+                        install lines run, each printed line is reproduced and compared
     lin-recover-skill   each row of crapkit-recover's exit-code table: the refusal is produced, the
                         row's first command runs, the fix is applied, the refused command succeeds
     lin-skills-copy     plugin/skills/* copied where the docs say, parsed by Claude Code and Codex;
@@ -21,7 +20,6 @@ import pytest
 
 from kit import docsnip, repos, stub_anthropic, stub_openai
 from kit.cells import cell
-from test_claude_hook_stub import bash_entry
 from test_claude_plugin import BREACH, cli_venv, crapkit, github, harness_on_path, measured_repo, plain_repo
 from test_codex_plugin import CodexSession
 
@@ -86,12 +84,6 @@ def reproduced(box, repo: Path, block: docsnip.Fence, names: dict) -> list[tuple
     return [(normalized(out, placeholders), normalized(block.text, placeholders))]
 
 
-def fragment(block: docsnip.Fence) -> list[tuple[list[str], list[str]]]:
-    """The settings object, parsed, beside the README's Bash entry."""
-    entries = json.loads(block.text)["hooks"]["PostToolUse"]
-    return [([json.dumps(entries)], [json.dumps([bash_entry()])])]
-
-
 def ran(box, repo: Path, block: docsnip.Fence) -> list[tuple[list[str], list[str]]]:
     """A command fence: each line's exit code beside the 0 the page expects."""
     steps = [box.script(line, cwd=repo) for line in docsnip.commands(block)]
@@ -99,9 +91,7 @@ def ran(box, repo: Path, block: docsnip.Fence) -> list[tuple[list[str], list[str
 
 
 def follow(box, repo: Path, block: docsnip.Fence, names: dict) -> list[tuple[list[str], list[str]]]:
-    """One fence as the page means it: run, compare, or parse."""
-    if block.text.lstrip().startswith("{"):
-        return fragment(block)
+    """One fence as the page means it: run or compare."""
     if docsnip.outputs(block):
         return printed(box, repo, block, names)
     if block.text.startswith("crapkit "):
@@ -135,7 +125,7 @@ def test_onboard_skill_fences_in_page_order(box, candidate, templates):
     followed = {f"{ONBOARD}:{block.line}": follow(box, repo, block, names) for block in blocks}
     box.transcript.attach("fences", followed)
 
-    assert len(blocks) == 7
+    assert len(blocks) == 6
     assert differing(followed) == dict.fromkeys(followed, [])
 
 
