@@ -120,12 +120,71 @@ def test_the_commands_carry_the_path_and_the_function_filled_in():
     assert out == {
         "gate": "crapkit rescore core/alpha.py --gate",
         "scoped_tests": 'crapkit test-scoped core/alpha.py',
+        "step_coverage": None,
         "verify": "crapkit verify",
         # a second `brief` re-reads the snapshot that is already stale, so the
         # field that answers `stale: true` has to be the one that writes a run
         "refresh": "crapkit coverage --reuse-unchanged",
         "refresh_writes_run": True,
     }
+
+
+@pytest.mark.parametrize("step, expected", [
+    (False, None),
+    (True, "crapkit step-coverage core/alpha.py"),
+])
+def test_step_coverage_command_follows_step_flag_and_keeps_other_commands_identical(step, expected):
+    before = {
+        "gate": "crapkit rescore core/alpha.py --gate",
+        "scoped_tests": "crapkit test-scoped core/alpha.py",
+        "verify": "crapkit verify",
+        "refresh": "crapkit coverage --reuse-unchanged",
+        "refresh_writes_run": True,
+    }
+    out = packet.commands("core/alpha.py", True, step=step)
+
+    assert out["step_coverage"] == expected
+    assert "step_coverage_note" not in out
+    assert {k: v for k, v in out.items() if k != "step_coverage"} == before
+
+
+@pytest.mark.parametrize("os_name, path, expected", [
+    ("posix", "src/a b.py", 'crapkit step-coverage "src/a b.py"'),
+    ("nt", "src/a b.py", 'crapkit step-coverage "src/a b.py"'),
+    ("posix", "-x.py", 'crapkit step-coverage -- "-x.py"'),
+    ("nt", "-x.py", 'crapkit step-coverage -- "-x.py"'),
+    ("posix", "pkg/c\u00e9.py", 'crapkit step-coverage "pkg/c\u00e9.py"'),
+    ("nt", "pkg/c\u00e9.py", 'crapkit step-coverage "pkg/c\u00e9.py"'),
+    ("posix", "src/$id.py", "crapkit step-coverage 'src/$id.py'"),
+    ("posix", "src/%VAR%.py", "crapkit step-coverage src/%VAR%.py"),
+])
+def test_step_coverage_command_quotes_special_paths_through_console_command(
+        monkeypatch, os_name, path, expected):
+    monkeypatch.setattr(packet, "os", SimpleNamespace(name=os_name))
+
+    assert packet.commands(path, False, step=True)["step_coverage"] == expected
+
+
+@pytest.mark.parametrize("path", ["src/%VAR%.py", "src/$id.py"])
+def test_step_coverage_command_uses_windows_encoded_form_for_expansion_chars(monkeypatch, path):
+    monkeypatch.setattr(packet, "os", SimpleNamespace(name="nt"))
+    encoded = packet.commands(path, False, step=True)["step_coverage"]
+
+    assert encoded.startswith(packet.ENCODED_PREFIX)
+    script = base64.b64decode(encoded.removeprefix(packet.ENCODED_PREFIX)).decode("utf-16le")
+    assert script == (
+        "$command = Get-Command crapkit -CommandType Application -TotalCount 1 -ErrorAction Stop; "
+        f"$LASTEXITCODE = 1; & $command.Source 'step-coverage' '{path}'; exit $LASTEXITCODE"
+    )
+
+
+def test_step_coverage_command_runs_through_uvx_when_built_under_uvx(tmp_path, monkeypatch):
+    as_uvx(tmp_path, monkeypatch)
+    monkeypatch.setattr(packet, "os", SimpleNamespace(name="posix"))
+
+    out = packet.commands("core/alpha.py", True, step=True)
+
+    assert out["step_coverage"] == "uvx crapkit step-coverage core/alpha.py"
 
 
 def test_an_unconfigured_scoped_test_command_is_null_and_says_why():

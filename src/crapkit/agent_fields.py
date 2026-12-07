@@ -192,6 +192,9 @@ _ADDED = (
     AgentField("brief --json", "scored.criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("brief --json", "fields", ("object",), _RECORD_FIELDS_DESCRIPTION),
     AgentField("brief --json", "unmeasured", ("boolean",), _UNMEASURED),
+    AgentField("brief --json", "commands.step_coverage", ("string", "null"),
+               "since 0.9.0: the crapkit step-coverage call for this literal file, or null when "
+               "the scope declares no [crapkit.step_coverage] template"),
     *(AgentField(payload, "scored_changes", ("integer", "null"), _SCORED_CHANGES)
       for payload in ("worklist --json", "next-item", "brief --json")),
     *(AgentField(payload, "commands.refresh", ("string",), _REFRESH)
@@ -399,7 +402,8 @@ ADDED = (
     *_copied("brief --json", ("shallow", "scored_changes"), "brief --batch"),
     *_copied("worklist --json", ("commands.refresh",), "brief --batch"),
     *_copied("brief --json",
-             ("shallow", "scored_changes", "unmeasured", "scored.criterion", "fields"),
+             ("shallow", "scored_changes", "unmeasured", "scored.criterion", "fields",
+              "commands.step_coverage"),
              "brief --batch", "packets[]."),
     *_copied("rescore --gate --json", ("functions[].criterion", "functions[].unmeasured"),
              "rescore --json"),
@@ -1024,6 +1028,7 @@ _BRIEF = {
                 "type": "string",
                 "description": ("present only when scoped_tests is null: names the scope "
                 "missing a template")},
+            "step_coverage": schema_of("brief --json", "commands.step_coverage"),
             "verify": {
                 "type": "string",
                 "description": "the crapkit verify call: the only authoritative verdict"},

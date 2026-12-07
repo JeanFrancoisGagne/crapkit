@@ -133,6 +133,12 @@ def _upgrade_py(box, templates, candidate, record_property) -> None:
     state.upgrade_to(box, repo, candidate, state.upgrade_line(PIP))
     assert _doctor_warnings(box, repo) == before_warnings
 
+    brief_no_tmpl = json.loads(
+        box.run(["crapkit", "brief", "calc/grade.py", "grade", "--json"], cwd=repo, expect=0).stdout
+    )
+    assert brief_no_tmpl["commands"]["step_coverage"] is None
+    assert "step_coverage_note" not in brief_no_tmpl["commands"]
+
     _apply_step_edit(repo)
     missing = box.run(["crapkit", "step-coverage", "--json"], cwd=repo, expect=3)
     err_doc = json.loads(missing.stdout)
@@ -140,6 +146,10 @@ def _upgrade_py(box, templates, candidate, record_property) -> None:
     assert "[crapkit.step_coverage]" in err_doc["error"]["message"], err_doc
 
     _write_step_template(repo)
+    brief_with_tmpl = json.loads(
+        box.run(["crapkit", "brief", "calc/grade.py", "grade", "--json"], cwd=repo, expect=0).stdout
+    )
+    assert brief_with_tmpl["commands"]["step_coverage"] == "crapkit step-coverage calc/grade.py"
     _assert_step_answer(box, repo)
 
 
