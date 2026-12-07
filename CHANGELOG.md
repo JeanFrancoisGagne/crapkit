@@ -167,6 +167,7 @@
 - The Claude Code plugin registers Bash: a shell write in any scored language gets the step packet. A repo with no crapkit.toml at or above the session's directory pays a few stats and no git.
 - A Bash event finds its config from the session's directory only (ADR 0005). A repo whose only crapkit.toml sits below that directory gets no Bash advisory, including from a hand-registered protocol-1 hook.
 - A Cursor hook file: copy `plugin/cursor/hooks.json` into `.cursor/hooks.json`, and `crapkit claude-hook` answers Cursor's postToolUse hook with the step packet as additional context.
+- A pi adapter: `plugin/pi/crapkit.ts` sends the step packet as a steer message after each turn that changed code.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

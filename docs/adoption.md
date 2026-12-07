@@ -316,7 +316,7 @@ Every other agent takes the MCP server from its own config file, and
 | Zed | `crapkit mcp` from [its config](harnesses.md#zed), and the skills with `crapkit init --skills ~/.agents/skills` |
 | Cursor | standalone hook file (`plugin/cursor/hooks.json` copied into `.cursor/hooks.json`), or the advisory hook imported from an installed Claude Code plugin; `crapkit mcp` from [its config](harnesses.md#cursor) for the tools; `crapkit init --skills` installs the three skills into `.agents/skills` |
 | GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools; `crapkit init --skills` installs the three skills into `.agents/skills` |
-| pi | `crapkit init --skills` installs the three skills into `.agents/skills` |
+| pi | the pi adapter (`plugin/pi/crapkit.ts`, [README: pi](../README.md#pi)); `crapkit mcp` from [its config](harnesses.md#oh-my-pi); `crapkit init --skills` installs the three skills into `.agents/skills` |
 | Gemini CLI | `crapkit mcp` from [its config](harnesses.md#gemini-cli), and the skills with `crapkit init --skills ~/.gemini/skills` |
 | every other MCP client | `crapkit mcp` as a stdio server, from [its section](harnesses.md): twelve read-side tools, no skills, no hook; calls can write caches and store metadata |
 | Aider | `crapkit rescore --gate` as its [lint command](harnesses.md#aider) |

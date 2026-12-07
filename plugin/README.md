@@ -34,6 +34,12 @@ waits on it.
 |---|---|---|---|---|
 | `PostToolUse` | `Edit\|Write\|Bash` | `crapkit claude-hook --protocol 2` | 20 s | async |
 
+## Host adapters
+
+| Harness | File | Event | Command | Delivery |
+|---|---|---|---|---|
+| pi (oh-my-pi) | `pi/crapkit.ts` | `turn_end` (held in `context` up to 20 s) | `crapkit step --json --session ID` | Steer message (`deliverAs: "steer"`), dropped if the next model call already started |
+
 One handler covers `Edit`, `Write` and `Bash`: keeping a single handler avoids doubling spawns
 in VS Code, which drops matchers and runs every plugin hook on every tool call. On a `Bash`
 event, the hook walks up from the session directory for `crapkit.toml` (ADR 0005) and starts
