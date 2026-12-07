@@ -164,8 +164,20 @@ def _running(pid: int) -> bool:
             return kernel.WaitForSingleObject(wintypes.HANDLE(handle), 0) == 0x102  # WAIT_TIMEOUT
         finally:
             kernel.CloseHandle(wintypes.HANDLE(handle))
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
-    return bool(state.strip()) and not state.strip().startswith("Z")
+    if not Path("/proc/self").is_dir():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    try:
+        record = (Path("/proc") / str(pid) / "stat").read_bytes()
+        fields = record.rsplit(b")", 1)[1].split()
+    except (OSError, IndexError):
+        return False
+    return bool(fields) and fields[0] not in (b"Z", b"X")
 
 
 def _pids(events: Path) -> list[int]:

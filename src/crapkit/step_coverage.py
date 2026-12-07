@@ -18,7 +18,7 @@ import posixpath
 import sys
 import time
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timezone
 from itertools import filterfalse
 from pathlib import Path
@@ -27,7 +27,7 @@ from typing import NamedTuple
 from . import lane_sources
 from .errors import UNREAD_NAME_REASON, ConfigError, GitError, ToolError, UnreadableNameError
 from .gitpaths import readable, shown
-from .locks import exclusive_lock
+from .locks import LockOpenError, exclusive_lock
 from .repotext import repo_json
 
 TABLE = "step_coverage"
@@ -182,15 +182,19 @@ def _answer_lock(root: Path):
     briefly if another step-coverage process is publishing right now."""
     lock = _answer_path(root).with_suffix(".lock")
     until = time.monotonic() + _LOCK_WAIT
-    while True:
-        try:
-            with exclusive_lock(lock, label="step-coverage answer", remove_on_release=True):
-                yield
-                return
-        except ToolError:
-            if time.monotonic() >= until:
+    with ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(exclusive_lock(lock, label="step-coverage answer",
+                                                   remove_on_release=True))
+                break
+            except LockOpenError:
                 raise
-            time.sleep(0.01)
+            except ToolError:
+                if time.monotonic() >= until:
+                    raise
+                time.sleep(0.01)
+        yield
 
 
 def _serialize(answer: StepAnswer, recorded: dict[str, str], files: tuple[str, ...],
@@ -216,16 +220,18 @@ def _serialize(answer: StepAnswer, recorded: dict[str, str], files: tuple[str, .
 
 def _write_atomic(path: Path, payload: dict) -> None:
     """Write JSON whole through a sibling temp file and `os.replace`."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f".answer-{os.getpid()}-{os.urandom(6).hex()}.tmp")
     data = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with part.open("wb") as handle:
             handle.write(data)
             handle.flush()
         os.replace(part, path)
+    except OSError as exc:
+        raise ToolError(f"cannot write step-coverage answer {path}: {exc}") from exc
     finally:
-        if part.exists():
+        with suppress(OSError):
             part.unlink(missing_ok=True)
 
 
