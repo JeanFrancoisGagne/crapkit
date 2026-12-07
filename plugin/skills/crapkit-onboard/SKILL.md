@@ -163,36 +163,15 @@ Gemini CLI's list. That runtime
 starts the MCP server from its own config file, in its own key and fields:
 [the block for each agent](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md).
 
-### Optional, Claude Code: advise Bash writes too
+### Shell writes (`Bash`)
 
-The plugin registers the hook on `Edit|Write`. A `Bash` event carries the command and no
-file path, so a session that writes source through a heredoc or `python - <<PY` gets no
-advisory at all. A second entry, same command, matcher `Bash`, closes that. Add it to
-`~/.claude/settings.json`, or to `.claude/settings.json` for one repo, merging into any
-`hooks` object already there:
-
-    {
-      "hooks": {
-        "PostToolUse": [
-          {
-            "matcher": "Bash",
-            "hooks": [
-              { "type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20 }
-            ]
-          }
-        ]
-      }
-    }
-
-The hook then reads the working tree: the `*.py` files git reports dirty or untracked
-whose mtime lands inside a 12-second window, at most 25 of them, each judged the way an
-edited file is judged. It records the bytes each judgement read, per session, under
-`.git/crapkit/claude-hook/`, and skips a file whose bytes that session already judged, so
-a `touch` or a test run after an edit does not repeat an advisory. A file moved or copied
-in with its old mtime (`mv`, `cp -p`, an unpacked archive) is not judged here; the commit
-gate still judges it.
-
-The cost is why it is the consumer's choice and not the plugin's. Every shell call inside
-a repo pays one `git rev-parse` plus one `git status`, whether or not it wrote anything,
-and a repo with no `crapkit.toml` pays both before finding nothing to judge. A shell call
-outside any repo stops at the `rev-parse`.
+The plugin already registers one async handler on `Edit|Write|Bash`, so no settings edit is
+needed to advise shell heredocs or script writes in any scored language. A `Bash` event walks
+up from the session directory for `crapkit.toml` (stopping at `.git`) and starts no git
+process when none sits at or above it. When one is found, it reads the working tree once and
+judges changed scored-language files whose mtime lands inside a 12-second window, sorted,
+at most 25 of them, each under its own nearest `crapkit.toml`, skipping files whose bytes this
+session already judged in `.crapkit/steps/`. A file moved or copied in with its old mtime
+(`mv`, `cp -p`, an unpacked archive) is not judged here; the commit gate still judges it. If
+an older setup added a hand-written `Bash` entry to `settings.json`, `crapkit doctor
+--plugin-root` flags it as a duplicate to remove.

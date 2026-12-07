@@ -1,10 +1,11 @@
 """The two numbers the Bash fallback runs on, pinned to every page that prints them.
 
 `crapkit claude-hook` judges a Bash write off the working tree: the changed
-*.py files whose mtime sits inside `_FRESH_WINDOW_SECONDS`, at most
-`_MAX_COMMAND_FILES` of them. Seven pages print those two numbers in prose, so a
-tuning change to either constant would leave all seven wrong and green. This
-reads the numbers back out of each page and compares them with the module.
+scored-language files whose mtime sits inside `step.FRESH_WINDOW_SECONDS`, at
+most `step.MAX_COMMAND_FILES` of them. Seven pages print those two numbers in
+prose, so a tuning change to either constant would leave all seven wrong and
+green. This reads the numbers back out of each page and compares them with the
+module.
 
 A page that names the window has to name the cap too: the reader who learns
 "12 seconds" and not "25 files" is told half the rule.
@@ -16,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from crapkit import invocation
+from crapkit import invocation, step
 from crapkit.cli import claude_hook
 from crapkit.step import StepFile, StepFunction
 
@@ -66,8 +67,8 @@ def numbers_stated(text: str) -> tuple[set[int], set[int]]:
 def test_the_page_states_the_window_and_the_cap_the_hook_runs_on(page):
     windows, caps = numbers_stated(_prose(page))
 
-    assert windows == {claude_hook._FRESH_WINDOW_SECONDS}, f"{page} window(s) {windows}"
-    assert caps == {claude_hook._MAX_COMMAND_FILES}, f"{page} cap(s) {caps}"
+    assert windows == {step.FRESH_WINDOW_SECONDS}, f"{page} window(s) {windows}"
+    assert caps == {step.MAX_COMMAND_FILES}, f"{page} cap(s) {caps}"
 
 
 def test_a_page_with_a_different_number_would_be_caught():
@@ -115,18 +116,17 @@ def test_the_panel_names_bash_where_it_names_the_events_the_advisory_fires_on():
         assert "Bash" in line, f"panel line names Edit and Write but not Bash: {line!r}"
 
 
-def test_the_panel_says_the_bash_half_is_the_readers_to_register():
-    """`plugin/hooks/hooks.json` registers `Edit|Write` and no Bash matcher, so
-    the panel may not hand the reader the Bash half as something that already
-    fires. It has to say who registers it, and that only *.py is judged."""
-    assert shipped_matchers() == {"Edit|Write"}, \
-        "the shipped matcher changed; the panel's qualifier has to change with it"
+def test_the_panel_names_the_shipped_edit_write_bash_matcher():
+    """`plugin/hooks/hooks.json` registers `Edit|Write|Bash` in one handler for
+    every scored language, so the section 06 panel matches it and no longer
+    tells the reader to register Bash by hand or limits Bash to `*.py`."""
+    assert shipped_matchers() == {"Edit|Write|Bash"}
 
-    bash = " ".join(line for line in panel_lines() if "Bash" in line)
+    panel = " ".join(panel_lines())
 
-    assert bash, "the panel never names Bash"
-    assert "register" in bash, f"the panel does not say who registers Bash: {bash!r}"
-    assert "*.py" in bash, f"the panel does not say Bash judges *.py only: {bash!r}"
+    assert "Edit|Write|Bash" in panel, panel
+    assert "second entry in your own settings" not in panel, panel
+    assert "*.py" not in panel, panel
 
 
 # --- the advisory's own wording --------------------------------------------
@@ -272,7 +272,7 @@ def _readme_sentence(fragment: str) -> str:
     return text[text.rfind(". ", 0, start) + 2:text.index(". ", start) + 1]
 
 
-@pytest.mark.parametrize("fragment", ["no-op per edit", "per shell call in any git repo"])
+@pytest.mark.parametrize("fragment", ["no-op per edit", "per shell call in a measured repo"])
 def test_a_timing_the_readme_quotes_names_the_platform_it_was_measured_on(fragment):
     """"sub-50 ms" measured 68 ms through the Windows launcher Claude Code starts,
     and "about 30 ms" for the two git spawns measured 46 ms there. A number

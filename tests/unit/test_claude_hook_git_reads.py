@@ -124,7 +124,7 @@ def test_a_status_read_git_cannot_answer_leaves_the_bash_fallback_silent(tmp_pat
     write(repo, "calc/fresh.py", BREACH)
     (repo / ".git" / "index").write_bytes(b"DIRC garbage")
 
-    assert claude_hook._status_entries(repo) == []
+    assert step._status_entries(repo) == []
     assert hook(monkeypatch, capsys, bash_event(repo)) == (0, [])
 
 

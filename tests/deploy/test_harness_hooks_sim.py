@@ -42,9 +42,13 @@ def breach(repo) -> None:
     source.write_text(source.read_text(encoding="utf-8").replace(*BREACH), encoding="utf-8")
 
 
-def problems(box, repo, profile, fired: list) -> list[str]:
-    return [problem for argv, step in spawn_results(box, repo, profile, fired).items()
-            for problem in [*hooks_rules.problems(profile, list(argv), step.exit), *unheard(profile, step)]]
+def problems(box, repo, profile, fired: list, *, tool: str = "Edit",
+             session_id: str = "deploy-cell") -> list[str]:
+    check_heard = not (tool == "Bash" and profile.key == "vscode-copilot")
+    return [problem for argv, step in spawn_results(box, repo, profile, fired, tool=tool,
+                                                    session_id=session_id).items()
+            for problem in [*hooks_rules.problems(profile, list(argv), step.exit),
+                            *(unheard(profile, step) if check_heard else quiet_terminal(profile, step))]]
 
 
 def unheard(profile, step) -> list[str]:
@@ -52,24 +56,35 @@ def unheard(profile, step) -> list[str]:
         f"{profile.name} never hears the advisory: exit {step.exit}, stdout {step.stdout[:80]!r}"]
 
 
+def quiet_terminal(profile, step) -> list[str]:
+    """VS Code's terminal tool reaches the hook because VS Code drops matchers;
+    it must exit 0 silently without printing or blocking."""
+    if step.exit == 0 and step.stdout == "" and step.stderr == "":
+        return []
+    return [f"{profile.name} terminal spawn spoke or failed: exit {step.exit}, "
+            f"stdout {step.stdout[:80]!r}, stderr {step.stderr[:80]!r}"]
+
+
 def record_hooks_evidence(record_property, profile) -> None:
     inferred = profile.inferred([f"hooks.{name}" for name in profile.hooks])
     record_property("evidence_inferred", ",".join(inferred) or "none")
 
 
-def spawn_results(box, repo, profile, fired: list) -> dict[tuple, object]:
+def spawn_results(box, repo, profile, fired: list, *, tool: str = "Edit",
+                  session_id: str = "deploy-cell") -> dict[tuple, object]:
     """Each distinct command the fired handlers spawn, run once with the
     harness's payload on stdin: argv -> the step."""
-    payload = json.dumps(hooks_rules.payload(repo, EDITED, profile=profile))
+    payload = json.dumps(hooks_rules.payload(repo, EDITED, tool=tool, profile=profile, session_id=session_id))
     results = {}
     for argv in dict.fromkeys(tuple(hooks_rules.argv(profile, handler)) for handler in fired):
-        results[argv] = box.run(list(argv), cwd=repo, input=payload, note=f"{profile.name} hook spawn")
+        results[argv] = box.run(list(argv), cwd=repo, input=payload, note=f"{profile.name} {tool} hook spawn")
     return results
 
 
 @pytest.mark.parametrize("profile_key", params())
 @cell("lin-hooks-sim", channel="plugin hooks.json through each [hooks] block", harness="27 profiles",
-      scenario="fresh: fail on a bare `crapkit` spawn or a blocking exit 2", use_cases="advisory hook portability",
+      scenario="fresh: fail on a bare `crapkit` spawn or a blocking exit 2, on Edit and Bash",
+      use_cases="advisory hook portability",
       os="linux", image="core", cadence="push", real_cli=False)
 def test_lin_hooks_sim(profile_key, box, templates, candidate, record_property):
     profile = profiles.load(profile_key)
@@ -86,3 +101,9 @@ def test_lin_hooks_sim(profile_key, box, templates, candidate, record_property):
     record_property("hook_spawns_per_edit", str(len(fired)))
 
     assert problems(box, repo, profile, fired) == []
+
+    bash_fired = hooks_rules.fired(profile, plugin, tool="Bash", path="")
+    box.transcript.note(f"{profile.name} fires {len(bash_fired)} handler(s) on a Bash call")
+    record_property("hook_spawns_per_bash", str(len(bash_fired)))
+
+    assert problems(box, repo, profile, bash_fired, tool="Bash", session_id="deploy-cell-bash") == []

@@ -77,3 +77,31 @@ def test_any_other_host_section_command_runs_and_prints_every_field_it_names(tmp
         assert f"`{file_key}`" in section and file_key in file_entry
     for fn_key in ("path", "line", "handle", "ccn", "finding", "mark", "base_ccn", "carried_from"):
         assert f"`{fn_key}`" in section and fn_key in fn
+
+
+def test_any_other_host_section_turn_hook_form_runs_without_path(tmp_path, capsys, monkeypatch):
+    """docs/adoption.md's "Any other host" section also documents the turn-hook
+    form (`crapkit step --json --session ID` without `--path`) and it runs on a
+    dirty repo as written."""
+    section = _section("Any other host")
+    turn_cmd = "crapkit step --json --session ID"
+    assert turn_cmd in section
+
+    repo = tmp_path / "repo"
+    (repo / "calc").mkdir(parents=True)
+    (repo / "crapkit.toml").write_text(TOML, encoding="utf-8")
+    (repo / "calc" / "grade.py").write_text(CLEAN, encoding="utf-8")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
+    (repo / "calc" / "grade.py").write_text(BREACH, encoding="utf-8")
+
+    argv = shlex.split(turn_cmd.replace("ID", "turn-1"))[1:]
+    monkeypatch.chdir(repo)
+    code = main(argv)
+    doc = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert (doc["schema"], doc["status"], doc["exit"], doc["outcome"], doc["session"]) == (
+        2, "ok", 0, "advice", "turn-1")
+    assert doc["roots"][0]["functions"][0]["path"] == "calc/grade.py"

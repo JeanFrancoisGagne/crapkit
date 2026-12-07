@@ -1,15 +1,10 @@
-"""The Bash matcher snippet is the only hook config a consumer types by hand.
+"""Hook matcher snippets in the docs agree with `plugin/hooks/hooks.json`.
 
-The shipped plugin registers `Edit|Write`. The `Bash` half of the advisory is a
-second PostToolUse entry the consumer pastes into their own settings, and three
-pages carry that JSON: README.md, docs/agent-json.md, and the 0.4.7 section of
-CHANGELOG.md, which is where an upgrader reads it. `plugin/hooks/hooks.json` is
-held to the code by tests/unit/test_plugin_manifest.py; these copies had no
-owner, so a trailing comma, a renamed key or a drift between the three shipped
-green and broke on the reader's machine, not ours.
-
-Every fenced json block on those pages that names a matcher is parsed here and
-held to the command and timeout the shipped manifest uses for its own entries.
+The shipped plugin registers one handler on `Edit|Write|Bash`, so README.md and
+the crapkit-onboard skill no longer carry a hand-registered Bash snippet.
+`docs/agent-json.md` shows the shipped `Edit|Write|Bash` entry, and
+`CHANGELOG.md`'s 0.4.7 section preserves the historical Bash-only snippet at
+protocol 1 for upgraders.
 """
 from __future__ import annotations
 
@@ -20,11 +15,14 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = ("README.md", "docs/agent-json.md", "CHANGELOG.md")
+PAGES = ("docs/agent-json.md", "CHANGELOG.md")
+NO_SNIPPET_PAGES = ("README.md", "plugin/skills/crapkit-onboard/SKILL.md")
 MANIFEST = "plugin/hooks/hooks.json"
 # CHANGELOG.md's 0.4.7 upgrade note is historical shipped release text; 0.4.7
-# shipped with protocol 1 before 0.9.0 moved the plugin to protocol 2.
+# shipped with protocol 1 and a separate Bash snippet before 0.9.0 widened the
+# plugin's own handler to Edit|Write|Bash at protocol 2.
 HISTORICAL_COMMANDS = {"CHANGELOG.md": "crapkit claude-hook --protocol 1"}
+HISTORICAL_MATCHERS = {"CHANGELOG.md": "Bash"}
 
 # The changelog's copy sits inside a list item, so the fence is indented and the
 # closing fence carries the same indent. JSON ignores that whitespace.
@@ -65,19 +63,22 @@ def shipped_hook() -> tuple[str, int]:
     return _only(sorted(commands), "command"), _only(sorted(timeouts), "timeout")
 
 
-def test_every_page_that_documents_the_bash_half_carries_one():
-    """An extraction that quietly matches nothing would pass every case below."""
+def test_every_page_that_documents_the_hook_snippet_carries_one_and_readme_dropped_bash():
+    """An extraction that quietly matches nothing would pass every case below;
+    README and crapkit-onboard carry no hand-registered Bash snippet."""
     assert [page for page, _, _ in SNIPPETS] == list(PAGES)
+    for page in NO_SNIPPET_PAGES:
+        assert '"matcher": "Bash"' not in _read(page), page
 
 
 @pytest.mark.parametrize(("page", "number", "block"), SNIPPETS, ids=IDS)
-def test_the_snippet_registers_one_bash_posttooluse_entry(page, number, block):
+def test_the_snippet_registers_one_posttooluse_entry(page, number, block):
     settings = json.loads(block)
 
     assert list(settings) == ["hooks"]
     assert list(settings["hooks"]) == ["PostToolUse"]
     entry = _only(settings["hooks"]["PostToolUse"], "PostToolUse entry")
-    assert entry["matcher"] == "Bash"
+    assert entry["matcher"] == HISTORICAL_MATCHERS.get(page, "Edit|Write|Bash")
     assert sorted(entry) == ["hooks", "matcher"]
 
 
@@ -92,10 +93,9 @@ def test_the_snippet_runs_what_the_shipped_manifest_runs(page, number, block):
     assert hook["timeout"] == timeout
 
 
-def test_the_shipped_manifest_is_the_edit_write_half():
-    """The pin above is only worth anything if the manifest it reads is the one
-    that does not register Bash: that is why the snippet exists at all."""
+def test_the_shipped_manifest_registers_edit_write_and_bash():
+    """The shipped plugin registers Edit|Write|Bash in one handler."""
     manifest = json.loads(_read(MANIFEST))
     matchers = {entry["matcher"] for entry in manifest["hooks"]["PostToolUse"]}
 
-    assert matchers == {"Edit|Write"}
+    assert matchers == {"Edit|Write|Bash"}

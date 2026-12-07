@@ -1,0 +1,31 @@
+{
+  "case": "walk_config_only_below_cwd",
+  "why": "ADR 0005 limit: config only below cwd (web/crapkit.toml, cwd at git top) draws no Bash advisory.",
+  "fixture": "walk_config_only_below_cwd",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "permission_mode": "acceptEdits",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat > web/src/x.ts <<'EOF'\nexport function classify(n: number): number { ... }\nEOF",
+      "description": "Write ccn-7 TypeScript function under nested config from git top"
+    },
+    "tool_response": {
+      "stdout": "",
+      "stderr": "",
+      "interrupted": false
+    }
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

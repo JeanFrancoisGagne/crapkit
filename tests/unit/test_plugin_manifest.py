@@ -30,9 +30,10 @@ ONBOARD_SKILL = f"{PLUGIN}/skills/crapkit-onboard/SKILL.md"
 SKILLS = (CRAPKIT_SKILL, RECOVER_SKILL, ONBOARD_SKILL)
 
 BLOB = "https://github.com/JeanFrancoisGagne/crapkit/blob/main/"
-# The two tools whose payload carries `tool_input.file_path`. NotebookEdit names
-# `notebook_path` and is out of protocol 1 on purpose.
-TOOLS = ("Edit", "Write")
+# The three tools the plugin registers: Edit and Write carry `tool_input.file_path`,
+# and Bash carries `tool_input.command` (walked from the session cwd, ADR 0005).
+# NotebookEdit names `notebook_path` and stays out on purpose.
+TOOLS = ("Edit", "Write", "Bash")
 
 # A page that lives in the crapkit repo and nowhere else: bare, it points an agent
 # at a file the repo it is working in does not have.
@@ -276,6 +277,7 @@ def test_both_manifests_ask_for_the_cli_release_doctor_accepts():
         assert not _FLOOR.search(description), f"{name} names an older CLI floor"
         assert _SAME_RELEASE in description, f"{name} no longer names the CLI it needs"
         assert "as context" in description, f"{name} does not say the advisory reaches the model as context"
+        assert "Bash" in description, f"{name} does not name the Bash half"
 
 
 def test_the_plugin_ships_the_three_skills_the_repo_holds():
@@ -319,12 +321,38 @@ def test_the_recorded_schema_spells_both_async_fields_the_way_the_harness_reads_
     assert (handler["async"], handler["asyncRewake"]) == (True, True)
 
 
-def test_hooks_json_is_the_recorded_handler_once_on_edit_and_write():
-    """One handler for every edit. Fifty handlers split by an `if` per file
-    type ran as fifty processes wherever `if` was dropped; the file-type screen
-    now lives in `claude-hook` itself (tests/unit/test_claude_hook.py)."""
+def test_hooks_json_is_the_recorded_handler_once_on_edit_write_and_bash():
+    """One handler for Edit, Write and Bash. Keeping a single handler avoids
+    doubling spawns in VS Code, which drops matchers and runs every handler on
+    every tool call; the file-type screen lives in `claude-hook` and `step`."""
     assert _json(HOOKS_JSON) == {"hooks": {"PostToolUse": [
         {"matcher": "|".join(TOOLS), "hooks": [_recorded_handler()]}]}}
+
+
+def test_bash_matcher_requires_the_no_git_no_lizard_seam_test():
+    """No-git/no-lizard gate: hooks.json may register Bash only while the seam
+    test proving that a Bash call without crapkit.toml starts zero git processes
+    and imports no lizard exists and is not marked skipped."""
+    import ast
+
+    matchers = {entry["matcher"] for entry in _json(HOOKS_JSON)["hooks"]["PostToolUse"]}
+    if not any("Bash" in m.split("|") for m in matchers):
+        return
+    seam_file = ROOT / "tests" / "unit" / "test_step_tree_walk.py"
+    assert seam_file.is_file(), (
+        "No-git/no-lizard seam test module tests/unit/test_step_tree_walk.py is missing"
+    )
+    tree = ast.parse(seam_file.read_text(encoding="utf-8"))
+    found = [node for node in tree.body
+             if isinstance(node, ast.FunctionDef)
+             and node.name == "test_bash_without_config_starts_no_git_and_imports_no_lizard"]
+    assert len(found) == 1, (
+        "No-git/no-lizard seam test is missing from tests/unit/test_step_tree_walk.py"
+    )
+    decorators = [ast.unparse(dec) for dec in found[0].decorator_list]
+    assert not any("skip" in dec.lower() for dec in decorators), (
+        f"No-git/no-lizard seam test must not be skipped: {decorators}"
+    )
 
 
 def test_the_handler_carries_its_whole_invocation_in_the_one_field_every_reader_keeps():

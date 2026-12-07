@@ -9,7 +9,7 @@
     {
       "name": "crapkit",
       "source": "./plugin",
-      "description": "crapkit's agent tools: three skills, the MCP server for score inspection and gate checks, and one advisory PostToolUse hook whose step packet reaches the model as context on exit 0 whenever an edit pushes a function over its ceiling. Needs the `crapkit` console script on PATH, and the same crapkit release as the plugin, since the skills run that release's commands and flags; `crapkit doctor --plugin-root` says whether an installed copy and the CLI agree."
+      "description": "crapkit's agent tools: three skills, the MCP server for score inspection and gate checks, and one advisory PostToolUse hook on Edit, Write and Bash whose step packet reaches the model as context on exit 0 whenever an edit or shell write pushes a function over its ceiling. Needs the `crapkit` console script on PATH, and the same crapkit release as the plugin, since the skills run that release's commands and flags; `crapkit doctor --plugin-root` says whether an installed copy and the CLI agree."
     }
   ]
 }

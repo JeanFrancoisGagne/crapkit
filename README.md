@@ -518,32 +518,22 @@ and the model reads `Claude requested permissions to use ..., but you haven't gr
 yet.` Pass `--allowedTools mcp__plugin_crapkit_crapkit` for the plugin's server, or
 `--allowedTools mcp__crapkit` for one you added yourself.
 
-The hook registers on `Edit|Write`, which is every write that names a file. An agent that
-writes its source through a shell heredoc names none, so a `Bash` event is judged off the
-working tree instead. That half is yours to register, because it costs two
-git spawns per shell call. Add a second PostToolUse entry to your own settings, same
-command, matcher `Bash`:
-
-```json
-{
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          { "type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20 }
-        ]
-      }
-    ]
-  }
-}
-```
-
-The cost is one `git rev-parse --show-toplevel` and one `git status --porcelain -z -uall`
-per shell call in any git repo, whether or not crapkit measures it: about 50 ms together
-on crapkit's own checkout on Windows, and more on a bigger tree. What comes back is the dirty or
-untracked `*.py` files written in the last 12 seconds, 25 at most, each judged the way an
-edit is. Python only, so a TypeScript or Go repo pays the two spawns and hears nothing.
+The plugin registers one async handler on `Edit|Write|Bash`, covering edits, new files and
+shell writes alike without adding a second hook block (VS Code drops matchers and runs every
+plugin hook on every tool call). A `Bash` event carries the command and no file path, so it
+walks up from the session directory for `crapkit.toml` (stopping at any `.git` entry,
+[ADR 0005](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)). With no
+`crapkit.toml` at or above the session directory it exits 0 silently after those `stat` calls
+with no git spawn and no analysis import: the same 68 ms no-op per edit on Windows. When a
+`crapkit.toml` is found, it makes one `git status --porcelain -z -uall` call (about 25 ms per
+shell call in a measured repo on Windows, and more on a bigger tree; final idle-host figures
+are re-measured on Windows and Linux at the release candidate), keeps changed files in every
+scored language written in the last 12 seconds, 25 at most, sorted, judges each under its own
+nearest `crapkit.toml`, and names the count of any omitted files. A repository whose only
+`crapkit.toml` sits below the session directory gets no `Bash` advisory, while `Edit` and
+`Write` still reach it because they walk up from the edited file. If you added the 0.8.x
+`Bash` snippet to your own `settings.json`, `crapkit doctor --plugin-root` now flags it as a
+duplicate to remove.
 
 The hook remembers, per session, the bytes each judgement read in bounded step state: one
 small file per session under `.crapkit/steps/<session_id>.json`, and a session idle for 7
@@ -1415,7 +1405,7 @@ crapkit: error: argument command: invalid choice: '/path/to/repo' (choose from '
 | `step-coverage [FILE ...]` | Advisory, writes no run: the functions the working tree changed, scored before `verify` scores them. It writes the working tree as a commit on top of HEAD, lends a pooled worktree at it, and runs the `[crapkit.step_coverage]` template of each scope a changed file belongs to there, started the way the first lane claiming the scope starts. One row per function a changed line touches: ccn, cov, CRAP, the changed lines no test ran (or `no test loads this file`) and the remedy. With no FILE it measures every changed file a templated scope owns. HEAD, the index, the working tree, the store, `.crapkit/cov/`, the lane logs and the marks file stay as they were ([A step run is never a baseline](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#a-step-run-is-never-a-baseline)). Exit 1 when a scope's runner exits nonzero, 3 on an input refusal, 5 when the template exits 0 and writes no artifact. Off unless you write the table: [Advanced: per-step coverage](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#advanced-per-step-coverage). |
 | `step [--event start \| end \| stop] [--session ID] [--path P ...] [--json]` | Advisory: judges only the functions one agent step changed against their scope ceiling and ratchet marks, through the gate module, and prints the result as text or JSON (`schema` 2). Takes no host payload, so any host's edit hook can call it ([Any other host](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adoption.md#any-other-host)). Nothing to say prints nothing in text mode and exits 0; a path with no `crapkit.toml` above it is silent with no git spawn. Exit 0 answered, 2 usage error, 3 `crapkit.toml` could not be read. JSON fields: [Step result](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#step-result). |
 | `hook-precommit [--base REF]` | The cc-only gate on staged blobs. No coverage, no snapshot, no repo-wide cache. A marked function over its ceiling passes while its ccn sits at or under its mark; a ccn above the mark is a violation, named with the mark under `rose past their ratchet mark`. Exit 6 on a violation, and on a staged file no reader could read, named on an `UNREAD` line with the reader's reason; `CRAPKIT_OVERRIDE_REASON` grants nothing while such a file is staged. `--base REF` compares the index with the merge base of REF and HEAD, the form a CI checkout runs. Outside a commit with nothing staged, as under `pre-commit run --all-files`, it judges every tracked file. With no `crapkit.toml` at or above where it runs, it gates in each root below that owns a staged file. |
-| `claude-hook [--protocol N]` | Reads one PostToolUse payload from stdin, as Claude Code, Copilot CLI, Cursor or VS Code sends it, and judges each file it edited: ccn against the scope ceiling, on functions the edit changed, minus those a ratchet mark pardons; a marked function whose ccn passed its mark or rose is named too. Advisory only: the edit has landed, and `hook-precommit` stays the enforcement point. Under protocol 2 (shipped by the plugin), every harness receives the bounded step packet as one JSON object (`additionalContext` and `hookSpecificOutput.additionalContext`) on stdout with exit 0; protocol 1 (stderr with exit 2 for Claude Code, JSON on stdout with exit 0 for Copilot CLI, Cursor and VS Code) stays supported for one minor release. An unscoped file, or one with no `crapkit.toml` above it, exits 0 in silence. A `Bash` event judges the working tree instead, where you register a `Bash` matcher ([The Claude Code plugin](#the-claude-code-plugin)). It opens the store read-only and never migrates it, and writes bounded step state under `.crapkit/steps/` and nothing else. What it prints and when it stays silent: [docs/commands.md: claude-hook](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#claude-hook). |
+| `claude-hook [--protocol N]` | Reads one PostToolUse payload from stdin (Claude Code, Copilot CLI, Cursor or VS Code) and judges changed functions in each edited file or, on a `Bash` event, in fresh working-tree files across every scored language found from the session directory ([ADR 0005](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)). Advisory only: `hook-precommit` stays the enforcement point. Under protocol 2 (shipped by the plugin on `Edit\|Write\|Bash`), every harness receives the bounded step packet as JSON (`additionalContext` and `hookSpecificOutput.additionalContext`) on exit 0; protocol 1 (stderr with exit 2 for Claude Code, JSON on exit 0 elsewhere) stays for one minor release. No `crapkit.toml` above the file or session directory exits 0 in silence with no git spawn. Opens the store read-only and writes bounded step state under `.crapkit/steps/` only. Details: [docs/commands.md: claude-hook](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#claude-hook). |
 | `watch [--interval SECONDS] [--cycles N]` | Rescores the files your scopes claim when their content changes (default every 2s, subprocess-isolated so a half-saved syntax error never kills the watcher). Each poll lists the tracked and untracked files under the scope paths again, so a file created while it runs is rescored too. A file whose mtime moved is read and rescored only when its bytes differ, so a touch or an editor saving the same bytes rescores nothing; an edit written under the file's old mtime (`cp -p`, `touch -r`) is not seen, the limit the analysis cache shares. `--cycles N` polls exactly N times and exits 0; without it the loop runs until ctrl-c. After a `pip install -U` under it, the next rescore exits 1 and says to restart it. |
 | `help [TOPIC]` | The help git, npm and docker answer to. With no TOPIC it prints the command list; with one it prints that subcommand's own help, the same page as `crapkit TOPIC --help`. A TOPIC that names no subcommand exits 3. |
 | `mcp` | A stdio MCP server with no extra dependency, exposing twelve read-side tools named `verb_noun`, each with a title and output schema. Tools call the CLI to inspect current scores, source and edited-file gates. They take no claims and run no verification; calls can write caches or store metadata. See [the MCP contract](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#mcp-server), and [Wiring crapkit into your agent](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md) for the block each agent's config file takes. |

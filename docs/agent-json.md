@@ -1938,16 +1938,16 @@ renderer. Protocol 1 (`crapkit claude-hook --protocol 1`) keeps its existing tex
 |---|---|---|
 | `0` | crapkit answered (`silent`, `advice` or `unjudged`) | One schema 2 JSON object under `--json`; the bounded step packet without `--json` (empty when `silent`). |
 | `2` | Usage error (unknown flag or invalid `--event`) | argparse message on stderr. |
-| `3` | `crapkit.toml` could not be read (or `--path` missing) | Error line on stderr; schema 2 error envelope on stdout under `--json`. |
+| `3` | `crapkit.toml` could not be read | Error line on stderr; schema 2 error envelope on stdout under `--json`. |
 
 ---
 
 ## `claude-hook`
 
-The one command on this page your agent runs for you: Claude Code runs it after every Edit
-or Write, and so do Cursor, GitHub Copilot CLI and VS Code wherever they load the plugin,
-plus after every Bash command wherever you register that matcher. It names functions that
-edit pushed over their ceiling, while the session can still act on it.
+The one command on this page your agent runs for you: Claude Code runs it after every Edit,
+Write or Bash call, and so do Cursor, GitHub Copilot CLI and VS Code wherever they load the
+plugin. It names functions that edit or shell write pushed over their ceiling, while the
+session can still act on it.
 
 ```
 crapkit claude-hook --protocol 2
@@ -2054,7 +2054,7 @@ for Copilot CLI and Cursor, and the nested one for VS Code:
 {"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)\n  ccn 7  app/m.py:1  route( a , b , c , d )\nthe commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
 ```
 
-VS Code runs a plugin's hooks on every tool call and ignores the `Edit|Write` matcher, so the
+VS Code runs a plugin's hooks on every tool call and ignores the `Edit|Write|Bash` matcher, so the
 hook applies it there: only VS Code's tools that write a file are judged (`create_file`,
 `replace_string_in_file`, `insert_edit_into_file`, `multi_replace_string_in_file`,
 `apply_patch`), and a read or a terminal call beside a breaching file stays silent.
@@ -2086,16 +2086,22 @@ That diff runs root-relative since 0.4.5, the way every other git spawn crapkit 
 so a `crapkit.toml` below the git top gets advisories on the paths the commit gate will
 judge.
 
-A `Bash` event names no `file_path` (its `tool_input` carries the `command`), so it takes a
-working-tree fallback instead: the `*.py` files git reports dirty or untracked, whose mtime
-falls inside a **12-second** freshness window, at most **25** of them, each judged through
-the same per-file ladder. Each breaching file gets its own advisory block, so one Bash event can print
-several; the exit is 2 when any of them breached. That is what catches source written through a shell heredoc or
-`python - <<'PY'`, which some harness modes use for every write.
+A `Bash` event names no `file_path` (its `tool_input` carries the `command`), so it walks up
+from the session's `cwd` for `crapkit.toml` (stopping at any `.git` entry,
+[ADR 0005](adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)). When no
+`crapkit.toml` sits at or above `cwd`, it exits 0 silently after those stats with no git
+spawn and no analysis import. When one is found, it runs `git status --porcelain -z -uall`
+once, keeps dirty or untracked files in every scored language (`universe.LANGUAGE_EXTENSIONS`)
+whose mtime falls inside a **12-second** freshness window, sorted, at most **25** of them
+(naming the count of any omitted files), and judges each under its own nearest `crapkit.toml`
+through the same step pipeline an Edit takes. A repository whose only `crapkit.toml` sits
+below `cwd` gets no `Bash` advisory under either protocol (while `Edit` and `Write` still
+reach it). That is what catches source written through a shell heredoc or `python - <<'PY'`,
+which some harness modes use for every write.
 
 Each bound has its own reason. The window keeps a later `ls` from re-advising a file that was
-already dirty before this command ran. The cap is there because PostToolUse waits this
-process out, so a large dirty tree would be a stall rather than a reason to judge all of it.
+already dirty before this command ran. The cap is there because a large dirty tree should not
+stall a session; any files past 25 are counted in `omitted_files` and named in the packet.
 
 The window judges an mtime, and a touch, a same-bytes rewrite or a test run right after an
 Edit moves one with no new content. The hook writes bounded step state under
@@ -2106,34 +2112,30 @@ event skips a fresh file whose bytes match that record. A payload with no usable
 idle for 7 days is pruned when another session writes. Source that lands with an old
 mtime is never judged here: a command that ran longer than the window, `cp -p`, `mv`, an
 unpacked archive. That is the documented miss, and the commit gate catches it.
-And only Python is judged, because every other language stays the commit gate's business,
-which is what keeps the fallback cheap enough to pay per shell call. The status read is
-`git status --porcelain -z -uall`, so a heredoc that creates a whole new directory of source
-arrives as its files rather than as one collapsed `?? newdir/` row.
+The status read is `git status --porcelain -z -uall`, so a heredoc that creates a whole new
+directory of source arrives as its files rather than as one collapsed `?? newdir/` row.
 
-The shipped plugin registers `Edit|Write` only. A `Bash` matcher is the consumer's choice: a
-second entry in your own settings hooks, same command, matcher `Bash`. The fallback answers
+The shipped plugin registers one async handler on `Edit|Write|Bash`, so no hand-written
+settings entry is needed (and `crapkit doctor --plugin-root` flags any leftover
+hand-registered `Bash` entry as a duplicate). Keeping one handler avoids doubling spawns in
+VS Code, which drops matchers and runs every handler on every tool call. The fallback answers
 the shell tool by name, `Bash` (Cursor maps that matcher onto its `Shell`), so a VS Code
-terminal call, which reaches the hook whatever the matcher says, never scans the tree.
+terminal call never scans the tree:
 
 ```json
 {
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Edit|Write|Bash",
         "hooks": [
-          {"type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20}
+          {"type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20, "statusMessage": "crapkit advisory", "async": true, "asyncRewake": true}
         ]
       }
     ]
   }
 }
 ```
-
-It costs one `git rev-parse` and one `git status` per shell call in any git repo, measured or
-not, which is why it is not the default. Add it when the harness writes source through the
-shell; skip it when every write arrives as an `Edit`.
 
 ### The silence ladder
 
@@ -2143,7 +2145,7 @@ Six rungs, each exiting 0 with both streams empty. Any uncaught exception does t
 |---|---|
 | protocol | `--protocol` is anything other than `1` or `2` (`--protocol 3` exits 0 silent) |
 | event | stdin is not one JSON object, or not a `PostToolUse` (`postToolUse` from Cursor) naming the file it wrote or a shell tool's `tool_input.command`, or the file it names has a suffix crapkit does not measure |
-| repo | no `crapkit.toml` above the edited file; the walk up stops at any `.git` entry, so a worktree never borrows its parent's config. On a `Bash` event: no git repo above the command's `cwd`, or no changed `*.py` fresh enough to judge (a file whose bytes match this session's `.crapkit/steps/` digest is skipped) |
+| repo | no `crapkit.toml` above the edited file; the walk up stops at any `.git` entry, so a worktree never borrows its parent's config. On a `Bash` event: no `crapkit.toml` at or above the command's `cwd` (stopping at `.git`, ADR 0005), or no changed scored-language file fresh enough to judge (a file whose bytes match this session's `.crapkit/steps/` digest is skipped) |
 | git state | mid-rebase, mid-merge or mid-cherry-pick |
 | verdict | no scope claims the file, a reader read it and found no functions, or no changed function is over the ceiling |
 | mark | every changed function over the ceiling carries a mark that its range, ccn up to its untested CRAP, sits at or under, or that its range straddles with a ccn no higher than at HEAD. A mark carried through a signature edit counts within the same bounds, its ccn at HEAD read under the key the mark was recorded under |

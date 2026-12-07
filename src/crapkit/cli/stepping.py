@@ -5,16 +5,11 @@ import argparse
 import os
 from pathlib import Path
 
-from ..errors import ConfigError
-
-
 def cmd_step(args: argparse.Namespace) -> int:
     """Run one agent step and print the result as a step packet or JSON."""
     from .. import step
 
     paths = tuple(args.path or ())
-    if args.event == "end" and not paths:
-        raise ConfigError("step requires --path for an end event; pass --path P for each edited file")
     event = step.StepEvent(kind=args.event, cwd=_step_cwd(args.repo),
                            session=args.session, paths=paths)
     result = step.run(event)

@@ -1,8 +1,8 @@
 """What a harness does with the plugin's hooks/hooks.json, per its profile's [hooks].
 
 The plugin ships one PostToolUse handler, `crapkit claude-hook --protocol 2`
-in shell form, on Edit and Write; claude-hook itself skips a file no lane
-measures. Releases up to 0.8.0 shipped 50 exec-form handlers instead: `crapkit`
+in shell form, on Edit, Write and Bash; claude-hook and step screen file types
+and walk up from cwd on shell events. Releases up to 0.8.0 shipped 50 exec-form handlers instead: `crapkit`
 in `command`, the rest in `args`, and an `if` pattern per file type. A harness
 that drops `args` from one of those runs a bare `crapkit`, which prints its
 usage and exits 2; a harness that drops `if` runs every handler on every
@@ -126,11 +126,21 @@ def problems(profile, spawned: list[str], exit_code: int) -> list[str]:
     return found
 
 
-def payload(repo: Path, relative: str, tool: str = "Edit", profile=None) -> dict:
-    """A PostToolUse event for an edit of repo/relative, as the profile's
-    harness sends it; Claude Code's shape when it has no dialect of its own."""
+def payload(repo: Path, relative: str = "", tool: str = "Edit", profile=None, *,
+            command: str = "cat > calc/grade.py <<'EOF'\nEOF",
+            session_id: str = "deploy-cell") -> dict:
+    """A PostToolUse event for an edit of repo/relative or a Bash call in repo,
+    as the profile's harness sends it; Claude Code's shape when it has no
+    dialect of its own."""
+    if tool in ("Bash", "Shell"):
+        event = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
+                 "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                 "tool_input": {"command": command},
+                 "tool_response": {"stdout": "", "stderr": "", "interrupted": False}}
+        return ({**event, **BASH_DIALECTS[profile.key](command)}
+                if profile is not None and profile.key in BASH_DIALECTS else event)
     path = str(repo / relative)
-    event = {"session_id": "deploy-cell", "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
+    event = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
              "hook_event_name": "PostToolUse", "tool_name": tool,
              "tool_input": {"file_path": path, "old_string": "", "new_string": ""},
              "tool_response": {"filePath": path, "success": True}}
@@ -147,6 +157,16 @@ DIALECTS = {
                             "tool_input": {"file_path": path, "content": ""}},
     "vscode-copilot": lambda path: {"tool_name": "replace_string_in_file",
                                     "tool_input": {"filePath": path, "oldString": "", "newString": ""}},
+}
+
+BASH_DIALECTS = {
+    "copilot-cli": lambda command: {"tool_name": "Bash", "tool_input": {"command": command},
+                                    "tool_result": {"result_type": "success"}},
+    "cursor": lambda command: {"hook_event_name": "postToolUse", "tool_name": "Shell",
+                               "tool_input": {"command": command}},
+    "vscode-copilot": lambda command: {"tool_name": "run_in_terminal",
+                                       "tool_input": {"command": command, "explanation": "shell",
+                                                      "isBackground": False}},
 }
 
 

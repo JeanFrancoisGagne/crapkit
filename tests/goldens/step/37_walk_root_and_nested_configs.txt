@@ -1,0 +1,10 @@
+crapkit advisory: 2 function(s) over ceiling 6 across 2 files
+  ccn 8  crap 8.0..72.0  lib/b.py:1  sprawl( n )  new
+  ccn 5  crap 5.0..30.0  src/a.ts:1  narrow ( n )  new
+coverage: none (run `crapkit coverage` for CRAP with coverage)
+recipe:
+  - Make failing tests pass first.
+  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).
+  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.
+  - Add no assertion-free tests, one-line wrappers, or weakened tests.
+packet: 577 bytes (0 left out, cap 2000)
