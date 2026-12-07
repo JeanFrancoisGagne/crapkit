@@ -4,8 +4,9 @@ lin-copilot-plugin-hooks installs the plugin the way Copilot CLI installs any
 marketplace plugin (the GitHub URL answered by the local mirror), lets the
 scripted model edit a Python function over its ceiling once, and counts the
 crapkit processes the shim saw. The plugin's hooks.json holds one shell-form
-handler, `crapkit claude-hook --protocol 1`, so a harness that keeps only a
-handler's `command` still starts crapkit with its arguments, once per edit.
+handler per event (`PostToolUse`, `SessionStart`, `Stop`), `crapkit claude-hook
+--protocol 2`, so a harness that keeps only a handler's `command` still starts
+crapkit with its arguments, at most once per registered hook event.
 
 lin-copilot-cloud-sim does what a repository's Copilot cloud agent does: the
 setup steps install crapkit with the README's pip line, the repository's MCP
@@ -66,8 +67,9 @@ def test_copilot_plugin_hooks(box, templates, candidate, record_property):
     spawns = hook_spawns(edit_once(box, repo))
     record_property("hook_spawns_per_edit", str(sum(spawns.values())))
     box.transcript.attach("hook-spawns", {" ".join(argv) or "(bare)": count for argv, count in spawns.items()})
-    wanted = tuple(shlex.split(hooks_rules.handlers(candidate.staged / "plugin")[0].entry["command"])[1:])
-    assert set(spawns) <= {wanted} and sum(spawns.values()) <= 1, dict(spawns)
+    handlers = hooks_rules.handlers(candidate.staged / "plugin")
+    wanted = {tuple(shlex.split(handler.entry["command"])[1:]) for handler in handlers}
+    assert set(spawns) <= wanted and sum(spawns.values()) <= len(handlers), dict(spawns)
 
 
 # --- the cloud agent ------------------------------------------------------------------------

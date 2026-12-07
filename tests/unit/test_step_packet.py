@@ -101,6 +101,7 @@ def _demo_repo_with_lane(repo: Path) -> Path:
         'artifact = ".crapkit/cov/py.json"\n'
         'parser = "coveragepy"\n'
         'scopes = ["calc"]\n'
+        'container_ok = true\n'
     )
     _write(repo, "crapkit.toml", toml)
     _commit(repo)

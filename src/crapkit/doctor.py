@@ -847,10 +847,15 @@ def _protocol_gap(where: str, protocols: tuple[str, ...] | None,
 
 
 def _deprecated_protocol(where: str, protocols: tuple[str, ...] | None,
-                         supported: str | Collection[str], repairs: _Repairs) -> str | None:
-    """One note line when a plugin still uses protocol 1 over a CLI that also answers protocol 2."""
+                         supported: str | Collection[str], repairs: _Repairs,
+                         harness: str = "claude") -> str | None:
+    """One note line when a Claude plugin still uses protocol 1 over a CLI that also answers protocol 2.
+
+    Codex runs its own `.codex-plugin/plugin.json` hooks (`codex-hook`), not `claude-hook --protocol 1/2`,
+    so a Codex install carrying `hooks/hooks.json` alongside it must not get a `--protocol 2` deprecation note.
+    """
     accepted = _supported_set(supported)
-    if protocols is None or not ({"1", "2"} <= accepted) or "1" not in protocols:
+    if harness == "codex" or protocols is None or not ({"1", "2"} <= accepted) or "1" not in protocols:
         return None
     return (f"crapkit doctor: note: the plugin at {where} uses hook protocol 1, which is kept "
             f"for one minor release; move to `--protocol 2` ({repairs.plugin}, and {repairs.reload}).")
@@ -998,7 +1003,7 @@ def plugin_handshake(*, where: str, version: str | None, cli_version: str, cli_w
                        _restore(install, cli_version, "hooks/hooks.json"))
     lines = (_version_gap(where, version, cli_version, cli_where, repairs),
              _protocol_gap(where, protocols, supported, repairs),
-             _deprecated_protocol(where, protocols, supported, repairs))
+             _deprecated_protocol(where, protocols, supported, repairs, harness))
     return [line for line in lines if line]
 
 

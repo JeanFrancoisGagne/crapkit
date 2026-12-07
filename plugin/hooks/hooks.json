@@ -9,8 +9,7 @@
             "command": "crapkit claude-hook --protocol 2",
             "timeout": 20,
             "statusMessage": "crapkit advisory",
-            "async": true,
-            "asyncRewake": true
+            "async": true
           }
         ]
       }

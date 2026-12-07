@@ -170,6 +170,18 @@ def _solo_commands(box, repo: Path) -> dict[str, object]:
     return seen
 
 
+def _assert_protocol_2_advisory(spoke, names: dict[str, str]) -> None:
+    """Protocol 2 answers exit 0 with stdout JSON carrying the bounded step packet."""
+    assert spoke.exit == 0 and spoke.stderr == "", (spoke.exit, spoke.stderr, spoke.stdout)
+    payload = json.loads(spoke.stdout)
+    context = payload["additionalContext"]
+    assert payload["hookSpecificOutput"] == {"hookEventName": "PostToolUse", "additionalContext": context}, payload
+    head = _advisory_lines(names)[0].split("(the edit landed", 1)[0].rstrip()
+    assert _generic(context.splitlines()[0]) == head, context
+    assert f"{names['auth/session.ts']}:1  {names['refreshToken']}( req , store )" in context, context
+    assert "ratchet seed --reason TEXT" in context and "packet:" in context, context
+
+
 @cell("lin-handbook-solo", channel="pip venv", harness="none (sh + git, plugin hook contract)",
       scenario="fresh: handbook Install and Enforcement blocks, then workflow 1: advisory silent then speaking, "
                "rescore --gate, brief, the commit the gate stops, the split that lands",
@@ -180,8 +192,7 @@ def test_solo_mid_feature_hears_the_advisory_then_the_gate(box, templates):
     seen = _solo_commands(box, repo)
 
     assert (quiet.exit, said(quiet)) == (0, "")
-    assert spoke.exit == 2
-    assert [_generic(line) for line in said(spoke).splitlines()] == _advisory_lines(EXAMPLE)
+    _assert_protocol_2_advisory(spoke, EXAMPLE)
     assert "refresh_token" in said(seen["rescore"])
     assert said(seen["brief"]).startswith("calc/session.py:1  refresh_token( req , store )")
     assert "crapkit gate: 1 staged function(s) exceed the CRAP ceiling of 6" in said(seen["refused"])

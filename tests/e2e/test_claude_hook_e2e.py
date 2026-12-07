@@ -479,39 +479,40 @@ def test_stdout_carries_only_the_json_the_harness_reads(golden: dict, tmp_path):
 
 _PROBE = ("import json, sys\n"
           "from crapkit.cli import main\n"
-          "code = main(['claude-hook', '--protocol', '1'])\n"
+          "code = main(['claude-hook', '--protocol', sys.argv[1]])\n"
           "print(json.dumps({'code': code,\n"
           "                  'store': 'crapkit.store' in sys.modules,\n"
           "                  'lizard': 'lizard' in sys.modules,\n"
           "                  'analyze': 'crapkit.analyze' in sys.modules}))\n")
 
 
-def _probe(repo: Path, rel: str, tmp_path: Path) -> dict:
+def _probe(repo: Path, rel: str, tmp_path: Path, protocol: str = "1") -> dict:
     """One run inside a fresh interpreter, reporting what it ended up holding."""
     payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
                           "cwd": str(repo), "tool_input": {"file_path": str(repo / rel)}})
-    done = subprocess.run([PY, "-c", _PROBE], input=payload, cwd=tmp_path,
+    done = subprocess.run([PY, "-c", _PROBE, protocol], input=payload, cwd=tmp_path,
                           capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=300,
                           env=child_env(_child_overrides()))
     return json.loads(done.stdout.splitlines()[-1])
 
 
-def test_a_no_toml_run_opens_no_store_and_imports_no_analysis_stack(tmp_path):
+@pytest.mark.parametrize("protocol", ["1", "2"])
+def test_a_no_toml_run_opens_no_store_and_imports_no_analysis_stack(tmp_path, protocol):
     """A stat on crapkit.toml is 0.058 ms and it comes before every crapkit
     import there is. Paying 38 ms of lizard for a repo crapkit does not measure
     is the store mistake again, cheaper."""
     repo = tmp_path / "repo"
     fx_no_toml(repo)
 
-    assert _probe(repo, "calc/grade.py", tmp_path) == {
+    assert _probe(repo, "calc/grade.py", tmp_path, protocol) == {
         "code": 0, "store": False, "lizard": False, "analyze": False}
 
 
 def test_importing_the_hook_module_loads_no_gate_and_no_analysis(tmp_path):
-    """The module scope stays stdlib-only: the gate module, the key and scope
-    rules and lizard are imported inside the judging functions, so an edit in
-    a repo crapkit never measures pays for none of them."""
+    """The module scope stays stdlib-only: the gate module, step, the key and
+    scope rules and lizard are imported inside the judging functions, so an edit
+    in a repo crapkit never measures pays for none of them."""
     done = subprocess.run([PY, "-X", "importtime", "-c", "import crapkit.cli.claude_hook"], cwd=tmp_path,
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=300, env=child_env(_child_overrides()))
@@ -520,7 +521,7 @@ def test_importing_the_hook_module_loads_no_gate_and_no_analysis(tmp_path):
     assert done.returncode == 0, done.stderr
     assert "crapkit.cli.claude_hook" in imported, done.stderr
     assert imported & {"crapkit.gate", "crapkit.keys", "crapkit.universe", "crapkit.gitio", "crapkit.hook",
-                       "lizard"} == set()
+                       "crapkit.step", "lizard"} == set()
 
 
 _STORE_PROBE = (
@@ -763,14 +764,39 @@ def _budget_miss(name: str, warm: float, hard: float, floor: float) -> str:
             f"python -c pass took {floor:.2f} ms here in the same test")
 
 
+# Shared macOS CI runners (3 vCPUs under xdist) stretch interpreter+import wall
+# time by ~1.5x over Linux/Windows; keep the 500 ms ceiling elsewhere and still
+# catch hangs, store opens, or heavy-import regressions on macOS CI.
+_MACOS_CI_MULTIPLIER = 1.5
+
+
+def _ci_ceiling(hard: float) -> float:
+    if os.environ.get("CI") and sys.platform == "darwin":
+        return hard * _MACOS_CI_MULTIPLIER
+    return hard
+
+
 @pytest.mark.parametrize("name,protocol", BUDGET_CASES, ids=[f"{n}-p{p}" for n, p in BUDGET_CASES])
 def test_the_warm_path_stays_inside_the_ci_budget(name: str, protocol: str, tmp_path):
-    hard, _ = ALL_BUDGETS[name]
+    hard = _ci_ceiling(ALL_BUDGETS[name][0])
     _excuse_a_saturated_box()
 
     warm = _warm_ms(name, tmp_path, protocol)
 
     assert warm < hard, _budget_miss(name, warm, hard, _floor_ms())
+
+
+def test_macos_ci_ceiling_adds_runner_margin_only_on_darwin_ci(monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert _ci_ceiling(500.0) == 750.0
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert _ci_ceiling(500.0) == 500.0
+
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert _ci_ceiling(500.0) == 500.0
 
 
 def test_a_budget_miss_names_the_warm_figure_the_ceiling_and_the_floor():

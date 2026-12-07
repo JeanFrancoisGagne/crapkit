@@ -119,6 +119,7 @@ def _demo_repo_with_lane(repo: Path) -> Path:
         'artifact = ".crapkit/cov/py.json"\n'
         'parser = "coveragepy"\n'
         'scopes = ["calc"]\n'
+        'container_ok = true\n'
     )
     _write(repo, "crapkit.toml", toml)
     _commit(repo)
@@ -229,7 +230,7 @@ def _setup_measured_tree(repo: Path, *, source: str = CLEAN, marks: str | None =
         toml += (
             '\n[[lane]]\nname = "py"\n'
             f'command = "{py} -m pytest -q --cov=calc --cov-branch --cov-report=json:.crapkit/cov/py.json"\n'
-            'artifact = ".crapkit/cov/py.json"\nparser = "coveragepy"\nscopes = ["calc"]\n'
+            'artifact = ".crapkit/cov/py.json"\nparser = "coveragepy"\nscopes = ["calc"]\ncontainer_ok = true\n'
         )
     repo.mkdir(parents=True, exist_ok=True)
     _git(repo, "init", "-q", "-b", "main")

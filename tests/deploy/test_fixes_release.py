@@ -34,8 +34,13 @@ def _check_the_stamped_tree(box, candidate):
                    env={"PYTHONDONTWRITEBYTECODE": "1"}, expect=1)
     lines = step.stdout.splitlines()
     codex = json.loads((tree / "plugin" / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    post_tool = codex["hooks"]["hooks"]["PostToolUse"]
 
-    assert (codex["version"], codex["hooks"]) == (candidate.version, {})
+    assert codex["version"] == candidate.version
+    assert [(entry["matcher"], [h["command"] for h in entry["hooks"]]) for entry in post_tool] == [
+        ("apply_patch", ["crapkit codex-hook"]),
+        ("Bash", ["crapkit codex-hook"]),
+    ]
     assert [line for line in lines if line.startswith(SURFACE_FILES)] == [], "every surface agrees"
     (gate,) = [line for line in lines if line.startswith("deploy gate: ")]
     assert "gh" in gate, gate
