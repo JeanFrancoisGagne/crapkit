@@ -7,8 +7,8 @@ before any lane runs, and its refusal ends on the flip clause and the upgrade
 guide's procedure (ratchet.FLIP_PROCEDURE).
 
 Each cell runs under one harness tools/deploy/pins.toml runs in the core
-image (Claude Code, Codex, the Cursor agent), with the plugin installed the
-way that harness gets it, and checks two things:
+image (Claude Code, Codex, the Cursor agent, oh-my-pi), with the plugin
+installed the way that harness gets it, and checks two things:
 
 - The refusal reaches the agent. verify is CLI behavior the harness carries
   through its shell, so it runs from the shell with the harness CLIs on PATH:
@@ -23,9 +23,11 @@ way that harness gets it, and checks two things:
 Where each harness reads the skill: Claude Code, the plugin the README's
 Claude Code lines install (`claude plugin list --json` names its path).
 Codex, the plugin the README's Codex lines install (`skills/list` names the
-skill's file). The Cursor agent, the Claude Code plugin it loads: its
-loadClaudePlugin reads ~/.claude/plugins/installed_plugins.json and the skills
-under each enabled plugin's installPath (cursor-agent 2026.09.23's bundle).
+skill's file). The Cursor agent and oh-my-pi, the Claude Code plugin they
+load: Cursor's loadClaudePlugin (cursor-agent 2026.09.23) and oh-my-pi's
+src/discovery/claude-plugins.ts (18.3.0) read
+~/.claude/plugins/installed_plugins.json and the skills under each enabled
+plugin's installPath.
 
 Fresh: the README's pip start seeds the repo. Upgrade: crapkit N-1 seeds it,
 the guide's pip row upgrades the CLI, and the candidate's first coverage and
@@ -140,8 +142,9 @@ def _skill_in_claude_code(box, candidate, repo: Path) -> Path:
 
 
 def _skill_in_cursor(box, candidate, repo: Path) -> Path:
-    """The Cursor agent's loader takes each enabled plugin's skills from the
-    installPath Claude Code's installed_plugins.json records."""
+    """The Cursor agent's loadClaudePlugin and oh-my-pi's src/discovery/claude-plugins.ts
+    take each enabled plugin's skills from the installPath Claude Code's
+    installed_plugins.json records."""
     _claude_plugin(box, candidate, repo)
     record = Path(box.env["CLAUDE_CONFIG_DIR"]) / "plugins" / "installed_plugins.json"
     return Path(json.loads(record.read_text(encoding="utf-8"))["plugins"][PLUGIN][0]["installPath"]) / RECOVER
@@ -154,7 +157,8 @@ def _skill_in_codex(box, candidate, repo: Path) -> Path:
     return next(Path(skill["path"]) for skill in skills if skill["name"] == "crapkit:crapkit-recover")
 
 
-SKILL_IN = {"claude-code": _skill_in_claude_code, "codex": _skill_in_codex, "cursor-agent": _skill_in_cursor}
+SKILL_IN = {"claude-code": _skill_in_claude_code, "codex": _skill_in_codex, "cursor-agent": _skill_in_cursor,
+            "omp": _skill_in_cursor}
 
 
 # --- the checks ----------------------------------------------------------------------------
