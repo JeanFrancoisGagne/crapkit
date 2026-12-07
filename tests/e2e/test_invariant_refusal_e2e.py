@@ -423,7 +423,7 @@ def _all_over(change):
 def test_claude_hook_turns_the_stop_into_its_documented_silence(repo: Path, monkeypatch):
     """README: any internal failure of `claude-hook` exits 0 in silence. The
     stop still keeps a breach list past its bound from printing as advice."""
-    from crapkit.cli import claude_hook
+    from crapkit import step
 
     write(repo, "src/calc.py", CALC + "\n\n" + decisions("wild", 8))  # unmarked, ccn 9
     payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
@@ -433,8 +433,8 @@ def test_claude_hook_turns_the_stop_into_its_documented_silence(repo: Path, monk
     assert advised.returncode == 2 and "crapkit advisory:" in advised.stderr, advised.stderr
     # The gate judges the whole file, every function over the ceiling at CRAP
     # 99 while each ccn stays as read: calc.py's ccn-2 functions breach.
-    handed = claude_hook._change
-    monkeypatch.setattr(claude_hook, "_change", lambda cfg, scope, rel, records, ranges: _all_over(
+    handed = step._change
+    monkeypatch.setattr(step, "_change", lambda cfg, scope, rel, records, ranges: _all_over(
         handed(cfg, scope, rel, records, None)))
     silent = run_cli(repo, "claude-hook", "--protocol", "1", stdin=payload)
     assert (silent.returncode, silent.stdout, silent.stderr) == (0, "", "")

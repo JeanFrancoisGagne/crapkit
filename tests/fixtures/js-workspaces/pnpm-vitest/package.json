@@ -1,0 +1,7 @@
+{
+  "name": "demo-pnpm",
+  "private": true,
+  "scripts": {
+    "test": "pnpm -r test"
+  }
+}

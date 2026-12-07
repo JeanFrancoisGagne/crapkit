@@ -256,3 +256,27 @@ A path a message quotes back the way the reader typed it, in single quotes with 
 **Record field**:
 A namespaced per-row value an installed extender registers, stored beside the run and never a core column.
 _Avoid_: field alone, which names a JSON key
+
+### Steering
+
+**Step**:
+One agent edit event judged through the gate module (`crapkit.step.run` and `crapkit step`). A step takes an event kind (`start`, `end` or `stop`), a working directory, an optional session id and edited paths, groups each path under its nearest `crapkit.toml`, skips unconfigured paths without starting git and mid-rebase roots, and returns a `StepResult` without blocking or writing a run.
+
+**Step result**:
+The structured answer `step.run` returns and `crapkit step --json` prints: `event`, `session`, `step`, `outcome` (`silent`, `advice` or `unjudged`), `coverage_source` (`last_run` or `none`), `store` (`null` or a `StoreUnavailable` reason), `cap_bytes` (`2000`), and `roots[]`, where each root holds its config `root`, its `files[]` (`path`, `scope`, `ceiling`, `state`, `reason`) and its `functions[]` (`path`, `line`, `handle`, `ccn`, `crap`, `cov`, `crap_bounds`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`, `history`).
+
+**Session notice**:
+The short notice (`crapkit.step.session_notice`, within 600 bytes) built from `crapkit.toml` alone with no store open and no git spawn: CRAP in words, each scope's ceiling from `Config.ceilings`, capped repo and scope `notes` (naming the omitted count and `crapkit brief` when cut), tests first, advisories follow edits, and (while `stop_check` is on) that one gate check runs at stop. Delivered synchronously at Claude Code `SessionStart` (with the plugin/CLI version-skew line appended when `$CLAUDE_PLUGIN_ROOT` disagrees with the CLI on `PATH`), in `crapkit step --event start`, and in `crapkit mcp` `initialize` instructions (without the version-skew line). Turned off with `session_notice = false` under `[crapkit]`.
+
+**Stop check**:
+The synchronous `Stop` gate check (`crapkit step --event stop` and Claude Code's `Stop` hook under protocol 2): reads dirty claimed files from `gitio.status_names` (sorted, capped at 25), judges them through `gate.judge` the way `rescore --gate` does over the last run's coverage via `SnapshotStore.read_only` (else the ccn-only bound, never migrating the store and running no test suite or coverage), and blocks a Claude Code stop at most once per session (`decision: "block"`, recorded in `.crapkit/steps/<session_id>.json`). `stop_hook_active: true`, a second stop in the same session, `stop_check = false` under `[crapkit]`, protocol 1, and every importing harness's stop payload stay silent on exit 0.
+
+**Step packet**:
+The bounded text `crapkit step` prints and `crapkit.step.render_text` renders purely from the step result JSON: the advisory head line, visible changed functions highest CRAP first (with last-run coverage or CRAP bounds and step history), the count of rows left out, the coverage source, the four-line recipe, and the exact UTF-8 byte length within `cap_bytes` (2,000 bytes). A harness that wants its own wording renders the step result JSON itself.
+
+**Advisory**:
+Mid-session feedback printed after an edit lands (`crapkit step` or `claude-hook`), naming changed functions over their ceiling, marked rises, or unjudged files. It blocks nothing; `hook-precommit` and `verify` remain the enforcement gates.
+_Avoid_: gate, block (the edit is already on disk)
+
+**Host adapter**:
+A thin CLI layer that translates one agent host's hook payload into a `StepEvent`, calls `step.run`, and delivers the returned `StepResult` through that host's channel and exit code. Every host without an adapter calls `crapkit step` directly.

@@ -493,7 +493,7 @@ py.json
 
 | Path | What it holds | Key |
 |---|---|---|
-| `crap.sqlite` | The store: run history, every scored function, the override audit trail, and the per-run rollups `trend` and `report` read. Durable, not a cache. The ratchet marks are not here; they live in the committed `crapkit-ratchet.tsv`. | |
+| `crap.sqlite` | The store: run history, every scored function, the override audit trail, and the per-run rollups `trend` and `report` read. Durable, not a cache. The ratchet marks are not here; they live in the committed `crapkit-ratchet.tsv`. A read-only store stops the first command that writes a run, and a damaged one every command that opens it, at exit 5 with one line naming the store, its state and the fix: make the store and its folder writable, or restore it from a backup, or move it aside so the next run starts a new one. `trend`, `report` and `ratchet report` still read a read-only store. | |
 | `cov/` | Where `init` points every lane's `artifact` and `results_artifact`. | |
 | `lane-<name>.log` | One lane's streamed output, an `--- attempt N ---` header per retry. Current and `.log.1` files each have a 16 MiB default bound; see [log policies](resources.md#logs-and-retained-evidence). | |
 | `artifacts.json` | Per artifact: the commit it was built at, the lane that built it, how long that took, the reuse `proof` with the named parts it hashes (`proof_parts`) or, when it did not hold, why (`unproved`), the git blob id of each file under the lane's scopes as the run left it (`blobs`), the untracked files the run itself wrote (`byproducts`), and, for an artifact the lane's last attempt failed to write, the sha256 of the file it left (`refused_sha256`, which `crap.sqlite` keeps a copy of). Written through a temporary file that replaces it in one step. Drives `--reuse-unchanged`, the dark-line notes, `doctor --tune` and the [reuse refusal](#the-artifact-a-failed-attempt-left-behind-is-refused). | |
@@ -1045,6 +1045,41 @@ lane's environment is declared: 7.9 and earlier ignore the key, and 7.13.1 write
 more. A path-based source measures nothing there while still reporting a confident 0%.
 crapkit's own lane uses the module form because of it.
 
+### A test that replaces the trace function
+
+Before CPython 3.14, coverage.py measures by default through a trace function: its C tracer
+is installed with `sys.settrace`, and with `threading.settrace` for each new thread. A test
+that calls `sys.settrace(...)` with its own function, or with `None`, and never hands the old
+one back removes that tracer. Every later test in the process, a whole xdist worker under
+`pytest -n`, then runs unmeasured: a function only those tests reach reads as uncovered, and
+the gate fires on code that has tests. `threading.settrace(...)` does the same to each thread
+a later test starts. coverage.py warns about it only from its Python tracer, not from the C
+tracer it runs by default, so nothing says so.
+
+`crapkit doctor` WARNs on it, and its exit code does not change. For each coverage.py lane
+it reads every tracked test `.py` file under the lane's `cwd` once, parses only a file whose
+text holds `settrace`, and names the file and line of its first call to `sys.settrace`,
+`threading.settrace` or `threading.settrace_all_threads`. The rule: a file that also calls
+`sys.gettrace()` or `threading.gettrace()` is taken to save the old function and restore it,
+and is not named. A call written inside a string is no call, and a file that does not parse
+on doctor's Python is skipped.
+
+The fix is to save the old function and pass it back, in a `finally` or a fixture's teardown:
+
+```python
+def test_tracer():
+    old = sys.gettrace()
+    try:
+        sys.settrace(my_tracer)
+        run_the_traced_code()
+    finally:
+        sys.settrace(old)
+```
+
+On CPython 3.14 and later coverage.py measures through `sys.monitoring` by default, which
+`settrace` does not touch, so the rest of the worker stays measured. doctor reads the test,
+not the interpreter, and WARNs there too.
+
 ### The full-suite rule
 
 A lane refuses a positional argument in each segment of its command that names pytest,
@@ -1296,8 +1331,8 @@ no crapkit-ratchet.tsv yet: seed marks each function over its ceiling at today's
 ```
 
 `--repo` names the crapkit root, never the git top, and every subcommand you invoke by hand
-takes it; `claude-hook` is the exception and finds the root by walking up from the edited
-file instead. Without `--repo`, every command finds the root the way the hook does
+takes it; `claude-hook` and `codex-hook` are the exceptions and walk up from the edited
+file or session cwd. Without `--repo`, every command finds the root the way the hooks do
 ([ADR 0002](adr/0002-configuration-is-found-upward-nearest-wins.md)): it walks up from the
 working directory to the nearest `crapkit.toml`. `cd packages/api && crapkit worklist` reads
 `packages/api/crapkit.toml`, and in a monorepo whose root configuration claims `web/`,
@@ -2372,8 +2407,10 @@ It runs only by name, `crapkit coverage --lane NAME`, into a run of kind `held_o
 
 What agents never see: no agent payload names the lane, its tests, the lines only it ran,
 or its runs. That covers `brief`, `next-item`, `worklist`, `explain`, the claude-hook
-advisory, every MCP tool, verify's failure names and a bare coverage's lane lines. An agent
-reading those gets the bytes it would get from the same repo with the lane not declared.
+advisory, every MCP tool (including `initialize` instructions), verify's failure names, a
+bare coverage's lane lines, and every [step result, session notice, stop check and host
+adapter](agent-json.md#step-result). An agent reading those gets the bytes it would get
+from the same repo with the lane not declared.
 
 What the harness sees: `crapkit coverage --lane NAME --json` prints the held-out run on
 stdout, its `run_id` and its `lanes` provenance, with the lane's exit code and failing tests.
@@ -2801,3 +2838,78 @@ The refusal reads where each key lands the way the lane's
 A template that spells pytest takes the lane's [container rule](#containers): inside a
 container it is refused with the lane's own sentence, at exit 3, unless that lane says
 `container_ok = true`.
+
+---
+
+## JS workspaces
+
+In a JavaScript or TypeScript monorepo whose root `package.json` names no JS test runner
+itself (for example, `"test": "npm test --workspaces"`), `crapkit init` inspects every
+tracked `package.json` outside `node_modules/` once and writes a dedicated `[[scope]]` and
+`[[lane]]` for each workspace whose `package.json` names a runner (`vitest` or `jest`).
+
+Each workspace lane is named `js-<workspace slug>`, sets `cwd` to the workspace directory,
+routes its coverage and JUnit reports under `.crapkit/cov/js-<slug>/`, and lists only its
+own scope so each workspace's coverage joins only its own functions. Workspaces that name no
+runner get no lane and no scope of their own; their source joins the `root` scope (`.`). A
+root `package.json` that names a runner itself keeps the single root `js` lane unchanged.
+
+On an npm workspaces repo with `web/` and `api/` both running vitest (before installing
+`@vitest/coverage-v8`):
+
+```
+$ crapkit init
+wrote crapkit.toml with 2 scope(s): api, web
+detected 2 lane(s) from this repo's own files: js-api, js-web - next: run `crapkit coverage`
+note: lane 'js-api' runs vitest 5.0.2 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" -w api, then `crapkit doctor`
+note: lane 'js-web' runs vitest 5.0.2 and no coverage provider is installed, so `crapkit coverage` will exit 5 (MISSING DEPENDENCY) - run npm i -D "@vitest/coverage-v8@5" -w web, then `crapkit doctor`
+added to .gitignore: .crapkit/
+added to .gitattributes: crapkit-reasons.tsv merge=union
+```
+
+The install line follows the repo's lockfile: `-w <dir>` for npm, `--filter <name>` for
+pnpm (`pnpm-lock.yaml`), and `workspace <name> add -D` for yarn (`yarn.lock`). Each lane in
+the generated `crapkit.toml` runs in its own workspace:
+
+```toml
+[[lane]]
+name = "js-api"
+command = "npm run test -- --coverage --coverage.reportsDirectory=../.crapkit/cov/js-api --coverage.reportOnFailure --reporter=default --reporter=junit --outputFile=../.crapkit/cov/js-api/junit.xml"
+artifact = ".crapkit/cov/js-api/coverage-final.json"
+results_artifact = ".crapkit/cov/js-api/junit.xml"
+parser = "istanbul"
+cwd = "api"
+scopes = ["api"]
+
+[[lane]]
+name = "js-web"
+command = "npm run test -- --coverage --coverage.reportsDirectory=../.crapkit/cov/js-web --coverage.reportOnFailure --reporter=default --reporter=junit --outputFile=../.crapkit/cov/js-web/junit.xml"
+artifact = ".crapkit/cov/js-web/coverage-final.json"
+results_artifact = ".crapkit/cov/js-web/junit.xml"
+parser = "istanbul"
+cwd = "web"
+scopes = ["web"]
+```
+
+Once the provider is installed, `crapkit doctor` passes with no warnings and `crapkit coverage`
+measures both workspaces in one run:
+
+```
+$ crapkit coverage
+run 1 @ 2e25b38235d: 4 functions scored: 4 measured, 0 over ceiling 6, CRAP load 10.28, grade A+
+-> next: crapkit worklist
+```
+
+Before any lane durations are recorded, `crapkit doctor --tune` suggests running the workspace
+lanes in parallel when the machine has the cores:
+
+```
+$ crapkit doctor --tune
+# doctor --tune: suggestions for 4 cpu(s); nothing was written
+[crapkit]
+max_parallel_lanes = 2
+analysis_workers = 3
+mutation_workers = 1
+# lane cost: no durations recorded yet - suggested from the cpu count alone
+```
+

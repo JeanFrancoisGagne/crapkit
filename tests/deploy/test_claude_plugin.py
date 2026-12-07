@@ -218,6 +218,7 @@ class Spawn(NamedTuple):
     argv: list[str]
     exit: int
     stderr: str
+    stdout: str = ""
 
 
 def spawn_handlers(box, plugin_root: Path, repo: Path) -> list[Spawn]:
@@ -231,7 +232,7 @@ def spawn_handlers(box, plugin_root: Path, repo: Path) -> list[Spawn]:
     verdicts = []
     for tool, path, argv in hooks_rules.spawns(profiles.load("claude-code"), plugin_root, EDITS):
         step = box.run(argv, cwd=repo, input=json.dumps(hooks_rules.payload(repo, path, tool)))
-        verdicts.append(Spawn(path, argv, step.exit, step.stderr))
+        verdicts.append(Spawn(path, argv, step.exit, step.stderr, step.stdout))
     return verdicts
 
 
@@ -241,19 +242,28 @@ def hook_starts(box) -> list[list[str]]:
 
 
 def silent(spawn: Spawn) -> bool:
-    return spawn.exit == 0 and not spawn.stderr.strip()
+    return spawn.exit == 0 and not spawn.stderr.strip() and not spawn.stdout.strip()
 
 
 def python_edit(spawn: Spawn) -> bool:
     return spawn.path.endswith(".py")
 
 
+def _breach_advised(spawn: Spawn) -> bool:
+    """Protocol 2 names the breach in stdout JSON on exit 0; protocol 1 on stderr exit 2."""
+    if spawn.exit == 0 and not spawn.stderr.strip() and spawn.stdout.strip():
+        data = json.loads(spawn.stdout)
+        context = data.get("hookSpecificOutput", {}).get("additionalContext", "")
+        return "over ceiling 6 in calc/big.py" in context and data.get("additionalContext") == context
+    return spawn.exit == 2 and "over ceiling 6 in calc/big.py" in spawn.stderr
+
+
 def assert_handler_verdicts(verdicts: list[Spawn]) -> None:
-    """The Edit and the Write of calc/big.py name the breach at exit 2; every
-    other spawn is silent at 0."""
-    python = [(spawn.exit, "over ceiling 6 in calc/big.py" in spawn.stderr) for spawn in filter(python_edit, verdicts)]
+    """The Edit and the Write of calc/big.py name the breach (protocol 2: exit 0
+    stdout JSON); every other spawn is silent at 0."""
+    python = [(spawn.exit, _breach_advised(spawn)) for spawn in filter(python_edit, verdicts)]
     loud = [spawn for spawn in itertools.filterfalse(python_edit, verdicts) if not silent(spawn)]
-    assert python == [(2, True), (2, True)]
+    assert python == [(0, True), (0, True)]
     assert loud == []
 
 

@@ -290,7 +290,7 @@ def test_a_workspace_scope_runs_its_own_test_script_from_the_root(tmp_path: Path
     assert "workspace" in _comment_above(_config(repo), "web")
 
 
-def test_init_says_when_two_workspaces_name_a_runner_and_no_js_lane_was_written(tmp_path: Path):
+def test_init_writes_one_js_lane_per_workspace_when_two_workspaces_name_a_runner(tmp_path: Path):
     repo = _repo(tmp_path, {
         "api/src/a.ts": _APP_TS,
         "web/src/b.ts": _APP_TS,
@@ -304,7 +304,7 @@ def test_init_says_when_two_workspaces_name_a_runner_and_no_js_lane_was_written(
     res = run_cli(repo, "init")
 
     assert res.returncode == 0, res.stderr
-    assert "2 workspaces name a runner (api: jest, web: vitest)" in res.stdout, res.stdout
-    assert "no js lane was written" in res.stdout
-    assert 'parser = "istanbul"' not in [ln for ln in _config(repo).splitlines()
-                                         if not ln.startswith("#")]
+    assert "detected 2 lane(s) from this repo's own files: js-api, js-web" in res.stdout, res.stdout
+    assert "no js lane was written" not in res.stdout
+    live_lines = [ln for ln in _config(repo).splitlines() if not ln.startswith("#")]
+    assert live_lines.count('parser = "istanbul"') == 2

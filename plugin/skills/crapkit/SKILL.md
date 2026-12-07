@@ -14,9 +14,11 @@ session works in does not hold those pages.
 
 | Moment | What answers it |
 |---|---|
+| At session start | The short session notice (within 600 bytes, delivered at Claude Code `SessionStart`, in `crapkit mcp` `initialize` instructions, or via `crapkit step --event start`): CRAP in words, each scope's ceiling, capped repo/scope notes, tests first, and that advisories follow edits (`session_notice = false` turns it off) |
 | Before opening the file | `crapkit brief PATH NAME --json`, or the MCP `get_function_brief` tool where the server is registered. Read `status` first (`"ok"` to proceed, `"error"` to route to `crapkit-recover`, never read an error envelope as an empty packet). A `carried_from` value means the mark followed the function through a signature edit: it is the function's own debt, and a passing `crapkit verify` re-keys it |
 | Which house rules bind here | `notes.repo` and `notes.scope` in the packet |
 | An advisory fired on the edit you just made | Decompose that function now, not at the commit wall, or sign it as new debt with `crapkit ratchet seed --reason TEXT` (which the pull request shows its reviewer). The edit landed and nothing was blocked, but the gate refuses the same function later |
+| A step packet printed from `crapkit step` | Rows sit highest CRAP first with last-run coverage (or CRAP bounds when no run covers the function) and step history (`new`, `was N at step K`, `back under`), within the 2,000-byte limit with omitted rows counted. Follow its recipe: make failing tests pass first, decompose functions over their Ceiling, pass `crapkit ratchet seed --reason TEXT` for new debt, and add no assertion-free tests, one-line wrappers or weakened tests |
 | An advisory says a file could not be read | No function in it was judged, and the commit gate refuses the file once staged. Change what the `UNREAD` line's reason names, or list the file under `[exclude]` |
 | An advisory says a marked function rose past its ratchet mark | The marked block: its ccn alone puts its CRAP above the mark at any coverage, and the commit gate refuses it. Decompose until the ccn sits at or under the mark; the mark does not rise |
 | An advisory says a marked function rose in ccn and may pass its ratchet mark | The warn block: the commit will go through with a warn, and `crapkit verify` judges the mark with coverage. Add tests that run the new branches, or decompose, before `verify` runs |
@@ -46,27 +48,29 @@ the five-step loop lives in [AGENTS: the packet](https://github.com/JeanFrancois
 
 ## After a shell write
 
-A `Bash` PostToolUse event carries the command and never a file path, so source written
-through a heredoc or a `python - <<PY` block names no file for the hook to judge. It falls
-back to the working tree: the `*.py` files git reports dirty or untracked whose mtime
-lands inside a 12-second window, at most 25 of them, each through the same per-file ladder
-an Edit takes. Scope, sequencing, ratchet marks and the untracked rule mean what they
-already meant, and exit 2 means what it always meant: an advisory block naming the functions the write
-pushed over their ceiling, with nothing blocked. A Bash event judges each fresh file on
-its own, so one event can print one block per file.
+The shipped plugin registers `Edit|Write|Bash` in one async handler, so source written through
+a shell heredoc or a `python - <<PY` block draws the same step packet as an Edit, in every
+scored language. A `Bash` PostToolUse event carries the command and never a file path, so it
+walks up from the session directory for `crapkit.toml` (stopping at `.git`; with none, it
+starts no git process and stays silent). When a `crapkit.toml` is found, it reads the working
+tree once (`git status`) and judges the dirty or untracked scored-language files whose mtime
+lands inside a 12-second window, sorted, at most 25 of them (naming the count of any omitted
+files), each under its own nearest `crapkit.toml`. Scope, sequencing, ratchet marks and the
+untracked rule mean what they already meant, and nothing is blocked. Under protocol 2 the
+bounded step packet arrives as context on exit 0; under protocol 1 it arrives on stderr at
+exit 2.
 
-Only Python. Every other language stays the commit gate's business.
+A repository whose only `crapkit.toml` sits below the session directory gets no Bash advisory
+(while Edit and Write still reach it because they walk up from the edited file). A clean tree,
+a file older than the window, or a shell call with no `crapkit.toml` at or above the session
+directory all stay silent, so what an advisory names here is source written seconds ago, never
+the tree's standing debt.
 
-This fires only where the consumer registered a `Bash` matcher of their own; the shipped
-plugin registers `Edit|Write`. A clean tree, a file older than the window, or a shell call
-outside any repo all stay silent, so what an advisory names here is source written seconds
-ago, never the tree's standing debt.
-
-The hook remembers, per session, the bytes each advisory judged, so a touch, a same-bytes
-rewrite or a test run after your edit does not repeat an advisory you already heard. New
-bytes are judged again. Source that lands with an old mtime (a command that ran longer than
-the window, `cp -p`, `mv`, an unpacked archive) is never judged here; the commit gate
-catches it.
+The hook remembers, per session, the bytes each advisory judged under `.crapkit/steps/`, so a
+touch, a same-bytes rewrite or a test run after your edit does not repeat an advisory you
+already heard. New bytes are judged again. Source that lands with an old mtime (a command that
+ran longer than the window, `cp -p`, `mv`, an unpacked archive) is never judged here; the commit
+gate catches it.
 
 An advisory that says `<file> could not be read` or `git could not report what changed in
 <file>` judged nothing in that file. It is not a pass: fix what its second line quotes, the

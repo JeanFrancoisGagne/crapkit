@@ -6,7 +6,7 @@
     lin-recover-skill   each row of crapkit-recover's exit-code table: the refusal is produced, the
                         row's first command runs, the fix is applied, the refused command succeeds
     lin-skills-copy     plugin/skills/* copied where the docs say, parsed by Claude Code and Codex;
-                        crapkit-onboard stays out of the model's reach in both
+                        both offer crapkit-onboard to the model with the other two
 """
 from __future__ import annotations
 
@@ -320,7 +320,7 @@ def codex_offers(box, repo: Path) -> str:
 
 @cell("lin-skills-copy", channel="skills copy", harness="Claude Code, Codex, Gemini",
       scenario="fresh: plugin/skills/* copied from a clone per the onboard fallback; each runtime lists the three; "
-      "Claude Code keeps crapkit-onboard out of the model's list", use_cases="skills", os="linux", image="full",
+      "Claude Code offers crapkit-onboard to the model", use_cases="skills", os="linux", image="full",
       cadence="nightly")
 def test_copied_skills_load_in_each_runtime(box, candidate):
     repo = copied_skills(box, candidate)
@@ -328,14 +328,14 @@ def test_copied_skills_load_in_each_runtime(box, candidate):
 
     assert codex_listed(box, repo) == SKILL_NAMES
     assert gemini_listed(box, repo) == SKILL_NAMES
-    assert "crapkit-recover" in claude and "crapkit-onboard" not in claude
+    assert "crapkit-recover" in claude and "crapkit-onboard" in claude
 
 
 @cell("lin-skills-copy", channel="skills copy", harness="Codex",
-      scenario="fresh: onboard is explicit-only in Codex: the model's skill list leaves it out", use_cases="skills",
-      os="linux", image="full", cadence="nightly")
-def test_codex_keeps_onboard_explicit(box, candidate):
+      scenario="fresh: the copied agents/openai.yaml allows implicit invocation: the model's skill list holds "
+      "crapkit-onboard", use_cases="skills", os="linux", image="full", cadence="nightly")
+def test_codex_offers_onboard_to_the_model(box, candidate):
     repo = copied_skills(box, candidate)
     offered = codex_offers(box, repo)
 
-    assert "crapkit-recover" in offered and "crapkit-onboard" not in offered
+    assert "crapkit-recover" in offered and "crapkit-onboard" in offered

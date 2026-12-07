@@ -215,6 +215,19 @@ Exit 0 is not a verify. `rescore` overlays fresh complexity on the last run's st
 coverage and writes no run, so a new function at exactly the ceiling with no tests
 passes here and still fails verify on CRAP.
 
+`--coverage PATH` closes that gap before verify. Run the tests you choose for your
+change with the lane's own coverage flags, then hand their artifact over:
+
+    crapkit rescore calc/grade.py --coverage scoped.json --gate
+
+The parser of the lane that measures the file's scope reads the artifact, and the
+gate then judges CRAP against the ceiling, as verify does, with the same selection
+and the same pardon. It needs no run in the store. Part of the suite covers no more
+than the whole, so the CRAP here is an upper bound on verify's: a function this
+passes cannot fail verify on coverage. Choosing the tests stays with you. A function
+whose only covering test sits outside your selection reads over the ceiling, a false
+alarm and never a missed failure: widen the selection, not the ceiling.
+
 ## 4. Run the owning scope's tests
 
     crapkit test-scoped calc/grade.py   # commands.scoped_tests, verbatim
@@ -337,18 +350,43 @@ so `rescore --gate` passes it, and CRAP 42 at 0% coverage still fails verify.
 Findings tagged `[dirty]` come from uncommitted edits and untracked files, and the
 summary line splits them. In a shared checkout, dirty findings may not be yours.
 
-## The advisory hook
+<a id="the-advisory-hook"></a>
+## What the hooks tell you
 
-With the Claude Code plugin installed, `crapkit claude-hook` runs after every edit you
-make and writes three lines to stderr when that edit pushed a function over its ceiling.
-In Cursor, Copilot CLI and VS Code, which load the same plugin, the same three lines
-arrive as added context instead, and the hook exits 0:
+With the Claude Code plugin installed, `crapkit claude-hook --protocol 2` runs on three
+events: `SessionStart` (synchronous, delivering the short session notice), `PostToolUse`
+(async, after every `Edit`, `Write` or `Bash` call, delivering the bounded step packet within
+2,000 bytes as added context on exit 0 via one JSON object on stdout carrying top-level
+`additionalContext` and `hookSpecificOutput.additionalContext`), and `Stop` (synchronous,
+checking the dirty tree before a Claude Code turn ends). Every harness that loads the plugin
+(Claude Code, Cursor, Copilot CLI and VS Code) receives that same exit-0 JSON object on
+`PostToolUse`, and silence is exit 0 with empty stdout; no protocol-2 answer exits 2. Unjudged
+edits, unread refusals and the rename sentence for a non-UTF-8 claimed name ride in
+`additionalContext` too.
+
+On Claude Code's `Stop`, protocol 2 reads the dirty claimed files from `git status` (sorted,
+capped at 25, naming the count of any omitted files) and judges them through `gate.judge` the
+way `crapkit rescore --gate` does: fresh ccn over the last run's coverage read through
+`SnapshotStore.read_only`, or the ccn-only bound when no store or run exists (never migrating
+the store, and running no test suite or coverage). When the gate refuses the dirty tree (an
+over-ceiling breach, a marked rise, an unread file, or a claimed non-UTF-8 name), `Stop`
+answers exit 0 with `{"decision": "block", "reason": "<step packet>"}` at most once per
+session and records the block in `.crapkit/steps/<session_id>.json`. A second `Stop` in the
+same session, any payload with `stop_hook_active: true`, any repo with `stop_check = false`
+under `[crapkit]`, and every other importing harness's stop payload (Cursor's `stop`, VS Code's
+and Copilot CLI's `Stop`) exit 0 with empty stdout. Other hosts can run
+`crapkit step --event stop --json` to get the same verdict (`outcome` `"advice"` on breaches
+or marked rises, `"unjudged"` on unread or non-UTF-8 files, `"silent"` when clean or disabled).
+
+Protocol 1 (`--protocol 1`, kept for one minor release for hand-registered hooks) writes
+three lines to stderr with exit 2 in Claude Code (and the same lines as added context on exit
+0 in Cursor, Copilot CLI and VS Code):
 
     crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py (the edit landed; nothing was blocked)
       ccn 9  calc/grade.py:67  curve( scores , mode , floor , ceiling , skip_none )
     the commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer
 
-Nothing was blocked and nothing in your tree was written. Read it as the earliest warning
+Nothing was blocked; the hook writes bounded step state under `.crapkit/steps/` and nothing else. Read it as the earliest warning
 that step 3 will fail, not as a rejected edit. A repo with no `crapkit.toml` never hears
 from the hook at all. Before the repo's first commit there is no HEAD to diff against, so
 every function in the edited file counts as changed.
@@ -388,7 +426,7 @@ An edit event names its file. A `Bash` event names none, so the hook reads the w
 tree instead: the dirty or untracked `*.py` files whose mtime falls inside a 12-second
 window, 25 at most, each judged exactly the way an edited file is. Write source through a
 heredoc and you still get the advice. The hook records the bytes each judgement read, per
-session, under `.git/crapkit/claude-hook/`, and skips a file whose bytes it already
+session, in bounded step state under `.crapkit/steps/`, and skips a file whose bytes it already
 judged, so a `touch`, a same-bytes rewrite or a test run after an edit does not repeat an
 advisory. Four things make it silent: a clean tree, a file whose mtime is older than the
 window, a file this session already judged at these bytes, and a shell whose cwd is
@@ -993,9 +1031,8 @@ their owning modules; there is no second export registry to maintain.
 `claude_hook.py` carries two rules the other families do not, and both are load-bearing.
 Its module scope imports stdlib only, because every edit on the machine pays for it. And
 it never opens the snapshot store. Opening an older store can still migrate it, and
-a per-edit hook has no reason to read or change snapshot state. The one thing it writes
-is its session memory under the git directory, so the working tree stays as the edit left
-it.
+a per-edit hook has no reason to read or change snapshot state. The hook writes bounded
+step state under `.crapkit/steps/` and nothing else.
 
 Eleven reader modules sit beside the core. `analyze.py` imports each one, all but
 `lizardcognitive.py` inside its `deferred_pygments()` block:

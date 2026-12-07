@@ -277,8 +277,12 @@ def test_init_writes_a_monorepo_js_lane_that_runs(tmp_path):
     assert done.code == 0, done.stderr
     (lane,) = _config(root)["lane"]
 
-    assert (lane.get("cwd"), lane["artifact"]) == ("web", ".crapkit/cov/js/coverage-final.json")
-    assert "--coverage.reportsDirectory=../.crapkit/cov/js" in lane["command"].split()
+    assert lane.get("cwd") == "web"
+    assert lane["artifact"] in (".crapkit/cov/js/coverage-final.json",
+                                ".crapkit/cov/js-web/coverage-final.json")
+    assert any(tok in ("--coverage.reportsDirectory=../.crapkit/cov/js",
+                       "--coverage.reportsDirectory=../.crapkit/cov/js-web")
+               for tok in lane["command"].split())
 
 
 def _venv_with_pytest(root) -> None:

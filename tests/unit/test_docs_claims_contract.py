@@ -1209,14 +1209,19 @@ def _without_repo() -> list[str]:
                   and "--repo" not in {opt for act in sub._actions for opt in act.option_strings})
 
 
-def test_the_root_section_names_the_one_subcommand_without_repo():
-    """The section said "every subcommand that reads a repo takes it". One does
-    not: `claude-hook` has no --repo and reads a repo anyway, walking up from
-    the edited file to find crapkit.toml."""
+def test_the_root_section_names_the_subcommands_without_repo():
+    """The section said "every subcommand that reads a repo takes it". The host
+    hook adapters (`claude-hook`, `codex-hook`) take no --repo and walk up from
+    the edited file or session cwd to find crapkit.toml."""
     section = _section(_doc("docs/lanes.md"), "## A crapkit root below the repo top")
+    subcommands_intro = _section(_doc("README.md"), "## Subcommands").split("\n```", 1)[0]
 
-    assert _without_repo() == ["claude-hook"], "the exception the section names moved"
-    assert "claude-hook" in section
+    assert _without_repo() == ["claude-hook", "codex-hook"], (
+        "the exceptions the section names moved"
+    )
+    for name in ("claude-hook", "codex-hook"):
+        assert name in section
+        assert name in subcommands_intro
     assert "every subcommand that reads a repo takes it" not in section
 
 

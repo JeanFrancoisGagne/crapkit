@@ -251,9 +251,10 @@ living in a commit message nobody reads. Keys are documented in
 
 ## Install the agent surface last
 
-Wire the harness once the repo scores and `crapkit doctor` is clean. Do it earlier and the
-`crapkit-onboard` skill points at a config that does not exist yet, while the `crapkit` skill
-points at a store with no run in it.
+Wire the harness after the CLI, which its MCP server and hook run. It can go in before the
+repo has a `crapkit.toml`: there the hook stays silent, and an agent asked to add a CRAP gate
+loads the `crapkit-onboard` skill, which runs `crapkit init`, `crapkit doctor` and the first
+`crapkit coverage`. The `crapkit` skill takes over once the repo scores.
 
 **Claude Code users install the plugin.** One artifact, versioned against the CLI:
 
@@ -265,10 +266,13 @@ claude plugin install crapkit@crapkit
 `--sparse` checks out the two small directories the plugin ships from, where a clone of
 the whole repository can outrun Claude Code's 120-second clone timeout.
 
-It carries three skills, the read-side MCP server, and one advisory PostToolUse hook that
-names functions an edit pushed over their ceiling. The hook never blocks; the commit gate
-stays the only enforcement point. Cursor imports the plugin Claude Code installed in the
-same home. GitHub Copilot CLI installs it with `copilot plugin marketplace add
+It carries three skills, the read-side MCP server, an advisory PostToolUse hook that names
+functions an edit pushed over their ceiling, a synchronous SessionStart notice, and a
+synchronous Stop check that runs the gate over the dirty tree and blocks a Claude Code stop
+at most once per session on a refusal (`stop_check = false` turns it off). The commit gate
+remains the commit-time enforcement point. Cursor imports the plugin Claude Code installed in the
+same home, or users without Claude Code can copy `plugin/cursor/hooks.json` into
+`.cursor/hooks.json` (also carried in the installed package). GitHub Copilot CLI installs it with `copilot plugin marketplace add
 JeanFrancoisGagne/crapkit` and `copilot plugin install crapkit@crapkit`, and VS Code loads
 it once you add it as an agent plugin ([harnesses](harnesses.md#vs-code-with-github-copilot)).
 In all three the hook hands the advisory to the model as added context. After a CLI
@@ -276,15 +280,15 @@ upgrade, `crapkit doctor --plugin-root PATH` compares the two and exits 0 when t
 When it found the install under PATH rather than at it, it first prints `crapkit doctor:
 checking ROOT`, naming the install it read.
 
-The plugin registers that hook on `Edit|Write`. A session that writes source through a
-shell heredoc gets no advisory until the consumer adds a second entry of their own with
-matcher `Bash`, which costs one `git rev-parse` plus one `git status` per shell call and
-is therefore opt-in. The snippet is in the `crapkit-onboard` skill. `doctor --plugin-root`
-does not cover that entry: it reads the plugin's own `hooks/hooks.json` and nothing else, so
-a protocol bump shows up for the shipped matcher and stays silent for the one you wrote.
-Re-check it by hand after a CLI upgrade.
+The plugin registers that one async hook on `Edit|Write|Bash`, so shell writes in every
+scored language receive the same step packet without any settings edit. A `Bash` event walks
+up from the session directory for `crapkit.toml` ([ADR 0005](adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)),
+starting no git process when none sits at or above it; a repo whose only `crapkit.toml` sits
+below the session directory gets no `Bash` advisory, while `Edit` and `Write` still reach it.
+`doctor --plugin-root` also flags any leftover hand-registered `Bash` entry in your Claude
+settings files as a duplicate to remove.
 
-Codex users can install the three skills and MCP server through its own plugin manager,
+Codex users can install the three skills, MCP server, and Codex hook adapter through its own plugin manager,
 Codex 0.131.0 or newer:
 
 ```
@@ -292,8 +296,8 @@ codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --
 codex plugin add crapkit@crapkit
 ```
 
-Codex loads the skills and the MCP server and no hook: the plugin's Codex manifest leaves
-hooks out, because Codex reports an edit as `apply_patch` patch text
+The plugin's Codex manifest registers `crapkit codex-hook` on `PostToolUse` for `apply_patch`
+and `Bash` so edits and shell writes send the step packet to the model as context on exit 0
 ([README: Codex](../README.md#codex)). `--ref` pins the marketplace to the release's tag.
 Without it the marketplace follows main, and Codex reinstalls the plugin from main at its
 next start once main moves, ahead of the CLI. After a CLI upgrade, follow
@@ -308,22 +312,105 @@ Every other agent takes the MCP server from its own config file, and
 
 | Harness | What it gets |
 |---|---|
-| Claude Code | the plugin: three skills, the MCP server, the advisory hook |
-| Codex | the plugin: three skills and the MCP server |
-| Continue | `crapkit mcp` from [its config](harnesses.md#continue), and the skills when you copy them into `.continue/skills`, `.claude/skills` or `~/.continue/skills` |
-| Zed | `crapkit mcp` from [its config](harnesses.md#zed), and the skills when you copy them into `~/.agents/skills` |
-| Cursor, GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([Cursor](harnesses.md#cursor), [GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools |
-| every other MCP client | `crapkit mcp` as a stdio server, from [its section](harnesses.md): twelve read-side tools, no skills, no hook; calls can write caches and store metadata |
+| Claude Code | the plugin: three skills, the MCP server, the `SessionStart` notice, the advisory `PostToolUse` hook (`Edit`, `Write` and `Bash`), and the once-per-session `Stop` check (`stop_check = false` turns it off) |
+| Codex | the plugin: three skills, the MCP server (with the session notice in MCP `initialize` instructions), and the Codex hook adapter (`apply_patch` and `Bash`), or `crapkit init --skills` into `.agents/skills` (or `crapkit init --skills "$CODEX_HOME/skills"`) |
+| Continue | `crapkit mcp` from [its config](harnesses.md#continue) (session notice in `initialize` instructions), and the skills with `crapkit init --skills .continue/skills` (or `.claude/skills` or `~/.continue/skills`) |
+| Zed | `crapkit mcp` from [its config](harnesses.md#zed) (session notice in `initialize` instructions), and the skills with `crapkit init --skills ~/.agents/skills` |
+| Cursor | standalone hook file (`plugin/cursor/hooks.json` copied into `.cursor/hooks.json`), or the advisory hook imported from an installed Claude Code plugin; `crapkit mcp` from [its config](harnesses.md#cursor) for the tools and the session notice in `initialize` instructions; `crapkit init --skills` installs the three skills into `.agents/skills` |
+| GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools and the session notice in `initialize` instructions; `crapkit init --skills` installs the three skills into `.agents/skills` |
+| pi | the pi adapter (`plugin/pi/crapkit.ts`, [README: pi](../README.md#pi)); `crapkit mcp` from [its config](harnesses.md#oh-my-pi) (session notice in `initialize` instructions); `crapkit init --skills` installs the three skills into `.agents/skills` |
+| Gemini CLI | `crapkit mcp` from [its config](harnesses.md#gemini-cli) (session notice in `initialize` instructions), and the skills with `crapkit init --skills ~/.gemini/skills` |
+| every other MCP client | `crapkit mcp` as a stdio server, from [its section](harnesses.md): twelve read-side tools and the repo's session notice in `initialize` instructions (off with `session_notice = false`), no skills, no hook; calls can write caches and store metadata |
 | Aider | `crapkit rescore --gate` as its [lint command](harnesses.md#aider) |
 | an agent-evaluation harness | its private suite declared as a lane with `role = "held_out"` and run by name, `crapkit coverage --lane NAME --json`; the agent it scores never sees the lane or its runs ([Held-out lanes](lanes.md#held-out-lanes)) |
 | anything else | the pre-commit hook and CI, which are git and shell and need no harness at all |
 
-A runtime with a skills directory but no marketplace can copy `plugin/skills/*` into it and
-get the skills alone: `~/.claude/skills` for Claude Code, `$CODEX_HOME/skills`
-(`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for Gemini CLI. Codex and
-Claude Code keep `crapkit-onboard` out of the model's list, Gemini CLI does not;
-`gemini skills disable crapkit-onboard --scope user` takes it out once the repo is
-adopted. Each agent reads its own MCP key and fields, and one agent's block starts
+A runtime with a skills directory but no marketplace runs `crapkit init --skills` (into
+`.agents/skills` by default, or `crapkit init --skills DIR` to install `plugin/skills/*`
+into its directory) and gets the skills alone: `~/.claude/skills` for Claude Code,
+`$CODEX_HOME/skills` (`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for
+Gemini CLI. Each lists
+`crapkit-onboard` to the model with the other two, and its description keeps it to a repo
+with no `crapkit.toml`; in Gemini CLI, `gemini skills disable crapkit-onboard --scope user`
+takes it out once the repo is adopted. Each agent reads its own MCP key and fields, and one agent's block starts
 nothing in another's, without an error: [Wiring crapkit into your agent](harnesses.md)
 gives the block for each of 27. The server's contract is in
 [agent-json.md](agent-json.md#mcp-server).
+
+## Team rollout
+
+A team lead can turn the Claude Code plugin on once for every collaborator and cloud session
+by committing `.claude/settings.json` at the repository root:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "crapkit": {
+      "source": {
+        "source": "github",
+        "repo": "JeanFrancoisGagne/crapkit"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "crapkit@crapkit": true
+  }
+}
+```
+
+- `extraKnownMarketplaces` registers the `crapkit` marketplace from GitHub
+  (`JeanFrancoisGagne/crapkit`) when someone opens and trusts the repository, without a
+  per-user marketplace add.
+- `enabledPlugins` turns `crapkit@crapkit` on once the repository is trusted, so local and
+  cloud sessions load the three skills, the MCP server and the advisory hook automatically.
+
+Each collaborator or cloud container still installs the `crapkit` CLI on `PATH`, because the
+plugin's MCP server and PostToolUse hook run that CLI. For agents that read repository skills
+and `AGENTS.md` instead of a Claude Code plugin, run `crapkit init --skills` once and commit
+`.agents/skills/` and the `<!-- crapkit:begin -->` block in `AGENTS.md`.
+
+## Any other host
+
+Any editor, runner or agent harness with an edit or turn hook can get per-step complexity
+advice without a dedicated adapter by calling the neutral `crapkit step` command:
+
+```
+crapkit step --json --path FILE --session ID
+```
+
+For a turn hook that knows no edited paths, omit `--path`:
+
+```
+crapkit step --json --session ID
+```
+
+Without `--path`, `crapkit step` walks up from the working directory for `crapkit.toml`
+(stopping at `.git`, [ADR 0005](adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)),
+starts no git process when none sits above it, and otherwise judges every dirty scored-language
+file under its own nearest config (sorted, 25 at most, naming the count of any omitted files).
+
+`crapkit step` prints the verdict on exit 0 without enforcing a block itself, and writes no
+run to the repository or snapshot store. Pass `--event stop --json` to get the same dirty-tree
+gate verdict that Claude Code's `Stop` check uses. Exit 0 means crapkit answered (advice,
+unjudged or silent); exit 2 is a usage error, and exit 3 means `crapkit.toml` could not be read
+(printing the schema 2 error envelope under `--json`).
+
+Parse stdout as one JSON object carrying `schema`, `status`, `exit`, `event`, `session`,
+`outcome` and `roots`:
+
+- Read `outcome`: `"silent"` means nothing to say (including files under no `crapkit.toml`,
+  unscoped files, deleted files, mid-rebase trees, and pardoned functions); `"advice"` means
+  one or more changed functions need attention; `"unjudged"` means a changed file could not
+  be read or diffed.
+- Walk `roots[]`. Each entry gives its config directory (`root`), its `files[]` (`path`,
+  `scope`, `ceiling`, `state`, `reason`) and its `functions[]` (`path`, `line`, `handle`,
+  `ccn`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`).
+- On `"advice"`, show each entry in `functions[]` whose `finding` is `"over_ceiling"`,
+  `"marked_rise"` or `"unproven_rise"`. A `"carried"` entry records a signature edit
+  pardoned through its carried mark.
+- On `"unjudged"`, show each entry in `files[]` whose `state` is `"unread"` or
+  `"unreadable_name"` along with its `reason`.
+
+Without `--json`, `crapkit step --path FILE` prints plain ASCII lines when `outcome` is
+`"advice"` or `"unjudged"`, and prints nothing when `outcome` is `"silent"`. Full schema
+reference: [Step result](agent-json.md#step-result).

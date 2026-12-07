@@ -154,7 +154,7 @@ def _build_words(stream) -> str:
     no version at all. `--version --json` carries the commit for a program."""
     if not _on_a_terminal(stream):
         return ""
-    commit, dirty, release = _build_identity()
+    commit, dirty, release, _released = _build_identity()
     if commit is None or release:
         return ""
     return f" (commit {commit}, {'dirty' if dirty else 'clean'})"
@@ -162,16 +162,14 @@ def _build_words(stream) -> str:
 
 # The file setup.py's build writes into the package; a test holds the two names equal.
 _BUILD_STAMP = "_build.json"
-_NO_BUILD = (None, None, False)
+_NO_BUILD = (None, None, False, None)
 
 
-def _build_identity() -> tuple[str | None, bool | None, bool]:
-    """The commit this crapkit was built from, whether its checkout held changes
-    the commit does not (staged or unstaged edits, or a file git neither tracks
-    nor ignores), and whether the build is a release. A source checkout or an
-    editable install answers from git now and is no release; an installed build
-    answers from the stamp its build wrote. (None, None, False) for a build made
-    with no checkout at hand and for a checkout git cannot read."""
+def _build_identity() -> tuple[str | None, bool | None, bool, str | None]:
+    """The commit this crapkit was built from, whether its checkout held changes,
+    whether it is a release, and its UTC release date (None unless a release
+    stamp carries one). A source checkout or editable install answers from git
+    and is no release; an installed build answers from its build stamp."""
     package = _package_dir()
     top = _checkout_of(package)
     if top is None:
@@ -179,16 +177,15 @@ def _build_identity() -> tuple[str | None, bool | None, bool]:
     from .. import gitio
 
     try:
-        return gitio.head_commit(top), bool(gitio.status_names(top)), False
+        return gitio.head_commit(top), bool(gitio.status_names(top)), False, None
     except GitError:
         return _NO_BUILD
 
 
-def _stamped_identity(package) -> tuple[str | None, bool | None, bool]:
-    """The commit, dirty flag and release flag setup.py wrote into the installed
-    package, or (None, None, False) when there is no stamp or it does not hold a
-    full sha and a boolean dirty flag. Read leniently: a byte that is not UTF-8
-    makes the stamp unreadable JSON, not a UnicodeDecodeError."""
+def _stamped_identity(package) -> tuple[str | None, bool | None, bool, str | None]:
+    """The commit, dirty flag, release flag and release date setup.py wrote into
+    the installed package, or _NO_BUILD when there is no valid stamp. Read
+    leniently so non-UTF-8 bytes read as unreadable JSON, not UnicodeDecodeError."""
     import json
 
     from ..repotext import lenient
@@ -200,13 +197,28 @@ def _stamped_identity(package) -> tuple[str | None, bool | None, bool]:
     return _stamp_fields(stamp) if isinstance(stamp, dict) else _NO_BUILD
 
 
-def _stamp_fields(stamp: dict) -> tuple[str | None, bool | None, bool]:
+def _released_date(value: object) -> str | None:
+    """A YYYY-MM-DD calendar date from a release build stamp, else None."""
+    import re
+    from datetime import date
+
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def _stamp_fields(stamp: dict) -> tuple[str | None, bool | None, bool, str | None]:
     import re
 
     commit, dirty = stamp.get("commit"), stamp.get("dirty")
     if isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit) \
             and isinstance(dirty, bool):
-        return commit, dirty, stamp.get("release") is True
+        release = stamp.get("release") is True
+        return commit, dirty, release, _released_date(stamp.get("released")) if release else None
     return _NO_BUILD
 
 
@@ -241,17 +253,17 @@ def _version_json_asked(argv: list[str] | None) -> bool:
 
 
 def _print_version_json() -> int:
-    """The version, the build's commit and dirty flag (null for a build made
-    with no checkout at hand), and the per-language and per-reader analysis
+    """The version, the build's commit, dirty flag and release date (null for a
+    build that is not a release), and the per-language and per-reader analysis
     version tables doctor carries."""
     from ..analyze import ANALYSIS_VERSIONS
     from ..coverage_format import READER_VERSIONS
     from ._shared import _print_json
 
-    commit, dirty, _release = _build_identity()
+    commit, dirty, _release, released = _build_identity()
     _print_json({"analysis_version": {"languages": dict(ANALYSIS_VERSIONS),
                                       "readers": dict(READER_VERSIONS)},
-                 "commit": commit, "dirty": dirty,
+                 "commit": commit, "dirty": dirty, "released": released,
                  "version": _version_number()})
     return 0
 
@@ -284,6 +296,15 @@ _STEP_COVERAGE = (
     "artifact); 3 an input refusal; 5 the template exited 0 and wrote no artifact.")
 _STEP_FILES = ("a changed file to measure (repo-relative; without --repo, read from the working "
                "directory); none measures every changed file a templated scope owns")
+_STEP_DESC = (
+    "Advisory: judges only the functions one agent step changed against their scope ceiling "
+    "and ratchet marks, and writes nothing. Exit 0 answered (advice, unjudged or silent); "
+    "2 a usage error; 3 crapkit.toml could not be read."
+)
+_STEP_PATH = (
+    "file edited in this step (repo-relative or absolute; read from the working directory); "
+    "without it, the step judges what changed in the tree"
+)
 
 
 def cmd_help(args) -> int:
@@ -372,7 +393,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "and whether the checkout was dirty. --version --json reports "
                              "analysis_version as the language and reader version tables; "
                              "--version --json prints one object: version, commit, dirty, "
-                             "analysis_version, schema, status and exit")
+                             "released, analysis_version, schema, status and exit")
     sub = parser.add_subparsers(dest="command", required=True)
 
     inv = sub.add_parser("inventory", help="build the per-function complexity inventory snapshot")
@@ -484,14 +505,22 @@ def build_parser() -> argparse.ArgumentParser:
     brf.set_defaults(func=_Handler("queue", "cmd_brief"))
 
     rsc = sub.add_parser("rescore", help="fresh complexity for named files overlaid on the newest "
-                                         "trusted run's coverage, from any branch")
+                                         "trusted run's coverage, from any branch, or on a "
+                                         "coverage artifact you name")
     rsc.add_argument("files", nargs="+", help="source files to re-analyze" + _WHERE)
     rsc.add_argument("--repo", **_REPO_FLAG)
     rsc.add_argument("--json", action="store_true", help="machine output (default: table)")
+    rsc.add_argument("--coverage", metavar="PATH", default=None,
+                     help="join the files' functions onto this coverage artifact (read from "
+                          "where the files are read), parsed by the lane that measures their "
+                          "scope, instead of the latest run's coverage; needs no run in the "
+                          "store. A run of part of the suite covers no more than the whole, so "
+                          "its CRAP is an upper bound on verify's")
     rsc.add_argument("--gate", action="store_true",
                      help="exit 6 when a function this tree changed since HEAD is over its "
-                          "scope ceiling: the pre-commit hook's ccn-only policy on the hook's "
-                          "own selection, minus functions at or under their ratchet mark")
+                          "scope ceiling: the pre-commit hook's ccn-only policy (CRAP, as "
+                          "verify judges it, under --coverage) on the hook's own selection, "
+                          "minus functions at or under their ratchet mark")
     rsc.set_defaults(func=_Handler("scoring", "cmd_rescore"))
 
     scr = sub.add_parser(
@@ -570,6 +599,19 @@ def build_parser() -> argparse.ArgumentParser:
     stp.add_argument("--json", action="store_true", help="print the answer as JSON")
     stp.set_defaults(func=_Handler("step_coverage", "cmd_step_coverage"))
 
+    step_p = sub.add_parser("step", help="advisory: judge only the functions one agent step "
+                            "changed, as text or JSON", description=_STEP_DESC)
+    step_p.add_argument("--event", choices=("start", "end", "stop"), default="end",
+                        help="step event kind (default end): start opens a session, end judges "
+                             "the functions the step changed, stop closes a session")
+    step_p.add_argument("--session", default=None, metavar="ID",
+                        help="session identifier passed by the host")
+    step_p.add_argument("--path", action="extend", nargs="+", default=[], metavar="P",
+                        help=_STEP_PATH)
+    step_p.add_argument("--repo", **_REPO_FLAG)
+    step_p.add_argument("--json", action="store_true", help="print the step result as JSON")
+    step_p.set_defaults(func=_Handler("stepping", "cmd_step"))
+
     ver = sub.add_parser("verify", help="full verdict vs the baseline snapshot: gate, ratchet, new failures",
                          description="Full verdict vs the baseline snapshot: gate, ratchet, new failures. "
                                      "It runs the visible lanes, every lane without role = \"held_out\"; "
@@ -618,15 +660,37 @@ def build_parser() -> argparse.ArgumentParser:
     # No --repo: the root comes from the edited file's own path, walked upward to
     # the first crapkit.toml and never past a .git entry. A session root passed in
     # would resolve a worktree edit to the mainline checkout's store.
-    chk = sub.add_parser("claude-hook", help="advisory ccn check for one PostToolUse edit "
-                                             "read from stdin (Claude Code, Copilot CLI, "
-                                             "Cursor, VS Code); silent unless the edit leaves "
-                                             "a function over its ceiling or a file it could "
-                                             "not judge, or the hook passes a flag this "
-                                             "crapkit does not know")
+    chk = sub.add_parser(
+        "claude-hook",
+        help="advisory ccn check for one PostToolUse edit "
+             "read from stdin (Claude Code, Copilot CLI, "
+             "Cursor, VS Code); silent unless the edit leaves "
+             "a function over its ceiling or a file it could "
+             "not judge, or the hook passes a flag this "
+             "crapkit does not know",
+        description="Advisory check for one PostToolUse edit read from stdin. "
+                    "Answers protocols 1 and 2: protocol 2 prints the bounded step packet as "
+                    "additionalContext JSON on exit 0 for every harness; protocol 1 keeps "
+                    "0.8.1's text (stderr on exit 2 for Claude Code) and goes after one minor "
+                    "release. Any other protocol exits 0 silent.",
+    )
     chk.add_argument("--protocol", default="1", metavar="N",
-                     help="hook payload protocol (default 1); anything else exits 0 silent")
+                     help="hook payload protocol: 1 or 2 (default 1; protocol 1 goes after one "
+                          "minor release; protocol 2 prints additionalContext JSON on exit 0); "
+                          "anything else exits 0 silent")
     chk.set_defaults(func=_Handler("claude_hook", "cmd_claude_hook"))
+
+    cdx = sub.add_parser(
+        "codex-hook",
+        help="advisory step check for one Codex PostToolUse hook payload read from stdin; "
+             "registered by the Codex plugin, not run by hand",
+        description="Read one Codex PostToolUse hook payload from stdin and print the bounded "
+                    "step packet as hookSpecificOutput.additionalContext JSON on exit 0 when "
+                    "an apply_patch edit or Bash call leaves a function over its ceiling. "
+                    "Registered by the Codex plugin; not run by hand. Other tools and "
+                    "malformed payloads exit 0 silent.",
+    )
+    cdx.set_defaults(func=_Handler("codex_hook", "cmd_codex_hook"))
 
     wl = sub.add_parser("worklist", help="ranked risk map: every admitted function, "
                                          "finished and no-lane rows included, so it never empties; "
@@ -643,7 +707,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="print as JSON: the map alone, without the next-step lines the text ends with")
     wl.set_defaults(func=_Handler("queue", "cmd_worklist"))
 
-    ini = sub.add_parser("init", help="sniff the repo and write a starter crapkit.toml")
+    ini = sub.add_parser("init", help="sniff the repo and write a starter crapkit.toml",
+                         description="Sniff the repo and write a starter crapkit.toml, or "
+                                     "install crapkit's skills and AGENTS.md block with --skills. "
+                                     "Exit 0 on success; exit 3 on a config refusal, a read-only "
+                                     "skills directory, or a skill file or AGENTS.md block you "
+                                     "edited without --overwrite-skills.")
     ini.add_argument("--repo", default=None,
                      help="directory to write crapkit.toml in (default: the current directory; "
                           "init never walks up)")
@@ -653,6 +722,16 @@ def build_parser() -> argparse.ArgumentParser:
                           "a language with more than 12 top-level packages gets one scope and "
                           "the rest one per package. A directory holding a workspace that "
                           "names its own test runner keeps its own scope in every layout")
+    ini.add_argument("--skills", nargs="?", const="", default=None, metavar="DIR",
+                     help="install the three crapkit skills into DIR (.agents/skills by default), "
+                          "write crapkit's block between markers in AGENTS.md when DIR sits inside "
+                          "the repo, and record their sha256 in .crapkit-skills.json; on a repo "
+                          "with crapkit.toml, leave crapkit.toml and .gitignore as they are; "
+                          "exit 0 when written or up to date, exit 3 on a skill file or "
+                          "AGENTS.md block you edited or a read-only DIR" + _TYPED)
+    ini.add_argument("--overwrite-skills", action="store_true",
+                     help="with --skills, overwrite a skill file or AGENTS.md block whose bytes "
+                          "differ from both the packaged copy and the recorded sha256")
     ini.set_defaults(func=_Handler("admin", "cmd_init"))
 
     doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo",

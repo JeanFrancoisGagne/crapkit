@@ -6,6 +6,7 @@ what moved)."""
 from __future__ import annotations
 
 import argparse
+from contextvars import ContextVar
 import os
 import posixpath
 import re
@@ -31,7 +32,7 @@ from ..named import first_few
 from ..programs import find, search_path
 from ..repopath import typed_path
 from ..rootfind import MAX_LEVELS, find_root
-from ..store import SnapshotStore
+from ..store import SnapshotStore, StoreFault
 from ..gitpaths import readable
 from ..universe import overlapping_scope, path_matchers
 from ..watch import Snapshot, poll, snapshot
@@ -233,6 +234,7 @@ class PackageMap(NamedTuple):
 
 
 NO_PACKAGES = PackageMap({}, {})
+_ACTIVE_PACKAGES: ContextVar[PackageMap] = ContextVar("_ACTIVE_PACKAGES", default=NO_PACKAGES)
 
 
 def _package_json(root: Path, caller=None) -> dict:
@@ -331,71 +333,19 @@ def _commented_note(commented: tuple) -> str:
             "docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one")
 
 
-def _unrouted_workspaces_note(written: tuple, package_json) -> str | None:
-    """Why no lane init wrote runs a JS runner when several workspaces could
-    each have had one. File presence cannot pick among them, and saying nothing
-    left a monorepo lead to learn it from doctor's next line."""
-    from ..scaffold import runner_workspaces
-
-    named = runner_workspaces(package_json)
-    found = [(lane, _lane_toolchain(lane, PackageMap(package_json, {}))) for lane in written]
-    if len(named) < 2 or any(_js_runner(runner) for _, runner in found):
-        return None
-    listed = ", ".join(f"{directory}: {runner}" for directory, runner in named)
-    return (f"{len(named)} workspaces name a runner ({listed}), but no lane init wrote runs a "
-            f"JS runner: {_in_their_place(found)}, each with its own cwd and artifact")
-
-
-def _js_runner(found) -> bool:
-    """Does toolchain.infer name a runner a package.json can name (vitest,
-    jest)? devDependencies count: the note says what each lane runs in
-    doctor's words, and doctor names a lane's runner from devDependencies
-    when its command and script name none."""
-    from ..toolchain import TOOLCHAINS
-
-    return found.name is not None and TOOLCHAINS[found.name].dev_dependency is not None
-
-
-def _in_their_place(found: list) -> str:
-    """What init wrote in place of the workspace lanes: the root js lane, whose
-    command names no runner. Its runner is unknown when the root test script
-    only fans out to the workspaces, and a non-JS one when that script names
-    one, such as pytest. Either way the note names the lane in doctor's words:
-    saying no js lane was written contradicted init's own `detected ...
-    lane(s)` line one line up, and doctor's runner line for that lane. A lane
-    whose command names its runner, init's py lane, is not in their place."""
-    unnamed = [(lane, runner) for lane, runner in found if runner.source != "command"]
-    if not unnamed:
-        return ("no js lane was written; declare one [[lane]] per workspace from the "
-                "commented template")
-    lane, runner = unnamed[0]
-    return f"{_lane_runs(lane, runner)}; replace it with one [[lane]] per workspace"
-
-
-def _lane_runs(lane, runner) -> str:
-    """What doctor's runner line says the lane runs, in init's note."""
-    if runner.name is None:
-        return f"the runner of lane {lane.name!r} is unknown ({_unknown_runner(lane, runner)})"
-    where = _READ_FROM[runner.source].format(script=runner.script)
-    return f"lane {lane.name!r} runs {runner.name} ({where})"
-
-
 def _print_init_summary(scopes: dict, lanes: tuple, package_json=None,
                         markers: frozenset[str] = frozenset()) -> None:
-    from ..scaffold import live_lanes
-
     print(f"wrote crapkit.toml with {len(scopes)} scope(s): {', '.join(scopes)}")
     print(_next_step(scopes, lanes, markers))
-    note = _unrouted_workspaces_note(live_lanes(lanes, scopes), package_json)
-    if note:
-        print(note)
 
 
 def _print_folds(paths: dict) -> None:
     """One line per scope init folded over several top-level packages, naming
     the way back: init never re-cuts a crapkit.toml it finds."""
+    from ..scaffold import _scope_name
+
     for name, folded in paths.items():
-        if folded != (name,):
+        if len(folded) > 1 or _scope_name(folded[0]) != name:
             print(f"scope {name!r} takes {len(folded)} top-level {name} package(s); for one scope "
                   f"per package, delete crapkit.toml and run `{_self()} init --scopes per-package`")
 
@@ -641,9 +591,13 @@ def _warn_first_run(root: Path, lanes: tuple, packages: PackageMap = NO_PACKAGES
     """What init owes each lane before the first `crapkit coverage`, printed to
     stderr: the lines of the first-run probe the lane's runner row holds in
     _FIRST_RUN_PROBES. init hands in the packages it already read."""
-    for lane, probe in _first_run_probes(lanes, packages):
-        for line in probe.init(root, lane):
-            print(line, file=sys.stderr)
+    token = _ACTIVE_PACKAGES.set(packages)
+    try:
+        for lane, probe in _first_run_probes(lanes, packages):
+            for line in probe.init(root, lane):
+                print(line, file=sys.stderr)
+    finally:
+        _ACTIVE_PACKAGES.reset(token)
 
 
 def _file_carries(path: Path, check) -> bool:
@@ -822,20 +776,232 @@ def _finish_init(root: Path) -> int:
     return 0
 
 
+_SKILLS_RECORD = ".crapkit-skills.json"
+_AGENTS_BLOCK_KEY = "AGENTS.md"
+
+
+def _skill_sha256(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def _checkout_skills() -> Path | None:
+    """`plugin/skills` beside `src/crapkit` in an editable or source checkout."""
+    package = Path(__file__).resolve().parents[1]
+    skills = package.parent.parent / "plugin" / "skills"
+    return skills if package.parent.name == "src" and skills.is_dir() else None
+
+
+def _skills_source():
+    """Packaged `_plugin/skills` via importlib.resources, else the checkout copy."""
+    from importlib import resources
+
+    packaged = resources.files("crapkit").joinpath("_plugin", "skills")
+    if packaged.is_dir():
+        return packaged
+    checkout = _checkout_skills()
+    if checkout is not None:
+        return checkout
+    raise ConfigError("packaged skills are missing from this crapkit install")
+
+
+def _walk_resource(node, prefix: str) -> list[tuple[str, bytes]]:
+    """Every file under a Traversable or Path, sorted by POSIX relative path."""
+    items: list[tuple[str, bytes]] = []
+    for child in sorted(node.iterdir(), key=lambda p: p.name):
+        rel = f"{prefix}/{child.name}" if prefix else child.name
+        if child.is_dir():
+            items.extend(_walk_resource(child, rel))
+        elif child.is_file():
+            items.append((rel, child.read_bytes()))
+    return items
+
+
+def _packaged_skills() -> dict[str, bytes]:
+    return dict(sorted(_walk_resource(_skills_source(), "")))
+
+
+def _skills_target(root: Path, raw: str) -> Path:
+    """Target directory for `--skills`: `.agents/skills` under root by default,
+    or the named directory (repo-relative, home-expanded, or absolute)."""
+    if not raw:
+        return root / ".agents" / "skills"
+    target = typed_path(os.path.expanduser(raw))
+    return target if target.is_absolute() else (root / target).resolve()
+
+
+def _display_skill_path(root: Path, path: Path) -> str:
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _skill_io(label: str, action: Callable[[], object]):
+    """Run one filesystem step for `--skills`, turning OSError into exit 3."""
+    try:
+        return action()
+    except OSError as exc:
+        raise ConfigError(f"cannot write skills to {label}: {exc.strerror or exc}") from None
+
+
+def _probe_writable_dir(target: Path) -> None:
+    """Verify `target` accepts new entries before writing any skill file."""
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(dir=target, prefix=".crapkit-skills-", delete=True):
+        pass
+
+
+def _read_skills_record(record_path: Path, label: str) -> dict:
+    from .. import repotext
+
+    if not record_path.is_file():
+        return {}
+    return repotext.repo_json(record_path, label)
+
+
+def _plan_skill_file(rel: str, want: bytes, target: Path, record: dict, overwrite: bool,
+                     root: Path) -> tuple[str, str]:
+    """Decide whether `target/rel` is unchanged (`keep`), safe to replace
+    (`write`), or a user edit (`edited`)."""
+    dest = target / rel
+    want_sha = _skill_sha256(want)
+    if not dest.exists():
+        return ("write", want_sha)
+    label = _display_skill_path(root, dest)
+    if dest.is_dir():
+        raise ConfigError(f"cannot write skill file {label}: it is a directory")
+    have = dest.read_bytes()
+    if have == want:
+        return ("keep", want_sha)
+    if overwrite or _skill_sha256(have) == record.get(rel):
+        return ("write", want_sha)
+    return ("edited", label)
+
+
+def _plan_skills(packaged: dict[str, bytes], target: Path, record: dict, overwrite: bool,
+                 root: Path) -> tuple[list[tuple[Path, bytes]], list[str], dict]:
+    to_write: list[tuple[Path, bytes]] = []
+    edited: list[str] = []
+    updated = dict(record)
+    for rel, data in packaged.items():
+        status, value = _plan_skill_file(rel, data, target, record, overwrite, root)
+        if status == "edited":
+            edited.append(value)
+        else:
+            updated[rel] = value
+            if status == "write":
+                to_write.append((target / rel, data))
+    return to_write, edited, updated
+
+
+def _check_skills_target(target: Path, label: str) -> None:
+    if target.exists() and not target.is_dir():
+        raise ConfigError(f"cannot write skills to {label}: it is not a directory")
+
+
+def _refuse_edited_skills(edited: list[str]) -> None:
+    if edited:
+        raise ConfigError(f"refused to overwrite edited skill file(s): {', '.join(edited)} "
+                          "- pass --overwrite-skills to replace them")
+
+
+def _in_repo(root: Path, target: Path) -> bool:
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
+def _skills_ceiling(root: Path) -> int:
+    """Configured repo CRAP ceiling, or the default when no crapkit.toml sits at `root`."""
+    if not (root / "crapkit.toml").is_file():
+        return config.DEFAULT_TARGET
+    return _load_repo_config(root).target
+
+
+def _plan_agents_md(root: Path, target: Path, record: dict, overwrite: bool):
+    """Plan the repo's AGENTS.md block when skills are installed inside `root`."""
+    if not _in_repo(root, target):
+        return None
+    from .. import agents_block
+
+    block = agents_block.render_block(_skills_ceiling(root), _display_skill_path(root, target))
+    return agents_block.plan(root / _AGENTS_BLOCK_KEY, block, record.get(_AGENTS_BLOCK_KEY),
+                             overwrite=overwrite, label=_AGENTS_BLOCK_KEY)
+
+
+def _write_skills_batch(target: Path, target_label: str, to_write: list[tuple[Path, bytes]],
+                        record_path: Path, updated: dict, root: Path) -> None:
+    import json
+
+    _skill_io(target_label, lambda: target.mkdir(parents=True, exist_ok=True))
+    _skill_io(target_label, lambda: _probe_writable_dir(target))
+    for dest, data in to_write:
+        dest_label = _display_skill_path(root, dest)
+        _skill_io(dest_label, lambda d=dest: d.parent.mkdir(parents=True, exist_ok=True))
+        _skill_io(dest_label, lambda d=dest, b=data: d.write_bytes(b))
+    payload = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    _skill_io(target_label, lambda: record_path.write_bytes(payload))
+    for dest, _ in to_write:
+        print(f"wrote {_display_skill_path(root, dest)}")
+    if not to_write:
+        print("skills: nothing to do")
+
+
+def _merge_agents_plan(root: Path, agents_plan, to_write: list[tuple[Path, bytes]],
+                       updated: dict) -> None:
+    """Fold a planned AGENTS.md update into the skills batch, or refuse on edit/error."""
+    if agents_plan is None:
+        return
+    if agents_plan.status == "refused":
+        raise ConfigError(agents_plan.reason)
+    updated[_AGENTS_BLOCK_KEY] = agents_plan.sha256
+    if agents_plan.status == "write":
+        assert agents_plan.content is not None
+        to_write.append((root / _AGENTS_BLOCK_KEY, agents_plan.content))
+
+
+def _install_skills(root: Path, raw_dir: str, overwrite: bool) -> int:
+    """Install the packaged skills under `raw_dir` (default `.agents/skills`)
+    and write crapkit's block in AGENTS.md when `raw_dir` sits inside `root`."""
+    packaged = _packaged_skills()
+    target = _skills_target(root, raw_dir)
+    target_label = _display_skill_path(root, target)
+    _check_skills_target(target, target_label)
+    record_path = target / _SKILLS_RECORD
+    record = _read_skills_record(record_path, _display_skill_path(root, record_path))
+    to_write, edited, updated = _plan_skills(packaged, target, record, overwrite, root)
+    agents_plan = _plan_agents_md(root, target, record, overwrite)
+    _refuse_edited_skills(edited)
+    _merge_agents_plan(root, agents_plan, to_write, updated)
+    if not to_write and updated == record:
+        print("skills: nothing to do")
+        return 0
+    _write_skills_batch(target, target_label, to_write, record_path, updated, root)
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     """Every read comes first, so a file init cannot read stops it before it
     writes anything. Then `.gitignore` and `.gitattributes`, then crapkit.toml."""
     from ..scaffold import (cut_scopes, detect_lanes, live_lanes, pytest_testpaths,
-                            sniff_scopes, starter_toml)
+                            sniff_scopes, source_candidates, starter_toml)
 
     root = _init_root(args.repo)  # init writes where the user stands; it adopts nothing
+    if args.skills is not None:
+        return _install_skills(root, args.skills, overwrite=args.overwrite_skills)
+    if args.overwrite_skills:
+        raise ConfigError("--overwrite-skills requires --skills")
     toml_path = root / "crapkit.toml"
     if toml_path.is_file():
         return _finish_init(root)
     _refuse_claimed_by_ancestor(root)
     files = _init_files(root)
-    tops = sniff_scopes(files)
-    if not tops:
+    if not source_candidates(files):
         raise ConfigError(_no_scopes_reason(root))
     # A config whose lanes are all commented out scores every function no-lane,
     # so a fresh repo cannot rank anything until somebody hand-writes a lane.
@@ -843,8 +1009,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     # lane to read it back off, and its commented template is what the reader
     # uncomments. The tracked files and the package.json map go to the starter
     # too: they decide which scoped-test form each scope gets.
-    interpreter = _interpreter(root, tuple(tops))
     packages = _package_json(root)
+    tops = sniff_scopes(files, packages)
+    interpreter = _interpreter(root, tuple(tops))
     markers = _present_markers(root)
     cut = cut_scopes(tops, args.scopes, packages)
     scopes = cut.languages
@@ -858,7 +1025,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     # token read for this OS.
     written = load_config_text(text)
     refuse_lint(root, written.lanes)
-    gitignore = _extend_gitignore(root, live_lanes(lanes, scopes))
+    gitignore = _extend_gitignore(root, live_lanes(lanes, scopes, cut.paths))
     gitattributes = _extend_gitattributes(root)
     _write_init_file(toml_path, text)
     _print_init_summary(scopes, lanes, packages, markers)
@@ -1484,6 +1651,13 @@ def _changes_dir(command: str) -> bool:
     return any(head in _CHANGE_DIR_WORDS for head in heads[:-1])
 
 
+def _workspace_meta(packages: PackageMap, package_dir: str) -> tuple[bool, str | None]:
+    if package_dir == "." or "" not in packages.packages:
+        return False, None
+    pkg = packages.packages.get(package_dir)
+    return True, (pkg.name if pkg else None)
+
+
 def _node_findings(root: Path, lane, toolchain: str) -> list[Finding]:
     """A node row's doctor side, read from what node_modules hold for the
     names doctor.NODE_RUNNERS gives the runner: vitest's provider FAIL, the
@@ -1491,6 +1665,9 @@ def _node_findings(root: Path, lane, toolchain: str) -> list[Finding]:
     from ..doctor import NODE_RUNNERS, provider_findings
 
     install = _node_install(launch_spec(root, lane).cwd, NODE_RUNNERS[toolchain].packages, root)
+    is_ws, name = _workspace_meta(_ACTIVE_PACKAGES.get(), install.package_dir)
+    if is_ws:
+        install = install._replace(workspace=True, workspace_name=name)
     return list(provider_findings(lane, toolchain, install, _changes_dir(lane.command),
                                   crapkit=_self()))
 
@@ -1557,8 +1734,12 @@ def _doctor_lane_probes(root: Path, lanes, packages: PackageMap = NO_PACKAGES) -
     a pytest lane with --cov gets the pytest-cov probe, and a lane no python
     heads names no python to ask and gets a note saying so. A lane whose
     runner has no row gets nothing."""
-    return [finding for lane, probe in _first_run_probes(lanes, packages)
-            for finding in probe.doctor(root, lane)]
+    token = _ACTIVE_PACKAGES.set(packages)
+    try:
+        return [finding for lane, probe in _first_run_probes(lanes, packages)
+                for finding in probe.doctor(root, lane)]
+    finally:
+        _ACTIVE_PACKAGES.reset(token)
 
 
 # The hint for a lane whose runner is not spelled, or whose runner's row carries
@@ -1624,19 +1805,71 @@ def _lizard_version() -> str | None:
     return getattr(lizard, "version", "?")
 
 
+# A metadata requirement line naming lizard with no environment marker; group 1
+# is its version specifier, empty for bare `lizard`.
+_LIZARD_LINE = re.compile(r"^[ \t]*lizard[ \t]*((?:[<>=!~][^;\n]*)?)$",
+                          re.IGNORECASE | re.MULTILINE)
+
+
+def _lizard_requirement() -> str:
+    """The lizard requirement the running crapkit's metadata declares, such as
+    `lizard==1.24.0`. Bare `lizard` when no crapkit is installed (a source tree)
+    or its metadata names no lizard."""
+    from importlib.metadata import PackageNotFoundError, requires
+
+    try:
+        declared = "\n".join(requires("crapkit") or [])
+    except PackageNotFoundError:
+        declared = ""
+    match = _LIZARD_LINE.search(declared)
+    return "lizard" + match.group(1).replace(" ", "") if match else "lizard"
+
+
+def _lizard_install(requirement: str) -> str:
+    """The install line for `requirement` into the python running crapkit. A
+    specifier is quoted: unquoted, the shell reads `>` as a redirect."""
+    from ..launchers import pip_install
+
+    word = requirement if requirement == "lizard" else f'"{requirement}"'
+    return pip_install(sys.executable, word, _shell_quote(sys.executable))
+
+
 def _doctor_tools() -> list[Finding]:
     """lizard's version, or a FAIL naming the install for the python running
     crapkit. `pip install lizard` landed in whatever environment the shell's pip
     belongs to, and a `uv tool install` of crapkit runs in a venv uv made, which
-    holds no pip of its own."""
-    from ..launchers import pip_install
-
+    holds no pip of its own. Both install the requirement crapkit declares, and an
+    exact pin another installed lizard breaks is a WARN: counts move between
+    lizard releases. Any other specifier is printed, not judged."""
+    requirement = _lizard_requirement()
     version = _lizard_version()
     if version is None:
-        install = pip_install(sys.executable, "lizard", _shell_quote(sys.executable))
         return [Finding("FAIL", f"lizard is not importable by the python running crapkit "
-                                f"({sys.executable}) - run `{install}`, or reinstall crapkit")]
-    return [Finding("ok", f"lizard {version}")]
+                                f"({sys.executable}) - run `{_lizard_install(requirement)}`, "
+                                "or reinstall crapkit")]
+    pin = re.fullmatch(r"lizard==([^=*,]+)", requirement)
+    if pin is None or pin.group(1) == version:
+        return [Finding("ok", f"lizard {version}")]
+    return [Finding("WARN", f"lizard {version} is installed; this crapkit requires {requirement} "
+                            f"- run `{_lizard_install(requirement)}`")]
+
+
+def _today_utc():
+    """Today's date in UTC from the local clock, kept in one helper for tests."""
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).date()
+
+
+def _doctor_release_age() -> list[Finding]:
+    """One INFO finding naming this release's date and age from the build stamp
+    and local clock, or [] for a build with no release date."""
+    from ..doctor import release_age_finding
+    from .parser import _build_identity, _version_number
+
+    _commit, _dirty, _release, released = _build_identity()
+    finding = release_age_finding(_version_number(), released, _today_utc())
+    return [finding] if finding else []
 
 
 def _store_path(root: Path) -> Path:
@@ -1672,7 +1905,7 @@ def _doctor_unmeasured(root: Path, cfg, files: list[str]) -> list[Finding]:
             return []
         counts = store.count_by_path(run["id"], flag="untested",
                                      skip_scopes=cfg.coverage_optional_scopes)
-    except (sqlite3.Error, OSError) as exc:
+    except (StoreFault, sqlite3.Error, OSError) as exc:
         return [Finding("WARN", f".crapkit/crap.sqlite cannot be opened ({exc}); doctor skipped "
                                 "store checks - restore or remove .crapkit/crap.sqlite, then "
                                 f"run `{_self()} coverage`")]
@@ -1707,7 +1940,7 @@ def _newest_scored_paths(root: Path) -> set[str] | None:
         if run is None:
             return None
         return {path for path, *_ in store.count_by_path(run["id"], flag="untested")}
-    except (sqlite3.Error, OSError):
+    except (StoreFault, sqlite3.Error, OSError):
         return None
 
 
@@ -1918,6 +2151,14 @@ def _text_at(path: Path) -> str:
         return ""
 
 
+def _doctor_trace_replaced(root: Path, cfg, files: list[str]) -> list[Finding]:
+    """A coverage.py lane whose test installs a trace function and never saves
+    the old one with gettrace (WARN). Each tracked test file is read once."""
+    from ..doctor import trace_replacements
+
+    return list(trace_replacements(cfg.lanes, files, lambda path: _text_at(root / path)))
+
+
 def _hooks_path_setting(root: Path) -> tuple[str, str]:
     """(scope, value) of core.hooksPath, or ("", "") when unset."""
     try:
@@ -2058,6 +2299,7 @@ def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
             + _doctor_stamps(root, shown.lanes, cfg.lanes)
             + _doctor_artifact_litter(shown)
             + _doctor_shared_coverage_data(shown)
+            + _doctor_trace_replaced(root, shown, named)
             + _doctor_hook_modes(root)
             + _doctor_hook_encoding(root)
             + _doctor_commit_graph(root)
@@ -2068,6 +2310,7 @@ def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
             + _doctor_marks_stamp(root, cfg)
             + _doctor_launchers()
             + _doctor_tools()
+            + _doctor_release_age()
             + _doctor_scoped_tests(shown, named)
             + _doctor_unmeasured(root, cfg, named)
             + _doctor_unread(root, cfg, named))
@@ -2157,7 +2400,7 @@ def _newest_run_report(root: Path, held_out: bool = True) -> dict | None:
     try:
         store = _store_if_any(root)
         runs = store.list_runs(held_out=held_out) if store else []
-    except (sqlite3.Error, OSError):
+    except (StoreFault, sqlite3.Error, OSError):
         return None
     if not runs:
         return None
@@ -2414,28 +2657,66 @@ def _hook_protocols(root: Path) -> tuple[str, ...] | None:
         named = [_named_protocol(handler) for handler in _hook_handlers(hooks)]
     except (AttributeError, TypeError, ValueError):
         return None
-    return tuple(p for p in named if p is not None)
+    return tuple(dict.fromkeys(p for p in named if p is not None))
+
+
+_CLAUDE_MANIFEST = ".claude-plugin/plugin.json"
+_CODEX_MANIFEST = ".codex-plugin/plugin.json"
+
+
+def _manifest_value(path: Path, field: str) -> str | None:
+    manifest = _plugin_json(path)
+    return manifest.get(field) if isinstance(manifest, dict) else None
+
+
+def _version_from(path: Path) -> str | None:
+    """The manifest's version when it is a string, else None."""
+    version = _manifest_value(path, "version")
+    return version if isinstance(version, str) and version else None
+
+
+def _fault_from(path: Path) -> str:
+    """Why a manifest gives no version: missing, not-an-object, or unversioned."""
+    if not path.is_file():
+        return "missing"
+    return "unversioned" if isinstance(_plugin_json(path), dict) else "not-an-object"
 
 
 def _manifest_field(root: Path, field: str) -> str | None:
-    manifest = _plugin_json(root / ".claude-plugin" / "plugin.json")
-    return manifest.get(field) if isinstance(manifest, dict) else None
+    return _manifest_value(root / _CLAUDE_MANIFEST, field)
 
 
 def _manifest_version(root: Path) -> str | None:
     """The manifest's version when it is a string, else None: a number or a
     list there ranks no install and matches no CLI, and ranking by it raised."""
-    version = _manifest_field(root, "version")
-    return version if isinstance(version, str) and version else None
+    path = root / _CLAUDE_MANIFEST
+    if not path.is_file() and (root / _CODEX_MANIFEST).is_file():
+        path = root / _CODEX_MANIFEST
+    return _version_from(path)
 
 
 def _manifest_fault(root: Path) -> str:
     """Why the manifest gives no version, in doctor.plugin_handshake's words:
     no file, a file that is not a JSON object, or an object with no version."""
-    path = root / ".claude-plugin" / "plugin.json"
-    if not path.is_file():
-        return "missing"
-    return "unversioned" if isinstance(_plugin_json(path), dict) else "not-an-object"
+    return _fault_from(root / _CLAUDE_MANIFEST)
+
+
+def _protocols_from_hooks(hooks: dict) -> tuple[str, ...] | None:
+    """Named `--protocol` values from a hooks dict, or None when malformed."""
+    try:
+        named = [_named_protocol(handler) for handler in _hook_handlers(hooks)]
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return tuple(p for p in named if p is not None)
+
+
+def _codex_hook_protocols(root: Path) -> tuple[str, ...] | None:
+    """Protocols named by inline hooks in `.codex-plugin/plugin.json`, or None if malformed."""
+    manifest = _plugin_json(root / _CODEX_MANIFEST)
+    if not isinstance(manifest, dict) or "hooks" not in manifest:
+        return ()
+    hooks = manifest["hooks"]
+    return _protocols_from_hooks(hooks) if isinstance(hooks, dict) else None
 
 
 # Claude Code keeps an install at <config>/plugins/cache/<marketplace>/<plugin>/
@@ -2455,18 +2736,25 @@ def _cache_under(under: Path) -> Path:
     return under
 
 
+def _install_name(root: Path) -> str | None:
+    return _manifest_field(root, "name") or _manifest_value(root / _CODEX_MANIFEST, "name")
+
+
 def _crapkit_installs(cache: Path) -> list[Path]:
     """Every install up to three levels under `cache` whose manifest is named
     crapkit. The other vendors' plugins sharing the cache are never the answer."""
-    roots = [m.parent.parent for depth in _CACHE_DEPTHS
-             for m in cache.glob(f"{depth}/.claude-plugin/plugin.json")]
-    return [r for r in roots if _manifest_field(r, "name") == "crapkit"]
+    roots = dict.fromkeys(
+        m.parent.parent for depth in _CACHE_DEPTHS
+        for rel in (_CLAUDE_MANIFEST, _CODEX_MANIFEST)
+        for m in cache.glob(f"{depth}/{rel}")
+    )
+    return [r for r in roots if _install_name(r) == "crapkit"]
 
 
 def _manifest_roots(under: Path) -> list[Path]:
     """crapkit plugin roots at or below `under`: the directory itself when it
     holds a manifest, else the installs under the cache it sits above (#28)."""
-    if (under / ".claude-plugin" / "plugin.json").is_file():
+    if (under / _CLAUDE_MANIFEST).is_file() or (under / _CODEX_MANIFEST).is_file():
         return [under]
     return _crapkit_installs(_cache_under(under))
 
@@ -2919,10 +3207,14 @@ def _roots_lines(roots: tuple[_Found, ...]) -> list[str]:
     return list(dict.fromkeys(line for each in roots for line in _plugin_lines(each.root)))
 
 
+def _is_plugin_note(line: str) -> bool:
+    return line.startswith("crapkit doctor: note:")
+
+
 def _print_problems(lines: list[str]) -> int:
     for line in lines:
         print(line)
-    return 1 if lines else 0
+    return 1 if any(not _is_plugin_note(line) for line in lines) else 0
 
 
 def _spawn_failure() -> list[str]:
@@ -2941,25 +3233,134 @@ def _spawn_failure() -> list[str]:
     return []
 
 
+def _is_claude_hook_handler(handler: dict) -> bool:
+    """Whether `handler` invokes `crapkit claude-hook`."""
+    try:
+        words = _handler_words(handler)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return "claude-hook" in words
+
+
+def _group_matches(handlers: list, only_claude_hook: bool) -> bool:
+    valid = [h for h in handlers if isinstance(h, dict)]
+    if not only_claude_hook:
+        return bool(valid)
+    return any(_is_claude_hook_handler(h) for h in valid)
+
+
+def _entry_from_group(event: str, group, only_claude_hook: bool):
+    from ..doctor import HookEntry
+
+    if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+        return None
+    if not _group_matches(group["hooks"], only_claude_hook):
+        return None
+    matcher = group.get("matcher", "")
+    return HookEntry(event, matcher if isinstance(matcher, str) else "")
+
+
+def _event_hook_entries(event: str, groups, only_claude_hook: bool) -> list:
+    if not isinstance(groups, list):
+        return []
+    return [entry for group in groups
+            if (entry := _entry_from_group(event, group, only_claude_hook)) is not None]
+
+
+def _hooks_entries(hooks: dict | None, *, only_claude_hook: bool = False) -> tuple:
+    """Unique `(event, matcher)` HookEntry items from a hooks JSON object."""
+    if not isinstance(hooks, dict) or not isinstance(hooks.get("hooks"), dict):
+        return ()
+    entries = [entry for event, groups in hooks["hooks"].items()
+               for entry in _event_hook_entries(event, groups, only_claude_hook)]
+    return tuple(dict.fromkeys(entries))
+
+
+def _settings_dirs(root: Path) -> list[Path]:
+    project_dirs = [Path(scope.project) / ".claude" for scope in _install_scopes(root) if scope.project]
+    return [_plugins_dir().parent, Path.cwd() / ".claude", *project_dirs]
+
+
+def _unique_existing_files(candidates: list[Path]) -> list[Path]:
+    seen: set[str] = set()
+    files: list[Path] = []
+    for path in candidates:
+        key = os.path.normcase(os.path.realpath(path))
+        if path.is_file() and key not in seen:
+            seen.add(key)
+            files.append(path)
+    return files
+
+
+def _claude_settings_files(root: Path) -> list[Path]:
+    """Claude settings files to inspect for hand-registered hooks, deduplicated."""
+    return _unique_existing_files(
+        [directory / name for directory in _settings_dirs(root) for name in ("settings.json", "settings.local.json")]
+    )
+
+
+def _duplicate_settings_hooks(root: Path) -> list[str]:
+    """One line per hand-registered `crapkit claude-hook` entry in Claude settings
+    files whose matcher overlaps a matcher the plugin registers."""
+    from ..doctor import duplicate_settings_hooks, plugin_harness
+
+    if plugin_harness(str(root), os.environ.get("CODEX_HOME")) != "claude":
+        return []
+    plugin_entries = _hooks_entries(_plugin_json(root / "hooks" / "hooks.json"))
+    if not plugin_entries:
+        return []
+    lines: list[str] = []
+    for path in _claude_settings_files(root):
+        entries = _hooks_entries(_plugin_json(path), only_claude_hook=True)
+        lines.extend(duplicate_settings_hooks(str(path), entries, plugin_entries))
+    return lines
+
+
+def _codex_manifest_lines(root: Path, executable: str, cli_version: str, harness: str) -> list[str]:
+    """Version or protocol gaps in `.codex-plugin/plugin.json` when present."""
+    from ..doctor import plugin_handshake
+    from ..launchers import upgrade_command
+    from .claude_hook import PROTOCOLS
+
+    path = root / _CODEX_MANIFEST
+    if not path.is_file():
+        return []
+    lines = plugin_handshake(where=str(root), version=_version_from(path), cli_version=cli_version,
+                             cli_where=executable, protocols=_codex_hook_protocols(root),
+                             supported=PROTOCOLS, harness=harness,
+                             cli_upgrade=upgrade_command(executable, _shell_quote),
+                             scopes=_install_scopes(root), in_place=_in_place(root),
+                             manifest_fault=_fault_from(path))
+    return [line.replace(_CLAUDE_MANIFEST, _CODEX_MANIFEST).replace("hooks/hooks.json", _CODEX_MANIFEST)
+            for line in lines]
+
+
 def _plugin_lines(root: Path) -> list[str]:
     """Every disagreement between the plugin at `root` and the crapkit its
     hooks spawn, each repair spelled for the harness that installed the plugin,
     each scope that holds it, and the installer that owns the launcher; then an
-    install whose files the marketplace has moved past at one version, and the
-    Claude Code floor."""
+    install whose files the marketplace has moved past at one version, the
+    Claude Code floor, and duplicate hand-registered settings hooks."""
     from ..doctor import plugin_handshake, plugin_harness
     from ..launchers import upgrade_command
-    from .claude_hook import PROTOCOL
+    from .claude_hook import PROTOCOLS
 
     executable, cli_version = _spawned_cli()
+    harness = plugin_harness(str(root), os.environ.get("CODEX_HOME"))
+    claude_present = (root / _CLAUDE_MANIFEST).is_file()
+    codex_lines = _codex_manifest_lines(root, executable, cli_version,
+                                        harness if claude_present else "codex")
+    if not claude_present and (root / _CODEX_MANIFEST).is_file():
+        return codex_lines
     handshake = plugin_handshake(where=str(root), version=_manifest_version(root),
                                  cli_version=cli_version, cli_where=executable,
-                                 protocols=_hook_protocols(root), supported=PROTOCOL,
-                                 harness=plugin_harness(str(root), os.environ.get("CODEX_HOME")),
+                                 protocols=_hook_protocols(root), supported=PROTOCOLS,
+                                 harness=harness,
                                  cli_upgrade=upgrade_command(executable, _shell_quote),
                                  scopes=_install_scopes(root), in_place=_in_place(root),
                                  manifest_fault=_manifest_fault(root))
-    return handshake + _stale_copy(root) + _claude_code_floor(root)
+    combined = list(dict.fromkeys(handshake + codex_lines))
+    return combined + _stale_copy(root) + _claude_code_floor(root) + _duplicate_settings_hooks(root)
 
 
 def _same_bytes(a: Path, b: Path) -> bool:

@@ -168,6 +168,29 @@
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->
+- The `crapkit-onboard` skill is offered to the model, so asking an agent to add a CRAP gate starts crapkit's setup. Its description names that request, a CRAP threshold, crap4j's limit of 30 and a crap.py or check_crap script, in a repo with no `crapkit.toml`; Claude Code and Codex now list it to the model beside `crapkit` and `crapkit-recover`, where 0.8.1 waited for `/crapkit:crapkit-onboard` or `$crapkit:crapkit-onboard`. [The Claude Code plugin](README.md#the-claude-code-plugin)
+- On Windows, a tree with hundreds of modified files no longer stops verify, coverage and the hook with `git executable not found`.
+- doctor's lizard line names the lizard version this crapkit requires, and warns when another version is installed.
+- doctor warns when a coverage.py lane's tests replace the trace function without restoring it, which leaves the rest of the worker's tests unmeasured. [A test that replaces the trace function](docs/lanes.md#a-test-that-replaces-the-trace-function)
+- A damaged or read-only `.crapkit/crap.sqlite` stops coverage, verify, rescore and every other command at exit 5 with a line naming the store and the fix, instead of a Python traceback.
+- `rescore FILE --coverage PATH --gate` judges changed functions' CRAP on a coverage file you measured, before the full lane runs.
+- `crapkit doctor` and `crapkit --version --json` say when the running release came out, without a network call, and the README shows how Dependabot or pre-commit can bring new releases to a pinned repo.
+- `crapkit init --skills` installs the three crapkit skills into `.agents/skills` for hosts without Claude Code's plugin manager, and refuses to overwrite a skill you edited.
+- `crapkit step` judges the functions one agent step changed and prints the result as text or JSON, for any host's hook to call.
+- claude-hook and `crapkit step` keep bounded step state under `.crapkit/steps/`, keyed by session id. The hook no longer writes under the git dir.
+- `crapkit step` prints the step packet: changed functions highest CRAP first with coverage and history, the rows left out, the byte size and a recipe, within 2,000 bytes. On protocol 2 it replaces the advisory body.
+- The Claude Code plugin's hook speaks protocol 2: the step packet reaches the model as context on exit 0. Protocol 1 still answers for one minor release.
+- The session notice says when the plugin and the crapkit on PATH are different releases, and names the doctor command that fixes it.
+- The Claude Code plugin registers Bash: a shell write in any scored language gets the step packet. A repo with no crapkit.toml at or above the session's directory pays a few stats and no git.
+- A Bash event finds its config from the session's directory only (ADR 0005). A repo whose only crapkit.toml sits below that directory gets no Bash advisory, including from a hand-registered protocol-1 hook.
+- A Cursor hook file: copy `plugin/cursor/hooks.json` into `.cursor/hooks.json`, and `crapkit claude-hook` answers Cursor's postToolUse hook with the step packet as additional context.
+- A pi adapter: `plugin/pi/crapkit.ts` sends the step packet as a steer message after each turn that changed code.
+- A session notice at SessionStart and in the MCP server's instructions: CRAP, this repo's ceilings and notes, tests first, within 600 bytes. `session_notice = false` turns it off.
+- `crapkit init --skills` also writes a short crapkit block in AGENTS.md between markers, and docs/adoption.md shows the committed settings that turn the plugin on for a whole team.
+- A stop check: Claude Code's Stop runs the gate once over the dirty tree and blocks the stop at most once per session when `rescore --gate` would refuse it. `stop_check = false` turns it off.
+- The Codex plugin registers its own hooks: after an edit or a shell write, the step packet reaches the Codex agent.
+- The step packet, session notice, stop check and every host adapter never show a held-out lane.
+- `crapkit init` writes a scope and a lane for each JS workspace that names a test runner, so a monorepo's first coverage run measures every workspace. [JS workspaces](docs/lanes.md#js-workspaces)
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

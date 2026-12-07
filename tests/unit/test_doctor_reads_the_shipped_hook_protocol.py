@@ -37,5 +37,5 @@ def test_a_shell_form_handler_names_its_protocol(tmp_path):
     assert admin._hook_protocols(_hooks(tmp_path, handler)) == ("2",)
 
 
-def test_doctor_finds_protocol_1_in_the_hooks_file_the_plugin_ships():
-    assert admin._hook_protocols(ROOT / "plugin") == ("1",)
+def test_doctor_finds_protocol_2_in_the_hooks_file_the_plugin_ships():
+    assert admin._hook_protocols(ROOT / "plugin") == ("2",)

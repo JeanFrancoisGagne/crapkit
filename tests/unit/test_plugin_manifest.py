@@ -21,8 +21,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 PLUGIN = "plugin"
 PLUGIN_JSON = f"{PLUGIN}/.claude-plugin/plugin.json"
-CODEX_JSON = f"{PLUGIN}/.codex-plugin/plugin.json"
-ONBOARD_OPENAI_YAML = f"{PLUGIN}/skills/crapkit-onboard/agents/openai.yaml"
 MARKETPLACE_JSON = ".claude-plugin/marketplace.json"
 HOOKS_JSON = f"{PLUGIN}/hooks/hooks.json"
 MCP_JSON = f"{PLUGIN}/.mcp.json"
@@ -32,9 +30,10 @@ ONBOARD_SKILL = f"{PLUGIN}/skills/crapkit-onboard/SKILL.md"
 SKILLS = (CRAPKIT_SKILL, RECOVER_SKILL, ONBOARD_SKILL)
 
 BLOB = "https://github.com/JeanFrancoisGagne/crapkit/blob/main/"
-# The two tools whose payload carries `tool_input.file_path`. NotebookEdit names
-# `notebook_path` and is out of protocol 1 on purpose.
-TOOLS = ("Edit", "Write")
+# The three tools the plugin registers: Edit and Write carry `tool_input.file_path`,
+# and Bash carries `tool_input.command` (walked from the session cwd, ADR 0005).
+# NotebookEdit names `notebook_path` and stays out on purpose.
+TOOLS = ("Edit", "Write", "Bash")
 
 # A page that lives in the crapkit repo and nowhere else: bare, it points an agent
 # at a file the repo it is working in does not have.
@@ -261,7 +260,7 @@ def _drift(plugin_version: str, cli_version: str) -> list[str]:
     from crapkit.doctor import plugin_handshake
 
     return plugin_handshake(where="plugin", version=plugin_version, cli_version=cli_version,
-                            cli_where="crapkit", protocols=("1",), supported="1",
+                            cli_where="crapkit", protocols=("2",), supported=frozenset({"1", "2"}),
                             harness="claude", cli_upgrade="pip install --upgrade crapkit")
 
 
@@ -277,54 +276,8 @@ def test_both_manifests_ask_for_the_cli_release_doctor_accepts():
     for name, description in _cli_requirements().items():
         assert not _FLOOR.search(description), f"{name} names an older CLI floor"
         assert _SAME_RELEASE in description, f"{name} no longer names the CLI it needs"
-
-
-def test_the_codex_manifest_ships_the_release_version_and_no_hooks():
-    """Codex reads .codex-plugin/plugin.json before .claude-plugin/plugin.json,
-    and installs the plugin under the version it finds there. Without `hooks`
-    it also loads hooks/hooks.json, whose Edit and Write events Codex never
-    sends: it reports an edit as apply_patch patch text. A path there would only
-    add to that default discovery; the empty object is the value that leaves it
-    out. Measured on Codex 0.156.1: 50 hooks with no Codex manifest or one
-    without the key, 0 with `"hooks": {}`, and 12 tools and 3 skills in every
-    case."""
-    codex, claude = _json(CODEX_JSON), _json(PLUGIN_JSON)
-    pyproject = tomllib.loads(_doc("pyproject.toml"))
-
-    assert codex["version"] == claude["version"] == pyproject["project"]["version"]
-    assert codex["name"] == claude["name"] == "crapkit"
-    assert codex["hooks"] == {}
-
-
-def test_the_codex_manifest_points_at_the_skills_and_the_mcp_server_the_plugin_holds():
-    codex = _json(CODEX_JSON)
-
-    assert (ROOT / PLUGIN / codex["skills"] / "crapkit" / "SKILL.md").is_file()
-    assert (ROOT / PLUGIN / codex["mcpServers"]).resolve() == (ROOT / MCP_JSON).resolve()
-
-
-def test_the_codex_manifest_asks_for_the_cli_release_doctor_accepts():
-    """Same rule as the Claude Code manifest: the MCP server and the skills run
-    this release's commands, so an older CLI floor is a wrong pointer."""
-    description = _json(CODEX_JSON)["description"]
-
-    assert _SAME_RELEASE in description
-    assert not _FLOOR.search(description)
-
-
-def test_codex_leaves_the_onboarding_skill_out_of_every_turn():
-    """Adopting crapkit happens once per repo. Claude Code keeps the skill out
-    of the model's context through its frontmatter; Codex reads
-    agents/openai.yaml instead, and without it listed crapkit-onboard in every
-    turn's instructions (Codex 0.156.1, one request body against a stub model:
-    three crapkit skills without the file, two with it)."""
-    import yaml
-
-    policy = yaml.safe_load(_doc(ONBOARD_OPENAI_YAML))["policy"]
-    assert policy == {"allow_implicit_invocation": False}
-    others = sorted(p.relative_to(ROOT).as_posix()
-                    for p in (ROOT / PLUGIN / "skills").glob("*/agents/openai.yaml"))
-    assert others == [ONBOARD_OPENAI_YAML], "the two working skills stay implicit"
+        assert "as context" in description, f"{name} does not say the advisory reaches the model as context"
+        assert "Bash" in description, f"{name} does not name the Bash half"
 
 
 def test_the_plugin_ships_the_three_skills_the_repo_holds():
@@ -368,12 +321,52 @@ def test_the_recorded_schema_spells_both_async_fields_the_way_the_harness_reads_
     assert (handler["async"], handler["asyncRewake"]) == (True, True)
 
 
-def test_hooks_json_is_the_recorded_handler_once_on_edit_and_write():
-    """One handler for every edit. Fifty handlers split by an `if` per file
-    type ran as fifty processes wherever `if` was dropped; the file-type screen
-    now lives in `claude-hook` itself (tests/unit/test_claude_hook.py)."""
-    assert _json(HOOKS_JSON) == {"hooks": {"PostToolUse": [
-        {"matcher": "|".join(TOOLS), "hooks": [_recorded_handler()]}]}}
+def test_hooks_json_is_the_recorded_handler_once_on_edit_write_and_bash():
+    """One handler for Edit, Write and Bash, one synchronous SessionStart handler,
+    and one synchronous Stop handler. Keeping a single PostToolUse handler avoids
+    doubling spawns in VS Code, which drops matchers and runs every handler on every
+    tool call; the file-type screen lives in `claude-hook` and `step`."""
+    assert _json(HOOKS_JSON) == {"hooks": {
+        "PostToolUse": [{"matcher": "|".join(TOOLS), "hooks": [_recorded_handler()]}],
+        "SessionStart": [{"hooks": [{
+            "type": "command",
+            "command": "crapkit claude-hook --protocol 2",
+            "timeout": 20,
+            "statusMessage": "crapkit session notice",
+        }]}],
+        "Stop": [{"hooks": [{
+            "type": "command",
+            "command": "crapkit claude-hook --protocol 2",
+            "timeout": 20,
+            "statusMessage": "crapkit stop check",
+        }]}],
+    }}
+
+
+def test_bash_matcher_requires_the_no_git_no_lizard_seam_test():
+    """No-git/no-lizard gate: hooks.json may register Bash only while the seam
+    test proving that a Bash call without crapkit.toml starts zero git processes
+    and imports no lizard exists and is not marked skipped."""
+    import ast
+
+    matchers = {entry["matcher"] for entry in _json(HOOKS_JSON)["hooks"]["PostToolUse"]}
+    if not any("Bash" in m.split("|") for m in matchers):
+        return
+    seam_file = ROOT / "tests" / "unit" / "test_step_tree_walk.py"
+    assert seam_file.is_file(), (
+        "No-git/no-lizard seam test module tests/unit/test_step_tree_walk.py is missing"
+    )
+    tree = ast.parse(seam_file.read_text(encoding="utf-8"))
+    found = [node for node in tree.body
+             if isinstance(node, ast.FunctionDef)
+             and node.name == "test_bash_without_config_starts_no_git_and_imports_no_lizard"]
+    assert len(found) == 1, (
+        "No-git/no-lizard seam test is missing from tests/unit/test_step_tree_walk.py"
+    )
+    decorators = [ast.unparse(dec) for dec in found[0].decorator_list]
+    assert not any("skip" in dec.lower() for dec in decorators), (
+        f"No-git/no-lizard seam test must not be skipped: {decorators}"
+    )
 
 
 def test_the_handler_carries_its_whole_invocation_in_the_one_field_every_reader_keeps():
@@ -422,24 +415,36 @@ def test_the_subcommand_reader_finds_the_one_the_hook_actually_spawns():
     """Guards the test above: an empty set is a subset of everything, and a
     reader that returned the `--protocol` value instead would pass it too."""
     assert {_spawned_subcommand(h) for h in _committed_handlers()} == {"claude-hook"}
-    assert _spawned_subcommand({"command": "crapkit claude-hook --protocol 1"}) == "claude-hook"
+    assert _spawned_subcommand({"command": "crapkit claude-hook --protocol 2"}) == "claude-hook"
 
 
-def test_the_plugin_registers_post_tool_use_and_nothing_else():
-    """Safety contract #2. Exit 2 on Stop blocks the stop, and the gate reads the
-    filesystem rather than the conversation, so every non-actionable verdict loops
-    forever."""
-    assert list(_json(HOOKS_JSON)["hooks"]) == ["PostToolUse"]
+def test_the_plugin_registers_post_tool_use_session_start_and_stop():
+    """Exact event list pinned by contract: PostToolUse for edit/shell advisories,
+    SessionStart for the session notice, and Stop for the dirty-tree gate check."""
+    assert list(_json(HOOKS_JSON)["hooks"]) == ["PostToolUse", "SessionStart", "Stop"]
 
 
-@pytest.mark.parametrize("field,value", [("async", True), ("asyncRewake", True),
-                                         ("timeout", 20),
-                                         ("command", "crapkit claude-hook --protocol 1")])
-def test_every_handler_stays_async_bare_exe_and_bounded(field: str, value: object):
-    """Sync hooks run serially: a 19-edit batch becomes a 3.6 s pause. `python`
-    resolves to the WindowsApps stub and to six venvs without crapkit; the console
-    script is what every harness's shell finds on PATH."""
-    assert {h[field] for h in _committed_handlers()} == {value}
+def _event_handlers(event: str) -> list[dict]:
+    return [handler for group in _json(HOOKS_JSON)["hooks"][event] for handler in group["hooks"]]
+
+
+@pytest.mark.parametrize("event,is_async", [
+    ("PostToolUse", True),
+    ("SessionStart", False),
+    ("Stop", False),
+])
+def test_every_handler_stays_async_bare_exe_and_bounded(event: str, is_async: bool):
+    """PostToolUse stays async so edits never wait; SessionStart and Stop are
+    synchronous so the notice lands before the first edit and Stop can block once.
+    Every handler spawns the bare console script under a 20 s timeout."""
+    handlers = _event_handlers(event)
+    assert len(handlers) == 1
+    handler = handlers[0]
+    assert handler["command"] == "crapkit claude-hook --protocol 2"
+    assert handler["timeout"] == 20
+    assert bool(handler.get("async", False)) is is_async
+    assert bool(handler.get("asyncRewake", False)) is is_async
+    assert not {"args", "if"} & set(handler)
 
 
 # --- the MCP server -----------------------------------------------------------

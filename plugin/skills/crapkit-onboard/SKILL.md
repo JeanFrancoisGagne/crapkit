@@ -1,7 +1,6 @@
 ---
 name: crapkit-onboard
-description: Adopting crapkit in a repo for the first time.
-disable-model-invocation: true
+description: "Set up crapkit in a repo with no crapkit.toml. Use when asked to add a \"CRAP gate\" or \"CRAP threshold\", a complexity-times-coverage gate, crap4j's limit of 30, or a \"crap.py\" or \"check_crap\" script. Not for a repo crapkit already measures (the crapkit skill) or for lint or format gates."
 ---
 
 # Adopting crapkit
@@ -112,12 +111,19 @@ core.longpaths true` first). Cursor loads the plugin Claude Code installed, and 
 loads it once you add it as an agent plugin; both run its hook and still take the MCP
 server from their own config.
 
+For a whole-team Claude Code rollout (local and cloud sessions), commit `.claude/settings.json`
+with `extraKnownMarketplaces` and `enabledPlugins` instead of a per-user install
+([docs: team rollout](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adoption.md#team-rollout));
+each collaborator still installs the `crapkit` CLI on `PATH`.
+
 Any other agent takes the MCP server from its own config file:
 [docs: wiring crapkit into your agent](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md).
 
 One install carries all three skills and the read-side MCP server, at a version that
 tracks the CLI's; in Claude Code, Cursor, Copilot CLI and VS Code it also carries the
-advisory hook.
+advisory hook. In Claude Code it also carries the synchronous `SessionStart` notice (within
+600 bytes from `crapkit.toml` alone; other MCP hosts receive the same notice in `crapkit mcp`
+`initialize` instructions, and `session_notice = false` turns it off).
 `crapkit doctor --plugin-root` reports drift between the two later. With no path it
 reads Claude Code's own plugin directory, then Codex's when Claude Code holds none; with a
 path it takes the plugin root or any directory above it, `~/.claude` and `~/.codex`
@@ -146,8 +152,10 @@ names the path and where to point instead:
 No install command in that one, because the path is what to correct. An empty directory and
 a path that does not exist both get it.
 
-Install it after the repo scores, not before. Earlier, `crapkit-onboard` points at a config
-that does not exist yet and `crapkit` points at a store with no run in it.
+The plugin can go in before the repo has a `crapkit.toml`. There the hook stays silent and
+the MCP tools answer `no crapkit.toml`; asked to add a CRAP gate, an agent loads this skill
+and runs `crapkit init`, `crapkit doctor` and `crapkit coverage` as The repo above says.
+The `crapkit` skill takes over once the repo scores.
 
 The hook already works in a repo with no commit yet: with no HEAD to diff against, it
 judges every function in the edited file, staged or not. When it cannot judge an edit it
@@ -155,48 +163,30 @@ says so, still at exit 2: `PATH could not be read` when no reader could parse th
 with the reader's reason on an `UNREAD` line, and `git could not report what changed in PATH` when git fails, with
 git's error.
 
-Fallback for a runtime with no plugin marketplace: copy `plugin/skills/*` from a clone,
-each skill's whole directory, into the one that runtime reads: `~/.claude/skills` for
-Claude Code, `$CODEX_HOME/skills` (`~/.codex/skills` by default) for Codex,
-`~/.gemini/skills` for Gemini CLI. A copy gets the skills alone, never the hook or the MCP
-server, and carries no version to compare against the CLI. Codex keeps `crapkit-onboard`
-out of the model's list through the skill's `agents/openai.yaml`, which the whole-directory
-copy carries. Gemini CLI reads no such file and lists all three skills to its model; once
-the repo is adopted, `gemini skills disable crapkit-onboard --scope user` takes the
-onboarding skill out. That runtime
+For hosts without Claude Code's plugin manager (Codex, Cursor, pi, or any runtime with a
+skills directory), run `crapkit init --skills` to install the three packaged skills
+(`plugin/skills/*`) into `.agents/skills` and write crapkit's marker-bounded instructions
+block in the repository, or pass a target directory with
+`crapkit init --skills DIR`: `~/.claude/skills` for Claude Code, `$CODEX_HOME/skills`
+(`~/.codex/skills` by default) for Codex, `~/.gemini/skills` for Gemini CLI. The installer
+records each file's sha256 in `.crapkit-skills.json` and refuses to overwrite a skill or
+block you edited unless you pass `--overwrite-skills`. Installing skills alone carries no hook or MCP
+server and no plugin manifest to compare against the CLI. Each runtime lists all three
+skills to its model. Once the repo is adopted,
+`gemini skills disable crapkit-onboard --scope user` takes the onboarding skill out of
+Gemini CLI's list. That runtime
 starts the MCP server from its own config file, in its own key and fields:
 [the block for each agent](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md).
 
-### Optional, Claude Code: advise Bash writes too
+### Shell writes (`Bash`)
 
-The plugin registers the hook on `Edit|Write`. A `Bash` event carries the command and no
-file path, so a session that writes source through a heredoc or `python - <<PY` gets no
-advisory at all. A second entry, same command, matcher `Bash`, closes that. Add it to
-`~/.claude/settings.json`, or to `.claude/settings.json` for one repo, merging into any
-`hooks` object already there:
-
-    {
-      "hooks": {
-        "PostToolUse": [
-          {
-            "matcher": "Bash",
-            "hooks": [
-              { "type": "command", "command": "crapkit claude-hook --protocol 1", "timeout": 20 }
-            ]
-          }
-        ]
-      }
-    }
-
-The hook then reads the working tree: the `*.py` files git reports dirty or untracked
-whose mtime lands inside a 12-second window, at most 25 of them, each judged the way an
-edited file is judged. It records the bytes each judgement read, per session, under
-`.git/crapkit/claude-hook/`, and skips a file whose bytes that session already judged, so
-a `touch` or a test run after an edit does not repeat an advisory. A file moved or copied
-in with its old mtime (`mv`, `cp -p`, an unpacked archive) is not judged here; the commit
-gate still judges it.
-
-The cost is why it is the consumer's choice and not the plugin's. Every shell call inside
-a repo pays one `git rev-parse` plus one `git status`, whether or not it wrote anything,
-and a repo with no `crapkit.toml` pays both before finding nothing to judge. A shell call
-outside any repo stops at the `rev-parse`.
+The plugin already registers one async handler on `Edit|Write|Bash`, so no settings edit is
+needed to advise shell heredocs or script writes in any scored language. A `Bash` event walks
+up from the session directory for `crapkit.toml` (stopping at `.git`) and starts no git
+process when none sits at or above it. When one is found, it reads the working tree once and
+judges changed scored-language files whose mtime lands inside a 12-second window, sorted,
+at most 25 of them, each under its own nearest `crapkit.toml`, skipping files whose bytes this
+session already judged in `.crapkit/steps/`. A file moved or copied in with its old mtime
+(`mv`, `cp -p`, an unpacked archive) is not judged here; the commit gate still judges it. If
+an older setup added a hand-written `Bash` entry to `settings.json`, `crapkit doctor
+--plugin-root` flags it as a duplicate to remove.

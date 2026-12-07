@@ -2,15 +2,39 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "crapkit claude-hook --protocol 1",
+            "command": "crapkit claude-hook --protocol 2",
             "timeout": 20,
             "statusMessage": "crapkit advisory",
             "async": true,
             "asyncRewake": true
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "crapkit claude-hook --protocol 2",
+            "timeout": 20,
+            "statusMessage": "crapkit session notice"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "crapkit claude-hook --protocol 2",
+            "timeout": 20,
+            "statusMessage": "crapkit stop check"
           }
         ]
       }

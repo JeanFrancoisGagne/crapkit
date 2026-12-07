@@ -4,8 +4,8 @@
   Codex manifest, registers no hook, three skills and the twelve tools, and
   starts `crapkit mcp` in the thread's working directory. The released tree
   before the manifest registered Claude Code's 50 PostToolUse handlers.
-- Codex keeps crapkit-onboard out of the model's context (agents/openai.yaml)
-  and still lists the two working skills.
+- Codex lists all three skills to the model, crapkit-onboard included
+  (agents/openai.yaml allows implicit invocation).
 - Claude Code's own validator still accepts the plugin and the marketplace.
 - `doctor --plugin-root` says nothing about the plugin's one shell-form hook on
   Claude Code 2.1.138, 2.1.139 or the pinned release, and names a Claude Code
@@ -114,12 +114,16 @@ def _codex_session(box, repo: Path) -> dict:
     return seen
 
 
-def _codex_plugin_carries_no_hook_and_starts_in_the_thread_cwd(box, candidate, templates):
+def _codex_plugin_registers_codex_hooks_and_starts_in_the_thread_cwd(box, candidate, templates):
     _, repo = codex_ready(box, candidate, templates)
     seen = _codex_session(box, repo)
     server, text = seen["server"], seen["answer"]["content"][0]["text"]
 
-    assert seen["hooks"] == [], "the Codex manifest's empty hooks object leaves hooks/hooks.json out"
+    assert len(seen["hooks"]) == 2, seen["hooks"]
+    assert {(hook["command"], hook["eventName"]) for hook in seen["hooks"]} == {
+        ("crapkit codex-hook", "postToolUse"),
+    }
+    assert {hook.get("matcher") for hook in seen["hooks"]} == {"apply_patch", "Bash"}
     assert seen["skills"] == SKILLS
     assert (server["runtimeStatus"], len(server["tools"])) == ("connected", TOOLS)
     assert server["serverInfo"]["version"] == candidate.version
@@ -130,18 +134,19 @@ def _codex_plugin_carries_no_hook_and_starts_in_the_thread_cwd(box, candidate, t
 
 
 @cell("lin-codex-plugin-manifest", channel="Codex marketplace, README lines via the mirror",
-      harness="Codex (pinned)", scenario="fresh: Codex manifest ships hooks {}: hooks/list 0, 3 skills, "
-      "12 tools, crapkit mcp starts in the thread cwd, get_next_item returns calc/grade.py",
+      harness="Codex (pinned)", scenario="fresh: Codex manifest registers only codex-hook handlers: "
+      "hooks/list 2 (apply_patch, Bash), 3 skills, 12 tools, crapkit mcp starts in the thread cwd, "
+      "get_next_item returns calc/grade.py",
       use_cases="Codex plugin install, MCP start", os="linux", image="core", cadence="push")
-def test_codex_loads_no_hook_and_starts_the_server_in_the_thread_cwd(box, candidate, templates):
-    _codex_plugin_carries_no_hook_and_starts_in_the_thread_cwd(box, candidate, templates)
+def test_codex_loads_manifest_hooks_and_starts_the_server_in_the_thread_cwd(box, candidate, templates):
+    _codex_plugin_registers_codex_hooks_and_starts_in_the_thread_cwd(box, candidate, templates)
 
 
 @cell("win-codex-plugin-manifest", channel="Codex marketplace, README lines via the mirror",
       harness="Codex (pinned)", scenario="fresh: the Linux cell on Windows, crapkit.exe behind the shim",
       use_cases="Codex plugin install, MCP start", os="windows", image=None, cadence="push")
-def test_codex_on_windows_loads_no_hook_and_starts_the_server_in_the_thread_cwd(box, candidate, templates):
-    _codex_plugin_carries_no_hook_and_starts_in_the_thread_cwd(box, candidate, templates)
+def test_codex_on_windows_loads_manifest_hooks_and_starts_the_server_in_the_thread_cwd(box, candidate, templates):
+    _codex_plugin_registers_codex_hooks_and_starts_in_the_thread_cwd(box, candidate, templates)
 
 
 @cell("lin-codex-plugin-hooks-0.8.0", channel="Codex marketplace at the v0.8.0 tag",
@@ -187,14 +192,14 @@ def _skills_in_the_first_request(box, repo: Path) -> str:
 
 @cell("lin-codex-onboard-explicit", channel="Codex marketplace, README lines via the mirror",
       harness="Codex (pinned), stub Responses API", scenario="fresh: one turn; the request lists "
-      "crapkit:crapkit and crapkit:crapkit-recover, never crapkit:crapkit-onboard",
+      "crapkit:crapkit, crapkit:crapkit-recover and crapkit:crapkit-onboard",
       use_cases="skills, onboarding", os="linux", image="core", cadence="push")
-def test_codex_leaves_the_onboarding_skill_out_of_the_model_request(box, candidate, templates):
+def test_codex_offers_the_onboarding_skill_in_the_model_request(box, candidate, templates):
     _, repo = codex_ready(box, candidate, templates)
     body = _skills_in_the_first_request(box, repo)
 
     assert "crapkit:crapkit-recover" in body and "crapkit:crapkit:" in body
-    assert "crapkit-onboard" not in body
+    assert "crapkit:crapkit-onboard" in body
 
 
 # --- Claude Code ------------------------------------------------------------------------
