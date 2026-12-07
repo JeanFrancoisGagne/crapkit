@@ -392,14 +392,100 @@ def _wrap_older_ts_push_files() -> None:
     analysis_js.push_files = filtered_push_files
 
 
+_LANG_REGISTRIES = (
+    ("crapkit.config", "SUPPORTED_LANGUAGES"),
+    ("crapkit.languages", "LANGUAGE_EXTENSIONS"),
+    ("crapkit.universe", "LANGUAGE_EXTENSIONS"),
+)
+_LANG_ARRAY = re.compile(r"^([ \t]*languages[ \t]*=[ \t]*)\[([^\]]*)\]", re.MULTILINE)
+
+
+def _registry_languages(module_name: str, attr: str) -> set[str] | None:
+    try:
+        return set(getattr(__import__(module_name, fromlist=[attr]), attr))
+    except Exception:
+        return None
+
+
+def _commit_supported_languages() -> frozenset[str]:
+    """Languages the replayed commit's crapkit accepts in crapkit.toml."""
+    found = [langs for mod, attr in _LANG_REGISTRIES
+             if (langs := _registry_languages(mod, attr))]
+    return frozenset(set.intersection(*found)) if found else frozenset()
+
+
+def _all_languages_supported(scopes: list, supported: frozenset[str]) -> bool:
+    return all(lang in supported for scope in scopes for lang in scope.get("languages", ()))
+
+
+def _filter_lang_match(match: re.Match, supported: frozenset[str]) -> str:
+    langs = tomllib.loads(f"x = [{match.group(2)}]")["x"]
+    kept = [lang for lang in langs if lang in supported]
+    return f"{match.group(1)}[{', '.join(json.dumps(lang) for lang in kept)}]"
+
+
+def _filter_corpus_toml(raw: bytes, supported: frozenset[str]) -> bytes:
+    """Filter unsupported languages from [[scope]] languages arrays in crapkit.toml."""
+    text = raw.decode("utf-8")
+    scopes = tomllib.loads(text).get("scope")
+    if not isinstance(scopes, list) or _all_languages_supported(scopes, supported):
+        return raw
+    return _LANG_ARRAY.sub(lambda m: _filter_lang_match(m, supported), text).encode("utf-8")
+
+
+def _as_bytes(raw: str | bytes) -> bytes:
+    return raw.encode("utf-8") if isinstance(raw, str) else raw
+
+
+def _adapt_corpus_step(step, key: str, supported: frozenset[str], commit_cls):
+    if not isinstance(step, commit_cls) or key not in step.files:
+        return step
+    data = _as_bytes(step.files[key])
+    filtered = _filter_corpus_toml(data, supported)
+    if filtered == data:
+        return step
+    return replace(step, files={**step.files, key: filtered})
+
+
+def _adapt_corpus_spec(spec, supported: frozenset[str], repos_mod):
+    if not isinstance(spec, repos_mod.Spec):
+        return spec
+    key = f"{spec.root}/crapkit.toml" if spec.root else "crapkit.toml"
+    steps = tuple(_adapt_corpus_step(step, key, supported, repos_mod.Commit) for step in spec.steps)
+    return replace(spec, steps=steps)
+
+
+def _wrap_older_corpus_toml() -> None:
+    """Filter languages unsupported by the replayed commit out of crapkit.toml
+    in repos.tree_spec() results so older commits can score the small corpus."""
+    supported = _commit_supported_languages()
+    if not supported:
+        return
+    try:
+        from accuracy.kit import repos
+    except Exception:
+        return
+    original = repos.tree_spec
+    if getattr(original, "_retro_corpus_toml_wrapped", False):
+        return
+
+    def filtered_tree_spec(*args, **kwargs):
+        return _adapt_corpus_spec(original(*args, **kwargs), supported, repos)
+
+    filtered_tree_spec._retro_corpus_toml_wrapped = True
+    repos.tree_spec = filtered_tree_spec
+
+
 def pytest_configure(config):
     """Loaded with `-p retro`: adapt today's check suite to an older commit's
-    supported language set, pre-0.9.0 schema-1 JSON envelope, and TS probes."""
+    supported language set, pre-0.9.0 schema-1 JSON envelope, TS probes, and
+    corpus crapkit.toml."""
     if not os.environ.get(OUTCOMES_ENV):
         return
     _set_commit_languages()
     _wrap_schema1_json()
     _wrap_older_ts_push_files()
+    _wrap_older_corpus_toml()
 
 
 def _skipped_ts_appends() -> tuple[str, ...]:

@@ -24,6 +24,7 @@ import runpy
 import shutil
 import sys
 import sysconfig
+import tomllib
 from types import SimpleNamespace
 
 from hypothesis import given, strategies as st
@@ -2569,3 +2570,208 @@ def test_nightly_s_platform_only_flag_says_which_rows_it_replays(capsys):
     assert ("--platform-only replay only the rows whose platform is this OS (a Windows or "
             "macOS cell); the Linux job replays the `any` rows") in " ".join(
         capsys.readouterr().out.split())
+
+
+# --- corpus crapkit.toml filtering for older commits ----------------------------------------------
+
+def test_registry_languages_reads_module_attr_and_returns_none_when_missing(monkeypatch):
+    monkeypatch.setitem(sys.modules, "_fake_retro_reg",
+                        SimpleNamespace(SUPPORTED=("python", "go"), EMPTY=()))
+
+    assert retro._registry_languages("_fake_retro_reg", "SUPPORTED") == {"python", "go"}
+    assert retro._registry_languages("_fake_retro_reg", "EMPTY") == set()
+    assert retro._registry_languages("_fake_retro_reg", "MISSING") is None
+    assert retro._registry_languages("_no_such_retro_module_xyz", "SUPPORTED") is None
+
+
+def test_commit_supported_languages_intersects_all_three_registries(monkeypatch):
+    """Every registry in _LANG_REGISTRIES contributes to the intersection so an older
+    commit accepts only languages present across config, languages, and universe."""
+    monkeypatch.setitem(sys.modules, "crapkit.config",
+                        SimpleNamespace(SUPPORTED_LANGUAGES=("python", "go", "ts")))
+    monkeypatch.setitem(sys.modules, "crapkit.languages",
+                        SimpleNamespace(LANGUAGE_EXTENSIONS={"python": ".py", "go": ".go", "rust": ".rs"}))
+    monkeypatch.setitem(sys.modules, "crapkit.universe",
+                        SimpleNamespace(LANGUAGE_EXTENSIONS={"python": ".py", "ts": ".ts", "rust": ".rs"}))
+
+    assert retro._commit_supported_languages() == frozenset({"python"})
+
+
+def test_commit_supported_languages_skips_missing_or_empty_registries(monkeypatch):
+    monkeypatch.setitem(sys.modules, "crapkit.config",
+                        SimpleNamespace(SUPPORTED_LANGUAGES=()))
+    monkeypatch.setitem(sys.modules, "crapkit.languages",
+                        SimpleNamespace(LANGUAGE_EXTENSIONS={"python": ".py", "go": ".go"}))
+    monkeypatch.setitem(sys.modules, "crapkit.universe", None)
+
+    assert retro._commit_supported_languages() == frozenset({"python", "go"})
+
+    monkeypatch.setitem(sys.modules, "crapkit.languages", None)
+    assert retro._commit_supported_languages() == frozenset()
+
+
+def test_commit_supported_languages_reads_live_crapkit_registries():
+    supported = retro._commit_supported_languages()
+
+    assert isinstance(supported, frozenset)
+    assert "python" in supported
+
+
+@pytest.mark.parametrize("raw", [
+    b"[crapkit]\ntarget = 6\n",
+    b"[scope]\nlanguages = ['python', 'ruby']\n",
+    b"[[scope]]\nname = 'no-langs'\npaths = ['src']\n",
+    b"[[scope]]\nname = 'a'\nlanguages = [ 'python' , 'go' ] # keep exact bytes\n",
+], ids=["no-scope", "non-list-scope", "missing-languages-key", "all-supported-passthrough"])
+def test_filter_corpus_toml_returns_byte_identical_when_nothing_needs_filtering(raw):
+    assert retro._filter_corpus_toml(raw, frozenset({"python", "go"})) == raw
+
+
+def test_filter_corpus_toml_rewrites_inline_and_multiline_arrays_only():
+    raw = (
+        b"# languages = [\"ruby\"]\n"
+        b"other_languages = [\"ruby\"]\n"
+        b"[[scope]]\n"
+        b"name = \"already-ok\"\n"
+        b"languages = [\"python\"]\n"
+        b"[[scope]]\n"
+        b"name = \"inline\"\n"
+        b"  languages = [\"python\", \"rust\", \"go\"]\n"
+        b"[[scope]]\n"
+        b"name = \"multiline\"\n"
+        b"\tlanguages = [\n"
+        b"    \"python\",\n"
+        b"    \"ruby\", # newer\n"
+        b"    \"typescript\",\n"
+        b"]\n"
+        b"[[scope]]\n"
+        b"name = \"none-left\"\n"
+        b"languages = [\"rust\", \"ruby\"]\n"
+    )
+
+    filtered = retro._filter_corpus_toml(raw, frozenset({"python", "go", "typescript"}))
+
+    expected = (
+        b"# languages = [\"ruby\"]\n"
+        b"other_languages = [\"ruby\"]\n"
+        b"[[scope]]\n"
+        b"name = \"already-ok\"\n"
+        b"languages = [\"python\"]\n"
+        b"[[scope]]\n"
+        b"name = \"inline\"\n"
+        b"  languages = [\"python\", \"go\"]\n"
+        b"[[scope]]\n"
+        b"name = \"multiline\"\n"
+        b"\tlanguages = [\"python\", \"typescript\"]\n"
+        b"[[scope]]\n"
+        b"name = \"none-left\"\n"
+        b"languages = []\n"
+    )
+    assert filtered == expected
+    parsed = tomllib.loads(filtered.decode("utf-8"))
+    assert [scope["languages"] for scope in parsed["scope"]] == [
+        ["python"], ["python", "go"], ["python", "typescript"], []]
+
+
+def test_adapt_corpus_spec_filters_matching_root_and_preserves_other_steps_and_files():
+    toml_unsup = '[[scope]]\nname = "a"\nlanguages = ["python", "rust"]\n'
+    toml_sup = b"[[scope]]\nname = 'ok'\nlanguages = [ 'python' ]\n"
+    branch = repos.Branch("feat")
+    no_toml = repos.Commit(files={"src/a.py": b"x = 1\n"}, message="code")
+    str_commit = repos.Commit(files={"sub/crapkit.toml": toml_unsup, "crapkit.toml": toml_unsup,
+                                     "src/b.py": b"y = 2\n"}, message="seed", date=123)
+    sup_commit = repos.Commit(files={"sub/crapkit.toml": toml_sup}, message="full")
+    spec = repos.Spec(steps=(branch, no_toml, str_commit, sup_commit), root="sub")
+
+    adapted = retro._adapt_corpus_spec(spec, frozenset({"python"}), repos)
+
+    assert adapted.root == "sub"
+    assert adapted.steps[0] is branch
+    assert adapted.steps[1] is no_toml
+    assert adapted.steps[2].files["sub/crapkit.toml"] == (
+        b'[[scope]]\nname = "a"\nlanguages = ["python"]\n')
+    assert adapted.steps[2].files["crapkit.toml"] == toml_unsup
+    assert adapted.steps[2].files["src/b.py"] == b"y = 2\n"
+    assert (adapted.steps[2].message, adapted.steps[2].date) == ("seed", 123)
+    assert adapted.steps[3] is sup_commit
+
+
+def test_adapt_corpus_spec_handles_empty_root_bytes_and_non_spec():
+    sentinel = object()
+    assert retro._adapt_corpus_spec(sentinel, frozenset({"python"}), repos) is sentinel
+
+    raw = b'[[scope]]\nname = "root"\nlanguages = ["python", "ruby"]\n'
+    spec = repos.Spec(steps=(repos.Commit(files={"crapkit.toml": raw}, message="seed"),), root="")
+
+    adapted = retro._adapt_corpus_spec(spec, frozenset({"python"}), repos)
+
+    assert adapted.steps[0].files["crapkit.toml"] == (
+        b'[[scope]]\nname = "root"\nlanguages = ["python"]\n')
+
+
+def test_wrap_older_corpus_toml_wraps_idempotently_and_filters_tree_spec(tmp_path, monkeypatch):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "crapkit.toml").write_bytes(
+        b'[[scope]]\nname = "s"\nlanguages = ["python", "rust"]\n')
+    (tmp_path / "pkg" / "mod.py").write_bytes(b"def f(): return 1\n")
+    original = repos.tree_spec
+    monkeypatch.setattr(repos, "tree_spec", original)
+    monkeypatch.setattr(retro, "_commit_supported_languages", lambda: frozenset({"python"}))
+
+    retro._wrap_older_corpus_toml()
+    wrapped = repos.tree_spec
+    assert wrapped is not original
+    assert getattr(wrapped, "_retro_corpus_toml_wrapped", False) is True
+
+    retro._wrap_older_corpus_toml()
+    assert repos.tree_spec is wrapped
+
+    spec = repos.tree_spec(tmp_path, date=42, root="pkg")
+    assert spec.steps[0].date == 42
+    assert spec.steps[0].files["pkg/crapkit.toml"] == (
+        b'[[scope]]\nname = "s"\nlanguages = ["python"]\n')
+    assert spec.steps[0].files["pkg/mod.py"] == b"def f(): return 1\n"
+
+    passthrough = b"[[scope]]\nname = 's'\nlanguages = [ 'python' ] # exact\n"
+    (tmp_path / "pkg" / "crapkit.toml").write_bytes(passthrough)
+    assert repos.tree_spec(tmp_path, root="pkg").steps[0].files["pkg/crapkit.toml"] == passthrough
+
+
+def test_wrap_older_corpus_toml_noops_when_supported_empty_or_repos_unavailable(monkeypatch):
+    original = repos.tree_spec
+    monkeypatch.setattr(repos, "tree_spec", original)
+    monkeypatch.setattr(retro, "_commit_supported_languages", lambda: frozenset())
+
+    retro._wrap_older_corpus_toml()
+    assert repos.tree_spec is original
+
+    monkeypatch.setattr(retro, "_commit_supported_languages", lambda: frozenset({"python"}))
+    monkeypatch.setitem(sys.modules, "accuracy.kit", None)
+    monkeypatch.setitem(sys.modules, "accuracy.kit.repos", None)
+    retro._wrap_older_corpus_toml()
+    assert repos.tree_spec is original
+
+
+def test_pytest_configure_wires_hooks_only_during_replay_and_wraps_corpus_toml(tmp_path, monkeypatch):
+    called = []
+    for name in ("_set_commit_languages", "_wrap_schema1_json", "_wrap_older_ts_push_files"):
+        monkeypatch.setattr(retro, name, lambda n=name: called.append(n))
+    original = repos.tree_spec
+    monkeypatch.setattr(repos, "tree_spec", original)
+    monkeypatch.setattr(retro, "_commit_supported_languages", lambda: frozenset({"python"}))
+
+    monkeypatch.delenv(retro.OUTCOMES_ENV, raising=False)
+    retro.pytest_configure(SimpleNamespace())
+    assert called == []
+    assert repos.tree_spec is original
+
+    (tmp_path / "crapkit.toml").write_bytes(
+        b'[[scope]]\nname = "small"\nlanguages = ["python", "rust"]\n')
+    monkeypatch.setenv(retro.OUTCOMES_ENV, str(tmp_path / "outcomes.jsonl"))
+    retro.pytest_configure(SimpleNamespace())
+
+    assert called == ["_set_commit_languages", "_wrap_schema1_json", "_wrap_older_ts_push_files"]
+    assert repos.tree_spec is not original
+    spec = repos.tree_spec(tmp_path)
+    assert spec.steps[0].files["crapkit.toml"] == (
+        b'[[scope]]\nname = "small"\nlanguages = ["python"]\n')
