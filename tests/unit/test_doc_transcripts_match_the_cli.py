@@ -626,3 +626,36 @@ def test_every_seed_transcript_under_the_running_metric_ends_with_commit_then_ve
 
     assert len(seeds) >= 6, seeds
     assert [(page, block[-1]) for page, block in seeds if block[-1] != after] == []
+
+
+def test_step_coverage_advanced_and_crap42_transcripts_match_renderer():
+    """The walkthrough lines in README.md and docs/adoption.md and the CRAP-42
+    line in AGENTS.md match what `step_coverage.render`, `render_delivery` and
+    the no-template refusal emit."""
+    from crapkit.step_coverage import (Delivery, ScopeRun, StepAnswer, StepRow,
+                                       _NO_TEMPLATED_SCOPE, render, render_delivery)
+
+    refusal = "crapkit: " + _NO_TEMPLATED_SCOPE.format(n=1, table="step_coverage")
+    band_row = StepRow("calc/report.py", "band_of( score , curve )", 38, 5, 30.0, 0.0,
+                       (39, 40, 41, 42, 43, 44, 45, 46, 47), True, "add-tests")
+    fresh_row = StepRow("calc/fresh.py", "fresh( x )", 1, 2, 6.0, 0.0,
+                        (1, 2, 3, 4), False, "ok")
+    answer = StepAnswer(changed=2, rows=(band_row, fresh_row),
+                        scopes=(ScopeRun("calc", "py", 0, 1.0),))
+    rendered = render(answer).splitlines()
+    moved = render_delivery(Delivery("moved", answer, moved_files=("calc/report.py",))).splitlines()
+
+    for page in ("README.md", "docs/adoption.md"):
+        text = _page(page)
+        assert refusal in text, (page, refusal)
+        assert rendered[2] in text, (page, rendered[2])
+        assert rendered[3] in text, (page, rendered[3])
+        assert moved[-1] in text, (page, moved[-1])
+
+    bucket_row = StepRow("calc/report.py", "bucket( counts , low , high , invert , label )",
+                         38, 6, 42.0, 0.0,
+                         (39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52), True, "add-tests")
+    bucket_rendered = render(StepAnswer(changed=1, rows=(bucket_row,),
+                                        scopes=(ScopeRun("calc", "py", 0, 1.0),))).splitlines()
+    assert bucket_rendered[2] in _page("AGENTS.md"), bucket_rendered[2]
+

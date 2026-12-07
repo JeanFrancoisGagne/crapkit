@@ -196,3 +196,131 @@ def test_step_coverage_py_fresh_windows(box, templates, candidate):
       use_cases=USE_CASES, os="windows", image=None, cadence="nightly", packet=PACKET)
 def test_step_coverage_py_upgrade_windows(box, templates, candidate, record_property):
     _upgrade_py(box, templates, candidate, record_property)
+
+
+# --- JS/TS fresh cells: vitest and jest with linked node_modules (m6-step-coverage-08) ---
+
+JS_USE_CASES = "step-coverage --json, istanbul, node_modules link"
+TS_STEP_EDIT = (
+    "\nexport function bonusTier(score: number): string {\n"
+    "  if (score >= 90) {\n"
+    '    return "gold";\n'
+    "  }\n"
+    "  if (score >= 70) {\n"
+    '    return "silver";\n'
+    "  }\n"
+    '  return "bronze";\n'
+    "}\n"
+)
+JS_STEP_EDIT = (
+    "\nfunction bonusTier(score) {\n"
+    "  if (score >= 90) {\n"
+    '    return "gold";\n'
+    "  }\n"
+    "  if (score >= 70) {\n"
+    '    return "silver";\n'
+    "  }\n"
+    '  return "bronze";\n'
+    "}\n"
+)
+SENTINEL_TEXT = "step-coverage-node-modules-sentinel\n"
+OFFLINE_ENV = {"npm_config_offline": "true"}
+
+
+def _write_js_step_template(repo: Path, runner: str) -> None:
+    config_path = repo / "crapkit.toml"
+    text = config_path.read_text(encoding="utf-8")
+    parsed = tomllib.loads(text)
+    scope = parsed["scope"][0]["name"]
+    cov_dir = Path(parsed["lane"][0]["artifact"]).parent.as_posix()
+    if runner == "vitest":
+        template = f"npx vitest run --coverage --coverage.reporter=json --coverage.reportsDirectory={cov_dir}"
+    else:
+        template = f"npx jest --coverage --coverageReporters=json --coverageDirectory={cov_dir}"
+    suffix = f"\n[crapkit.step_coverage]\n{scope} = {json.dumps(template)}\n"
+    config_path.write_text(text.rstrip() + "\n" + suffix, encoding="utf-8", newline="\n")
+
+
+def _assert_js_step_and_differential(box, repo: Path, rel_source: str) -> None:
+    sentinel = repo / "node_modules" / ".crapkit-step-sentinel"
+    sentinel.write_text(SENTINEL_TEXT, encoding="utf-8")
+
+    step = box.run(["crapkit", "step-coverage", "--json"], cwd=repo, env=OFFLINE_ENV, expect=0)
+    step_answer = json.loads(step.stdout)
+    assert (step_answer["schema"], step_answer["status"], step_answer["exit"], step_answer["writes_run"]) == (2, "ok", 0, False)
+    assert len(step_answer["scopes"]) == 1 and step_answer["scopes"][0]["runner_exit"] == 0
+    assert step_answer["unread_files"] == []
+    names = [row["function"].split("(")[0].strip() for row in step_answer["functions"]]
+    assert names == ["bonusTier"], step_answer
+    row = step_answer["functions"][0]
+    assert (row["path"], row["ccn"], row["cov"], row["loaded"]) == (rel_source, 3, 0.0, True)
+    assert sentinel.read_text(encoding="utf-8") == SENTINEL_TEXT
+
+    # Differential: commit the same tree and compare against `coverage` + `worklist --json`.
+    profiles.commit(box, repo, "add bonusTier")
+    box.run(["crapkit", "coverage"], cwd=repo, env=OFFLINE_ENV, expect=0)
+    worklist = json.loads(box.run(["crapkit", "worklist", "--json"], cwd=repo, expect=0).stdout)
+    listed = {item["function"].split("(")[0].strip(): item for item in worklist["active"]}
+    assert "bonusTier" in listed, worklist
+    wl = listed["bonusTier"]
+    assert (wl["ccn"], wl["cov"], round(wl["crap"], 1)) == (row["ccn"], row["cov"], round(row["crap"], 1))
+    assert sentinel.read_text(encoding="utf-8") == SENTINEL_TEXT
+
+
+def _fresh_vitest(box, templates, candidate) -> None:
+    install = installers.pip_extra(box, "3.12")
+    assert candidate.version in install.run(box, box.root, "--version").stdout
+    repo = repos.checkout(box, "ts-vitest-only", cache=templates)
+    box.run(["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=repo, expect=0)
+    major = json.loads((repo / "package.json").read_text(encoding="utf-8"))["devDependencies"]["vitest"].split(".")[0]
+    box.run(["npm", "i", "-D", f"@vitest/coverage-v8@{major}", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"],
+            cwd=repo, expect=0)
+    box.run(["crapkit", "init"], cwd=repo, expect=0)
+    profiles.commit(box, repo, "adopt crapkit")
+    _write_js_step_template(repo, "vitest")
+    grade = repo / "src" / "grade.ts"
+    grade.write_text(grade.read_text(encoding="utf-8") + TS_STEP_EDIT, encoding="utf-8", newline="\n")
+    _assert_js_step_and_differential(box, repo, "src/grade.ts")
+
+
+def _fresh_jest(box, templates, candidate) -> None:
+    install = installers.pip_extra(box, "3.12")
+    assert candidate.version in install.run(box, box.root, "--version").stdout
+    repo = repos.checkout(box, "jest", cache=templates)
+    box.run(["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=repo, expect=0)
+    box.run(["crapkit", "init"], cwd=repo, expect=0)
+    profiles.commit(box, repo, "adopt crapkit")
+    _write_js_step_template(repo, "jest")
+    grade = repo / "src" / "grade.js"
+    text = grade.read_text(encoding="utf-8")
+    grade.write_text(text.replace("module.exports = { grade };", JS_STEP_EDIT + "module.exports = { grade, bonusTier };"),
+                     encoding="utf-8", newline="\n")
+    _assert_js_step_and_differential(box, repo, "src/grade.js")
+
+
+@cell("lin-step-coverage-vitest-fresh", channel="pip venv", harness="none (node)",
+      scenario="fresh: pip venv, ts-vitest-only, offline npm ci + coverage-v8, npx vitest step-coverage --json + differential",
+      use_cases=JS_USE_CASES, os="linux", image="core", cadence="nightly", packet=PACKET)
+def test_step_coverage_vitest_fresh_linux(box, templates, candidate):
+    _fresh_vitest(box, templates, candidate)
+
+
+@cell("win-step-coverage-vitest-fresh", channel="pip venv", harness="none (node)",
+      scenario="fresh: pip venv, ts-vitest-only, offline npm ci + coverage-v8, npx vitest step-coverage --json on Windows",
+      use_cases=JS_USE_CASES, os="windows", image=None, cadence="nightly", packet=PACKET)
+def test_step_coverage_vitest_fresh_windows(box, templates, candidate):
+    _fresh_vitest(box, templates, candidate)
+
+
+@cell("lin-step-coverage-jest-fresh", channel="pip venv", harness="none (node)",
+      scenario="fresh: pip venv, jest, offline npm ci, npx jest step-coverage --json + differential",
+      use_cases=JS_USE_CASES, os="linux", image="core", cadence="nightly", packet=PACKET)
+def test_step_coverage_jest_fresh_linux(box, templates, candidate):
+    _fresh_jest(box, templates, candidate)
+
+
+@cell("win-step-coverage-jest-fresh", channel="pip venv", harness="none (node)",
+      scenario="fresh: pip venv, jest, offline npm ci, npx jest step-coverage --json on Windows",
+      use_cases=JS_USE_CASES, os="windows", image=None, cadence="nightly", packet=PACKET)
+def test_step_coverage_jest_fresh_windows(box, templates, candidate):
+    _fresh_jest(box, templates, candidate)

@@ -405,9 +405,15 @@ ADDED = (
     *_ADDED,
     *_lane_verdict_fields("coverage --json"),
     AgentField("verify --json", "lanes", ("object",),
-               "each visible lane the run ran or reused, by name, to its line verdict: the one "
-               "the stderr reuse warning reads"),
+               "each visible lane the run ran or reused, by name, to its line verdict and any "
+               "newly skipped tests"),
     *_lane_verdict_fields("verify --json"),
+    AgentField("verify --json", "lanes.*.newly_skipped", ("array", "null"),
+               "when this lane skipped more tests than its baseline and the baseline holds "
+               "skipped test names, every newly skipped [test_id, message] pair sorted by id "
+               "(each message its first line cut at 200 characters, empty when the report gives "
+               "none); null when skips did not rise, the lane recorded no junit results, or a "
+               "legacy baseline holds no names"),
     *(field for payload in ("worklist --json", "worklist --batches --json", "next-item")
       for field in _ranked_lanes(payload)),
     *_lane_verdict_fields("brief --json", "lane."),
@@ -458,6 +464,15 @@ def _lanes_schema(payload: str) -> dict:
     return {**schema_of(payload, "lanes"), "additionalProperties": {
         "type": "object", "description": "one lane's line verdict",
         "properties": _lane_verdict_schema(payload)}}
+
+
+def _verify_lanes_schema() -> dict:
+    """verify --json's `lanes` map: line verdict plus `newly_skipped`."""
+    newly = {**schema_of("verify --json", "lanes.*.newly_skipped"),
+             "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}}
+    return {**schema_of("verify --json", "lanes"), "additionalProperties": {
+        "type": "object", "description": "one lane's line verdict and any newly skipped tests",
+        "properties": {**_lane_verdict_schema("verify --json"), "newly_skipped": newly}}}
 
 
 # The scorer's remedy vocabulary, said once: a structured result carrying a value
@@ -1975,7 +1990,7 @@ _VERIFY = {
         "properties": {"dropped": _count("marks whose function is now at or under its ceiling"),
                        "tightened": _count("marks that fell"),
                        "rekeyed": schema_of("verify --json", "ratchet_changes.rekeyed")}},
-    "lanes": _lanes_schema("verify --json"),
+    "lanes": _verify_lanes_schema(),
     "lanes_without_results": _added_strings("verify --json", "lanes_without_results"),
     "lanes_without_baseline_results": _added_strings("verify --json",
                                                      "lanes_without_baseline_results"),

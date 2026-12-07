@@ -1,0 +1,773 @@
+{
+  "src/app.ts": {
+    "_coverageSchema": "1a1c01bbd47fc00a2c39e90264f33305004495a9",
+    "b": {
+      "0": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1": [
+        0,
+        0
+      ],
+      "2": [
+        0,
+        0
+      ],
+      "3": [
+        0,
+        0
+      ],
+      "4": [
+        0,
+        0
+      ],
+      "5": [
+        0,
+        0
+      ],
+      "6": [
+        0,
+        0
+      ]
+    },
+    "branchMap": {
+      "0": {
+        "line": 2,
+        "loc": {
+          "end": {
+            "column": 3,
+            "line": 10
+          },
+          "start": {
+            "column": 2,
+            "line": 2
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 23,
+              "line": 3
+            },
+            "start": {
+              "column": 4,
+              "line": 3
+            }
+          },
+          {
+            "end": {
+              "column": 23,
+              "line": 4
+            },
+            "start": {
+              "column": 4,
+              "line": 4
+            }
+          },
+          {
+            "end": {
+              "column": 23,
+              "line": 5
+            },
+            "start": {
+              "column": 4,
+              "line": 5
+            }
+          },
+          {
+            "end": {
+              "column": 23,
+              "line": 6
+            },
+            "start": {
+              "column": 4,
+              "line": 6
+            }
+          },
+          {
+            "end": {
+              "column": 23,
+              "line": 7
+            },
+            "start": {
+              "column": 4,
+              "line": 7
+            }
+          },
+          {
+            "end": {
+              "column": 23,
+              "line": 8
+            },
+            "start": {
+              "column": 4,
+              "line": 8
+            }
+          },
+          {
+            "end": {
+              "column": 22,
+              "line": 9
+            },
+            "start": {
+              "column": 4,
+              "line": 9
+            }
+          }
+        ],
+        "type": "switch"
+      },
+      "1": {
+        "line": 14,
+        "loc": {
+          "end": {
+            "column": 46,
+            "line": 14
+          },
+          "start": {
+            "column": 32,
+            "line": 14
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 41,
+              "line": 14
+            },
+            "start": {
+              "column": 40,
+              "line": 14
+            }
+          },
+          {
+            "end": {
+              "column": 46,
+              "line": 14
+            },
+            "start": {
+              "column": 44,
+              "line": 14
+            }
+          }
+        ],
+        "type": "cond-expr"
+      },
+      "2": {
+        "line": 15,
+        "loc": {
+          "end": {
+            "column": 3,
+            "line": 17
+          },
+          "start": {
+            "column": 2,
+            "line": 15
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 3,
+              "line": 17
+            },
+            "start": {
+              "column": 2,
+              "line": 15
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "3": {
+        "line": 22,
+        "loc": {
+          "end": {
+            "column": 3,
+            "line": 24
+          },
+          "start": {
+            "column": 2,
+            "line": 22
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 3,
+              "line": 24
+            },
+            "start": {
+              "column": 2,
+              "line": 22
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "4": {
+        "line": 25,
+        "loc": {
+          "end": {
+            "column": 3,
+            "line": 27
+          },
+          "start": {
+            "column": 2,
+            "line": 25
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 3,
+              "line": 27
+            },
+            "start": {
+              "column": 2,
+              "line": 25
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "5": {
+        "line": 28,
+        "loc": {
+          "end": {
+            "column": 3,
+            "line": 30
+          },
+          "start": {
+            "column": 2,
+            "line": 28
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 3,
+              "line": 30
+            },
+            "start": {
+              "column": 2,
+              "line": 28
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "6": {
+        "line": 31,
+        "loc": {
+          "end": {
+            "column": 3,
+            "line": 33
+          },
+          "start": {
+            "column": 2,
+            "line": 31
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 3,
+              "line": 33
+            },
+            "start": {
+              "column": 2,
+              "line": 31
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      }
+    },
+    "f": {
+      "0": 1,
+      "1": 0,
+      "2": 0,
+      "3": 0
+    },
+    "fnMap": {
+      "0": {
+        "decl": {
+          "end": {
+            "column": 24,
+            "line": 1
+          },
+          "start": {
+            "column": 16,
+            "line": 1
+          }
+        },
+        "line": 1,
+        "loc": {
+          "end": {
+            "column": 1,
+            "line": 11
+          },
+          "start": {
+            "column": 47,
+            "line": 1
+          }
+        },
+        "name": "dispatch"
+      },
+      "1": {
+        "decl": {
+          "end": {
+            "column": 21,
+            "line": 13
+          },
+          "start": {
+            "column": 16,
+            "line": 13
+          }
+        },
+        "line": 13,
+        "loc": {
+          "end": {
+            "column": 1,
+            "line": 19
+          },
+          "start": {
+            "column": 41,
+            "line": 13
+          }
+        },
+        "name": "plain"
+      },
+      "2": {
+        "decl": {
+          "end": {
+            "column": 17,
+            "line": 14
+          },
+          "start": {
+            "column": 16,
+            "line": 14
+          }
+        },
+        "line": 14,
+        "loc": {
+          "end": {
+            "column": 46,
+            "line": 14
+          },
+          "start": {
+            "column": 32,
+            "line": 14
+          }
+        },
+        "name": "(anonymous_2)"
+      },
+      "3": {
+        "decl": {
+          "end": {
+            "column": 22,
+            "line": 21
+          },
+          "start": {
+            "column": 16,
+            "line": 21
+          }
+        },
+        "line": 21,
+        "loc": {
+          "end": {
+            "column": 1,
+            "line": 35
+          },
+          "start": {
+            "column": 61,
+            "line": 21
+          }
+        },
+        "name": "bandOf"
+      }
+    },
+    "hash": "2523f68ea858512ac18b9414b663ec8e00ed2869",
+    "path": "src/app.ts",
+    "s": {
+      "0": 1,
+      "1": 1,
+      "10": 0,
+      "11": 0,
+      "12": 0,
+      "13": 0,
+      "14": 0,
+      "15": 0,
+      "16": 0,
+      "17": 0,
+      "18": 0,
+      "19": 0,
+      "2": 0,
+      "20": 0,
+      "21": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0,
+      "7": 0,
+      "8": 0,
+      "9": 0
+    },
+    "statementMap": {
+      "0": {
+        "end": {
+          "column": 3,
+          "line": 10
+        },
+        "start": {
+          "column": 2,
+          "line": 2
+        }
+      },
+      "1": {
+        "end": {
+          "column": 23,
+          "line": 3
+        },
+        "start": {
+          "column": 14,
+          "line": 3
+        }
+      },
+      "10": {
+        "end": {
+          "column": 3,
+          "line": 17
+        },
+        "start": {
+          "column": 2,
+          "line": 15
+        }
+      },
+      "11": {
+        "end": {
+          "column": 20,
+          "line": 16
+        },
+        "start": {
+          "column": 4,
+          "line": 16
+        }
+      },
+      "12": {
+        "end": {
+          "column": 11,
+          "line": 18
+        },
+        "start": {
+          "column": 2,
+          "line": 18
+        }
+      },
+      "13": {
+        "end": {
+          "column": 3,
+          "line": 24
+        },
+        "start": {
+          "column": 2,
+          "line": 22
+        }
+      },
+      "14": {
+        "end": {
+          "column": 15,
+          "line": 23
+        },
+        "start": {
+          "column": 4,
+          "line": 23
+        }
+      },
+      "15": {
+        "end": {
+          "column": 3,
+          "line": 27
+        },
+        "start": {
+          "column": 2,
+          "line": 25
+        }
+      },
+      "16": {
+        "end": {
+          "column": 17,
+          "line": 26
+        },
+        "start": {
+          "column": 4,
+          "line": 26
+        }
+      },
+      "17": {
+        "end": {
+          "column": 3,
+          "line": 30
+        },
+        "start": {
+          "column": 2,
+          "line": 28
+        }
+      },
+      "18": {
+        "end": {
+          "column": 20,
+          "line": 29
+        },
+        "start": {
+          "column": 4,
+          "line": 29
+        }
+      },
+      "19": {
+        "end": {
+          "column": 3,
+          "line": 33
+        },
+        "start": {
+          "column": 2,
+          "line": 31
+        }
+      },
+      "2": {
+        "end": {
+          "column": 23,
+          "line": 4
+        },
+        "start": {
+          "column": 14,
+          "line": 4
+        }
+      },
+      "20": {
+        "end": {
+          "column": 21,
+          "line": 32
+        },
+        "start": {
+          "column": 4,
+          "line": 32
+        }
+      },
+      "21": {
+        "end": {
+          "column": 18,
+          "line": 34
+        },
+        "start": {
+          "column": 2,
+          "line": 34
+        }
+      },
+      "3": {
+        "end": {
+          "column": 23,
+          "line": 5
+        },
+        "start": {
+          "column": 14,
+          "line": 5
+        }
+      },
+      "4": {
+        "end": {
+          "column": 23,
+          "line": 6
+        },
+        "start": {
+          "column": 14,
+          "line": 6
+        }
+      },
+      "5": {
+        "end": {
+          "column": 23,
+          "line": 7
+        },
+        "start": {
+          "column": 14,
+          "line": 7
+        }
+      },
+      "6": {
+        "end": {
+          "column": 23,
+          "line": 8
+        },
+        "start": {
+          "column": 14,
+          "line": 8
+        }
+      },
+      "7": {
+        "end": {
+          "column": 22,
+          "line": 9
+        },
+        "start": {
+          "column": 13,
+          "line": 9
+        }
+      },
+      "8": {
+        "end": {
+          "column": 47,
+          "line": 14
+        },
+        "start": {
+          "column": 16,
+          "line": 14
+        }
+      },
+      "9": {
+        "end": {
+          "column": 46,
+          "line": 14
+        },
+        "start": {
+          "column": 32,
+          "line": 14
+        }
+      }
+    }
+  },
+  "src/zero.ts": {
+    "b": {
+      "0": [
+        0,
+        0
+      ]
+    },
+    "branchMap": {
+      "0": {
+        "line": 2,
+        "loc": {
+          "end": {
+            "column": 3,
+            "line": 4
+          },
+          "start": {
+            "column": 2,
+            "line": 2
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 3,
+              "line": 4
+            },
+            "start": {
+              "column": 2,
+              "line": 2
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      }
+    },
+    "f": {
+      "0": 0
+    },
+    "fnMap": {
+      "0": {
+        "decl": {
+          "end": {
+            "column": 20,
+            "line": 1
+          },
+          "start": {
+            "column": 16,
+            "line": 1
+          }
+        },
+        "line": 1,
+        "loc": {
+          "end": {
+            "column": 1,
+            "line": 6
+          },
+          "start": {
+            "column": 40,
+            "line": 1
+          }
+        },
+        "name": "idle"
+      }
+    },
+    "path": "src/zero.ts",
+    "s": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    },
+    "statementMap": {
+      "0": {
+        "end": {
+          "column": 3,
+          "line": 4
+        },
+        "start": {
+          "column": 2,
+          "line": 2
+        }
+      },
+      "1": {
+        "end": {
+          "column": 13,
+          "line": 3
+        },
+        "start": {
+          "column": 4,
+          "line": 3
+        }
+      },
+      "2": {
+        "end": {
+          "column": 11,
+          "line": 5
+        },
+        "start": {
+          "column": 2,
+          "line": 5
+        }
+      }
+    }
+  }
+}

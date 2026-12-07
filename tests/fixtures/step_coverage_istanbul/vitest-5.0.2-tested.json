@@ -1,0 +1,825 @@
+{
+  "src/app.ts": {
+    "b": {
+      "0": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1": [
+        0,
+        0
+      ],
+      "2": [
+        0,
+        0
+      ],
+      "3": [
+        0,
+        1
+      ],
+      "4": [
+        1,
+        0
+      ],
+      "5": [
+        0,
+        0
+      ],
+      "6": [
+        0,
+        0
+      ]
+    },
+    "branchMap": {
+      "0": {
+        "line": 2,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 10
+          },
+          "start": {
+            "column": 2,
+            "line": 2
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": null,
+              "line": 3
+            },
+            "start": {
+              "column": 4,
+              "line": 3
+            }
+          },
+          {
+            "end": {
+              "column": null,
+              "line": 4
+            },
+            "start": {
+              "column": 4,
+              "line": 4
+            }
+          },
+          {
+            "end": {
+              "column": null,
+              "line": 5
+            },
+            "start": {
+              "column": 4,
+              "line": 5
+            }
+          },
+          {
+            "end": {
+              "column": null,
+              "line": 6
+            },
+            "start": {
+              "column": 4,
+              "line": 6
+            }
+          },
+          {
+            "end": {
+              "column": null,
+              "line": 7
+            },
+            "start": {
+              "column": 4,
+              "line": 7
+            }
+          },
+          {
+            "end": {
+              "column": null,
+              "line": 8
+            },
+            "start": {
+              "column": 4,
+              "line": 8
+            }
+          },
+          {
+            "end": {
+              "column": null,
+              "line": 9
+            },
+            "start": {
+              "column": 4,
+              "line": 9
+            }
+          }
+        ],
+        "type": "switch"
+      },
+      "1": {
+        "line": 14,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 14
+          },
+          "start": {
+            "column": 32,
+            "line": 14
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": 44,
+              "line": 14
+            },
+            "start": {
+              "column": 40,
+              "line": 14
+            }
+          },
+          {
+            "end": {
+              "column": null,
+              "line": 14
+            },
+            "start": {
+              "column": 44,
+              "line": 14
+            }
+          }
+        ],
+        "type": "cond-expr"
+      },
+      "2": {
+        "line": 15,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 17
+          },
+          "start": {
+            "column": 2,
+            "line": 15
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": null,
+              "line": 17
+            },
+            "start": {
+              "column": 2,
+              "line": 15
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "3": {
+        "line": 22,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 24
+          },
+          "start": {
+            "column": 2,
+            "line": 22
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": null,
+              "line": 24
+            },
+            "start": {
+              "column": 2,
+              "line": 22
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "4": {
+        "line": 25,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 27
+          },
+          "start": {
+            "column": 2,
+            "line": 25
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": null,
+              "line": 27
+            },
+            "start": {
+              "column": 2,
+              "line": 25
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "5": {
+        "line": 28,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 30
+          },
+          "start": {
+            "column": 2,
+            "line": 28
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": null,
+              "line": 30
+            },
+            "start": {
+              "column": 2,
+              "line": 28
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      },
+      "6": {
+        "line": 31,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 33
+          },
+          "start": {
+            "column": 2,
+            "line": 31
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": null,
+              "line": 33
+            },
+            "start": {
+              "column": 2,
+              "line": 31
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      }
+    },
+    "f": {
+      "0": 1,
+      "1": 0,
+      "2": 0,
+      "3": 1
+    },
+    "fnMap": {
+      "0": {
+        "decl": {
+          "end": {
+            "column": 25,
+            "line": 1
+          },
+          "start": {
+            "column": 16,
+            "line": 1
+          }
+        },
+        "line": 1,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 11
+          },
+          "start": {
+            "column": 47,
+            "line": 1
+          }
+        },
+        "name": "dispatch"
+      },
+      "1": {
+        "decl": {
+          "end": {
+            "column": 22,
+            "line": 13
+          },
+          "start": {
+            "column": 16,
+            "line": 13
+          }
+        },
+        "line": 13,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 19
+          },
+          "start": {
+            "column": 41,
+            "line": 13
+          }
+        },
+        "name": "plain"
+      },
+      "2": {
+        "decl": {
+          "end": {
+            "column": 17,
+            "line": 14
+          },
+          "start": {
+            "column": 8,
+            "line": 14
+          }
+        },
+        "line": 14,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 14
+          },
+          "start": {
+            "column": 32,
+            "line": 14
+          }
+        },
+        "name": "(anonymous_2)"
+      },
+      "3": {
+        "decl": {
+          "end": {
+            "column": 23,
+            "line": 21
+          },
+          "start": {
+            "column": 16,
+            "line": 21
+          }
+        },
+        "line": 21,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 35
+          },
+          "start": {
+            "column": 61,
+            "line": 21
+          }
+        },
+        "name": "bandOf"
+      }
+    },
+    "meta": {
+      "fnNames": {},
+      "lastBranch": 7,
+      "lastFunction": 4,
+      "lastStatement": 22,
+      "seen": {
+        "b:14:40:14:44:14:44:14:Infinity": 1,
+        "b:15:2:17:Infinity:undefined:undefined:undefined:undefined": 2,
+        "b:22:2:24:Infinity:undefined:undefined:undefined:undefined": 3,
+        "b:25:2:27:Infinity:undefined:undefined:undefined:undefined": 4,
+        "b:28:2:30:Infinity:undefined:undefined:undefined:undefined": 5,
+        "b:31:2:33:Infinity:undefined:undefined:undefined:undefined": 6,
+        "b:3:4:3:Infinity:4:4:4:Infinity:5:4:5:Infinity:6:4:6:Infinity:7:4:7:Infinity:8:4:8:Infinity:9:4:9:Infinity": 0,
+        "f:13:16:13:22": 1,
+        "f:14:8:14:17": 2,
+        "f:1:16:1:25": 0,
+        "f:21:16:21:23": 3,
+        "s:14:32:14:Infinity": 9,
+        "s:14:8:14:Infinity": 8,
+        "s:15:2:17:Infinity": 10,
+        "s:16:4:16:Infinity": 11,
+        "s:18:2:18:Infinity": 12,
+        "s:22:2:24:Infinity": 13,
+        "s:23:4:23:Infinity": 14,
+        "s:25:2:27:Infinity": 15,
+        "s:26:4:26:Infinity": 16,
+        "s:28:2:30:Infinity": 17,
+        "s:29:4:29:Infinity": 18,
+        "s:2:2:10:Infinity": 0,
+        "s:31:2:33:Infinity": 19,
+        "s:32:4:32:Infinity": 20,
+        "s:34:2:34:Infinity": 21,
+        "s:3:14:3:Infinity": 1,
+        "s:4:14:4:Infinity": 2,
+        "s:5:14:5:Infinity": 3,
+        "s:6:14:6:Infinity": 4,
+        "s:7:14:7:Infinity": 5,
+        "s:8:14:8:Infinity": 6,
+        "s:9:13:9:Infinity": 7
+      }
+    },
+    "path": "src/app.ts",
+    "s": {
+      "0": 1,
+      "1": 1,
+      "10": 0,
+      "11": 0,
+      "12": 0,
+      "13": 1,
+      "14": 0,
+      "15": 1,
+      "16": 1,
+      "17": 0,
+      "18": 0,
+      "19": 0,
+      "2": 0,
+      "20": 0,
+      "21": 0,
+      "3": 0,
+      "4": 0,
+      "5": 0,
+      "6": 0,
+      "7": 0,
+      "8": 0,
+      "9": 0
+    },
+    "statementMap": {
+      "0": {
+        "end": {
+          "column": null,
+          "line": 10
+        },
+        "start": {
+          "column": 2,
+          "line": 2
+        }
+      },
+      "1": {
+        "end": {
+          "column": null,
+          "line": 3
+        },
+        "start": {
+          "column": 14,
+          "line": 3
+        }
+      },
+      "10": {
+        "end": {
+          "column": null,
+          "line": 17
+        },
+        "start": {
+          "column": 2,
+          "line": 15
+        }
+      },
+      "11": {
+        "end": {
+          "column": null,
+          "line": 16
+        },
+        "start": {
+          "column": 4,
+          "line": 16
+        }
+      },
+      "12": {
+        "end": {
+          "column": null,
+          "line": 18
+        },
+        "start": {
+          "column": 2,
+          "line": 18
+        }
+      },
+      "13": {
+        "end": {
+          "column": null,
+          "line": 24
+        },
+        "start": {
+          "column": 2,
+          "line": 22
+        }
+      },
+      "14": {
+        "end": {
+          "column": null,
+          "line": 23
+        },
+        "start": {
+          "column": 4,
+          "line": 23
+        }
+      },
+      "15": {
+        "end": {
+          "column": null,
+          "line": 27
+        },
+        "start": {
+          "column": 2,
+          "line": 25
+        }
+      },
+      "16": {
+        "end": {
+          "column": null,
+          "line": 26
+        },
+        "start": {
+          "column": 4,
+          "line": 26
+        }
+      },
+      "17": {
+        "end": {
+          "column": null,
+          "line": 30
+        },
+        "start": {
+          "column": 2,
+          "line": 28
+        }
+      },
+      "18": {
+        "end": {
+          "column": null,
+          "line": 29
+        },
+        "start": {
+          "column": 4,
+          "line": 29
+        }
+      },
+      "19": {
+        "end": {
+          "column": null,
+          "line": 33
+        },
+        "start": {
+          "column": 2,
+          "line": 31
+        }
+      },
+      "2": {
+        "end": {
+          "column": null,
+          "line": 4
+        },
+        "start": {
+          "column": 14,
+          "line": 4
+        }
+      },
+      "20": {
+        "end": {
+          "column": null,
+          "line": 32
+        },
+        "start": {
+          "column": 4,
+          "line": 32
+        }
+      },
+      "21": {
+        "end": {
+          "column": null,
+          "line": 34
+        },
+        "start": {
+          "column": 2,
+          "line": 34
+        }
+      },
+      "3": {
+        "end": {
+          "column": null,
+          "line": 5
+        },
+        "start": {
+          "column": 14,
+          "line": 5
+        }
+      },
+      "4": {
+        "end": {
+          "column": null,
+          "line": 6
+        },
+        "start": {
+          "column": 14,
+          "line": 6
+        }
+      },
+      "5": {
+        "end": {
+          "column": null,
+          "line": 7
+        },
+        "start": {
+          "column": 14,
+          "line": 7
+        }
+      },
+      "6": {
+        "end": {
+          "column": null,
+          "line": 8
+        },
+        "start": {
+          "column": 14,
+          "line": 8
+        }
+      },
+      "7": {
+        "end": {
+          "column": null,
+          "line": 9
+        },
+        "start": {
+          "column": 13,
+          "line": 9
+        }
+      },
+      "8": {
+        "end": {
+          "column": null,
+          "line": 14
+        },
+        "start": {
+          "column": 8,
+          "line": 14
+        }
+      },
+      "9": {
+        "end": {
+          "column": null,
+          "line": 14
+        },
+        "start": {
+          "column": 32,
+          "line": 14
+        }
+      }
+    }
+  },
+  "src/zero.ts": {
+    "b": {
+      "0": [
+        0,
+        0
+      ]
+    },
+    "branchMap": {
+      "0": {
+        "line": 2,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 4
+          },
+          "start": {
+            "column": 2,
+            "line": 2
+          }
+        },
+        "locations": [
+          {
+            "end": {
+              "column": null,
+              "line": 4
+            },
+            "start": {
+              "column": 2,
+              "line": 2
+            }
+          },
+          {
+            "end": {},
+            "start": {}
+          }
+        ],
+        "type": "if"
+      }
+    },
+    "f": {
+      "0": 0
+    },
+    "fnMap": {
+      "0": {
+        "decl": {
+          "end": {
+            "column": 21,
+            "line": 1
+          },
+          "start": {
+            "column": 16,
+            "line": 1
+          }
+        },
+        "line": 1,
+        "loc": {
+          "end": {
+            "column": null,
+            "line": 6
+          },
+          "start": {
+            "column": 40,
+            "line": 1
+          }
+        },
+        "name": "idle"
+      }
+    },
+    "meta": {
+      "fnNames": {},
+      "lastBranch": 1,
+      "lastFunction": 1,
+      "lastStatement": 3,
+      "seen": {
+        "b:2:2:4:Infinity:undefined:undefined:undefined:undefined": 0,
+        "f:1:16:1:21": 0,
+        "s:2:2:4:Infinity": 0,
+        "s:3:4:3:Infinity": 1,
+        "s:5:2:5:Infinity": 2
+      }
+    },
+    "path": "src/zero.ts",
+    "s": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    },
+    "statementMap": {
+      "0": {
+        "end": {
+          "column": null,
+          "line": 4
+        },
+        "start": {
+          "column": 2,
+          "line": 2
+        }
+      },
+      "1": {
+        "end": {
+          "column": null,
+          "line": 3
+        },
+        "start": {
+          "column": 4,
+          "line": 3
+        }
+      },
+      "2": {
+        "end": {
+          "column": null,
+          "line": 5
+        },
+        "start": {
+          "column": 2,
+          "line": 5
+        }
+      }
+    }
+  }
+}
