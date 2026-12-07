@@ -10,9 +10,11 @@ cannot carry (a .venv) is built fresh for each checkout instead.
 Templates: py-pytest, ts-vitest-only, jest, go-rust-shell, uv-project,
 poetry-project, pdm-project, pipenv-project, dot-venv, subdir-root (a
 monorepo whose crapkit root sits below the git top), submodule, zero-commit,
-not-git, brownfield and consumer. None of them holds crapkit config: adopting
-crapkit is the cell's job. signature-carry is the exception: mission-4's probe
-needs a cc-only scope and a marks file whose keys crapkit can prove.
+not-git, brownfield, consumer and criterion (three lanes: pytest branch,
+pytest statement-only, vitest istanbul with an empty-body function). None of
+them holds crapkit config: adopting crapkit is the cell's job. signature-carry
+is the exception: mission-4's probe needs a cc-only scope and a marks file
+whose keys crapkit can prove.
 """
 from __future__ import annotations
 
@@ -194,6 +196,55 @@ def py_pytest(box, repo: Path) -> None:
     _commit(box, repo, "calc: grades and a curve")
 
 
+CRITERION_BRANCH_PY = '''def decide(x, y):
+    if x > 0:
+        return "pos"
+    if y > 0:
+        return "y"
+    return "zero"
+'''
+CRITERION_STMT_PY = '''def choose(x, y):
+    if x > 0:
+        return "pos"
+    if y > 0:
+        return "y"
+    return "zero"
+'''
+CRITERION_TEST_PY = '''from py_branch.decide import decide
+from py_stmt.choose import choose
+
+
+def test_decide_branch():
+    assert decide(1, 0) == "pos"
+
+
+def test_choose_statement():
+    assert choose(1, 0) == "pos"
+'''
+CRITERION_EMPTY_TS = '''export function empty(): void {}
+
+export function touch(x: number): number {
+  return x + 1;
+}
+'''
+CRITERION_EMPTY_TEST_TS = '''import { describe, expect, it } from "vitest";
+import { touch } from "./empty";
+
+describe("empty", () => {
+  it("loads the module", () => expect(touch(1)).toBe(2));
+});
+'''
+CRITERION_PYPROJECT = '''[project]
+name = "criterion-probe"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+'''
+
+
 def ts_vitest_only(box, repo: Path) -> None:
     _init(box, repo)
     package = {"name": "calc", "private": True, "type": "module", "scripts": {"test": "vitest run"},
@@ -202,6 +253,36 @@ def ts_vitest_only(box, repo: Path) -> None:
                   "src/grade.test.ts": GRADE_TEST_TS, ".gitignore": "node_modules/\n"})
     _npm_lock(box, repo)
     _commit(box, repo, "calc: grades in TypeScript")
+
+
+def criterion(box, repo: Path) -> None:
+    """Three scopes with no crapkit.toml: py_branch (pytest --cov-branch),
+    py_stmt (pytest statement-only), and src (vitest istanbul with an empty-body function)."""
+    _init(box, repo)
+    package = {
+        "name": "criterion-probe",
+        "private": True,
+        "type": "module",
+        "scripts": {"test": "vitest run"},
+        "devDependencies": {
+            "vitest": _fixture_version("vitest", box),
+            "@vitest/coverage-v8": _fixture_version("@vitest/coverage-v8", box),
+        },
+    }
+    _write(repo, {
+        "py_branch/__init__.py": "",
+        "py_branch/decide.py": CRITERION_BRANCH_PY,
+        "py_stmt/__init__.py": "",
+        "py_stmt/choose.py": CRITERION_STMT_PY,
+        "tests/test_py.py": CRITERION_TEST_PY,
+        "pyproject.toml": CRITERION_PYPROJECT,
+        "package.json": json.dumps(package, indent=2) + "\n",
+        "src/empty.ts": CRITERION_EMPTY_TS,
+        "src/empty.test.ts": CRITERION_EMPTY_TEST_TS,
+        ".gitignore": ".venv/\n__pycache__/\nnode_modules/\n.coverage*\n",
+    })
+    _npm_lock(box, repo)
+    _commit(box, repo, "criterion: branch, statement, and invoked probe repo")
 
 
 def jest(box, repo: Path) -> None:
@@ -327,8 +408,15 @@ TEMPLATES = {"py-pytest": py_pytest, "ts-vitest-only": ts_vitest_only, "jest": j
              "pipenv-project": pipenv_project, "dot-venv": dot_venv, "subdir-root": subdir_root,
              "submodule": submodule, "zero-commit": zero_commit, "not-git": not_git, "brownfield": brownfield,
              "consumer": consumer, "signature-carry": signature_carry}
+# Packet-owned templates checked by their own module's kit test rather than
+# test_kit_pieces.py's fixed EXPECTED table.
+EXTRA_TEMPLATES = {"criterion": criterion}
 # A venv records its own absolute path, so a copy of one is not a venv.
 FRESH = {"dot-venv"}
+
+
+def _builder(name: str):
+    return TEMPLATES[name] if name in TEMPLATES else EXTRA_TEMPLATES[name]
 
 
 # --- building and copying ----------------------------------------------------------
@@ -369,7 +457,7 @@ def built(box, name: str, cache: Path) -> Path:
     """The session's built template, built now if no worker has built it yet."""
     (cache / name).mkdir(parents=True, exist_ok=True)
     with file_lock(cache / f"{name}.lock"):
-        return repo_templates.template(cache / name / "staging", name, lambda repo: TEMPLATES[name](box, repo))
+        return repo_templates.template(cache / name / "staging", name, lambda repo: _builder(name)(box, repo))
 
 
 def _install_npm_fixtures(box, project: Path) -> None:
@@ -398,6 +486,6 @@ def checkout(box, name: str, *, cache: Path, dest: Path | None = None, repo_name
     dest = dest or box.root / (repo_name or name)
     if name in FRESH:
         dest.mkdir(parents=True)
-        TEMPLATES[name](box, dest)
+        _builder(name)(box, dest)
         return dest
     return repo_templates.copy_of(built(box, name, cache), dest)

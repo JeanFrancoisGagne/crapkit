@@ -170,8 +170,9 @@ def mutation_language(rel_path: str) -> str:
     and a table per label would be four copies to drift apart. Zig takes its own
     table: its connectives are `and` and `or`.
     """
+    low = rel_path.lower()
     for suffix, language in _LANGUAGE_BY_SUFFIX.items():
-        if rel_path.endswith(suffix):
+        if low.endswith(suffix):
             return language
     return "typescript"
 

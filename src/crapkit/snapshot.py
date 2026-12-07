@@ -48,8 +48,11 @@ def build_inventory_rows(by_scope: dict[str, list[FunctionRecord]]) -> list[Inve
     return rows
 
 
+RowFields = Mapping[tuple[str, str, int, int], Mapping[str, object]]
+
+
 def tail_field_names(
-    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None,
+    fields: RowFields | None,
 ) -> tuple[str, ...]:
     """Sorted extension field names present across a run's row-field map."""
     if not fields:
@@ -70,8 +73,8 @@ def format_tail_value(value: object) -> str:
 
 def tail_cells(
     row,
-    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None,
-    names: tuple[str, ...],
+    fields: RowFields | None,
+    names: Iterable[str],
 ) -> tuple[str, ...]:
     """Formatted tail cells for one row in `names` order."""
     if not names:
@@ -82,7 +85,7 @@ def tail_cells(
 
 def tsv_lines(
     rows: Iterable[InventoryRow],
-    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None = None,
+    fields: RowFields | None = None,
 ) -> Iterator[str]:
     """The export document, one newline-terminated line at a time.
 
