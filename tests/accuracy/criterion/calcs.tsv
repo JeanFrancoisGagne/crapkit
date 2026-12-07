@@ -1,0 +1,2 @@
+calc	independent_test	modules	functions
+coverage criterion	tests/accuracy/criterion/test_export_oracle.py::test_exported_criterion_matches_artifact_counts	src/crapkit/score.py	src/crapkit/score.py:FnCoverage.measure,src/crapkit/score.py:criterion,src/crapkit/score.py:export_values

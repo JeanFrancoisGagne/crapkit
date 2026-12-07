@@ -1,0 +1,19 @@
+[crapkit]
+target = 6
+
+[[scope]]
+name = "js"
+paths = ["src"]
+languages = ["javascript"]
+
+[exclude]
+globs = ["coverage-final.json"]
+
+[[lane]]
+name = "js"
+command = "npx vitest run --coverage"
+artifact = "coverage-final.json"
+parser = "istanbul"
+scopes = ["js"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true

@@ -1,0 +1,97 @@
+{
+  "meta": {
+    "format": 3,
+    "version": "7.16.1",
+    "timestamp": "2026-09-24T12:00:00.000000",
+    "branch_coverage": true,
+    "show_contexts": false
+  },
+  "files": {
+    "src/py/branch.py": {
+      "executed_lines": [1, 2, 3, 7, 8, 9, 12],
+      "missing_lines": [4],
+      "excluded_lines": [],
+      "executed_branches": [[2, 3], [12, -12]],
+      "missing_branches": [[2, 4], [12, 12]],
+      "summary": {
+        "covered_lines": 7,
+        "num_statements": 8,
+        "missing_lines": 1,
+        "excluded_lines": 0,
+        "num_branches": 4,
+        "covered_branches": 2,
+        "missing_branches": 2
+      },
+      "functions": {
+        "decide": {
+          "start_line": 1,
+          "executed_lines": [2, 3],
+          "missing_lines": [4],
+          "excluded_lines": [],
+          "executed_branches": [[2, 3]],
+          "missing_branches": [[2, 4]],
+          "summary": {
+            "covered_lines": 2,
+            "num_statements": 3,
+            "missing_lines": 1,
+            "excluded_lines": 0,
+            "num_branches": 2,
+            "covered_branches": 1,
+            "missing_branches": 1
+          }
+        },
+        "linear": {
+          "start_line": 7,
+          "executed_lines": [8, 9],
+          "missing_lines": [],
+          "excluded_lines": [],
+          "executed_branches": [],
+          "missing_branches": [],
+          "summary": {
+            "covered_lines": 2,
+            "num_statements": 2,
+            "missing_lines": 0,
+            "excluded_lines": 0,
+            "num_branches": 0,
+            "covered_branches": 0,
+            "missing_branches": 0
+          }
+        },
+        "inline_fn": {
+          "start_line": 12,
+          "executed_lines": [12],
+          "missing_lines": [],
+          "excluded_lines": [],
+          "executed_branches": [[12, -12]],
+          "missing_branches": [[12, 12]],
+          "summary": {
+            "covered_lines": 1,
+            "num_statements": 1,
+            "missing_lines": 0,
+            "excluded_lines": 0,
+            "num_branches": 2,
+            "covered_branches": 1,
+            "missing_branches": 1
+          }
+        },
+        "": {
+          "start_line": 1,
+          "executed_lines": [1, 7],
+          "missing_lines": [],
+          "excluded_lines": [],
+          "executed_branches": [],
+          "missing_branches": [],
+          "summary": {
+            "covered_lines": 2,
+            "num_statements": 2,
+            "missing_lines": 0,
+            "excluded_lines": 0,
+            "num_branches": 0,
+            "covered_branches": 0,
+            "missing_branches": 0
+          }
+        }
+      }
+    }
+  }
+}

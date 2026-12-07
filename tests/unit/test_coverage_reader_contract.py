@@ -22,7 +22,8 @@ import pytest
 
 from crapkit import coverage_format
 from crapkit.config import Lane
-from crapkit.score import FileEvidence, FnCoverage
+from crapkit.score import FileEvidence, FnCoverage, criterion, score_rows
+from crapkit.snapshot import InventoryRow
 from crapkit.errors import ToolError
 
 FORMATS = sorted(coverage_format._FORMATS)
@@ -642,7 +643,7 @@ def test_a_coveragepy_lane_reads_the_contexts_of_one_file_through_its_adapter(tm
 # field a recorded artifact holds is removed once, so a reader added to _FORMATS
 # is checked field by field the day it lands.
 
-from coverage_fields import (FIELDS, MAPS, WRONG, coverprofile_edit,  # noqa: E402
+from coverage_fields import (CRITERIA, FIELDS, MAPS, WRONG, coverprofile_edit,  # noqa: E402
                              coverprofile_locators, field_paths, generic, lcov_edit,
                              lcov_locators, minimal_artifact, xml_edit, xml_locators)
 from crapkit.repotext import json_kind  # noqa: E402
@@ -816,6 +817,33 @@ def test_every_format_has_rows_in_the_field_table():
     rowless = sorted(set(coverage_format._FORMATS) - {row.format for row in FIELDS})
 
     assert not rowless, f"coverage_fields.FIELDS has no rows for {rowless}"
+
+
+def test_every_format_has_a_row_in_the_criterion_table():
+    formats = [row.format for row in CRITERIA]
+    rowless = sorted(set(coverage_format._FORMATS) - set(formats))
+    extra = sorted(set(formats) - set(coverage_format._FORMATS))
+    assert not rowless, f"coverage_fields.CRITERIA has no row for {rowless}"
+    assert not extra, f"coverage_fields.CRITERIA names unknown format(s) {extra}"
+    assert len(formats) == len(set(formats)), f"duplicate format row in CRITERIA: {formats}"
+    field_locators = {(row.format, row.locator) for row in FIELDS}
+    for row in CRITERIA:
+        assert row.statement, f"{row.format}: criterion row must name statement counters"
+        for locator in (*row.branch, *row.statement):
+            assert (row.format, locator) in field_locators, (
+                f"{row.format}: criterion locator {locator!r} has no row in FIELDS"
+            )
+
+
+@pytest.mark.parametrize("row", CRITERIA, ids=[row.format for row in CRITERIA])
+def test_every_formats_minimal_artifact_matches_its_criterion_row(tmp_path, row):
+    per_file, evidence = _outcome(tmp_path, row.format, minimal_artifact(row.format))
+    key = KEYS[row.format]
+    inv = [InventoryRow("src", key, "f( )", 1, 6, 2, 2, 2, 6, 0, 0, 0, 1)]
+    (scored,) = score_rows(inv, per_file, lane_scopes={"src"},
+                           evidence_by_path={k: [v] for k, v in evidence.items()})
+    expected = "branch" if row.branch else "statement"
+    assert criterion(scored) == expected, (row.format, scored)
 
 
 @pytest.mark.parametrize("fmt", JSON_FORMATS)

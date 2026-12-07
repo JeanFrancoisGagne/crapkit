@@ -46,6 +46,8 @@ NAMES = [  # a word that is a keyword in another language, used as a name here
      "func f(p: P) -> Q {\n    return p.catch { _ in Just(0) }\n}\n"),
     ("match as a Python variable", "a.py",
      "def f(s):\n    match = re.match('x', s)\n    match.group(0)\n    return match\n"),
+    ("except as a C# parameter", "a.cs",
+     "class C {\n  int F(int except) {\n    return except;\n  }\n}\n"),
 ]
 
 

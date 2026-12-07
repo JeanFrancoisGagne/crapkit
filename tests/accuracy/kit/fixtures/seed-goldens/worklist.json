@@ -7,6 +7,7 @@
    "commits": 1,
    "cov": 0.8333333333333334,
    "crap": 5.1157407407407405,
+   "criterion": "branch",
    "end": 13,
    "flag": "measured",
    "function": "classify( score , late )",

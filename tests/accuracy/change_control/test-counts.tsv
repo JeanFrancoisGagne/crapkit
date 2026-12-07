@@ -3,6 +3,7 @@ analysis_oracles	285
 change_control	248
 corpus_goldens	175
 coverage_oracles	117
+criterion	17
 definitions	43
 history_oracles	84
 kit	350
@@ -10,5 +11,5 @@ mark_carry	33
 runtime_guards	19
 score_model	141
 step_coverage	9
-suite_strength	533
+suite_strength	544
 verdict_model	220

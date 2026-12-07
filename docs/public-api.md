@@ -82,3 +82,84 @@ git's message in `git_error`. `changed` lists the moved paths, sorted and relati
 root, `()` when fresh and `None` when no complete list is known. `state` names the
 answer, and `commit` is the stamp commit judged, `""` when no stamp vouches for the
 artifact.
+
+## Record fields
+
+`crapkit.record_fields` lets an installed Python distribution attach namespaced per-row
+values to every function row stored by `crapkit inventory`, `crapkit coverage` and
+`crapkit verify`, without modifying core or adding positional columns. Values are stored
+beside the run in SQLite and appear as named tail columns in exports
+([Portable records](portable-records.md#tail-columns)) and as a `fields` object on
+`next-item`, `brief --json`, `brief --batch` and `worklist --json`
+([Agent JSON](agent-json.md#item-fields)). Read commands never import extender code.
+
+### `crapkit.record_fields.ENTRY_POINT_GROUP`
+
+The `importlib.metadata` entry-point group name: `"crapkit.record_fields"`. Each entry
+point in this group must resolve to a `RecordField` instance.
+
+### `crapkit.record_fields.RecordField`
+
+`RecordField(namespace, name, kind, compute)` is a `NamedTuple` declaring one per-row field:
+
+| Field | Contract |
+|---|---|
+| `namespace` | Lowercase ASCII identifier matching `[a-z][a-z0-9_]*`. The `crapkit` namespace is reserved. |
+| `name` | Lowercase ASCII identifier matching `[a-z][a-z0-9_]*`. Together they form `full_name` (`namespace.name`). |
+| `kind` | One of `int`, `float`, `str` or `bool`. Type checks are exact (`bool` is not an `int`; an `int` for a `float` field widens to `float`). |
+| `compute` | `compute(row, source)` returning a value of `kind` or `None`. `row` is the `InventoryRow` (for `inventory`) or `ScoredRow` (for `coverage` and `verify`); `source` is the function's source text (`str | None`), read once per file only when at least one field is registered. |
+
+### `crapkit.record_fields.registered`
+
+`registered() -> tuple[RecordField, ...]` discovers and validates all installed entry points
+in `ENTRY_POINT_GROUP` once per process, sorted by `namespace.name`.
+
+Failure rules:
+
+- **Invalid entry point or name:** an entry point that fails to import, resolves to something
+  other than `RecordField`, uses the reserved `crapkit` namespace, fails `[a-z][a-z0-9_]*`,
+  or declares an unsupported `kind` prints one warning on stderr naming the entry point, its
+  distribution and the fix, and is skipped. The command's exit code is unchanged.
+- **Duplicate `namespace.name`:** two distributions declaring the same `namespace.name` are
+  refused before any lane starts with exit 3 (`ConfigError`) and no traceback, naming both
+  distributions and the fix (rename one field or uninstall one distribution).
+- **Failing `compute` or wrong return type:** if `compute(row, source)` raises or returns a
+  value outside `kind` (other than `None`), crapkit stores `null`, prints one stderr warning
+  per field per run naming the field and the first failing function, and keeps the command's
+  normal exit code.
+
+### Worked adapter
+
+Declare the entry point in `pyproject.toml`:
+
+```toml
+[project.entry-points."crapkit.record_fields"]
+span_lines = "crapkit_test_fields:span_lines"
+```
+
+Export the `RecordField` from `crapkit_test_fields/__init__.py`:
+
+```python
+"""In-tree test adapter for the crapkit.record_fields entry-point seam."""
+from __future__ import annotations
+
+from crapkit.record_fields import RecordField
+
+
+def _span_lines(row, _source: str | None) -> int:
+    return row.end - row.start + 1
+
+
+span_lines = RecordField(
+    namespace="crapkit_test",
+    name="span_lines",
+    kind=int,
+    compute=_span_lines,
+)
+```
+
+Install the distribution into the environment running `crapkit` (for example `pip install -e .`).
+The next `crapkit coverage` run computes `crapkit_test.span_lines` for every row, exports it
+as a tail column, and surfaces `fields: {"crapkit_test.span_lines": ...}` in `brief --json`,
+`next-item` and `worklist --json`. Without an installed extender, exports and payloads stay
+byte-identical.

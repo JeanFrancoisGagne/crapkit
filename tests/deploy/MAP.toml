@@ -521,10 +521,10 @@ lin-up-flip-route-codex = { packet = "metric-stamp-07", cadence = "nightly", os 
 lin-up-flip-route-cursor-agent = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 lin-up-flip-route-omp = { packet = "metric-stamp-07", cadence = "nightly", os = "linux", image = "core" }
 # criterion-13
-lin-criterion-fresh = { packet = "criterion-13", cadence = "push", os = "linux", image = "core" }
-lin-criterion-upgrade = { packet = "criterion-13", cadence = "push", os = "linux", image = "core" }
-win-criterion-fresh = { packet = "criterion-13", cadence = "push", os = "windows" }
-win-criterion-upgrade = { packet = "criterion-13", cadence = "push", os = "windows" }
+lin-criterion-fresh = { packet = "criterion-13", cadence = "push", os = "linux", image = "core", real_cli = false }
+lin-criterion-upgrade = { packet = "criterion-13", cadence = "push", os = "linux", image = "core", real_cli = false }
+win-criterion-fresh = { packet = "criterion-13", cadence = "push", os = "windows", real_cli = false }
+win-criterion-upgrade = { packet = "criterion-13", cadence = "push", os = "windows", real_cli = false }
 # mission-2-14
 "lin-up-languages-0.8.1" = { packet = "mission-2-14", cadence = "nightly", os = "linux", image = "core" }
 "win-up-languages-0.8.1" = { packet = "mission-2-14", cadence = "nightly", os = "windows" }

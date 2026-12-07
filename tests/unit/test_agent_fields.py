@@ -142,6 +142,7 @@ _READS = (
     ("explain --json", ("explain", "src/app.ts", "knotty", "--json")),
     ("explain --json", ("explain", "src/app.ts", "knotty", "--history", "--json")),
     ("explain --json", ("explain", "src/app.ts", "knotty", "--tests", "--json")),
+    ("rescore --json", ("rescore", "src/app.ts", "--json")),
     ("coupling --json", ("coupling", "--min-support", "1", "--min-confidence", "0.1", "--json")))
 
 # A claim taken, seen from the queue, the claim list and the brief, then handed back.
@@ -166,13 +167,14 @@ _OVERRIDE = (
 
 
 def _forget_content(repo: Path) -> None:
-    """Drop every run's content record: the store 0.8.0 wrote held none, so
-    `scored_changes` reads null."""
+    """Drop every run's content record and criterion columns: the store 0.8.0
+    wrote held none, so `scored_changes` and `criterion` read null."""
     import sqlite3
     from contextlib import closing
 
     with closing(sqlite3.connect(repo / ".crapkit" / "crap.sqlite")) as db, db:
         db.execute("DELETE FROM run_sources")
+        db.execute("UPDATE functions SET cov_reason = NULL, cov_floor = NULL")
 
 
 def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
@@ -406,6 +408,35 @@ def _empty_scope(out: dict, repo: Path, capsys) -> None:
     _print(out, repo, capsys, "inventory --json", "inventory", "--json")
 
 
+def _record_fields(out: dict, repo: Path, capsys) -> None:
+    """Capture ranked payloads while the latest run carries typed extender fields."""
+    from crapkit.keys import lookup
+    from crapkit.store import SnapshotStore, default_baseline
+
+    store = SnapshotStore(repo / ".crapkit" / "crap.sqlite")
+    latest = default_baseline(store)["id"]
+    rows = store.read_scored(latest)
+    values = {
+        lookup(r): {
+            "acme.count": idx,
+            "acme.ratio": idx + 0.5,
+            "acme.tag": f"r{idx}",
+            "acme.flag": idx % 2 == 0,
+            "acme.note": None,
+        }
+        for idx, r in enumerate(rows)
+    }
+    kinds = {"acme.count": "int", "acme.ratio": "float", "acme.tag": "str",
+             "acme.flag": "bool", "acme.note": "str"}
+    store.write_fields(latest, values, kinds=kinds)
+    try:
+        _print_all(out, repo, capsys, (*_RANKED.items(), ("next-item", ("next-item", "--top", "2"))))
+    finally:
+        with store._conn:
+            store._conn.execute("DELETE FROM row_fields WHERE run_id = ?", (latest,))
+            store._conn.execute("DELETE FROM field_names")
+
+
 def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
     """Isolated repo copy that exercises the remaining declared-null states:
     doctor before any run, an inventory-only run with a dormant file, a no-lane
@@ -450,6 +481,7 @@ def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
 
     # 3) Score once so unmeasured/dormant briefs, next-item, and rescore print their nulls.
     _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    _record_fields(out, repo, capsys)
     _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt")
     _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt", "--top", "2")
     _print(out, repo, capsys, "brief --json", "brief", "opt/m.ts", "unmeasured_fn", "--json")
@@ -510,8 +542,9 @@ def payloads(repo, template_repo, capsys, monkeypatch, tmp_path_factory) -> dict
     _carried(out, repo, capsys)
     out["doctor --json"] = _doctor_payloads(repo, capsys, monkeypatch)
     _print_all(out, repo, capsys, _CLAIMS)
+    _record_fields(out, repo, capsys)
     _forget_content(repo)
-    _print_all(out, repo, capsys, _RANKED.items())
+    _print_all(out, repo, capsys, (*_RANKED.items(), ("next-item", ("next-item", "--top", "2"))))
     _gate_and_errors(out, repo, capsys)
     _verifies(out, repo, capsys)
     _verify_stop(out, repo, capsys)
@@ -1054,6 +1087,340 @@ def test_unmeasured_payloads_print_null_cov_null_budget_and_run_coverage(repo: P
                          ("explain --json", exp), ("rescore --gate --json", rescore)):
         assert _undeclared(name, [sample]) == [], name
         assert _mistyped(name, [sample]) == [], name
+
+
+def test_criterion_declaration_and_cov_description():
+    from crapkit.score import CRITERIA
+
+    assert len(mcp_server.tool_listing()) == 12
+    expected_enum = (*CRITERIA, None)
+    schemas = [
+        _schema_at(_served("next-item"), "item.criterion"),
+        _schema_at(_served("next-item"), "items[].criterion"),
+        _schema_at(_served("brief --json"), "scored.criterion"),
+        _schema_at(_served("worklist --json"), "active[].criterion"),
+        _schema_at(_served("worklist --json"), "dormant_top[].criterion"),
+        _schema_at(_served("explain --json"), "functions[].history[].criterion"),
+        _schema_at(_served("rescore --gate --json"), "functions[].criterion"),
+        PAYLOADS["next-item"]["item"]["properties"]["criterion"],
+        PAYLOADS["brief --json"]["scored"]["properties"]["criterion"],
+        PAYLOADS["worklist --json"]["active"]["items"]["properties"]["criterion"],
+        PAYLOADS["worklist --batches --json"]["batches"]["items"]["properties"]["entries"]["items"]["properties"]["criterion"],
+        PAYLOADS["explain --json"]["functions"]["items"]["properties"]["history"]["items"]["properties"]["criterion"],
+        PAYLOADS["rescore --gate --json"]["functions"]["items"]["properties"]["criterion"],
+        PAYLOADS["rescore --json"]["functions"]["items"]["properties"]["criterion"],
+    ]
+    for schema in schemas:
+        assert _declared_types(schema) == ("string", "null")
+        assert tuple(schema["enum"]) == expected_enum
+        for word in ("0.9.0", "measured", "untested", "excluded", "no-lane", "cc-only"):
+            assert word in schema["description"], (word, schema["description"])
+
+    for payload, key in (("next-item", "item.cov"), ("brief --json", "scored.cov"),
+                         ("worklist --json", "active[].cov"),
+                         ("explain --json", "functions[].history[].cov"),
+                         ("rescore --gate --json", "functions[].cov")):
+        desc = _schema_at(_served(payload), key)["description"]
+        assert "branch coverage inside the span" not in desc
+        assert "branch coverage from the baseline run" not in desc
+        assert "criterion" in desc
+
+
+def test_mcp_next_item_and_brief_carry_criterion_and_validate_against_schema(tmp_path, capsys):
+    import shutil
+    from crapkit.score import CRITERIA
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    cases = {
+        "py-branch": [
+            ("src/py/branch.py", "decide", "branch"),
+            ("src/py/branch.py", "linear", "statement"),
+            ("src/py/branch.py", "inline_fn", None),
+            ("src/py/silent.py", "silent_fn", None),
+            ("src/cc_only/mod.py", "optional_fn", None),
+            ("src/unlaned/mod.py", "unlaned_fn", None),
+        ],
+        "py-statement": [
+            ("src/stmt.py", "choose", "statement"),
+            ("src/stmt.py", "plain", "statement"),
+        ],
+        "istanbul": [
+            ("src/sample.js", "branching", "branch"),
+            ("src/sample.js", "straight", "statement"),
+            ("src/sample.js", "empty", "invoked"),
+            ("src/sample.js", "pairA", None),
+            ("src/sample.js", "pairB", None),
+        ],
+    }
+    next_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("next-item"))))
+    brief_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("brief --json"))))
+
+    for name, rows in cases.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        toml = dest / "crapkit.toml"
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+            encoding="utf-8", newline="\n",
+        )
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        for args, cli_args in (({}, ("next-item",)), ({"top": 5}, ("next-item", "--top", "5"))):
+            mcp_res = mcp_server._call_tool(dest, "get_next_item", args)
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            next_validator.validate(body)
+            cli_body = run_json(dest, capsys, *cli_args)
+            if "item" in body:
+                assert body["item"]["criterion"] == cli_body["item"]["criterion"]
+                assert body["item"]["criterion"] in (*CRITERIA, None)
+            else:
+                assert [i["criterion"] for i in body["items"]] == [
+                    i["criterion"] for i in cli_body["items"]]
+
+        for rel, fn_name, want in rows:
+            mcp_res = mcp_server._call_tool(dest, "get_function_brief", {"path": rel, "name": fn_name})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            brief_validator.validate(body)
+            cli_body = run_json(dest, capsys, "brief", rel, fn_name, "--json")
+            assert body["scored"]["criterion"] == cli_body["scored"]["criterion"] == want
+
+
+def test_mcp_list_worklist_and_get_function_history_carry_criterion_and_validate(tmp_path, capsys):
+    import shutil
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    cases = {
+        "py-branch": [
+            ("src/py/branch.py", "decide", "branch"),
+            ("src/py/branch.py", "linear", "statement"),
+            ("src/py/branch.py", "inline_fn", None),
+            ("src/py/silent.py", "silent_fn", None),
+            ("src/cc_only/mod.py", "optional_fn", None),
+            ("src/unlaned/mod.py", "unlaned_fn", None),
+        ],
+        "py-statement": [
+            ("src/stmt.py", "choose", "statement"),
+            ("src/stmt.py", "plain", "statement"),
+        ],
+        "istanbul": [
+            ("src/sample.js", "branching", "branch"),
+            ("src/sample.js", "straight", "statement"),
+            ("src/sample.js", "empty", "invoked"),
+            ("src/sample.js", "pairA", None),
+            ("src/sample.js", "pairB", None),
+        ],
+    }
+    wl_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("worklist --json"))))
+    hist_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("explain --json"))))
+
+    for name, rows in cases.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        toml = dest / "crapkit.toml"
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+            encoding="utf-8", newline="\n",
+        )
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        mcp_wl = mcp_server._call_tool(dest, "list_worklist", {})
+        assert mcp_wl["isError"] is False, mcp_wl["content"][0]["text"][-400:]
+        wl_body = mcp_wl["structuredContent"]
+        wl_validator.validate(wl_body)
+        cli_wl = run_json(dest, capsys, "worklist", "--json")
+        assert [(e["path"], e["function"], e["criterion"]) for e in wl_body["active"]] == [
+            (e["path"], e["function"], e["criterion"]) for e in cli_wl["active"]]
+        by_fn = {(e["path"], e["function"].split("(")[0].strip()): e["criterion"] for e in wl_body["active"]}
+        for rel, fn_name, want in rows:
+            assert by_fn[(rel, fn_name)] == want, (name, fn_name)
+
+        for rel, fn_name, want in rows:
+            mcp_hist = mcp_server._call_tool(dest, "get_function_history", {"path": rel, "name": fn_name})
+            assert mcp_hist["isError"] is False, mcp_hist["content"][0]["text"][-400:]
+            hist_body = mcp_hist["structuredContent"]
+            hist_validator.validate(hist_body)
+            cli_hist = run_json(dest, capsys, "explain", rel, fn_name, "--json")
+            assert [h["criterion"] for h in hist_body["functions"][0]["history"]] == [
+                h["criterion"] for h in cli_hist["functions"][0]["history"]] == [want]
+
+
+def test_mcp_check_gate_carries_criterion_and_matches_rescore_gate_json(tmp_path, capsys):
+    """check_gate validates against its output schema and its functions[] equal
+    rescore --gate --json's across untouched and edited working-tree files."""
+    import shutil
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    gate_validator = jsonschema.Draft202012Validator(
+        json.loads(json.dumps(_served("rescore --gate --json"))))
+    files = {
+        "py-branch": ["src/py/branch.py", "src/py/silent.py", "src/cc_only/mod.py", "src/unlaned/mod.py"],
+        "py-statement": ["src/stmt.py"],
+        "istanbul": ["src/sample.js"],
+    }
+
+    for name, rels in files.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        for rel in rels:
+            mcp_res = mcp_server._call_tool(dest, "check_gate", {"path": rel})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            gate_validator.validate(body)
+            cli_body = run_json(dest, capsys, "rescore", rel, "--gate", "--json")
+            assert body["functions"] == cli_body["functions"]
+            assert all("criterion" in row for row in body["functions"])
+
+        if name == "py-branch":
+            branch_py = dest / "src" / "py" / "branch.py"
+            branch_py.write_text(
+                branch_py.read_text(encoding="utf-8") + "\ndef extra(v):\n    return v + 1\n",
+                encoding="utf-8", newline="\n",
+            )
+            mcp_res = mcp_server._call_tool(dest, "check_gate", {"path": "src/py/branch.py"})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            gate_validator.validate(body)
+            cli_body = run_json(dest, capsys, "rescore", "src/py/branch.py", "--gate", "--json")
+            assert body["functions"] == cli_body["functions"]
+            by_name = {r["function"].split("(")[0].strip(): r for r in body["functions"]}
+            assert by_name["decide"]["criterion"] == "branch"
+            assert by_name["linear"]["criterion"] == "statement"
+            assert (by_name["extra"]["criterion"], by_name["extra"]["unmeasured"]) == (None, True)
+
+
+def test_record_fields_declaration_and_mcp_schemas():
+    assert len(mcp_server.tool_listing()) == 12
+    expected_val_types = ("string", "number", "integer", "boolean", "null")
+    schemas = [
+        _schema_at(_served("next-item"), "item.fields"),
+        _schema_at(_served("next-item"), "items[].fields"),
+        _schema_at(_served("brief --json"), "fields"),
+        _schema_at(_served("worklist --json"), "active[].fields"),
+        _schema_at(_served("worklist --json"), "dormant_top[].fields"),
+        PAYLOADS["next-item"]["item"]["properties"]["fields"],
+        PAYLOADS["next-item"]["items"]["items"]["properties"]["fields"],
+        PAYLOADS["brief --json"]["fields"],
+        PAYLOADS["brief --batch"]["packets"]["items"]["properties"]["fields"],
+        PAYLOADS["worklist --json"]["active"]["items"]["properties"]["fields"],
+        PAYLOADS["worklist --batches --json"]["batches"]["items"]["properties"]["entries"]["items"]["properties"]["fields"],
+    ]
+    for schema in schemas:
+        assert _declared_types(schema) == ("object",)
+        assert _declared_types(schema["additionalProperties"]) == expected_val_types
+        assert "0.9.0" in schema["description"]
+
+    assert "fields" not in PAYLOADS["rescore --json"]["functions"]["items"]["properties"]
+    assert "fields" not in PAYLOADS["rescore --gate --json"]["functions"]["items"]["properties"]
+    assert "fields" not in PAYLOADS["explain --json"]["functions"]["items"]["properties"]
+
+
+def test_mcp_results_with_record_fields_validate_against_output_schema(tmp_path, capsys):
+    import shutil
+    from crapkit.keys import lookup
+    from crapkit.store import SnapshotStore
+
+    jsonschema = pytest.importorskip("jsonschema")
+    dest = tmp_path / "py-branch"
+    shutil.copytree(ROOT / "tests" / "fixtures" / "criterion" / "py-branch", dest)
+    toml = dest / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    git(dest, "init", "-q", "-b", "main")
+    commit_all(dest, "seed")
+    assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+    capsys.readouterr()
+
+    store = SnapshotStore(dest / ".crapkit" / "crap.sqlite")
+    run_id = store.list_runs()[-1]["id"]
+    rows = store.read_scored(run_id)
+    values = {
+        lookup(r): {
+            "acme.span": r.end - r.start + 1,
+            "acme.ratio": 0.25,
+            "acme.label": r.path,
+            "acme.ok": r.ccn == 1,
+            "acme.missing": None,
+        }
+        for r in rows
+    }
+    store.write_fields(run_id, values, kinds={
+        "acme.span": "int", "acme.ratio": "float", "acme.label": "str",
+        "acme.ok": "bool", "acme.missing": "str",
+    })
+
+    for payload, tool, args in (
+        ("next-item", "get_next_item", {}),
+        ("next-item", "get_next_item", {"top": 2}),
+        ("brief --json", "get_function_brief", {"path": "src/py/branch.py", "name": "decide"}),
+        ("worklist --json", "list_worklist", {}),
+    ):
+        validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served(payload))))
+        res = mcp_server._call_tool(dest, tool, args)
+        assert res["isError"] is False, res["content"][0]["text"][-400:]
+        body = res["structuredContent"]
+        validator.validate(body)
+        if tool == "get_next_item" and "item" in body:
+            assert "fields" in body["item"] and body["item"]["fields"]["acme.missing"] is None
+        elif tool == "get_next_item":
+            assert body["items"] and all("fields" in it for it in body["items"])
+        elif tool == "get_function_brief":
+            assert body["fields"]["acme.span"] == body["scored"]["end"] - body["scored"]["start"] + 1
+            assert body["fields"]["acme.missing"] is None
+        else:
+            assert body["active"] and all("fields" in r for r in body["active"])
+
+
+def test_mcp_budget_cuts_large_fields_map_without_wiping_error_or_dotting_keys():
+    payload = {
+        "schema": 2,
+        "status": "ok",
+        "exit": 0,
+        "error": {
+            "kind": "k" * 3000,
+            "message": "m" * 3000,
+            "unread_files": [{"path": f"f{i}.py", "reason": "bad", "dirty": False} for i in range(400)],
+        },
+        "fields": {f"acme.f{i:03d}": "v" * 500 for i in range(400)},
+    }
+    cut = mcp_server._budgeted(payload, lambda: "crapkit brief --json")
+    assert mcp_server._text_chars(cut) <= mcp_server.ANSWER_CHARS
+    assert "kind" in cut["error"] and "message" in cut["error"]
+    assert "fields" in cut["truncated"]["fields"]
+    assert not any(k.startswith("fields.") for k in cut["truncated"]["fields"])
+    assert "error" not in cut["truncated"]["fields"]
+
+
+def test_mcp_budget_counts_omits_children_dropped_by_truncated_parent_dict():
+    payload = {
+        "schema": 2,
+        "status": "ok",
+        "exit": 0,
+        "box": {**{f"k{i:03d}": i for i in range(800)}, "tail_str": "x" * 3000},
+    }
+    cut = mcp_server._budgeted(payload, lambda: "crapkit brief --json")
+    assert mcp_server._text_chars(cut) <= mcp_server.ANSWER_CHARS
+    assert "box" in cut["truncated"]["fields"]
+    assert "tail_str" not in cut["box"]
+    assert "box.tail_str" not in cut["truncated"]["fields"]
 
 
 def test_mutate_exit_5_schema_declarations_and_changed_in_2(capsys):

@@ -1,0 +1,60 @@
+{
+  "meta": {
+    "format": 3,
+    "version": "7.16.1",
+    "timestamp": "2026-09-24T12:00:00.000000",
+    "branch_coverage": false,
+    "show_contexts": false
+  },
+  "files": {
+    "src/stmt.py": {
+      "executed_lines": [1, 2, 3, 7, 8],
+      "missing_lines": [4],
+      "excluded_lines": [],
+      "summary": {
+        "covered_lines": 5,
+        "num_statements": 6,
+        "missing_lines": 1,
+        "excluded_lines": 0
+      },
+      "functions": {
+        "choose": {
+          "start_line": 1,
+          "executed_lines": [2, 3],
+          "missing_lines": [4],
+          "excluded_lines": [],
+          "summary": {
+            "covered_lines": 2,
+            "num_statements": 3,
+            "missing_lines": 1,
+            "excluded_lines": 0
+          }
+        },
+        "plain": {
+          "start_line": 7,
+          "executed_lines": [8],
+          "missing_lines": [],
+          "excluded_lines": [],
+          "summary": {
+            "covered_lines": 1,
+            "num_statements": 1,
+            "missing_lines": 0,
+            "excluded_lines": 0
+          }
+        },
+        "": {
+          "start_line": 1,
+          "executed_lines": [1, 7],
+          "missing_lines": [],
+          "excluded_lines": [],
+          "summary": {
+            "covered_lines": 2,
+            "num_statements": 2,
+            "missing_lines": 0,
+            "excluded_lines": 0
+          }
+        }
+      }
+    }
+  }
+}

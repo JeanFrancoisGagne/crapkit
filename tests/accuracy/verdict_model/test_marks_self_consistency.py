@@ -114,7 +114,8 @@ def _scored(name: str, start: int, ccn: int, cov: float, crap: float, occurrence
     values = {"scope": "app", "path": "a.py", "long_name": name, "start": start,
               "end": start + 5, "ccn_std": ccn, "ccn_mod": ccn, "ccn": ccn, "nloc": 6,
               "params": 1, "nesting": 0, "cov": cov, "flag": "measured", "crap": crap,
-              "remedy": "add-tests", "cognitive": 0, "occurrence": occurrence, "inline_body": 0}
+              "remedy": "add-tests", "cognitive": 0, "occurrence": occurrence, "inline_body": 0,
+              "cov_reason": None, "cov_floor": None}
     return ScoredRow(**{field: values[field] for field in ScoredRow._fields})
 
 

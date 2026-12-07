@@ -180,11 +180,23 @@ def _record_twin_index(root: Path, store: SnapshotStore, run_id: int) -> None:
     run_index(store, run_id, rows, lambda: _load_sources(root, {r.path for r in rows}))
 
 
+def _store_record_fields(root: Path, store: SnapshotStore, run_id: int, rows: list) -> None:
+    """Compute and store any extender-registered fields beside the written run."""
+    from .. import record_fields
+
+    values = record_fields.compute_for_run(root, rows)
+    if values:
+        store.write_fields(run_id, values, kinds=record_fields.field_kinds())
+
+
 def cmd_inventory(args: argparse.Namespace) -> int:
+    from .. import record_fields
+
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     _lane_lint_pointer(root, cfg)
     _refuse_unwritable_outputs(root, {"--export": args.export})
+    record_fields.registered()
     commit, rows, corpus, cache_hits, tool_versions = _build_inventory(root, cfg)
     state_dir = root / ".crapkit"
 
@@ -193,10 +205,12 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     store = SnapshotStore(db_path)
     check_rows(rows, cfg.ceiling_of)
     run_id = store.write_run(commit=commit, tool_versions=tool_versions, rows=rows, kind="inventory")
+    _store_record_fields(root, store, run_id, rows)
     _record_twin_index(root, store, run_id)
 
     if args.export:
-        _write_tsv(_repo_out_path(root, args.export, "--export"), tsv_lines(rows))
+        _write_tsv(_repo_out_path(root, args.export, "--export"),
+                   tsv_lines(rows, store.read_fields(run_id)))
 
     summary = {
         "run_id": run_id,
@@ -629,10 +643,10 @@ def _select_lanes(cfg, requested):
     return lanes
 
 
-def _export_scored(root: Path, export: str, scored) -> None:
+def _export_scored(root: Path, export: str, scored, fields=None) -> None:
     from ..score import scored_tsv_lines
 
-    _write_tsv(_repo_out_path(root, export, "--export"), scored_tsv_lines(scored))
+    _write_tsv(_repo_out_path(root, export, "--export"), scored_tsv_lines(scored, fields))
 
 
 def _flag_counts(scored) -> dict[str, int]:
@@ -830,11 +844,14 @@ def _warn_suite_drop(store: SnapshotStore, provenance: dict) -> None:
 
 
 def cmd_coverage(args: argparse.Namespace) -> int:
+    from .. import record_fields
+
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     lanes = _select_lanes(cfg, args.lane)
     refuse_lint(root, lanes)
     _refuse_unwritable_outputs(root, {"--export": args.export, "--sarif": args.sarif})
+    record_fields.registered()
 
     run = _scored_run(root, cfg, lanes, reuse_artifacts=args.reuse_artifacts,
                       reuse_unchanged=args.reuse_unchanged)
@@ -849,9 +866,10 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     run_id = store.write_run(commit=run.commit, tool_versions=run.tool_versions, rows=run.scored,
                              lanes=run.provenance, kind=shape.kind, sources=run.sources,
                              dirty=dirty)
+    _store_record_fields(root, store, run_id, run.scored)
     _record_twin_index(root, store, run_id)
     if args.export:
-        _export_scored(root, args.export, run.scored)
+        _export_scored(root, args.export, run.scored, store.read_fields(run_id))
     _emit_coverage_findings(root, args, run.scored, cfg)
 
     summary = {**_coverage_summary(run_id, run, cfg, shape, db_path), "dirty": dirty}
@@ -1022,14 +1040,15 @@ RESCORE_NOTE = ("coverage is the baseline run's; complexity is the working tree'
 
 
 def _rescore_row_json(r, unjoined: set, unmeasured_scopes) -> dict:
-    from ..score import published_coverage
+    from ..score import criterion, published_coverage
 
     pub = published_coverage(r, unmeasured_scopes, unjoined)
     return {
         "scope": r.scope, "path": r.path, "function": r.long_name, "start": r.start,
         "occurrence": r.occurrence,
-        "end": r.end, "ccn": r.ccn, "cov": pub.cov, "flag": r.flag, "crap": r.crap,
-        "remedy": pub.remedy, "stale_coverage": True, "unmeasured": pub.unmeasured,
+        "end": r.end, "ccn": r.ccn, "cov": pub.cov, "criterion": criterion(r),
+        "flag": r.flag, "crap": r.crap, "remedy": pub.remedy, "stale_coverage": True,
+        "unmeasured": pub.unmeasured,
     }
 
 

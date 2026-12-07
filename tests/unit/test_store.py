@@ -356,8 +356,8 @@ def test_read_marks_carries_the_score_and_the_coverage_beside_the_verdict(tmp_pa
     marks = store.read_marks(run_id)
 
     assert marks.verdicts[("src/b.ts", "dark( x )", 1, 0)] == ("untested", "add-tests")
-    assert marks.scores[("src/b.ts", "dark( x )", 1, 0)] == (20.0, 0.0)
-    assert marks.scores[("src/c.ts", "fine( x )", 1, 0)] == (5.0, 0.0)
+    assert marks.scores[("src/b.ts", "dark( x )", 1, 0)] == (20.0, 0.0, None)
+    assert marks.scores[("src/c.ts", "fine( x )", 1, 0)] == (5.0, 0.0, None)
 
 
 def test_read_marks_keeps_each_twins_own_score(tmp_path):
@@ -376,8 +376,8 @@ def test_read_marks_keeps_each_twins_own_score(tmp_path):
 
     scores = store.read_marks(run_id).scores
 
-    assert scores[("src/t.ts", "twin( x )", 1, 0)] == (56.0, 0.0)
-    assert scores[("src/t.ts", "twin( x )", 20, 0)] == (5.0, 0.0)
+    assert scores[("src/t.ts", "twin( x )", 1, 0)] == (56.0, 0.0, None)
+    assert scores[("src/t.ts", "twin( x )", 20, 0)] == (5.0, 0.0, None)
 
 
 # --- the twin keys a cut read cannot count ------------------------------------
@@ -415,3 +415,162 @@ def test_twin_key_names_reads_one_run_and_not_its_neighbours(tmp_path):
 
     assert len(store.twin_key_names(twinned)) == 2
     assert store.twin_key_names(alone) == {}
+
+
+# --- cov_reason and cov_floor storage, upgrade and 0.8.x compatibility --------
+
+_BASE_ALL_COLS = (
+    "i.scope, i.path, i.long_name, f.start, f.end, f.ccn_std, f.ccn_mod, f.ccn, "
+    "f.nloc, f.params, f.nesting, f.cov, f.flag, f.crap, f.remedy, f.cognitive, "
+    "f.occurrence, f.inline_body"
+)
+_BASE_WRITE_COLS = (
+    "start, end, ccn_std, ccn_mod, ccn, nloc, params, nesting, "
+    "cov, flag, crap, remedy, cognitive, occurrence, inline_body"
+)
+_BASE_OBJECTS = frozenset((
+    "runs", "identities", "flags", "remedies", "functions",
+    "overrides", "attempts", "run_rollup", "run_collisions", "lane_refusals",
+    "run_sources", "idx_functions_run", "idx_functions_identity",
+    "idx_attempts_open", "idx_attempts_identity",
+    "twin_runs", "twin_functions", "twin_postings",
+))
+_BASE_ADDED_COLUMNS = {
+    "functions": {"cov", "flag", "crap", "remedy", "cognitive", "identity_id",
+                  "occurrence", "inline_body"},
+    "runs": {"lanes", "kind", "verdict_ok", "findings", "dirty"},
+    "attempts": {"handle", "key_name", "key_version"},
+}
+_BASE_CODE_SEEDS = {
+    "flags": ("measured", "untested", "no-lane", "cc-only", "excluded"),
+    "remedies": ("ok", "add-tests", "decompose", "split-lines"),
+}
+
+
+def test_cov_reason_and_cov_floor_round_trip_every_code(tmp_path):
+    from crapkit.score import COV_FLOORS, REASONS, ScoredRow
+
+    pairs = [
+        ("branch", None),
+        ("statement", None),
+        ("invoked", None),
+        ("silent-file", None),
+        ("no-evidence", "shared-span"),
+        ("no-evidence", "def-line"),
+        ("excluded", None),
+        (None, None),
+    ]
+    batch = [
+        ScoredRow("src", "src/a.py", f"f{i}( )", i * 10 + 1, i * 10 + 4, 3, 3, 3, 4, 0, 0,
+                  0.5, "measured", 4.125, "ok", 0, 1, 0, reason, floor)
+        for i, (reason, floor) in enumerate(pairs)
+    ]
+    store = SnapshotStore(tmp_path / "crap.sqlite")
+    try:
+        run_id = store.write_run(commit="abc", tool_versions={}, rows=batch)
+        assert store.read_scored(run_id) == batch
+        assert store.read_scored_file(run_id, "src/a.py") == batch
+        assert store._conn.execute("SELECT id, name FROM cov_reasons ORDER BY id").fetchall() == [
+            (i, name) for i, name in enumerate(REASONS, 1)]
+        assert store._conn.execute("SELECT id, name FROM cov_floors ORDER BY id").fetchall() == [
+            (i, name) for i, name in enumerate(COV_FLOORS, 1)]
+    finally:
+        store.close()
+
+
+def test_pre_upgrade_store_gains_cov_reason_and_floor_in_one_prepare(tmp_path):
+    import sqlite3
+    from crapkit.score import ScoredRow
+
+    db = tmp_path / "crap.sqlite"
+    seed_store = SnapshotStore(db)
+    row = ScoredRow("src", "src/a.py", "f( )", 1, 5, 3, 3, 3, 5, 0, 0,
+                    0.5, "measured", 4.125, "ok", 0, 1, 0)
+    run_id = seed_store.write_run(commit="c0", tool_versions={}, rows=[row])
+    seed_store.close()
+
+    # Roll the schema back to the base tree (0.8.x shape: no cov_reason/cov_floor).
+    conn = sqlite3.connect(db)
+    with conn:
+        conn.execute("ALTER TABLE functions DROP COLUMN cov_reason")
+        conn.execute("ALTER TABLE functions DROP COLUMN cov_floor")
+        conn.execute("DROP TABLE cov_reasons")
+        conn.execute("DROP TABLE cov_floors")
+    conn.close()
+
+    before = _commits(db)
+    upgraded = SnapshotStore(db)
+    try:
+        assert _commits(db) == before + 1
+        assert upgraded._current() is True
+        (read_back,) = upgraded.read_scored(run_id)
+        assert (read_back.cov_reason, read_back.cov_floor) == (None, None)
+        assert read_back == row
+    finally:
+        upgraded.close()
+
+    again = SnapshotStore(db)
+    try:
+        assert again._current() is True
+        assert _commits(db) == before + 1, "a second open of an upgraded store writes nothing"
+    finally:
+        again.close()
+
+
+def test_rows_inserted_without_cov_reason_or_floor_read_none(tmp_path):
+    from crapkit.score import ScoredRow
+
+    db = tmp_path / "crap.sqlite"
+    store = SnapshotStore(db)
+    try:
+        seed = ScoredRow("src", "src/a.py", "f( )", 1, 5, 3, 3, 3, 5, 0, 0,
+                         0.5, "measured", 4.125, "ok", 0, 1, 0, "branch", None)
+        store.write_run(commit="c1", tool_versions={}, rows=[seed])
+        ident_id = store._conn.execute("SELECT id FROM identities WHERE long_name = 'f( )'").fetchone()[0]
+        with store._conn:
+            cur = store._conn.execute(
+                "INSERT INTO runs (commit_sha, tool_versions, lanes, kind, dirty) "
+                "VALUES ('c081', '{}', '{}', 'coverage', 0)")
+            legacy_run = cur.lastrowid
+            store._conn.execute(
+                f"INSERT INTO functions (run_id, identity_id, {_BASE_WRITE_COLS}) "
+                "VALUES (?, ?, 1, 5, 3, 3, 3, 5, 0, 0, 0.5, 1, 4.125, 1, 0, 1, 0)",
+                (legacy_run, ident_id),
+            )
+        (legacy_row,) = store.read_scored(legacy_run)
+        assert (legacy_row.cov_reason, legacy_row.cov_floor) == (None, None)
+    finally:
+        store.close()
+
+
+def test_upgraded_store_still_satisfies_base_tree_read_and_current_rule(tmp_path):
+    from crapkit.score import ScoredRow
+
+    db = tmp_path / "crap.sqlite"
+    store = SnapshotStore(db)
+    try:
+        row = ScoredRow("src", "src/a.py", "f( )", 1, 5, 3, 3, 3, 5, 0, 0,
+                        0.75, "measured", 3.140625, "ok", 0, 1, 0, "branch", None)
+        run_id = store.write_run(commit="c1", tool_versions={}, rows=[row])
+
+        # Base tree's read query runs unchanged on the upgraded store.
+        base_rows = store._conn.execute(
+            f"SELECT {_BASE_ALL_COLS} FROM functions f JOIN identities i ON i.id = f.identity_id "
+            "WHERE f.run_id = ? AND f.crap IS NOT NULL",
+            (run_id,),
+        ).fetchall()
+        assert len(base_rows) == 1
+        assert base_rows[0][:3] == ("src", "src/a.py", "f( )")
+        assert base_rows[0][11] == 0.75
+
+        # Base tree's _current() subset rules all hold, so 0.8.x opens without migrating.
+        objects = {r[0] for r in store._conn.execute("SELECT name FROM sqlite_master")}
+        assert _BASE_OBJECTS <= objects
+        for table, cols in _BASE_ADDED_COLUMNS.items():
+            have = {r[1] for r in store._conn.execute(f"PRAGMA table_info({table})")}
+            assert cols <= have
+        for table, names in _BASE_CODE_SEEDS.items():
+            seeded = set(store._conn.execute(f"SELECT id, name FROM {table}"))
+            assert set(enumerate(names, 1)) <= seeded
+    finally:
+        store.close()
