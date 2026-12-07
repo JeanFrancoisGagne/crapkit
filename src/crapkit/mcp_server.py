@@ -1135,10 +1135,15 @@ def _answer(outcome: Outcome, text: str, full=lambda: "") -> dict:
     """The tool result for one outcome: isError is `failed`, and the object
     stdout printed is cut to ANSWER_CHARS when longer.
 
-    Every JSON object `read_outcome` returns (payloads, verdicts and error
-    envelopes alike) rides in `structuredContent` alongside the text. Prose,
-    JSON arrays and blank-stdout error text stay text-only.
+    Valid schema 2 JSON objects `read_outcome` returns (payloads, verdicts and
+    error envelopes alike) ride in `structuredContent` alongside the text.
+    Schema or stamp refusals (`error.kind == "schema"`) answer text-only with
+    `outcome.error["message"]` so raw invalid or exit-mismatched JSON never
+    leaks into `content` or `structuredContent`. Prose, JSON arrays and
+    blank-stdout error text stay text-only.
     """
+    if outcome.error and outcome.error.get("kind") == "schema":
+        return _result(outcome.error["message"], is_error=True)
     result, document = _result(text, is_error=outcome.failed), outcome.payload
     if document is None:
         return result

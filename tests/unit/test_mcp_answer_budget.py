@@ -372,6 +372,8 @@ def test_every_tool_answer_as_large_as_its_schema_allows_fits(monkeypatch, tmp_p
     """The budget holds for every shape a tool declares, whatever depth its
     lists, strings and maps sit at, and every top-level field survives."""
     payload = _filled(entry.get("outputSchema") or {"type": "object", "properties": {}})
+    is_gate = entry["name"] == "check_gate"
+    payload.update({"schema": 2, "status": "fail" if is_gate else "ok", "exit": 6 if is_gate else 0})
 
     result = _cline_answer(monkeypatch, tmp_path, entry["name"],
                            {key: "a.py" for key in entry["inputSchema"].get("required", [])},
