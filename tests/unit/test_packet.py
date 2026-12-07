@@ -56,7 +56,9 @@ def test_the_gate_rule_names_the_ceiling_the_mark_and_what_it_binds():
     rule = packet.gate_rule(ceiling=6, mark=72.0, mark_age_days=12, diff_uncovered_max=None)
 
     assert rule == {"ceiling": 6, "binds": packet.GATE_BINDS, "ratchet_mark": 72.0,
-                    "mark_age_days": 12, "diff_uncovered_max": None}
+                    "mark_age_days": 12, "diff_uncovered_max": None,
+                    "ccn_max": None, "coverage_min": None,
+                    "crap_goal": None, "ccn_goal": None, "coverage_goal": None}
     assert "changed functions only" in packet.GATE_BINDS
 
 

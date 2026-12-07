@@ -20,6 +20,8 @@
    "risk": 4.6395,
    "scope": "py",
    "start": 34,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5155
   },
   {
@@ -42,6 +44,8 @@
    "risk": 4.0,
    "scope": "py",
    "start": 18,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5
   },
   {
@@ -64,6 +68,8 @@
    "risk": 2.5775,
    "scope": "py",
    "start": 18,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5155
   },
   {
@@ -86,6 +92,8 @@
    "risk": 2.561,
    "scope": "py",
    "start": 23,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5122
   },
   {
@@ -108,6 +116,8 @@
    "risk": 2.5055,
    "scope": "web",
    "start": 9,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5011
   },
   {
@@ -130,6 +140,8 @@
    "risk": 2.5,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5
   },
   {
@@ -152,6 +164,8 @@
    "risk": 2.092,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.523
   },
   {
@@ -174,6 +188,8 @@
    "risk": 2.0848,
    "scope": "py",
    "start": 4,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5212
   },
   {
@@ -196,6 +212,8 @@
    "risk": 2.0416,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5104
   },
   {
@@ -218,6 +236,8 @@
    "risk": 1.5588,
    "scope": "py",
    "start": 10,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5196
   },
   {
@@ -240,6 +260,8 @@
    "risk": 1.5588,
    "scope": "py",
    "start": 23,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5196
   },
   {
@@ -262,6 +284,8 @@
    "risk": 1.5543,
    "scope": "py",
    "start": 12,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5181
   },
   {
@@ -284,6 +308,8 @@
    "risk": 1.5429,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5143
   },
   {
@@ -306,6 +332,8 @@
    "risk": 1.5429,
    "scope": "py",
    "start": 18,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5143
   },
   {
@@ -328,6 +356,8 @@
    "risk": 1.5396,
    "scope": "py",
    "start": 7,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5132
   },
   {
@@ -350,6 +380,8 @@
    "risk": 1.5366,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5122
   },
   {
@@ -372,6 +404,8 @@
    "risk": 1.5366,
    "scope": "py",
    "start": 5,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5122
   },
   {
@@ -394,6 +428,8 @@
    "risk": 1.5366,
    "scope": "py",
    "start": 6,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5122
   },
   {
@@ -416,6 +452,8 @@
    "risk": 1.5339,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.5113
   },
   {
@@ -438,6 +476,8 @@
    "risk": 1.5228,
    "scope": "py",
    "start": 12,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5076
   },
   {
@@ -460,6 +500,8 @@
    "risk": 1.521,
    "scope": "py",
    "start": 4,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.507
   },
   {
@@ -482,6 +524,8 @@
    "risk": 1.5195,
    "scope": "py",
    "start": 12,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5065
   },
   {
@@ -504,6 +548,8 @@
    "risk": 1.5033,
    "scope": "web",
    "start": 7,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5011
   },
   {
@@ -526,6 +572,8 @@
    "risk": 1.5033,
    "scope": "web",
    "start": 7,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5011
   },
   {
@@ -548,6 +596,8 @@
    "risk": 1.5,
    "scope": "py",
    "start": 46,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5
   },
   {
@@ -570,6 +620,8 @@
    "risk": 1.5,
    "scope": "web",
    "start": 2,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5
   },
   {
@@ -592,6 +644,8 @@
    "risk": 1.5,
    "scope": "web",
    "start": 14,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5
   },
   {
@@ -614,6 +668,8 @@
    "risk": 1.5,
    "scope": "web",
    "start": 11,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.5
   },
   {
@@ -636,6 +692,8 @@
    "risk": 0.0304,
    "scope": "vendor",
    "start": 207,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -658,6 +716,8 @@
    "risk": 0.0296,
    "scope": "vendor",
    "start": 807,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -680,6 +740,8 @@
    "risk": 0.0232,
    "scope": "vendor",
    "start": 147,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -702,6 +764,8 @@
    "risk": 0.0232,
    "scope": "vendor",
    "start": 401,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -724,6 +788,8 @@
    "risk": 0.0232,
    "scope": "vendor",
    "start": 99,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -746,6 +812,8 @@
    "risk": 0.0168,
    "scope": "vendor",
    "start": 484,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -768,6 +836,8 @@
    "risk": 0.016,
    "scope": "vendor",
    "start": 1141,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -790,6 +860,8 @@
    "risk": 0.0152,
    "scope": "vendor",
    "start": 604,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -812,6 +884,8 @@
    "risk": 0.0144,
    "scope": "vendor",
    "start": 152,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -834,6 +908,8 @@
    "risk": 0.0144,
    "scope": "vendor",
    "start": 249,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -856,6 +932,8 @@
    "risk": 0.0136,
    "scope": "vendor",
    "start": 120,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -878,6 +956,8 @@
    "risk": 0.0136,
    "scope": "vendor",
    "start": 148,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 0.0008
   },
   {
@@ -900,6 +980,8 @@
    "risk": 0.012,
    "scope": "vendor",
    "start": 119,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -922,6 +1004,8 @@
    "risk": 0.0112,
    "scope": "vendor",
    "start": 310,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -944,6 +1028,8 @@
    "risk": 0.0104,
    "scope": "vendor",
    "start": 1391,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -966,6 +1052,8 @@
    "risk": 0.0096,
    "scope": "vendor",
    "start": 393,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -988,6 +1076,8 @@
    "risk": 0.0088,
    "scope": "vendor",
    "start": 301,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -1010,6 +1100,8 @@
    "risk": 0.008,
    "scope": "vendor",
    "start": 51,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -1032,6 +1124,8 @@
    "risk": 0.0072,
    "scope": "vendor",
    "start": 198,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -1054,6 +1148,8 @@
    "risk": 0.0072,
    "scope": "vendor",
    "start": 390,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -1076,6 +1172,8 @@
    "risk": 0.0072,
    "scope": "vendor",
    "start": 255,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   },
   {
@@ -1098,6 +1196,8 @@
    "risk": 0.0072,
    "scope": "vendor",
    "start": 423,
+   "tier": null,
+   "tier_reason": null,
    "weight": 0.0008
   }
  ],

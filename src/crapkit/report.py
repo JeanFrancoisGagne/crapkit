@@ -41,6 +41,11 @@ _CHART_H = 130
 _WORKLIST_COLUMNS = ("Risk", "CCN", "CRAP", "Cov", "nloc", "Churn", "Scope", "Function",
                      "Verdict", "Drill down")
 _SCOPE_COLUMNS = ("Scope", "Functions", "Over target", "CRAP load", "Grade")
+_SCOPE_COLUMNS_THRESHOLDS = ("Scope", "Functions", "Over target", "CRAP load",
+                             "Coverage", "Thresholds", "Grade")
+_THRESHOLD_KEYS = ("ccn_max", "coverage_min", "crap_goal", "ccn_goal", "coverage_goal")
+_THRESHOLD_UNITS = (("ccn_max", ""), ("coverage_min", "%"), ("crap_goal", ""),
+                    ("ccn_goal", ""), ("coverage_goal", "%"))
 _TREND_COLUMNS = ("Run", "Commit", "When", "Functions", "Over target",
                   "CRAP load", "Average")
 
@@ -183,21 +188,51 @@ def _newest_run(trend: dict) -> dict:
     return runs[-1] if runs else _EMPTY_RUN
 
 
+def _has_scope_thresholds(by_scope: dict) -> bool:
+    return any(block.get(k) is not None for block in by_scope.values() for k in _THRESHOLD_KEYS)
+
+
+def _fmt_threshold(value) -> str:
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+
+def _scope_cov_cell(block: dict) -> str:
+    pct = block.get("coverage_pct")
+    text = "-" if pct is None else _esc(f"{pct:.1f}%")
+    met = block.get("coverage_goal_met")
+    if met is None:
+        return text
+    tone = "o" if met else "w"
+    flag = "true" if met else "false"
+    return f'{text} <span class="chip {tone}">coverage_goal_met: {flag}</span>'
+
+
+def _scope_thresholds_cell(block: dict) -> str:
+    parts = [f"{k} {_fmt_threshold(block[k])}{unit}"
+             for k, unit in _THRESHOLD_UNITS if block.get(k) is not None]
+    return _esc(", ".join(parts)) if parts else "-"
+
+
 def _scopes(payload: dict) -> str:
     newest = _newest_run(payload["trend"])
-    rows = "".join(_scope_row(name, block)
-                   for name, block in sorted(newest["by_scope"].items()))
+    by_scope = newest["by_scope"]
+    with_thresholds = _has_scope_thresholds(by_scope)
+    columns = _SCOPE_COLUMNS_THRESHOLDS if with_thresholds else _SCOPE_COLUMNS
+    rows = "".join(_scope_row(name, block, with_thresholds)
+                   for name, block in sorted(by_scope.items()))
     return _section("scopes", "Grades by scope",
-                    _table(_SCOPE_COLUMNS, rows or _empty_row(len(_SCOPE_COLUMNS),
-                                                              "no scored run yet")))
+                    _table(columns, rows or _empty_row(len(columns), "no scored run yet")))
 
 
-def _scope_row(name: str, block: dict) -> str:
+def _scope_row(name: str, block: dict, with_thresholds: bool = False) -> str:
+    extra = (f'<td class="mono">{_scope_cov_cell(block)}</td>'
+             f'<td class="mono">{_scope_thresholds_cell(block)}</td>'
+             if with_thresholds else "")
     return (f'<tr data-scope="{_esc(name)}"><td class="mono">{_esc(name)}</td>'
             f'<td class="mono">{_esc(block["functions"])}</td>'
             f'<td class="mono">{_esc(block["over_target"])}</td>'
             f'<td class="mono">{_esc(block["crap_load"])}</td>'
-            f'<td>{_grade_chip(block["grade"])}</td></tr>')
+            f'{extra}<td>{_grade_chip(block["grade"])}</td></tr>')
 
 
 def _grade_chip(grade: str | None) -> str:
@@ -258,10 +293,20 @@ def _function_cell(entry: dict) -> str:
             f'<div class="loc">{_esc(entry["path"])}:{_esc(entry["start"])}</div>')
 
 
+def _tier_chip(entry: dict) -> str:
+    tier, reason = entry.get("tier"), entry.get("tier_reason")
+    if tier == "goal" and reason:
+        return _chip(f"goal:{reason}", "w")
+    if tier == "limit" and reason in ("ccn_max", "coverage_min"):
+        return _chip(f"limit:{reason}", "a")
+    return ""
+
+
 def _verdict_cell(entry: dict) -> str:
     """`flag` and `remedy` are the run's own verdict, null on an inventory run."""
     chips = [_chip(entry["flag"], _flag_tone(entry["flag"])),
-             _chip(entry["remedy"], _remedy_tone(entry["remedy"]))]
+             _chip(entry["remedy"], _remedy_tone(entry["remedy"])),
+             _tier_chip(entry)]
     return "".join(c for c in chips if c)
 
 

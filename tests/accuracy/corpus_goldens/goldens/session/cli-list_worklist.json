@@ -20,6 +20,8 @@
    "risk": 9.0,
    "scope": "py",
    "start": 34,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -42,6 +44,8 @@
    "risk": 8.0,
    "scope": "py",
    "start": 18,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   },
   {
@@ -64,6 +68,8 @@
    "risk": 5.0,
    "scope": "py",
    "start": 4,
+   "tier": null,
+   "tier_reason": null,
    "weight": 1.0
   },
   {
@@ -86,6 +92,8 @@
    "risk": 5.0,
    "scope": "py",
    "start": 23,
+   "tier": "limit",
+   "tier_reason": "target",
    "weight": 1.0
   }
  ],

@@ -82,7 +82,12 @@
  "function": "dispatch ( event )",
  "gate_rule": {
   "binds": "changed functions only; a ratchet mark pardons standing debt at or under it",
+  "ccn_goal": null,
+  "ccn_max": null,
   "ceiling": 6,
+  "coverage_goal": null,
+  "coverage_min": null,
+  "crap_goal": null,
   "diff_uncovered_max": null,
   "mark_age_days": null,
   "ratchet_mark": null

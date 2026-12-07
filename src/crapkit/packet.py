@@ -89,10 +89,19 @@ def file_totals(rows, scope_targets: dict, target: int) -> dict:
 
 
 def gate_rule(*, ceiling: int, mark: float | None, mark_age_days: int | None,
-              diff_uncovered_max: int | None) -> dict:
+              diff_uncovered_max: int | None,
+              ccn_max: int | None = None,
+              coverage_min: float | None = None,
+              crap_goal: float | None = None,
+              ccn_goal: int | None = None,
+              coverage_goal: float | None = None) -> dict:
     """The rule this function will be judged by, spelled out rather than implied."""
-    return {"ceiling": ceiling, "binds": GATE_BINDS, "ratchet_mark": mark,
-            "mark_age_days": mark_age_days, "diff_uncovered_max": diff_uncovered_max}
+    return {
+        "ceiling": ceiling, "binds": GATE_BINDS, "ratchet_mark": mark,
+        "mark_age_days": mark_age_days, "diff_uncovered_max": diff_uncovered_max,
+        "ccn_max": ccn_max, "coverage_min": coverage_min,
+        "crap_goal": crap_goal, "ccn_goal": ccn_goal, "coverage_goal": coverage_goal,
+    }
 
 
 def lane_for(scope: str | None, lanes):

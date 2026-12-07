@@ -269,7 +269,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Enforcing per-scope ccn_max and coverage_min in gate, verify, hook-precommit,
 # rescore --gate, claude-hook and invariants (thresholds-02) added 26, and the
 # sync with 090/integration met at 4,974.
-SRC_DEFS = 4974
+SRC_DEFS = 5019
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

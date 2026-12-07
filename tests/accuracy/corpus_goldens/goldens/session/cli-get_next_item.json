@@ -29,6 +29,8 @@
    "scope": "vendor",
    "start": 207,
    "target": 15,
+   "tier": "limit",
+   "tier_reason": "target",
    "uncovered_lines": null,
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
    "unmeasured": true
@@ -56,6 +58,8 @@
    "scope": "vendor",
    "start": 807,
    "target": 15,
+   "tier": "limit",
+   "tier_reason": "target",
    "uncovered_lines": null,
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/cjson/cJSON_Utils.c; parser = \"cobertura\" reads cpp: declare its lane (docs/lanes.md#cobertura) and delete coverage_optional to measure it",
    "unmeasured": true
@@ -83,6 +87,8 @@
    "scope": "py",
    "start": 23,
    "target": 6,
+   "tier": "limit",
+   "tier_reason": "target",
    "uncovered_lines": [
     24,
     25,

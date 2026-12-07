@@ -149,6 +149,8 @@ class GateResult(NamedTuple):
 # answered with each one's ccn at the diff base, or None where the base holds
 # no function under that key.
 BaseCcn = Callable[[tuple[tuple[str, str], ...]], Mapping[tuple[str, str], int | None]]
+CcnMax = Callable[[str], int | None]
+CoverageMin = Callable[[str], float | None]
 
 
 class Marks(MarkIndex):
@@ -173,8 +175,8 @@ def judge(changes: Iterable[ChangedFile], ceilings: Callable[[str], int],
           marks: Callable[[], Any], base_ccn: BaseCcn | None = None,
           allow_carry: bool | Callable[[], bool] = True,
           *, carry: bool = True,
-          ccn_max: Callable[[str], int | None] | None = None,
-          coverage_min: Callable[[str], float | None] | None = None) -> GateResult:
+          ccn_max: CcnMax | None = None,
+          coverage_min: CoverageMin | None = None) -> GateResult:
     """The findings on a change. `ceilings` gives a scope's ceiling; `marks`
     returns the keys.MarkIndex (or `Marks`) the pardon reads, called at most
     once and only when a judged function is over its ceiling, and each breach's
@@ -226,7 +228,7 @@ def _breaches(files: list[ChangedFile],
     return found, judged, held
 
 
-def _ccn_exceeded(function: Function, ccn_max: Callable[[str], int | None] | None) -> int | None:
+def _ccn_exceeded(function: Function, ccn_max: CcnMax | None) -> int | None:
     """The scope's `ccn_max` when `function` exceeds it, else None."""
     limit = None if ccn_max is None else ccn_max(function.scope)
     ccn = getattr(function.record, "ccn", None)
@@ -241,7 +243,7 @@ def _measured_cov(function: Function) -> float | None:
 
 
 def _coverage_short(function: Function,
-                    coverage_min: Callable[[str], float | None] | None) -> float | None:
+                    coverage_min: CoverageMin | None) -> float | None:
     """The scope's `coverage_min` when a measured `function` falls below it, else None."""
     cov = _measured_cov(function)
     limit = None if coverage_min is None or cov is None else coverage_min(function.scope)
@@ -258,22 +260,22 @@ def _keyed_limits(change: ChangedFile, items: list[tuple[Function, Any]], make) 
 
 
 def _file_ccn_limits(change: ChangedFile, touched: list[Function],
-                     ccn_max: Callable[[str], int | None] | None) -> list[CcnLimitBreach]:
+                     ccn_max: CcnMax | None) -> list[CcnLimitBreach]:
     """`ccn_max` breaches in one changed file."""
     over = [(fn, lim) for fn in touched if (lim := _ccn_exceeded(fn, ccn_max)) is not None]
     return _keyed_limits(change, over, CcnLimitBreach)
 
 
 def _file_cov_limits(change: ChangedFile, touched: list[Function],
-                     coverage_min: Callable[[str], float | None] | None) -> list[CoverageLimitBreach]:
+                     coverage_min: CoverageMin | None) -> list[CoverageLimitBreach]:
     """`coverage_min` breaches in one changed file."""
     under = [(fn, lim) for fn in touched if (lim := _coverage_short(fn, coverage_min)) is not None]
     return _keyed_limits(change, under, CoverageLimitBreach)
 
 
 def _limit_breaches(files: list[ChangedFile],
-                    ccn_max: Callable[[str], int | None] | None,
-                    coverage_min: Callable[[str], float | None] | None,
+                    ccn_max: CcnMax | None,
+                    coverage_min: CoverageMin | None,
                     ) -> tuple[tuple[CcnLimitBreach, ...], tuple[CoverageLimitBreach, ...]]:
     """Touched functions exceeding `ccn_max` or falling below `coverage_min`."""
     ccn_hits: list[CcnLimitBreach] = []

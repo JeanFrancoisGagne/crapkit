@@ -18,7 +18,8 @@ reports empty once nothing it ranks has work left. Each entry carries the run's
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
+import math
 from types import MappingProxyType
 from typing import NamedTuple
 
@@ -126,6 +127,111 @@ class WorklistEntry(NamedTuple):
     occurrence: int = 0
     handle: str | None = None
     criterion: str | None = None
+    tier: str | None = None
+    tier_reason: str | None = None
+
+
+_NO_COVERAGE_FLAGS = frozenset(("cc-only", "excluded", "no-lane"))
+_THRESHOLD_KEYS = ("ccn_max", "coverage_min", "crap_goal", "ccn_goal", "coverage_goal")
+
+
+def _no_threshold(_scope: str):
+    return None
+
+
+class Thresholds(NamedTuple):
+    """Per-scope hard limits and steering goals for queue admission and ranking."""
+    ccn_max_of: Callable[[str], int | None] = _no_threshold
+    coverage_min_of: Callable[[str], float | None] = _no_threshold
+    crap_goal_of: Callable[[str], float | None] = _no_threshold
+    ccn_goal_of: Callable[[str], int | None] = _no_threshold
+    coverage_goal_of: Callable[[str], float | None] = _no_threshold
+    active: bool = False
+
+
+NO_THRESHOLDS = Thresholds()
+
+
+def _has_threshold(cfg) -> bool:
+    holders = (cfg, *getattr(cfg, "scopes", ()))
+    return any(getattr(h, key, None) is not None for h in holders for key in _THRESHOLD_KEYS)
+
+
+def thresholds_from_config(cfg) -> Thresholds:
+    """Extract per-scope threshold lookups from Config, or NO_THRESHOLDS when none are set."""
+    if not _has_threshold(cfg):
+        return NO_THRESHOLDS
+    return Thresholds(
+        ccn_max_of=cfg.ccn_max_of, coverage_min_of=cfg.coverage_min_of,
+        crap_goal_of=cfg.crap_goal_of, ccn_goal_of=cfg.ccn_goal_of,
+        coverage_goal_of=cfg.coverage_goal_of, active=True,
+    )
+
+
+def _scope_misses_goal(pct: float | None, goal: float | None) -> bool:
+    return pct is not None and goal is not None and pct + 1e-9 < goal
+
+
+def below_coverage_goal(scope_cov: Mapping[str, float | None],
+                        thresholds: Thresholds) -> frozenset[str]:
+    """Scopes whose measured aggregate coverage % falls below their coverage_goal."""
+    if not thresholds.active:
+        return frozenset()
+    return frozenset(
+        scope for scope, pct in scope_cov.items()
+        if _scope_misses_goal(pct, thresholds.coverage_goal_of(scope))
+    )
+
+
+def _measured_cov_below(cov: float | None, flag: str | None, limit: float | None) -> bool:
+    if limit is None or cov is None or flag in _NO_COVERAGE_FLAGS:
+        return False
+    return cov * 100.0 + 1e-9 < limit
+
+
+def _limit_reason(scope: str, ccn: int, cov: float | None, flag: str | None,
+                  remedy: str | None, thresholds: Thresholds) -> str | None:
+    if remedy not in (None, "ok"):
+        return "target"
+    ccn_max = thresholds.ccn_max_of(scope)
+    if ccn_max is not None and ccn > ccn_max:
+        return "ccn_max"
+    if _measured_cov_below(cov, flag, thresholds.coverage_min_of(scope)):
+        return "coverage_min"
+    return None
+
+
+def _over_crap_goal(crap: float | None, goal: float | None) -> bool:
+    return goal is not None and crap is not None and over_ceiling(crap, goal)
+
+
+def _over_ccn_goal(ccn: int, goal: int | None) -> bool:
+    return goal is not None and ccn > goal
+
+
+def _goal_reason(scope: str, ccn: int, crap: float | None, cov: float | None,
+                 flag: str | None, thresholds: Thresholds,
+                 low_cov_scopes: Collection[str]) -> str | None:
+    if _over_crap_goal(crap, thresholds.crap_goal_of(scope)):
+        return "crap_goal"
+    if _over_ccn_goal(ccn, thresholds.ccn_goal_of(scope)):
+        return "ccn_goal"
+    if scope in low_cov_scopes and _measured_cov_below(cov, flag, 100.0):
+        return "coverage_goal"
+    return None
+
+
+def classify_row(scope: str, ccn: int, crap: float | None, cov: float | None,
+                 flag: str | None, remedy: str | None, thresholds: Thresholds,
+                 low_cov_scopes: Collection[str] = ()) -> tuple[str | None, str | None]:
+    """Return (tier, tier_reason): hard limits first, then steering goals, else (None, None)."""
+    limit = _limit_reason(scope, ccn, cov, flag, remedy, thresholds)
+    if limit is not None:
+        return "limit", limit
+    if not thresholds.active:
+        return None, None
+    goal = _goal_reason(scope, ccn, crap, cov, flag, thresholds, low_cov_scopes)
+    return ("goal", goal) if goal is not None else (None, None)
 
 
 _NO_VERDICT = (None, None)
@@ -183,7 +289,8 @@ class Worklist(NamedTuple):
     active_total: int  # admitted active rows before the cap: what `top` hid
 
 
-def _entry(r: InventoryRow, churn: FileChurn, marks: Marks, ratchet: RatchetMarks) -> WorklistEntry:
+def _entry(r: InventoryRow, churn: FileChurn, marks: Marks, ratchet: RatchetMarks,
+           tier: str | None = None, tier_reason: str | None = None) -> WorklistEntry:
     flag, remedy = marks.verdict(r)
     crap, cov, crit = marks.score(r)
     return WorklistEntry(
@@ -192,6 +299,7 @@ def _entry(r: InventoryRow, churn: FileChurn, marks: Marks, ratchet: RatchetMark
         weight=churn.weight, risk=round(r.ccn * churn.weight, RISK_PLACES),
         flag=flag, remedy=remedy, crap=crap, cov=cov,
         ratchet_mark=ratchet.of(r), occurrence=position(r)[1], criterion=crit,
+        tier=tier, tier_reason=tier_reason,
     )
 
 
@@ -199,6 +307,31 @@ def _rank_key(e: WorklistEntry):
     # Composite hotspot rank; equal risk (e.g. weightless churn data) falls
     # back to the old ccn-then-commits order.
     return (-e.risk, -e.ccn, -e.commits, e.path, *position(e))
+
+
+def _uncovered_impact(cov: float | None, nloc: int) -> float:
+    return 0.0 if cov is None else round((1.0 - cov) * max(nloc, 1), RISK_PLACES)
+
+
+def _tiered_rank_key(e: WorklistEntry):
+    """Hard-limit tier first by risk, then goal tier by CRAP/uncovered impact, then healthy."""
+    if e.tier == "limit":
+        return (0, *_rank_key(e))
+    if e.tier == "goal":
+        crap_val = 0.0 if e.crap is None else round(e.crap, RISK_PLACES)
+        return (1, -crap_val, -_uncovered_impact(e.cov, e.nloc), *_rank_key(e))
+    return (2, *_rank_key(e))
+
+
+def _marks_coverage_pct(rows: list[InventoryRow], marks: Marks) -> dict[str, float | None]:
+    buckets: dict[str, list[float]] = {}
+    for r in rows:
+        flag = marks.verdict(r)[0]
+        cov = marks.score(r)[1]
+        if flag not in _NO_COVERAGE_FLAGS and cov is not None:
+            buckets.setdefault(r.scope, []).append(cov)
+    return {scope: round(100.0 * math.fsum(covs) / len(covs), 2)
+            for scope, covs in buckets.items()}
 
 
 def _hot_threshold(churn: dict[str, FileChurn]) -> float | None:
@@ -271,6 +404,14 @@ def _names_by_path(scored):
     return lambda path: names.get(path, set())
 
 
+def _low_cov_for(rows: list[InventoryRow], marks: Marks, thresholds: Thresholds) -> frozenset[str]:
+    return below_coverage_goal(_marks_coverage_pct(rows, marks), thresholds) if thresholds.active else frozenset()
+
+
+def _sort_entries(entries: list[WorklistEntry], tiered: bool) -> None:
+    entries.sort(key=_tiered_rank_key if tiered else _rank_key)
+
+
 def build_worklist(
     rows: list[InventoryRow],
     churn: dict[str, FileChurn],
@@ -279,35 +420,32 @@ def build_worklist(
     top: int,
     marks: Marks = NO_MARKS,
     ratchet: RatchetMarks = NO_RATCHET,
+    thresholds: Thresholds = NO_THRESHOLDS,
 ) -> Worklist:
     """The risk map: every admitted function, ranked, whatever its score.
 
     `marks` is the verdict per function and the score per row the same run
-    scored — `SnapshotStore.read_marks`. Inventory rows carry no coverage, so
-    the ceiling half of the admission cannot be decided from `rows` alone, and
-    an inventory-only run passes nothing here. The marks ride onto the entries
-    as well: this list ranks rows the burn-down queue declines, and a row that
-    says nothing about which it is sends an agent to work a wiring gap.
-    `ratchet` is the committed marks file, so a row can say it is accepted debt.
-
-    Before the cap, `invariants.check_worklist` counts the rows over their
-    ceiling against the ones admitted, and reads each entry's churn and the
-    risk order against their documented bounds.
+    scored — `SnapshotStore.read_marks`. `thresholds` supplies optional hard
+    limits (`ccn_max`, `coverage_min`) and steering goals (`crap_goal`,
+    `ccn_goal`, `coverage_goal`); when none are configured, admission and risk
+    order stay unchanged.
     """
     if top < 1:
         raise ValueError(f"worklist top must be >= 1, got {top}")
-    adm = admission(churn, floor)
+    adm, low_cov = admission(churn, floor), _low_cov_for(rows, marks, thresholds)
     active, dormant, over = [], [], 0
     for r in rows:
-        c, remedy = adm.of(r.path), marks.verdict(r)[1]
-        judged_over = remedy not in (None, "ok")
-        over += judged_over
-        if not adm.admits(r.path, r.ccn, over_target=judged_over):
+        c = adm.of(r.path)
+        flag, remedy = marks.verdict(r)
+        crap, cov, _ = marks.score(r)
+        over += remedy not in (None, "ok")
+        tier, reason = classify_row(r.scope, r.ccn, crap, cov, flag, remedy, thresholds, low_cov)
+        if not adm.admits(r.path, r.ccn, over_target=tier is not None):
             continue
-        (active if c.commits > 0 else dormant).append(_entry(r, c, marks, ratchet))
-    active.sort(key=_rank_key)
-    dormant.sort(key=_rank_key)
-    check_worklist(active, dormant, over, churn)
+        (active if c.commits > 0 else dormant).append(_entry(r, c, marks, ratchet, tier, reason))
+    _sort_entries(active, thresholds.active)
+    _sort_entries(dormant, thresholds.active)
+    check_worklist(active, dormant, over, churn, tiered=thresholds.active)
     return Worklist(active=active[:top], dormant=dormant, active_total=len(active))
 
 

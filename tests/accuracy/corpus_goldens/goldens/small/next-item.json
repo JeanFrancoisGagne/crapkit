@@ -28,6 +28,8 @@
   "scope": "vendor",
   "start": 207,
   "target": 15,
+  "tier": "limit",
+  "tier_reason": "target",
   "uncovered_lines": null,
   "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
   "unmeasured": true

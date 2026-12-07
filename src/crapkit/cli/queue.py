@@ -23,8 +23,9 @@ from ..score import CRAP_PLACES, EXPORT_COLUMNS, criterion, export_values, publi
 from ..snapshot import tail_field_names
 from ..store import SnapshotStore
 from ..uncovered import lane_verdicts, load_uncovered
-from ..worklist import (NO_RATCHET, Marks, RatchetMarks, Worklist, admission, build_worklist,
-                        sql_floor)
+from ..worklist import (NO_RATCHET, NO_THRESHOLDS, Marks, RatchetMarks, Thresholds, Worklist,
+                        admission, below_coverage_goal, build_worklist, classify_row,
+                        sql_floor, thresholds_from_config)
 from ._shared import (_command_root, _lane_lint_pointer, _latest_scored, _load_repo_config,
                       _load_sources,
                       _open_store, _positive_top, _print_json, _ratchet_entries,
@@ -62,14 +63,55 @@ def _file_reader(store, run_id: int):
     return lru_cache(maxsize=None)(lambda path: store.read_scored_file(run_id, path))
 
 
+def _min_ccn_for_crap(limit: float) -> int:
+    ccn = 1
+    while ccn * ccn + ccn <= limit:
+        ccn += 1
+    return ccn
+
+
+def _has_cov_threshold(holder) -> bool:
+    return holder.coverage_min is not None or holder.coverage_goal is not None
+
+
+def _holder_ccn_floors(holder) -> list[int]:
+    if _has_cov_threshold(holder):
+        return [1]
+    out = [v + 1 for v in (holder.ccn_max, holder.ccn_goal) if v is not None]
+    if holder.crap_goal is not None:
+        out.append(_min_ccn_for_crap(holder.crap_goal))
+    return out
+
+
 def _pushdown_floor(cfg) -> int:
     """The lowest ccn next-item's SQL read may skip.
 
-    Nothing under it can be admitted by any rule — not the floor, not hot
-    promotion, and not a ceiling, since its worst-case CRAP cannot reach the
-    smallest one configured — so that one number is a COUNT rather than 100k rows.
+    Nothing under it can be admitted by any rule — floor, hot promotion, CRAP
+    ceiling, or any configured ccn_max, coverage_min, crap_goal, ccn_goal, or
+    coverage_goal — so below it is a COUNT rather than scanning every row.
     """
-    return sql_floor(cfg.worklist_floor, min([cfg.target, *cfg.scope_targets.values()]))
+    base = sql_floor(cfg.worklist_floor, min([cfg.target, *cfg.scope_targets.values()]))
+    extras = [f for h in (cfg, *cfg.scopes) for f in _holder_ccn_floors(h)]
+    return max(1, min([base, *extras]))
+
+
+def _row_tiers(scored: list, cfg) -> tuple[Thresholds, dict]:
+    """Classify each scored row as (tier, tier_reason) under configured limits and goals."""
+    from ..digest import scope_coverage_pct
+
+    thresholds = thresholds_from_config(cfg)
+    low_cov = below_coverage_goal(scope_coverage_pct(scored), thresholds) if thresholds.active else frozenset()
+    tiers = {
+        lookup(r): classify_row(r.scope, r.ccn, r.crap, r.cov, r.flag, r.remedy, thresholds, low_cov)
+        for r in scored
+    }
+    return thresholds, tiers
+
+
+def _row_tier(row, tiers: Mapping | None) -> tuple[str | None, str | None]:
+    if tiers is not None:
+        return tiers.get(lookup(row), (None, None))
+    return ("limit", "target") if row.remedy != "ok" else (None, None)
 
 
 def _warn_shallow(shallow: bool, counts: str) -> None:
@@ -90,13 +132,14 @@ def cmd_next_item(args: argparse.Namespace) -> int:
                                              scopes=scopes),
                            cfg, _file_reader(store, latest["id"]))
     adm = admission(load_churn(root, cfg.churn_window_months), cfg.worklist_floor)
-    ranked, skipped_no_lane = _next_ranked(scored, adm)
+    thresholds, tiers = _row_tiers(scored, cfg)
+    ranked, skipped_no_lane = _next_ranked(scored, adm, tiered=thresholds.active, tiers=tiers)
     excludes = fragments(args.exclude or [], root)
     ranked = [r for r in ranked if not _excluded_item(r, excludes)]
     handles = _Handles(store, latest["id"])
     ranked, skipped_claimed = _unclaimed(store, ranked, handles)
     commit = head_commit(root) if args.claim else ""
-    ranked, conflicts = _maybe_claim(commit, args.claim, ranked, handles, args.top)
+    ranked, conflicts = _maybe_claim(commit, args.claim, ranked, handles, args.top, tiers=tiers)
     fresh = run_freshness(root, store, latest)
     head = _next_head(latest, skipped_no_lane, skipped_claimed + conflicts,
                       fresh, shallow_checkout(root))
@@ -104,7 +147,7 @@ def cmd_next_item(args: argparse.Namespace) -> int:
     _warn_shallow(head["shallow"], "churn counts")
     unmeasured = _run_unmeasured_scopes(cfg, latest)
     _emit_next(store, head, ranked, args.top, adm, cfg, scored, excludes, scopes, root, handles,
-               unmeasured)
+               unmeasured, tiers=tiers)
     return 0
 
 
@@ -252,14 +295,14 @@ def _next_head(latest: dict, skipped_no_lane: int, skipped_claimed: int,
     return head
 
 
-def _claimable(ranked: list, top: int) -> list:
+def _claimable(ranked: list, top: int, tiers: Mapping | None = None) -> list:
     """What this call is about to hand out. Nothing at all once the queue is
     finished, so an exploratory --claim on it cannot hide tomorrow's top item."""
-    return _actionable(ranked)[:top]
+    return _actionable(ranked, tiers)[:top]
 
 
 def _maybe_claim(commit: str, take: bool, items: list, handles,
-                  top: int) -> tuple[list, int]:
+                 top: int, *, tiers: Mapping | None = None) -> tuple[list, int]:
     """Record a claim per item this invocation is about to hand out.
 
     HEAD, not the snapshot's commit: the claim describes the tree the session
@@ -270,7 +313,7 @@ def _maybe_claim(commit: str, take: bool, items: list, handles,
     """
     if not take:
         return items, 0
-    candidates = _actionable(items)
+    candidates = _actionable(items, tiers)
     selected, conflicts = [], 0
     for row in candidates:
         if len(selected) == top:
@@ -283,21 +326,20 @@ def _maybe_claim(commit: str, take: bool, items: list, handles,
     return (selected, conflicts) if candidates else (items, 0)
 
 
-def _actionable(ranked: list) -> list:
+def _actionable(ranked: list, tiers: Mapping | None = None) -> list:
     """The candidates with work left in them.
 
-    A row whose remedy is "ok" sits at or under its ceiling with nothing to
-    decompose and nothing to test; handing it back is what made the burn-down
-    loop run forever.
+    A row whose remedy is "ok" and that passes every configured limit and goal
+    has nothing left to decompose or test; handing it back would loop forever.
     """
-    return [r for r in ranked if r.remedy != "ok"]
+    return [r for r in ranked if r.remedy != "ok" or _row_tier(r, tiers)[0] is not None]
 
 
 def _next_reasons(store, run_id: int, ranked: list, scored, adm, cfg,
-                  excludes: list, scopes: list) -> dict:
+                  excludes: list, scopes: list, tiers: Mapping | None = None) -> dict:
     """Why the queue is empty, including the case where it is empty because the
     work is done rather than because a filter ate everything."""
-    reasons = _empty_reasons(store, run_id, scored, adm, cfg, excludes, scopes)
+    reasons = _empty_reasons(store, run_id, scored, adm, cfg, excludes, scopes, tiers)
     if ranked:
         reasons["all_remaining_at_or_under_target"] = len(ranked)
     return reasons
@@ -314,38 +356,40 @@ def _fields_for_row(row, run_fields: Mapping | None,
 
 def _emit_next(store, head: dict, ranked, top: int, adm, cfg, scored,
                excludes: list, scopes: list, root: Path, handles=None,
-               unmeasured_scopes: Collection[str] = ()) -> None:
+               unmeasured_scopes: Collection[str] = (), *,
+               tiers: Mapping | None = None) -> None:
     """Only an item prints dark lines, so only an item parses the lane
     artifacts: an empty queue asks one Freshness for the `lanes` verdicts and
     reads no artifact, which was nearly all of an empty call's time. An item's
     dark lines and `lanes` come from the one Freshness load_uncovered opens."""
-    if not _actionable(ranked):
+    if not _actionable(ranked, tiers):
         head.update(empty=True, lanes=lane_verdicts(root, cfg),
                     reasons=_next_reasons(store, head["run_id"], ranked, scored, adm, cfg,
-                                          excludes, scopes))
+                                          excludes, scopes, tiers))
     else:
         uncovered = load_uncovered(root, cfg)
         run_fields = store.read_fields(head["run_id"])
         head.update(empty=False, lanes=uncovered.verdicts(),
                     **_next_packets(ranked, top, adm, cfg, uncovered, handles,
-                                    unmeasured_scopes, run_fields))
+                                    unmeasured_scopes, run_fields, tiers))
     _print_json(head)
 
 
 def _next_packets(ranked, top: int, adm, cfg, uncovered, handles,
                   unmeasured_scopes: Collection[str] = (),
-                  run_fields: Mapping | None = None) -> dict:
+                  run_fields: Mapping | None = None,
+                  tiers: Mapping | None = None) -> dict:
     """`items`, up to TOP packets, when top is above 1, else the one `item`."""
     names = tail_field_names(run_fields)
     if top > 1:
         return {"items": [_next_item_payload(r, adm, cfg, uncovered, _handle(handles, r),
                                              unmeasured_scopes,
-                                             _fields_for_row(r, run_fields, names))
-                          for r in _claimable(ranked, top)]}
-    first = _claimable(ranked, 1)[0]
+                                             _fields_for_row(r, run_fields, names), tiers)
+                          for r in _claimable(ranked, top, tiers)]}
+    first = _claimable(ranked, 1, tiers)[0]
     return {"item": _next_item_payload(first, adm, cfg, uncovered, _handle(handles, first),
                                        unmeasured_scopes,
-                                       _fields_for_row(first, run_fields, names))}
+                                       _fields_for_row(first, run_fields, names), tiers)}
 
 
 def _handle(handles, row) -> str | None:
@@ -359,7 +403,7 @@ def _excluded_item(r, excludes: list[Fragment]) -> bool:
     return any(ex.within(r.path) or ex.typed in r.long_name for ex in excludes)
 
 
-def _skip_reason(r, adm, excludes: list) -> str | None:
+def _skip_reason(r, adm, excludes: list, tiers: Mapping | None = None) -> str | None:
     """The reasons bucket this scored row falls in, or None when the queue took it.
 
     One walk, one rule: every count here is the complement of the admission the
@@ -369,7 +413,7 @@ def _skip_reason(r, adm, excludes: list) -> str | None:
         return "no_lane"
     if _excluded_item(r, excludes):
         return "excluded_by_flag"
-    if _rankable(r, adm):
+    if _rankable(r, adm, tiers):
         return None
     return "no_churn_in_window" if r.path not in adm.churn else "below_floor"
 
@@ -385,7 +429,7 @@ def _no_lane_debt(r) -> bool:
 
 
 def _empty_reasons(store, run_id: int, scored, adm, cfg, excludes: list,
-                   scopes: list) -> dict:
+                   scopes: list, tiers: Mapping | None = None) -> dict:
     """An empty queue must say what was filtered, or the silence reads as done.
 
     Rows under the pushdown floor can never be admitted by any rule, so one
@@ -398,44 +442,54 @@ def _empty_reasons(store, run_id: int, scored, adm, cfg, excludes: list,
                "churn_window_months": cfg.churn_window_months,
                "no_lane_over_target": sum(1 for r in scored if _no_lane_debt(r))}
     for r in scored:
-        bucket = _skip_reason(r, adm, excludes)
+        bucket = _skip_reason(r, adm, excludes, tiers)
         if bucket:
             reasons[bucket] += 1
     return reasons
 
 
-def _rankable(r, adm) -> bool:
+def _rankable(r, adm, tiers: Mapping | None = None) -> bool:
     """A scored row the queue may hand out.
 
     no-lane rows score cov=0 for lack of TOOLING, not lack of tests; handing one
     to a session would rank a wiring gap above real risk. A file with no churn in
     the window belongs to the worklist's dormant list rather than to the queue —
-    unless it is over its ceiling, and then it is debt wherever it sleeps.
+    unless it breaches a limit or misses a goal, and then it is work wherever it sleeps.
     """
-    over = r.remedy != "ok"
+    over = r.remedy != "ok" or _row_tier(r, tiers)[0] is not None
     if r.flag == "no-lane" or (r.path not in adm.churn and not over):
         return False
     return adm.admits(r.path, r.ccn, over_target=over)
 
 
-def _no_lane_gap(r, adm) -> bool:
+def _no_lane_gap(r, adm, tiers: Mapping | None = None) -> bool:
     """A row the queue declines only because its scope has no lane.
 
     Its cov=0 is a tooling gap, so it never ranks, but an agent still has to be
-    told it exists — including when only the ceiling would have admitted it.
+    told it exists — including when only a threshold would have admitted it.
     """
-    return r.flag == "no-lane" and adm.admits(r.path, r.ccn, over_target=r.remedy != "ok")
+    over = r.remedy != "ok" or _row_tier(r, tiers)[0] is not None
+    return r.flag == "no-lane" and adm.admits(r.path, r.ccn, over_target=over)
 
 
-def _next_ranked(scored, adm):
-    """Worst CRAP first, compared at the 4 places a mark holds so equal scores
-    tie; then the file with more commits, then path and start line. Unrounded,
-    ccn 25 at 80% coverage read 29.999999999999996 against 30.0 for ccn 5 at
-    none, and the quieter file's function came first."""
-    ranked = sorted((r for r in scored if _rankable(r, adm)),
-                    key=lambda r: (-round(r.crap, CRAP_PLACES), -adm.of(r.path).commits,
-                                   r.path, r.start))
-    return ranked, sum(1 for r in scored if _no_lane_gap(r, adm))
+def _next_sort_key(r, adm, tiered: bool, tiers: Mapping | None):
+    base = (-round(r.crap, CRAP_PLACES), -adm.of(r.path).commits, r.path, r.start)
+    if not tiered:
+        return base
+    tier = _row_tier(r, tiers)[0]
+    if tier == "limit":
+        return (0, *base)
+    if tier == "goal":
+        impact = round((1.0 - r.cov) * max(r.nloc, 1), 4)
+        return (1, -round(r.crap, CRAP_PLACES), -impact, -adm.of(r.path).commits, r.path, r.start)
+    return (2, *base)
+
+
+def _next_ranked(scored, adm, *, tiered: bool = False, tiers: Mapping | None = None):
+    """Worst CRAP first, hard-limit tier strictly before steering goals when configured."""
+    ranked = sorted((r for r in scored if _rankable(r, adm, tiers)),
+                    key=lambda r: _next_sort_key(r, adm, tiered, tiers))
+    return ranked, sum(1 for r in scored if _no_lane_gap(r, adm, tiers))
 
 
 def _uncovered_fields(uncovered, row) -> dict:
@@ -455,10 +509,12 @@ def _uncovered_fields(uncovered, row) -> dict:
 
 def _next_item_payload(top, adm, cfg, uncovered, handle: str | None = None,
                        unmeasured_scopes: Collection[str] = (),
-                       row_fields: Mapping[str, object] | None = None) -> dict:
+                       row_fields: Mapping[str, object] | None = None,
+                       tiers: Mapping | None = None) -> dict:
     c = adm.of(top.path)
     ceiling = cfg.ceiling_of(top.scope)
     pub = published_coverage(top, unmeasured_scopes)
+    tier, tier_reason = _row_tier(top, tiers)
     out = {
         "scope": top.scope, "path": top.path, "function": top.long_name,
         # the name form that survives the session's own edit: a start line moves,
@@ -467,6 +523,7 @@ def _next_item_payload(top, adm, cfg, uncovered, handle: str | None = None,
         "start": top.start, "end": top.end, "occurrence": position(top)[1],
         "ccn": top.ccn, "ccn_std": top.ccn_std,
         "cov": pub.cov, "criterion": criterion(top), "flag": top.flag, "crap": top.crap, "remedy": pub.remedy,
+        "tier": tier, "tier_reason": tier_reason,
         "nloc": top.nloc, "nesting": top.nesting, "cognitive": top.cognitive,
         "commits": c.commits, "authors": c.authors,
         "target": ceiling,
@@ -934,9 +991,17 @@ def _scope_config(cfg, name: str):
 
 
 def _packet_gate(loader, row, mark: BriefMark) -> dict:
-    return packet.gate_rule(ceiling=_row_ceiling(loader.cfg, row), mark=mark.value,
-                            mark_age_days=loader.mark_age(mark),
-                            diff_uncovered_max=loader.cfg.diff_uncovered_max)
+    cfg = loader.cfg
+    return packet.gate_rule(
+        ceiling=_row_ceiling(cfg, row), mark=mark.value,
+        mark_age_days=loader.mark_age(mark),
+        diff_uncovered_max=cfg.diff_uncovered_max,
+        ccn_max=cfg.ccn_max_of(row.scope),
+        coverage_min=cfg.coverage_min_of(row.scope),
+        crap_goal=cfg.crap_goal_of(row.scope),
+        ccn_goal=cfg.ccn_goal_of(row.scope),
+        coverage_goal=cfg.coverage_goal_of(row.scope),
+    )
 
 
 def _packet_commands(cfg, row, scope: str) -> dict:
@@ -1039,6 +1104,24 @@ def _print_brief_neighbours(out: dict) -> None:
         print(f"  co-changes {c['confidence']:.0%} ({c['support']}x)  {c['path']}")
 
 
+def _fmt_limit(value) -> str:
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+
+def _threshold_group(rule: dict, spec: tuple[tuple[str, str], ...]) -> str:
+    return ", ".join(f"{k} {_fmt_limit(rule[k])}{unit}"
+                     for k, unit in spec if rule.get(k) is not None)
+
+
+def _print_brief_thresholds(rule: dict) -> None:
+    limits = _threshold_group(rule, (("ccn_max", ""), ("coverage_min", "%")))
+    goals = _threshold_group(rule, (("crap_goal", ""), ("ccn_goal", ""), ("coverage_goal", "%")))
+    parts = [p for p in (f"limits: {limits}" if limits else "",
+                         f"goals: {goals}" if goals else "") if p]
+    if parts:
+        print("  " + "  ".join(parts))
+
+
 def _print_brief_context(out: dict) -> None:
     """The packet fields a human at a terminal still wants: what else is in the
     file, what the gate will hold this function to, and the command to run."""
@@ -1048,6 +1131,7 @@ def _print_brief_context(out: dict) -> None:
           f"ceiling, crap load {totals['crap_load']}")
     print(f"  gate ceiling {out['gate_rule']['ceiling']}  "
           f"lane {lane['name'] if lane else 'none'}  ->  {out['commands']['gate']}")
+    _print_brief_thresholds(out["gate_rule"])
 
 
 def _cov_word(out: dict) -> str:
@@ -1097,9 +1181,11 @@ def _batch_rows(loader, count: int) -> tuple[list, int]:
     run_id = loader.latest["id"]
     scored = _judged_today(loader.store.read_scored(run_id, min_ccn=_pushdown_floor(loader.cfg)),
                            loader.cfg, loader.scored_file)
-    ranked, _ = _next_ranked(scored, admission(loader.churn(), loader.cfg.worklist_floor))
+    thresholds, tiers = _row_tiers(scored, loader.cfg)
+    ranked, _ = _next_ranked(scored, admission(loader.churn(), loader.cfg.worklist_floor),
+                             tiered=thresholds.active, tiers=tiers)
     ranked, skipped_claimed = _unclaimed(loader.store, ranked, _Handles(loader.store, run_id))
-    return _actionable(ranked)[:count], skipped_claimed
+    return _actionable(ranked, tiers)[:count], skipped_claimed
 
 
 def _brief_batch(loader, count: int) -> dict:
@@ -1219,11 +1305,20 @@ def _entry_json(e, unmeasured_scopes: Collection[str] = (),
            "start": e.start, "end": e.end, "ccn": e.ccn, "ccn_std": e.ccn_std,
            "nloc": e.nloc, "commits": e.commits, "authors": e.authors,
            "weight": e.weight, "risk": e.risk, "flag": e.flag, "remedy": pub.remedy,
+           "tier": e.tier, "tier_reason": e.tier_reason,
            "crap": e.crap, "cov": pub.cov, "criterion": e.criterion,
            "ratchet_mark": e.ratchet_mark, "occurrence": e.occurrence, "handle": e.handle}
     if row_fields is not None:
         out["fields"] = dict(row_fields)
     return out
+
+
+def _tier_marker(e) -> str:
+    if e.tier == "goal" and e.tier_reason:
+        return f"goal:{e.tier_reason}"
+    if e.tier == "limit" and e.tier_reason in ("ccn_max", "coverage_min"):
+        return f"limit:{e.tier_reason}"
+    return ""
 
 
 def _row_marker(e) -> str:
@@ -1238,6 +1333,9 @@ def _row_marker(e) -> str:
         marks.append("no-lane")
     if e.remedy == "ok":
         marks.append("ok")
+    tier_note = _tier_marker(e)
+    if tier_note:
+        marks.append(tier_note)
     return "  " + " ".join(marks) if marks else ""
 
 
@@ -1398,7 +1496,8 @@ def _worklist_for(root: Path, cfg, store, latest: dict, *, top: int, scopes: lis
     wl = build_worklist(rows, load_churn(root, cfg.churn_window_months),
                         floor=cfg.worklist_floor, top=top,
                         marks=_worklist_marks(store, cfg, run_id, scopes),
-                        ratchet=_worklist_ratchet(root, cfg, store, run_id, rows))
+                        ratchet=_worklist_ratchet(root, cfg, store, run_id, rows),
+                        thresholds=thresholds_from_config(cfg))
     return _worklist_handles(wl, _Handles(store, run_id))
 
 

@@ -91,7 +91,10 @@ def test_scope_rollup_publishes_four_numbers_and_a_letter_per_scope():
 
     out = scope_rollup(scope_totals(rows, target=6))
 
-    assert out["ui"] == {"functions": 1, "over_target": 1, "crap_load": 90.0, "grade": "F"}
+    assert out["ui"] == {"functions": 1, "over_target": 1, "crap_load": 90.0, "grade": "F",
+                         "coverage_pct": None, "ccn_max": None, "coverage_min": None,
+                         "crap_goal": None, "ccn_goal": None, "coverage_goal": None,
+                         "coverage_goal_met": None}
     assert out["src"]["over_target"] == 1 and out["src"]["grade"] == "F"
 
 
@@ -102,7 +105,10 @@ def test_a_scope_with_no_debt_grades_apart_from_a_scope_with_debt():
 
     out = scope_rollup(scope_totals(rows, target=6))
 
-    assert out["ui"] == {"functions": 1, "over_target": 0, "crap_load": 3.0, "grade": "A+"}
+    assert out["ui"] == {"functions": 1, "over_target": 0, "crap_load": 3.0, "grade": "A+",
+                         "coverage_pct": None, "ccn_max": None, "coverage_min": None,
+                         "crap_goal": None, "ccn_goal": None, "coverage_goal": None,
+                         "coverage_goal_met": None}
     assert out["src"]["grade"] == "F"
 
 

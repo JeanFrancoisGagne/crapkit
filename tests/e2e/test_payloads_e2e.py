@@ -424,13 +424,26 @@ def test_brief_without_json_prints_a_short_summary(repo: Path):
 
 # --- per-scope rollups -------------------------------------------------------
 
+_UNSET_SCOPE_THRESHOLDS = {
+    "ccn_max": None,
+    "coverage_min": None,
+    "crap_goal": None,
+    "ccn_goal": None,
+    "coverage_goal": None,
+    "coverage_goal_met": None,
+}
+
+
 def test_coverage_json_rolls_the_totals_up_per_scope(repo: Path):
     by_scope = scored(repo)["by_scope"]
 
     assert by_scope == {
-        "clean": {"functions": 1, "over_target": 0, "crap_load": 2.0, "grade": "A+"},
-        "core": {"functions": 3, "over_target": 2, "crap_load": 120.0, "grade": "F"},
-        "extra": {"functions": 1, "over_target": 1, "crap_load": 72.0, "grade": "F"},
+        "clean": {"functions": 1, "over_target": 0, "crap_load": 2.0, "grade": "A+",
+                  "coverage_pct": 0.0, **_UNSET_SCOPE_THRESHOLDS},
+        "core": {"functions": 3, "over_target": 2, "crap_load": 120.0, "grade": "F",
+                 "coverage_pct": 0.0, **_UNSET_SCOPE_THRESHOLDS},
+        "extra": {"functions": 1, "over_target": 1, "crap_load": 72.0, "grade": "F",
+                  "coverage_pct": 0.0, **_UNSET_SCOPE_THRESHOLDS},
     }
 
 
@@ -442,6 +455,7 @@ def test_trend_json_carries_the_same_rollup_per_run(repo: Path):
     assert res.returncode == 0, res.stdout + res.stderr
     (run,) = json.loads(res.stdout)["runs"]
     assert run["by_scope"]["core"] == {"functions": 3, "over_target": 2,
-                                       "crap_load": 120.0, "grade": "F"}
+                                       "crap_load": 120.0, "grade": "F",
+                                       "coverage_pct": 0.0, **_UNSET_SCOPE_THRESHOLDS}
     assert run["by_scope"]["clean"]["grade"] == "A+"
     assert run["crap_load"] == 194.0, "the three scopes add up to the repo total"
