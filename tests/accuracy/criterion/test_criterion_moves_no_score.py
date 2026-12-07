@@ -362,13 +362,13 @@ def seed_change_control_problems(
     next_item: dict,
     main_changes: dict[str, dict],
 ) -> list[str]:
-    """Validate criterion rows in seed-changes.tsv, seed-goldens.lock, and C221 for empty next-item."""
+    """Validate criterion rows in seed-changes.tsv, seed-goldens.lock, and C229 for empty next-item."""
     problems = list(lock_errors)
     crit_rows = [row for row in changes.values()
                  if row["calcs"] == "coverage criterion" or "criterion" in row["reason"].lower()]
     ids = [row["id"] for row in crit_rows]
-    if ids != ["K19", "K20"]:
-        problems.append(f"expected criterion seed-changes rows ['K19', 'K20'], got {ids}")
+    if ids != ["K23", "K24"]:
+        problems.append(f"expected criterion seed-changes rows ['K23', 'K24'], got {ids}")
     for row in crit_rows:
         if row["kind"] != "feature":
             problems.append(f"{row['id']}: kind {row['kind']!r} != 'feature'")
@@ -381,8 +381,8 @@ def seed_change_control_problems(
             problems.append(f"{row['id']}: reason must name criterion and 'no score moved'")
 
     expected_links = {
-        "tests/accuracy/kit/fixtures/seed-goldens/scored.tsv": "K19",
-        "tests/accuracy/kit/fixtures/seed-goldens/worklist.json": "K20",
+        "tests/accuracy/kit/fixtures/seed-goldens/scored.tsv": "K23",
+        "tests/accuracy/kit/fixtures/seed-goldens/worklist.json": "K24",
         "tests/accuracy/kit/fixtures/seed-goldens/next-item.json": "K15",
     }
     for rel, want_id in expected_links.items():
@@ -391,9 +391,9 @@ def seed_change_control_problems(
             problems.append(f"{rel}: lock change {got_id!r} != {want_id!r}")
     if next_item.get("empty") is not True:
         problems.append("seed-goldens/next-item.json must hold empty: true (no criterion-06 seed change)")
-    c221 = main_changes.get("C221")
-    if c221 is None or c221.get("kind") != "feature" or "criterion" not in c221.get("reason", "").lower():
-        problems.append("CHANGES.tsv must record C221 feature change for criterion-06")
+    c229 = main_changes.get("C229")
+    if c229 is None or c229.get("kind") != "feature" or "criterion" not in c229.get("reason", "").lower():
+        problems.append("CHANGES.tsv must record C229 feature change for criterion-06")
     return problems
 
 
@@ -408,13 +408,13 @@ def test_seed_change_control_records_criterion_rows_and_lock_matches():
 
     # Planted extra criterion row in seed-changes.tsv must fail.
     extra = dict(changes)
-    extra["K21"] = {
-        "id": "K21", "date": "2026-12-06", "kind": "feature", "calcs": "coverage criterion",
+    extra["K99"] = {
+        "id": "K99", "date": "2026-12-06", "kind": "feature", "calcs": "coverage criterion",
         "analysis_version": "", "lizard_version": "", "changelog": "",
         "reason": "extra criterion row, no score moved", "analysis_versions": "", "reader_versions": "",
     }
     problems = seed_change_control_problems(extra, lock, lock_errors, next_item, main_changes)
-    assert any("K21" in p for p in problems)
+    assert any("K99" in p for p in problems)
 
 
 def test_criterion_moves_no_score_reaches_no_crapkit_module():

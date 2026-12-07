@@ -359,6 +359,69 @@ def test_compute_raise_and_wrong_kind_store_null_with_one_line_per_field_per_run
         assert type(vals["faulty.int_as_float"]) is float
 
 
+def test_non_finite_floats_rejected_to_null_with_valid_rfc8259_json(tmp_path):
+    ext_dir = tmp_path / "exts"
+    _write_dist(
+        ext_dir,
+        "nonfinite-dist",
+        "nonfinite_mod",
+        (
+            "from crapkit.record_fields import RecordField\n"
+            "f_nan = RecordField('nf', 'nan_val', float, lambda r, s: float('nan'))\n"
+            "f_inf = RecordField('nf', 'inf_val', float, lambda r, s: float('inf'))\n"
+            "f_ninf = RecordField('nf', 'ninf_val', float, lambda r, s: float('-inf'))\n"
+            "f_ok = RecordField('nf', 'ok_val', float, lambda r, s: 1.5)\n"
+        ),
+        [
+            "ep1 = nonfinite_mod:f_nan",
+            "ep2 = nonfinite_mod:f_inf",
+            "ep3 = nonfinite_mod:f_ninf",
+            "ep4 = nonfinite_mod:f_ok",
+        ],
+    )
+
+    repo = _copy_py_branch(tmp_path)
+    proc = _run_cli(["coverage", "--repo", str(repo), "--reuse-artifacts"],
+                    extra_pythonpath=[ext_dir])
+    assert proc.returncode == 0, proc.stderr
+
+    # One stderr warning per failing field per run, none for finite float.
+    warnings = [line for line in proc.stderr.splitlines() if "nf." in line]
+    assert len(warnings) == 3, warnings
+    for fname in ("nf.nan_val", "nf.inf_val", "nf.ninf_val"):
+        assert len([line for line in warnings if fname in line]) == 1
+
+    store = SnapshotStore(repo / ".crapkit" / "crap.sqlite")
+    rid = store.list_runs()[-1]["id"]
+    rows = store.read_scored(rid)
+    stored = store.read_fields(rid)
+    assert len(rows) > 1
+    for row in rows:
+        vals = stored[lookup(row)]
+        assert vals == {
+            "nf.nan_val": None,
+            "nf.inf_val": None,
+            "nf.ninf_val": None,
+            "nf.ok_val": 1.5,
+        }
+
+    # Strict RFC 8259 JSON check on brief --json (rejects NaN/Infinity tokens).
+    target = rows[0]
+    brief = _run_cli(["brief", target.path, target.long_name, "--json", "--repo", str(repo)])
+    assert brief.returncode == 0, brief.stderr
+
+    def _reject_constant(token: str) -> None:
+        raise ValueError(f"non-RFC-8259 JSON constant: {token}")
+
+    payload = json.loads(brief.stdout, parse_constant=_reject_constant)
+    assert payload["fields"] == {
+        "nf.nan_val": None,
+        "nf.inf_val": None,
+        "nf.ninf_val": None,
+        "nf.ok_val": 1.5,
+    }
+
+
 # --- source reading & zero-cost when no field registered ----------------------
 
 def test_source_read_once_per_file_and_cut_by_function_source(tmp_path, monkeypatch):
