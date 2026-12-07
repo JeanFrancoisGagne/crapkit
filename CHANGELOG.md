@@ -121,6 +121,7 @@
 - Breaking: `analysis_version` in the JSON version blocks (`doctor --json`, `check_config`, `--version --json`, `brief --json`, `brief --batch` and `get_function_brief`) now holds `{languages, readers}`, each language's analysis number and each coverage reader's version (narrowed to the row in briefs), in place of one integer (accuracy change C211); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 - Breaking: `coverage --json` always prints each lane's test counts (`tests_total`, `tests_skipped`, `failures` and `results_artifact_sha256`), `null` when the lane recorded none, `doctor --json` prints `lanes[].seconds` as `null` when unknown, and the Action comment names a missing declared field instead of printing `0` or `?` (accuracy change C213); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
 - The plugin skills read `status` first wherever they call `--json` or an MCP tool, and [docs/upgrading.md](docs/upgrading.md#json-schema-2) lists every JSON schema 2 change with its old meaning, new meaning and what a reader changes.
+- For contributors: the deploy suite reads schema 2 and the error envelope on every pinned harness, the MCP spec client and the Action under act, fresh and upgrade, with a guard that fails when a pinned harness lacks either cell.
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
