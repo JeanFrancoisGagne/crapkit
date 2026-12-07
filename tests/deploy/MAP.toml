@@ -689,6 +689,8 @@ lin-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "push", os = 
 lin-claude-bash-upgrade = { packet = "protocol-2-step-07", cadence = "push", os = "linux", image = "core" }
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
+lin-cursor-adapter-upgrade = { packet = "protocol-2-step-12", cadence = "push", os = "linux", image = "core" }
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
 lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
@@ -2049,6 +2051,11 @@ cells = ["lin-claude-plugin-fresh", "lin-up-claude-plugin-0.7.6", "win-uvtool-cl
 page = "README.md"
 headings = ["Codex"]
 cells = ["lin-codex-plugin-fresh", "lin-up-codex-plugin-0.7.6", "win-codex-plugin", "lin-online-marketplaces"]
+
+[[doc]]
+page = "README.md"
+headings = ["Cursor"]
+cells = ["lin-cursor-adapter-fresh", "lin-cursor-adapter-upgrade", "win-cursor-adapter-fresh"]
 
 [[doc]]
 page = "README.md"

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "command": "crapkit claude-hook --protocol 2"
+      }
+    ]
+  }
+}

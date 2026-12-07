@@ -596,6 +596,35 @@ for Claude Code, `$CODEX_HOME/skills` (`~/.codex/skills` by default) for Codex, 
 `~/.gemini/skills` for Gemini CLI). Each runtime lists `crapkit-onboard` to its model with
 the other two; in Gemini CLI, `gemini skills disable crapkit-onboard --scope user` takes it out once the repo is adopted.
 
+### Cursor
+
+Cursor imports an installed Claude Code plugin automatically, or you can copy `plugin/cursor/hooks.json`
+into `.cursor/hooks.json` (the installed package also carries a copy at `crapkit/_plugin/cursor/hooks.json`
+for pip users):
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "command": "crapkit claude-hook --protocol 2"
+      }
+    ]
+  }
+}
+```
+
+Cursor's `postToolUse` hook runs `crapkit claude-hook --protocol 2` after edits (`Write`) and
+terminal commands (`Shell`) and always exits 0 (Cursor treats exit 2 as a deny). When a changed
+function crosses its ceiling, the hook returns the bounded step packet as `additionalContext` JSON
+so Cursor adds it to the conversation after the tool result; an unmeasured repo or ignored tool
+exits 0 in silence with no git spawn.
+
+Per call on Windows through `crapkit.exe`, the median is 172 ms without `crapkit.toml` and 308 ms
+with `crapkit.toml` for `Write` (147 ms and 314 ms for `Shell`; final idle-host figures are
+re-measured on Windows and Linux at the release candidate).
+
 ### Other agents
 
 Every other agent starts `crapkit mcp` from its own config file, and each one reads its own

@@ -51,11 +51,16 @@ def _project_with_plugin(root: Path, extra_adapters: bool = False) -> Path:
         shutil.copyfile(ROOT / name, root / name)
     shutil.copytree(PLUGIN, root / "plugin")
     if extra_adapters:
-        (root / "plugin" / "cursor").mkdir()
-        (root / "plugin" / "cursor" / "hooks.json").write_text('{"version": 1}\n', encoding="utf-8")
-        (root / "plugin" / "pi").mkdir()
-        (root / "plugin" / "pi" / "crapkit.ts").write_text("export default function () {}\n",
-                                                           encoding="utf-8")
+        cursor_dir = root / "plugin" / "cursor"
+        cursor_dir.mkdir(exist_ok=True)
+        cursor_file = cursor_dir / "hooks.json"
+        if not cursor_file.exists():
+            cursor_file.write_text('{"version": 1}\n', encoding="utf-8")
+        pi_dir = root / "plugin" / "pi"
+        pi_dir.mkdir(exist_ok=True)
+        pi_file = pi_dir / "crapkit.ts"
+        if not pi_file.exists():
+            pi_file.write_text("export default function () {}\n", encoding="utf-8")
     git(root, "init", "-q")
     commit_all(root, "a build")
     return root

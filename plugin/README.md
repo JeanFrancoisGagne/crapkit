@@ -55,3 +55,12 @@ plugin against the `crapkit` executable on `PATH`:
 - Checks Claude settings files (`settings.json` and `settings.local.json`) for hand-registered
   `crapkit claude-hook` entries whose matcher overlaps a matcher this plugin already registers,
   so one edit does not run the hook twice.
+
+## Host hook files
+
+For harnesses that do not load Claude Code plugins directly, `plugin/` (and the installed wheel
+under `crapkit/_plugin/`) also ships standalone hook files:
+
+| Host | File | Copy to | Event | Command |
+|---|---|---|---|---|
+| Cursor | `plugin/cursor/hooks.json` | `.cursor/hooks.json` | `postToolUse` | `crapkit claude-hook --protocol 2` |

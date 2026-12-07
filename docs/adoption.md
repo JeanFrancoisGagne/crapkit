@@ -269,7 +269,8 @@ the whole repository can outrun Claude Code's 120-second clone timeout.
 It carries three skills, the read-side MCP server, and one advisory PostToolUse hook that
 names functions an edit pushed over their ceiling. The hook never blocks; the commit gate
 stays the only enforcement point. Cursor imports the plugin Claude Code installed in the
-same home. GitHub Copilot CLI installs it with `copilot plugin marketplace add
+same home, or users without Claude Code can copy `plugin/cursor/hooks.json` into
+`.cursor/hooks.json` (also carried in the installed package). GitHub Copilot CLI installs it with `copilot plugin marketplace add
 JeanFrancoisGagne/crapkit` and `copilot plugin install crapkit@crapkit`, and VS Code loads
 it once you add it as an agent plugin ([harnesses](harnesses.md#vs-code-with-github-copilot)).
 In all three the hook hands the advisory to the model as added context. After a CLI
@@ -313,7 +314,8 @@ Every other agent takes the MCP server from its own config file, and
 | Codex | the plugin: three skills and the MCP server, or `crapkit init --skills` into `.agents/skills` (or `crapkit init --skills "$CODEX_HOME/skills"`) |
 | Continue | `crapkit mcp` from [its config](harnesses.md#continue), and the skills with `crapkit init --skills .continue/skills` (or `.claude/skills` or `~/.continue/skills`) |
 | Zed | `crapkit mcp` from [its config](harnesses.md#zed), and the skills with `crapkit init --skills ~/.agents/skills` |
-| Cursor, GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([Cursor](harnesses.md#cursor), [GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools; `crapkit init --skills` installs the three skills into `.agents/skills` |
+| Cursor | standalone hook file (`plugin/cursor/hooks.json` copied into `.cursor/hooks.json`), or the advisory hook imported from an installed Claude Code plugin; `crapkit mcp` from [its config](harnesses.md#cursor) for the tools; `crapkit init --skills` installs the three skills into `.agents/skills` |
+| GitHub Copilot CLI, VS Code | the advisory hook, from the Claude Code plugin they load; `crapkit mcp` from its config ([GitHub Copilot CLI](harnesses.md#github-copilot-cli), [VS Code](harnesses.md#vs-code-with-github-copilot)) for the tools; `crapkit init --skills` installs the three skills into `.agents/skills` |
 | pi | `crapkit init --skills` installs the three skills into `.agents/skills` |
 | Gemini CLI | `crapkit mcp` from [its config](harnesses.md#gemini-cli), and the skills with `crapkit init --skills ~/.gemini/skills` |
 | every other MCP client | `crapkit mcp` as a stdio server, from [its section](harnesses.md): twelve read-side tools, no skills, no hook; calls can write caches and store metadata |
