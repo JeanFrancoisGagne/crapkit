@@ -596,6 +596,34 @@ for Claude Code, `$CODEX_HOME/skills` (`~/.codex/skills` by default) for Codex, 
 `~/.gemini/skills` for Gemini CLI). Each runtime lists `crapkit-onboard` to its model with
 the other two; in Gemini CLI, `gemini skills disable crapkit-onboard --scope user` takes it out once the repo is adopted.
 
+### pi
+
+pi (through `oh-my-pi` / `omp`) loads TypeScript extensions from `~/.omp/agent/extensions/`
+(or `$PI_CODING_AGENT_DIR/extensions/`) for user scope and `.omp/extensions/` for project
+scope. Copy `plugin/pi/crapkit.ts` from this repository, or from the installed `crapkit`
+package (`python -c "import importlib.resources as r; print(r.files('crapkit') / '_plugin' / 'pi' / 'crapkit.ts')"`),
+into either extensions directory:
+
+```sh
+cp plugin/pi/crapkit.ts ~/.omp/agent/extensions/crapkit.ts
+```
+
+At each turn's end (`turn_end`), the extension runs `crapkit step --json --session <id>` in
+the session working directory, holds the next model call in `context` for up to 20 seconds,
+and on `outcome` `"advice"` or `"unjudged"` renders the documented step fields into the
+bounded step packet (`crapkit.step.render_text`) and sends it as one steer message
+(`deliverAs: "steer"`). A turn that changed nothing sends nothing; any answer that arrives
+after the next model call started or after the session left the tree is dropped and logged
+as dropped.
+
+Per-turn cost follows `crapkit step`: in a directory with no `crapkit.toml` at or above the
+session cwd, it exits 0 silently after ancestor `stat` calls with zero `git` spawns and no
+analysis import (about 68 ms on Windows through `crapkit.exe`, under 50 ms on Linux); in a
+measured repository it makes one `git status --porcelain -z -uall` call (about 25 ms on
+Windows) and analyzes only changed files written in the last 12 seconds. Add the MCP server
+in `.omp/mcp.json` ([oh-my-pi](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/harnesses.md#oh-my-pi))
+and run `crapkit init --skills` to install the three skills into `.agents/skills`.
+
 ### Other agents
 
 Every other agent starts `crapkit mcp` from its own config file, and each one reads its own

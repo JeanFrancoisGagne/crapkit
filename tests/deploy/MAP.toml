@@ -149,6 +149,9 @@ modules = ["tests/deploy/test_codex_adapter_cells.py"]
 [packets.protocol-2-step-12]
 modules = ["tests/deploy/test_cursor_adapter_cells.py"]
 
+[packets.protocol-2-step-13]
+modules = ["tests/deploy/test_pi_adapter_cells.py"]
+
 [packets.gate-group-06]
 modules = ["tests/deploy/test_claimed_name_cells.py"]
 
@@ -690,6 +693,8 @@ lin-claude-bash-upgrade = { packet = "protocol-2-step-07", cadence = "push", os 
 win-claude-bash-fresh = { packet = "protocol-2-step-07", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-pi-adapter-fresh = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
+lin-pi-adapter-upgrade = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
 lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
 win-npx-start = { packet = "release-bytes-09", cadence = "push", os = "windows" }
@@ -1831,7 +1836,7 @@ opencode = ["lin-opencode", "lin-call-opencode", "win-real-cli", "lin-provider-o
 goose = ["lin-goose", "lin-call-goose", "lin-provider-goose", "lin-up-provider-goose"]
 amp = ["lin-amp", "lin-provider-amp", "lin-up-provider-amp"]
 crush = ["lin-crush", "lin-call-crush", "lin-provider-crush", "lin-up-provider-crush"]
-oh-my-pi = ["lin-omp", "lin-provider-omp", "lin-up-provider-omp"]
+oh-my-pi = ["lin-omp", "lin-provider-omp", "lin-up-provider-omp", "lin-pi-adapter-fresh", "lin-pi-adapter-upgrade"]
 cline = ["lin-cline", "lin-call-cline", "win-real-cli", "lin-provider-cline", "lin-up-provider-cline"]
 roo-code = ["lin-profiles-sim"]
 continue = ["lin-continue", "lin-call-continue", "lin-provider-continue", "lin-up-provider-continue"]
