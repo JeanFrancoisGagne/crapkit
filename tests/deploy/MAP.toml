@@ -2144,6 +2144,11 @@ cells = ["lin-uvtool-ts-quickstart", "win-ts-quickstart"]
 
 [[doc]]
 page = "README.md"
+headings = ["Advanced: per-step coverage"]
+cells = ["lin-step-coverage-py-fresh", "win-step-coverage-py-fresh"]
+
+[[doc]]
+page = "README.md"
 headings = ["Development"]
 cells = ["lin-local-checkout"]
 
@@ -2164,6 +2169,11 @@ cells = ["lin-claude-plugin-fresh", "lin-codex-plugin-fresh"]
 page = "docs/adoption.md"
 headings = ["Planning a campaign"]
 exclude = "reference: worklist --batches output; no cell plans a campaign"
+
+[[doc]]
+page = "docs/adoption.md"
+headings = ["Advanced: per-step coverage"]
+cells = ["lin-step-coverage-py-fresh", "win-step-coverage-py-fresh"]
 
 [[doc]]
 page = "docs/agent-json.md"
