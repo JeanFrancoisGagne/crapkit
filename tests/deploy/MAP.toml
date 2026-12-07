@@ -149,6 +149,9 @@ modules = ["tests/deploy/test_claude_session_cells.py"]
 [packets.protocol-2-step-09]
 modules = ["tests/deploy/test_claude_stop_cells.py"]
 
+[packets.protocol-2-step-10]
+modules = ["tests/deploy/test_held_out_step_cells.py"]
+
 [packets.protocol-2-step-11]
 modules = ["tests/deploy/test_codex_adapter_cells.py"]
 
@@ -731,6 +734,15 @@ lin-cursor-adapter-upgrade = { packet = "protocol-2-step-12", cadence = "push", 
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 lin-pi-adapter-fresh = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
 lin-pi-adapter-upgrade = { packet = "protocol-2-step-13", cadence = "push", os = "linux", image = "core" }
+# protocol-2-step-10: held-out lane changes no step payload on the four adapter hosts, fresh and upgrade
+lin-held-out-step-claude-code = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-claude-code = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-held-out-step-codex = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-codex = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-held-out-step-cursor-agent = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-cursor-agent = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-held-out-step-omp = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
+lin-up-held-out-step-omp = { packet = "protocol-2-step-10", cadence = "nightly", os = "linux", image = "core" }
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
 lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
 win-npx-start = { packet = "release-bytes-09", cadence = "push", os = "windows" }
