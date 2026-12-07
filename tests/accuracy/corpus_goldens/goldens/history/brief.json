@@ -13,7 +13,7 @@
   "scoped_tests": "crapkit test-scoped src/web/arrows.js",
   "verify": "crapkit verify"
  },
- "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+ "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
  "coupling": [
   {
    "confidence": 0.9231,
@@ -25,6 +25,7 @@
  "duplication_twins": [],
  "est_splits": 0,
  "est_uncovered_paths": 2,
+ "exit": 0,
  "file_functions": [
   {
    "ccn": 2,
@@ -129,7 +130,7 @@
  },
  "remedy": "add-tests",
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored": {
   "ccn": 5,
   "ccn_mod": 5,
@@ -137,6 +138,7 @@
   "cognitive": 4,
   "cov": 0.5,
   "crap": 8.125,
+  "criterion": "branch",
   "end": 17,
   "flag": "measured",
   "long_name": "dispatch ( event )",
@@ -153,6 +155,7 @@
  "shallow": false,
  "source": "export function dispatch(event) {\n  if (!event) {\n    return \"none\";\n  }\n  if (event.ctrl && event.shift) {\n    return \"both\";\n  }\n  return handlers[event.ctrl ? 0 : 1](event);\n}",
  "stale": false,
+ "status": "ok",
  "target": 6,
  "uncovered_lines": [
   11,
@@ -160,7 +163,14 @@
  ],
  "unmeasured": false,
  "versions": {
-  "analysis_version": 14,
+  "analysis_version": {
+   "languages": {
+    "javascript": 15
+   },
+   "readers": {
+    "istanbul": 1
+   }
+  },
   "crapkit": "<crapkit>",
   "lizard": "1.24.0",
   "python": "<python>"

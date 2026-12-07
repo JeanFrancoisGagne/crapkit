@@ -27,6 +27,7 @@ install line at the repo's vitest major; run it, then doctor again, before cover
     wrote crapkit.toml with 1 scope(s): calc
     detected 1 lane(s) from this repo's own files: py - next: run `crapkit coverage`
     added to .gitignore: .crapkit/, .coverage, __pycache__/
+    added to .gitattributes: crapkit-reasons.tsv merge=union
 
 A detected lane comes out with its test-results file already wired, `--junitxml` on the
 command and `results_artifact` on the lane, because without one the crashed-worker check
@@ -77,6 +78,13 @@ A lane with `role = "held_out"` runs tests agents never see. Plain `crapkit doct
 and lists it like any other lane, so run it in your own shell to check that lane. The MCP
 tool `check_config` sends `doctor --visible-only` and leaves held-out lanes and runs out,
 and `list_runs` sends `runs --visible-only`.
+
+When calling `--json` commands (`crapkit doctor --json`, `crapkit coverage --json`) or MCP
+tools (`check_config`, `list_runs`), read `status` first (`"ok"`, `"fail"` or `"error"`).
+A `doctor` FAIL finding stamps `status: "fail"` at `exit: 1`, and `check_config` returns it
+with `isError: false` and the report in `structuredContent` (non-empty `problems`), never as
+a tool error; `isError: true` (`status: "error"`, or the text-only no-config pointer) means
+the check could not run.
 
 Then run [README: quickstart, Python](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-python)
 or [README: quickstart, TypeScript](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-typescript)

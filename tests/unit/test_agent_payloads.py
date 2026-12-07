@@ -11,7 +11,8 @@ import pytest
 from crapkit.config import Config
 from crapkit.churn import FileChurn
 from crapkit import keys
-from crapkit.cli.queue import _actionable, _claims_to_release, _next_reasons, _uncovered_fields, _worklist_payload
+from crapkit.cli.queue import (RunFreshness, _actionable, _claims_to_release, _next_reasons,
+                               _uncovered_fields, _worklist_payload)
 from crapkit.cli.ratchet_cmds import _policy_findings
 from crapkit.errors import CrapkitError
 from crapkit.score import ScoredRow
@@ -159,7 +160,7 @@ LATEST = {"id": 4, "commit": "abc123def456"}
 
 def payload(batches):
     return _worklist_payload(WL, LATEST, SimpleNamespace(worklist_floor=5, churn_window_months=6),
-                             False, batches)
+                             RunFreshness([]), batches)
 
 
 def test_the_batched_payload_still_carries_the_whole_worklist():
@@ -191,14 +192,16 @@ def test_the_payload_counts_the_active_rows_before_the_cap():
     """`50 active` on a 4,000-function repo read as 50 in total. The total is
     its own key, distinct from the over-ceiling count `trend` carries."""
     out = _worklist_payload(Worklist([entry()], [], 3980), LATEST,
-                            SimpleNamespace(worklist_floor=5, churn_window_months=6), False, None)
+                            SimpleNamespace(worklist_floor=5, churn_window_months=6),
+                            RunFreshness([]), None)
 
     assert out["active_total"] == 3980 and len(out["active"]) == 1
 
 
 def test_every_entry_carries_the_score_and_the_coverage():
     out = _worklist_payload(Worklist([scored_entry()], [], 1), LATEST,
-                            SimpleNamespace(worklist_floor=5, churn_window_months=6), False, None)
+                            SimpleNamespace(worklist_floor=5, churn_window_months=6),
+                            RunFreshness([]), None)
 
     entry_out = out["active"][0]
     assert (entry_out["crap"], entry_out["cov"]) == (64.0, 0.0)
@@ -214,7 +217,8 @@ def test_an_inventory_only_entry_carries_null_score_and_coverage():
 def test_every_entry_carries_its_ratchet_mark_or_null():
     marked = scored_entry()._replace(ratchet_mark=64.0)
     out = _worklist_payload(Worklist([marked, entry()], [], 2), LATEST,
-                            SimpleNamespace(worklist_floor=5, churn_window_months=6), False, None)
+                            SimpleNamespace(worklist_floor=5, churn_window_months=6),
+                            RunFreshness([]), None)
 
     assert [e["ratchet_mark"] for e in out["active"]] == [64.0, None]
 

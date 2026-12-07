@@ -136,7 +136,7 @@ def _live_item() -> dict:
 def test_the_sample_payload_carries_every_envelope_key_the_command_emits():
     sample = _sample_payload()
 
-    assert set(sample) == {"schema", "empty", "item", "run_id", "commit",
+    assert set(sample) == {"schema", "status", "exit", "empty", "item", "run_id", "commit",
                            "skipped_no_lane", "stale", "scored_changes", "commands",
                            "shallow", "lanes"}
 

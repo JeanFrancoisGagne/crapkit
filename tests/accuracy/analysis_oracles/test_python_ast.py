@@ -238,9 +238,34 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Per-scope and repo-wide complexity, coverage and CRAP limits and goals in
 # config_contract and config (thresholds-01) added 14, and the landing into
 # 090/integration met at 4,713.
+# Catching init file write OSErrors in cli/admin.py (lanes-visible-10) added 1,
+# and the landing into 090/integration met at 4,714.
+# Validating crapkit-reasons.tsv before marks publish via ReasonsFile.follow_text
+# (m5-comment-fixture-09 repair) added 1, for 4,715.
+# JSON schema 2 (schema-2-05..07) added 9, and the landing into 090/integration met at 4,724.
+# The C# reader correction, lizardcsharp (mission-2-17), added 36, and speculative
+# type-argument lookahead in lizardtypescript (mission-2-19) added 14, and the landing
+# into 090/integration met at 4,774.
+# TypeScript and JavaScript shorthand decision and regex counts (mission-2-20) added 18,
+# and the landing into 090/integration met at 4,792.
+# Null grade on empty runs and published null coverage on unmeasured rows
+# (schema-2-08, schema-2-09) added 6, and the landing into 090/integration met at 4,798.
+# TypeScript and JavaScript function structure corrections (mission-2-21) added 50,
+# and the landing into 090/integration met at 4,848.
+# Kotlin '=' expression body helper lizardcognitive._equals_body (mission-2-18
+# readers repair) added 1, for 4,853.
+# Schema 2 mutation no_verdict, content-based stale, analysis_version tables and
+# absent lane counts (schema-2-10..13, schema-2-16) added 3, and the sync met at 4,856.
+# Recording and reading stored coverage floor and reason (criterion-02, -03)
+# added 5, accepting 18-column criterion and named extension columns
+# (criterion-04) added 10, writing the 18th criterion column (criterion-05)
+# added 1, criterion JSON/MCP surfaces (criterion-06..08, -11, -12) and the
+# record-field hook, side table and export/JSON/MCP surfaces (criterion-09, -10)
+# added 34, and the sync with 090/integration met at 4,906.
 # Enforcing per-scope ccn_max and coverage_min in gate, verify, hook-precommit,
-# rescore --gate, claude-hook and invariants (thresholds-02) added 26, for 4,739.
-SRC_DEFS = 4739
+# rescore --gate, claude-hook and invariants (thresholds-02) added 26, and the
+# sync with 090/integration met at 4,932.
+SRC_DEFS = 4932
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

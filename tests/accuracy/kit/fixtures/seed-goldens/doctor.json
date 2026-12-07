@@ -1,5 +1,37 @@
 {
- "analysis_version": 14,
+ "analysis_version": {
+  "languages": {
+   "cpp": 13,
+   "csharp": 13,
+   "go": 13,
+   "java": 13,
+   "javascript": 15,
+   "kotlin": 13,
+   "lua": 13,
+   "objectivec": 13,
+   "php": 13,
+   "powershell": 13,
+   "python": "<python>",
+   "ruby": 13,
+   "rust": 13,
+   "scala": 13,
+   "shell": 13,
+   "swift": 13,
+   "tsx": 15,
+   "typescript": 15,
+   "vue": 13,
+   "zig": 13
+  },
+  "readers": {
+   "cobertura": 1,
+   "coveragepy": 1,
+   "coverprofile": 1,
+   "istanbul": 1,
+   "jacoco": 1,
+   "lcov": 1
+  }
+ },
+ "exit": 1,
  "lanes": [
   {
    "artifact": ".crapkit/cov/py.json",
@@ -35,11 +67,12 @@
   "1 tracked file(s) match a scope language but no scope path: src/__init__.py - add a [[scope]] claiming them, or an [exclude] glob (docs/configuration.md)"
  ],
  "resources": "<resources>",
- "schema": 1,
+ "schema": 2,
+ "status": "fail",
  "store": {
   "path": ".crapkit/crap.sqlite",
   "present": true,
-  "size_bytes": 102400
+  "size_bytes": 131072
  },
  "versions": {
   "crapkit": "<crapkit>",

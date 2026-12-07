@@ -208,7 +208,7 @@ says how.
 | `scoped_tests` | table | none | Written as its own table, `[crapkit.scoped_tests]`, mapping scope name to a command template. `test-scoped` fills `{files}` with the quoted file list; a template with no `{files}` runs as written, which is how a scope runs its whole suite when its tests live outside its own `paths`. `init` picks the form per scope from the tracked files: `{files}` only where the scope's own paths hold a test file; the whole-suite form otherwise, naming the repo's test directory unless pytest's `testpaths` already collects it; `npm run test -w <dir>` for an npm workspace with a test script; and the runner's related-tests mode (`npx vitest related --run {files}`, `npx jest --findRelatedTests {files}`) for a root JavaScript scope, keyed by what package.json names. One comment line above each entry says which form it chose. It is also step 4 of the burn-down loop and `brief`'s `commands.scoped_tests`, so **doctor warns** about a scope a lane measures with no template behind it (`null` there leaves a session with nothing to run between the gate and verify) and **doctor fails** a `{files}` template on a scope that holds no test file, since that template hands the runner a source path and collects nothing. |
 | `step_coverage` | table | none | Written as its own table, `[crapkit.step_coverage]`, mapping scope name to a coverage command template for `crapkit step-coverage`. **Off unless written**: `init` never writes it and doctor never asks for it. See [per-step coverage](#advanced-per-step-coverage). |
 | `notes` | array of string | `[]` | House rules for this repo, in the config rather than in a file an agent has to find. `brief` carries them into the packet as `notes`, repo-wide lines first, then the scope's own. crapkit never parses them. |
-| `mutation_command` | string | `""` | The suite run once per mutant. A nonzero exit means the mutant was killed, except exit 5, pytest's code for a run that collected no test: no test judged that mutant, so it gets **no verdict**. Its progress line says `no verdict: the suite ran no test (exit 5), counted killed`: it still counts as killed, as it did in 0.8.0, and the summary names how many of the killed ran no test; `--json` counts it as `no_verdict`, a count inside `killed`. The command is also run **once against the unmutated tree** before the first mutant and must exit 0 there: without that baseline a command that cannot start here killed every mutant and scored 100%. `mutate` refuses to run without it. Shell and PowerShell files in the diff are skipped and named on stderr: `<` and `>` are redirections in both, so their mutants would be noise. So is every file outside the scored corpus (a test file, an excluded path, a file over `max_file_bytes`, a file no scope claims): `mutate` never mutates a test, and a diff with nothing left says `nothing to mutate` at exit 0 without running the command. |
+| `mutation_command` | string | `""` | The suite run once per mutant. A nonzero exit means the mutant was killed, except exit 5, pytest's code for a run that collected no test: no test judged that mutant, so it gets **no verdict**. Its progress line says `no verdict: the suite ran no test (exit 5)`: it sits outside `killed` and outside the mutation rate (`killed` + `survived` + `no_verdict` = `mutants`), the summary names how many ran no test, and `--json` counts it as `no_verdict`. The command is also run **once against the unmutated tree** before the first mutant and must exit 0 there: without that baseline a command that cannot start here killed every mutant and scored 100%. `mutate` refuses to run without it. Shell and PowerShell files in the diff are skipped and named on stderr: `<` and `>` are redirections in both, so their mutants would be noise. So is every file outside the scored corpus (a test file, an excluded path, a file over `max_file_bytes`, a file no scope claims): `mutate` never mutates a test, and a diff with nothing left says `nothing to mutate` at exit 0 without running the command. |
 | `mutation_timeout_seconds` | int >= 1 | `300` | Per-mutant timeout. Expiry counts as killed and is reported apart: the progress line says `timed out, counted killed`, the summary says how many of the killed timed out, and `--json` counts them as `timed_out`, a count inside `killed`. The kill takes the suite's whole process tree, so a looping mutant does not outlive the run that gave up on it. At the default cap of 100 mutants this bounds one `mutate` run at over 8 hours, so lower it for a slow suite. |
 | `mutation_workers` | int >= 1 | `1` | Mutants run at once. Every worker uses a kept detached Git worktree, including one. See [mutation worktrees](#mutation-worktrees) for preparation, concurrent runs and cleanup. |
 | `diff_uncovered_max` | int >= 0 | absent | Ceiling on changed lines that never ran. **Absent means warn only**: `verify` still prints `warning: N changed line(s) have no coverage` on stderr and lists the first 20, but exits 0. Set it and a breach exits 9. A changed file no lane artifact mentions, such as a new module no test imports, counts every line of its functions (flag `untested`); its lines outside any function do not count, because no artifact says which of them are statements. |
@@ -307,7 +307,7 @@ Extensions per language:
 
 | Language | Extensions |
 |---|---|
-| `typescript` | `.ts` |
+| `typescript` | `.ts`, `.mts`, `.cts` |
 | `tsx` | `.tsx` |
 | `javascript` | `.js`, `.jsx`, `.mjs`, `.cjs` |
 | `python` | `.py` |
@@ -316,7 +316,7 @@ Extensions per language:
 | `rust` | `.rs` |
 | `shell` | `.sh`, `.bash` |
 | `powershell` | `.ps1`, `.psm1` |
-| `cpp` | `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp` |
+| `cpp` | `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp` |
 | `objectivec` | `.m`, `.mm` |
 | `vue` | `.vue` |
 | `java` | `.java` |
@@ -372,11 +372,11 @@ One form is enough: a leading `**/` [matches zero or more directories](#exclude)
 glob reaches a repo-root `Deploy.Tests.ps1` as well as `scripts/Deploy.Tests.ps1`.
 PowerShell repos keep scripts at the root more often than most, which is why that matters.
 
-**`cpp` is the whole C family, C included.** There is no separate `c` label. lizard resolves
-all six suffixes to one reader, so two labels could never measure differently, and `.h` is
-the header both dialects share. `.hh`, `.hxx` and `.ipp` are not claimed: no lizard reader
-declares them, and lizard serves an undeclared suffix from a silent fallback rather than from
-a mapping.
+**`cpp` is the whole C family, C included.** There is no separate `c` label. crapkit routes
+all nine suffixes (lizard's six plus `.hh`, `.hxx` and `.ipp`) to one reader, so two labels
+could never measure differently, and `.h` is the header both dialects share. Existing `cpp`
+scopes score `.hh`, `.hxx` and `.ipp` by default with no config change; run `crapkit coverage`
+then `crapkit ratchet seed` after upgrading to sign any baseline header functions over target.
 
 Two more things before you point a scope at C code:
 
@@ -552,23 +552,16 @@ operator's `?`, which Swift writes with spaces on both sides, still counts. The
 expression in a string interpolation, `\( )`, is code and counts like any other; the text
 around it, a multi-line string's included, is not.
 
-**`csharp` runs on lizard's CSharpReader with no correction yet, and it loses branches in
-four shapes.** Methods, expression-bodied members (`int Sign(int x) => x > 0 ? 1 : 0;` is
-ccn 2), local functions (charged to the method that holds them), async methods, records,
-file-scoped and block namespaces and `switch` statements read right. These four do not;
-check for them before you point a scope at C# code:
+**`csharp` runs on crapkit's correction of lizard's CSharpReader.** Methods,
+expression-bodied members (`int Sign(int x) => x > 0 ? 1 : 0;` is ccn 2), switch
+expressions in both expression-bodied and block-bodied members (each non-discard arm
+adds 1 to `ccn_std` and `_` is free, while `ccn_mod` and gated `ccn` count the whole
+switch expression once), property and indexer accessors (`get`, `set` and `init` score
+under the member's name and span, while auto-properties `{ get; set; }` give no row),
+local functions (charged to the method that holds them), async methods, records,
+file-scoped and block namespaces and `switch` statements read right. One named limit
+remains:
 
-- An expression-bodied member whose body is a switch expression, `int Sign(int x) => x
-  switch { ... };`, makes lizard list its `*global*` pseudo-function among the functions.
-  crapkit refuses the whole file: zero rows, named on every run, and the commit gate
-  refuses every staged change to it (exit 6). Until crapkit corrects the reader, keep the
-  file out of the scope with an `[exclude]` glob naming it, such as
-  `globs = ["src/Shop/Pricing.cs"]`, or write the member with a block body.
-- A switch expression inside a block-bodied method counts no arm: `var name = n switch {
-  1 => "one", 2 => "two", 3 => "three", _ => "many" };` reads ccn 1. Write it as a
-  `switch` statement to have its arms counted.
-- A property getter's `if` comes back as a row named `C::if` at ccn 1, and the property
-  gets no row of its own. Move the decision into a method the getter calls.
 - A `foreach` is no decision: a method with a `for`, a `foreach`, a `while` and a `do`
   reads ccn 4 where the McCabe count is 5. A `for` over an index counts.
 
@@ -805,13 +798,14 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
   "**/*.gradle.kts",
 ]
 ```
 
 The three `generated` entries keep generated clients and schemas out of the queue: a
 generated tree scores like anyone else's debt, and on one monorepo a generated client at
-CRAP 90 was the first `next-item`. The three `*.config.*` entries keep runner config files
+CRAP 90 was the first `next-item`. The four `*.config.*` entries keep runner config files
 (`vitest.config.ts` and friends) out of the unclaimed-file doctor check, and `**/*.gradle.kts` keeps Gradle build scripts
 out of a kotlin scope: `app/build.gradle.kts` is build configuration. `hook-precommit`
 and `claude-hook` apply the same globs the scored corpus does, so a file the list excludes

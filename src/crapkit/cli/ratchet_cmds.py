@@ -323,9 +323,11 @@ def _ratchet_move(root: Path, cfg, files: list, cwd: Path | None, function: list
     if not moved:
         raise ConfigError(f"ratchet move: no mark under {old} in {cfg.ratchet_file} "
                           "(a directory must end in '/')")
-    saved.publish(saved.kept(entries))  # values never change, so both stamps stay
-    ReasonsFile.read(reasons_path(saved.path)).follow(
-        saved.entries, entries, _path_moves(saved.entries, old, new))
+    text = saved.kept(entries)
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    reasons_text = sidecar.follow_text(saved.entries, entries, _path_moves(saved.entries, old, new))
+    saved.publish(text)  # values never change, so both stamps stay
+    sidecar.publish(reasons_text)
     print(f"{cfg.ratchet_file}: moved {moved} mark(s) from {old} to {new}")
     return 0
 
@@ -350,8 +352,11 @@ def _ratchet_move_function(root: Path, cfg, files: list, function: list, cwd: Pa
     old = _marked_key(path, old_name, saved.entries)
     new = _function_key(path, new_name, _parsed(root, path))
     written = _rekeyed(saved.entries, old, new)
-    saved.publish(saved.kept(written))  # the value moves as written
-    ReasonsFile.read(reasons_path(saved.path)).follow(saved.entries, written, [(old, new)])
+    text = saved.kept(written)
+    sidecar = ReasonsFile.read(reasons_path(saved.path))
+    reasons_text = sidecar.follow_text(saved.entries, written, [(old, new)])
+    saved.publish(text)  # the value moves as written
+    sidecar.publish(reasons_text)
     print(f"{cfg.ratchet_file}: re-keyed 1 mark in {path} from {old[1]} to {new[1]}")
     return 0
 
@@ -920,7 +925,7 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     holds no mark and takes the running per-scope stamp, which relabels nothing.
     """
     from ..gitio import GitFacts
-    from ..keys import require_unambiguous
+    from ..keys import MarkIndex, carried_keys, require_unambiguous, rows_by_key
     from ..ratchet import KEY_VERSION, running_stamp
     from ..ratchetfile import RatchetFile, ReasonsFile, reasons_path
     from ._shared import _check_ratchet_identity
@@ -940,25 +945,25 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     # prune read each mark under its own key, as 0.8.1 did.
     carry = key_version == KEY_VERSION
     sidecar_write = None
-    moves: list = []
     if action == "seed":
+        moves = carried_keys(rows_by_key(fresh), MarkIndex(marks).keys()) if carry else {}
         entries, note, text, sidecar_write, exclude = _seed(
-            root, saved, _SeedRead(work, fresh, key_version), cfg, scope, reason)
+            root, saved, _SeedRead(work, fresh, key_version), cfg, scope, reason, moves)
     else:
         entries, note, moves = _pruned(root, store, marks, fresh, carry)
         text = saved.kept(entries, keys=key_version, new_file_stamp=running_stamp(cfg))
         exclude = None
+    if sidecar_write is None:
+        sidecar = ReasonsFile.read(reasons_path(saved.path))
+        sidecar_write = (sidecar, sidecar.follow_text(marks, entries, moves))
     _publish_checked(saved, text, entries, fresh, latest["tool_versions"])
-    if sidecar_write is not None:
-        sidecar_write[0].publish(sidecar_write[1])
-    elif action == "prune":
-        ReasonsFile.read(reasons_path(saved.path)).follow(marks, entries, moves)
+    wrote_reasons = sidecar_write[0].publish(sidecar_write[1])
     # A scoped seed refused a run that measured its scope under other rules.
     metric_note = "" if scope else _metric_note(work, action, cfg, created=saved.text is None)
     print(f"{cfg.ratchet_file}: {note} - {len(entries)} mark(s) vs run {latest['id']} "
           f"({latest['commit'][:11]}){_skip_note(work.skipped, work.newer)}{metric_note}")
     _print_kept(cfg.ratchet_file, entries, fresh, carry, exclude=exclude)
-    _print_seed_next(action, cfg.ratchet_file, metric_note, wrote_reasons=sidecar_write is not None)
+    _print_seed_next(action, cfg.ratchet_file, metric_note, wrote_reasons=wrote_reasons)
     return 0
 
 
@@ -1067,7 +1072,7 @@ class _SeedRead(NamedTuple):
 
 
 def _seed(root: Path, saved, read: _SeedRead, cfg, scope: str | None,
-          reason: str | None) -> tuple[list, str, str, tuple | None, object]:
+          reason: str | None, moves=()) -> tuple[list, str, str, tuple | None, object]:
     """seed's marks, the counts its line prints, the marks text, the sidecar
     write (or None), and the path predicate for rising scopes whose kept-marks
     lines seed omits. A scope whose stamp moved in a way `ratchet.SEED_RAISES`
@@ -1080,7 +1085,7 @@ def _seed(root: Path, saved, read: _SeedRead, cfg, scope: str | None,
                             read.key_version)
     run_stamps = _signed_stamps(saved, read.work, cfg, scope)
     text = saved.reseeded(entries, run_stamps, scope=scope, keys=read.key_version)
-    sidecar_write = _prepare_reasons(root, saved, entries, read.fresh, cfg, scope, reason)
+    sidecar_write = _prepare_reasons(root, saved, entries, read.fresh, cfg, scope, reason, moves)
     flipped = rising if scope is None else rising & {scope}
     return entries, note, text, sidecar_write, _in_scopes(cfg, flipped)
 
@@ -1128,7 +1133,7 @@ def _utc_date() -> str:
 
 
 def _prepare_reasons(root: Path, saved, entries: list, fresh: list, cfg,
-                     scope: str | None, reason: str | None):
+                     scope: str | None, reason: str | None, moves=()):
     """Refuse new-function marks without `--reason`, else prepare the sidecar write."""
     from ..marks_history import held_functions
     from ..ratchet import added_seed_marks, new_seed_marks
@@ -1147,7 +1152,7 @@ def _prepare_reasons(root: Path, saved, entries: list, fresh: list, cfg,
     if reason is None:
         raise ConfigError(_new_marks_refusal(new_marks, ref_commit, scope))
     sidecar = ReasonsFile.read(reasons_path(saved.path))
-    return sidecar, sidecar.merged(new_marks, reason, _utc_date())
+    return sidecar, sidecar.follow_merged(saved.entries, entries, new_marks, reason, _utc_date(), moves)
 
 
 def _rising(saved, run: dict, cfg) -> frozenset[str]:

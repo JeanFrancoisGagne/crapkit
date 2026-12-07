@@ -2,16 +2,17 @@
 
 Each command prints its real payload over a real repo, in the states that make
 its conditional keys, its list items and its nulls appear. Every key a payload
-prints must be declared, and every value must carry one of its declared JSON
-types, a null only where the declaration allows one. A check of key names alone
-let a null pass for a number, and doctor's lane `refusal` shipped with no
-declaration at all. The MCP tools serve the same declarations as their
-outputSchema. The fields 0.8.1 adds (ADDED) must also print, print their null
-and their value where they may be null, and be named in docs/agent-json.md.
+prints must be declared, every value must carry one of its declared JSON types
+(null only where declared), every `_print_json` call under `src/crapkit/cli`
+must map to a declared payload, and the MCP tool listing must match its golden.
 """
 from __future__ import annotations
 
+import ast
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ from cli_inproc_repo import (KNOTTY, add_knotty, commit_all, git, repo,  # noqa:
 
 from crapkit import mcp_server
 from crapkit.agent_fields import (ADDED, ERROR_OBJECT, FIELDS, MCP_TOOLS, PAYLOADS, VERSION,
-                                  AgentField, added_field)
+                                  AgentField, added_field, output_schema)
 from crapkit.cli import main
 from crapkit.lane_freshness import _SAY, LineVerdict
 from crapkit.ratchet import KEY_VERSION, RatchetEntry
@@ -29,9 +30,10 @@ from stamps import marks_in
 from name_bytes import NOT_UTF8_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
+TOOL_LISTING_GOLDEN = ROOT / "tests" / "goldens" / "mcp" / "tool_listing.json"
 MARKS = "crapkit-ratchet.tsv"
-# One TypeScript arrow the reader refuses: the file scores zero functions.
-ARROW = "export const pick = (x: number) => convert<string, number>(x);\n"
+# Unmarked UTF-16 bytes: no reader reads the file, so it scores zero functions.
+UNREAD_TS = "export const pick = (x: number) => x;\n".encode("utf-16-le")
 # A file a scope takes whose name is not UTF-8: on POSIX byte e9, on NTFS a lone
 # surrogate. Every command refuses it with the error object.
 UNREADABLE = "src/caf\udce9.ts"
@@ -95,8 +97,11 @@ def _child(key: str, name: str, maps: set[str]) -> str:
 
 
 def run_json(repo: Path, capsys, *argv: str) -> dict:
-    main([*argv, "--repo", str(repo)])
-    return json.loads(capsys.readouterr().out)
+    code = main([*argv, "--repo", str(repo)])
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["schema"] == 2 and doc["status"] in ("ok", "fail", "error") and doc["exit"] == code, (
+        argv, code, doc)
+    return doc
 
 
 def _print(out: dict, repo: Path, capsys, name: str, *argv: str) -> None:
@@ -137,6 +142,7 @@ _READS = (
     ("explain --json", ("explain", "src/app.ts", "knotty", "--json")),
     ("explain --json", ("explain", "src/app.ts", "knotty", "--history", "--json")),
     ("explain --json", ("explain", "src/app.ts", "knotty", "--tests", "--json")),
+    ("rescore --json", ("rescore", "src/app.ts", "--json")),
     ("coupling --json", ("coupling", "--min-support", "1", "--min-confidence", "0.1", "--json")))
 
 # A claim taken, seen from the queue, the claim list and the brief, then handed back.
@@ -161,13 +167,14 @@ _OVERRIDE = (
 
 
 def _forget_content(repo: Path) -> None:
-    """Drop every run's content record: the store 0.8.0 wrote held none, so
-    `scored_changes` reads null."""
+    """Drop every run's content record and criterion columns: the store 0.8.0
+    wrote held none, so `scored_changes` and `criterion` read null."""
     import sqlite3
     from contextlib import closing
 
     with closing(sqlite3.connect(repo / ".crapkit" / "crap.sqlite")) as db, db:
         db.execute("DELETE FROM run_sources")
+        db.execute("UPDATE functions SET cov_reason = NULL, cov_floor = NULL")
 
 
 def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
@@ -185,29 +192,40 @@ def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
     printed = []
     for package in (checkout / "src" / "crapkit", installed):
         monkeypatch.setattr(parser, "_package_dir", lambda package=package: package)
-        main(["--version", "--json"])
-        printed.append(json.loads(capsys.readouterr().out))
+        code = main(["--version", "--json"])
+        doc = json.loads(capsys.readouterr().out)
+        assert (code, doc["schema"], doc["status"], doc["exit"]) == (0, 2, "ok", 0)
+        printed.append(doc)
     return printed
 
 
-def _doctor_payloads(repo: Path, capsys) -> list[dict]:
-    """doctor over the seeded artifacts, then with the stamp file unreadable,
-    so each lane's `refusal` prints its null once and its sentence once. The
-    first runs with the unit lane spelling pytest, so its `toolchain` prints a
-    name and a source beside the ui lane's nulls."""
+def _doctor_payloads(repo: Path, capsys, monkeypatch) -> list[dict]:
+    """doctor over the seeded artifacts (with one stamped lane), with lizard
+    missing and non-spawn chunking, and with the stamp file unreadable, so
+    every nullable doctor field prints null on every OS."""
+    from crapkit import resources
+    from crapkit.cli import admin
+    from crapkit.lanes import write_stamps
+
     stamps = repo / ".crapkit" / "artifacts.json"
     kept = stamps.read_bytes() if stamps.is_file() else None
     config = (repo / "crapkit.toml").read_bytes()
     unit = b'command = "python -c pass"'  # the unit lane's, the first one the file holds
     (repo / "crapkit.toml").write_bytes(config.replace(unit, b'command = "python -m pytest"', 1))
+    write_stamps(repo, {"coverage/unit.json": {"commit": "a" * 40, "lane": "unit", "seconds": 1.5}})
     clean = run_json(repo, capsys, "doctor", "--json")
+    with monkeypatch.context() as patched:
+        patched.setattr(admin, "_lizard_version", lambda: None)
+        # Windows/macOS default to `spawn` (quantum 4 -> 524288); force quantum 1 so the null form prints on every OS.
+        patched.setattr(resources, "default_chunks_per_worker", lambda: 1)
+        no_lizard = run_json(repo, capsys, "doctor", "--json")
     (repo / "crapkit.toml").write_bytes(config)
     stamps.write_text("not json", encoding="utf-8")
     refused = run_json(repo, capsys, "doctor", "--json")
     stamps.unlink()
     if kept is not None:
         stamps.write_bytes(kept)
-    return [clean, refused]
+    return [clean, no_lizard, refused]
 
 
 def _mutate_payload(capsys) -> dict:
@@ -252,11 +270,16 @@ def _gate_and_errors(out: dict, repo: Path, capsys) -> None:
     """rescore with and without the gate over a file the reader refuses, and
     the error object: a name that is not UTF-8, then a function no run holds."""
     _print(out, repo, capsys, "rescore --json", "rescore", "src/app.ts", "--json")
-    (repo / "src" / "b.ts").write_text(ARROW, encoding="utf-8")
+    (repo / "src" / "b.ts").write_bytes(UNREAD_TS)
     _print(out, repo, capsys, "rescore --gate --json",
            "rescore", "src/app.ts", "src/b.ts", "--gate", "--json")
-    (repo / UNREADABLE).write_text(ARROW, encoding="utf-8")
+    (repo / UNREADABLE).write_bytes(UNREAD_TS)
     _print(out, repo, capsys, ERROR_OBJECT, "rescore", "--gate", "--json", UNREADABLE)
+    verdict = mcp_server._call_tool(repo, "check_gate", {"path": UNREADABLE})
+    assert verdict["isError"] is False, verdict["content"][0]["text"][-600:]
+    body = dict(verdict["structuredContent"])
+    body.pop("truncated", None)
+    out.setdefault("rescore --gate --json", []).append(body)
     (repo / UNREADABLE).unlink()
     _print(out, repo, capsys, ERROR_OBJECT, "brief", "src/app.ts", "nosuch", "--json")
     commit_all(repo, "an unread file")
@@ -285,7 +308,7 @@ def _verify_stop(out: dict, repo: Path, capsys) -> None:
     import subprocess
 
     name = UNREADABLE.encode("utf-8", "surrogateescape")
-    blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=repo, input=ARROW.encode(),
+    blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=repo, input=UNREAD_TS,
                           capture_output=True, check=True).stdout.strip()
     subprocess.run(["git", "update-index", "--add", "-z", "--index-info"], cwd=repo,
                    input=b"100644 " + blob + b"\t" + name + b"\0", capture_output=True, check=True)
@@ -301,15 +324,19 @@ def _every_kind_payload(capsys) -> dict:
     from crapkit.cli._shared import _print_json, flush_json
     from crapkit.cli.verifying import _verify_result
     from crapkit.gate import Unread, UnreadableName
-    from crapkit.verify import (AddedMark, Carried, GateViolation, RatchetRegression, Suppression,
-                                Verdict, settle_verdict, with_diff_coverage)
+    from crapkit.verify import (AddedMark, Carried, Crossing, GateViolation, RatchetRegression,
+                                Suppression, Verdict, settle_verdict, with_diff_coverage)
 
     gate = GateViolation("src/app.ts", "knotty ( n )", 21, 8, 0.25, 34.75, "decompose", True, "knotty ( n )")
+    unmeasured_gate = gate._replace(start=35, cov=None)
     refused = gate._replace(start=40, mark_ambiguity=TWIN_REFUSAL)
+    crossing = Crossing("src/app.ts", "knotty ( n )", "knotty ( n )", 21, 4.0, 12.0, 4, 0.25, None, "unit")
     verdict = settle_verdict(Verdict.passing()._replace(
-        claimed_names=(UnreadableName(UNREADABLE, "src", True),), gate_violations=[gate],
+        claimed_names=(UnreadableName(UNREADABLE, "src", True),),
+        gate_violations=[gate, unmeasured_gate],
         unread_files=(Unread("src/b.ts", "src/b.ts:1: arrow refused", True),),
         ratchet_regressions=[RatchetRegression("src/app.ts", "dispatch ( kind )", 9.0, 12.5)],
+        crossings=(crossing,),
         new_failures=["tests/t.py::test_a"], overridden=(refused,),
         carried=(Carried("src/app.ts", "knotty ( n , m )", "knotty ( n , m )", "knotty ( n )", 34.75,
                          True),),
@@ -381,8 +408,129 @@ def _empty_scope(out: dict, repo: Path, capsys) -> None:
     _print(out, repo, capsys, "inventory --json", "inventory", "--json")
 
 
+def _record_fields(out: dict, repo: Path, capsys) -> None:
+    """Capture ranked payloads while the latest run carries typed extender fields."""
+    from crapkit.keys import lookup
+    from crapkit.store import SnapshotStore, default_baseline
+
+    store = SnapshotStore(repo / ".crapkit" / "crap.sqlite")
+    latest = default_baseline(store)["id"]
+    rows = store.read_scored(latest)
+    values = {
+        lookup(r): {
+            "acme.count": idx,
+            "acme.ratio": idx + 0.5,
+            "acme.tag": f"r{idx}",
+            "acme.flag": idx % 2 == 0,
+            "acme.note": None,
+        }
+        for idx, r in enumerate(rows)
+    }
+    kinds = {"acme.count": "int", "acme.ratio": "float", "acme.tag": "str",
+             "acme.flag": "bool", "acme.note": "str"}
+    store.write_fields(latest, values, kinds=kinds)
+    try:
+        _print_all(out, repo, capsys, (*_RANKED.items(), ("next-item", ("next-item", "--top", "2"))))
+    finally:
+        with store._conn:
+            store._conn.execute("DELETE FROM row_fields WHERE run_id = ?", (latest,))
+            store._conn.execute("DELETE FROM field_names")
+
+
+def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
+    """Isolated repo copy that exercises the remaining declared-null states:
+    doctor before any run, an inventory-only run with a dormant file, a no-lane
+    optional scope, an expired/legacy claim, an uncommitted explain, a counted
+    junit, and an empty coverage run."""
+    import sqlite3
+    from contextlib import closing
+
+    add_knotty(repo)
+    commit_all(repo, "knotty")
+    seed_artifacts(repo)
+
+    # 1) doctor before any run -> newest_run: null.
+    _print(out, repo, capsys, "doctor --json", "doctor", "--json")
+
+    # 2) Add a dormant file (committed 2020) and an optional no-lane scope, then
+    #    inventory so worklist / batches print inventory nulls and dormant nulls.
+    (repo / "src" / "old.ts").write_text(KNOTTY.replace("knotty", "dormant_fn"), encoding="utf-8",
+                                         newline="\n")
+    git(repo, "add", "src/old.ts")
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE")}
+    env["GIT_AUTHOR_DATE"] = "2020-01-01T00:00:00Z"
+    env["GIT_COMMITTER_DATE"] = "2020-01-01T00:00:00Z"
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+         "commit", "-qm", "old dormant"],
+        cwd=repo, check=True, env=env,
+    )
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8") + '\n[[scope]]\nname = "opt"\npaths = ["opt"]\n'
+        'languages = ["typescript"]\ncoverage_optional = true\n',
+        encoding="utf-8", newline="\n",
+    )
+    (repo / "opt").mkdir(exist_ok=True)
+    (repo / "opt" / "m.ts").write_text(KNOTTY.replace("knotty", "unmeasured_fn"), encoding="utf-8",
+                                       newline="\n")
+    commit_all(repo, "dormant and optional no-lane scope")
+    _print(out, repo, capsys, "inventory --json", "inventory", "--json")
+    _print(out, repo, capsys, "worklist --json", "worklist", "--json")
+    _print(out, repo, capsys, "worklist --batches --json", "worklist", "--batches", "2", "--json")
+
+    # 3) Score once so unmeasured/dormant briefs, next-item, and rescore print their nulls.
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    _record_fields(out, repo, capsys)
+    _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt")
+    _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt", "--top", "2")
+    _print(out, repo, capsys, "brief --json", "brief", "opt/m.ts", "unmeasured_fn", "--json")
+    _print(out, repo, capsys, "brief --json", "brief", "src/old.ts", "dormant_fn", "--json")
+    _print(out, repo, capsys, "brief --batch", "brief", "--batch", "5")
+    _print(out, repo, capsys, "rescore --json", "rescore", "opt/m.ts", "--json")
+
+    # 4) Legacy claim (handle=None) -> claims --json prints claims[].handle: null.
+    with closing(sqlite3.connect(repo / ".crapkit" / "crap.sqlite")) as db, db:
+        db.execute(
+            "INSERT INTO attempts (path, long_name, commit_sha, created_at, closed_at, handle, "
+            "key_name, key_version) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)",
+            ("src/app.ts", "knotty ( n )", "a" * 40, "2099-01-01T00:00:00Z", "knotty ( n )",
+             KEY_VERSION),
+        )
+    _print(out, repo, capsys, "claims --json", "claims", "--json")
+
+    # 5) Uncommitted function scored once -> explain --history prints commits: null.
+    with open(repo / "src" / "app.ts", "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(KNOTTY.replace("knotty", "knottier"))
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    _print(out, repo, capsys, "explain --json", "explain", "src/app.ts", "knottier", "--history", "--json")
+
+    # 6) Counted junit on unit lane so lane counts print non-null as well as null.
+    saved = toml.read_text(encoding="utf-8")
+    toml.write_text(
+        saved.replace('artifact = "coverage/unit.json"',
+                      'artifact = "coverage/unit.json"\nresults_artifact = "junit.xml"', 1),
+        encoding="utf-8", newline="\n",
+    )
+    (repo / "junit.xml").write_text(
+        '<testsuite name="t" tests="2"><testcase classname="t" name="a"/>'
+        '<testcase classname="t" name="b"/></testsuite>',
+        encoding="utf-8",
+    )
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+
+    # 7) Empty scopes -> coverage --json prints grade: null.
+    toml.write_text(
+        saved.replace('paths = ["src"]', 'paths = ["no_such_src"]')
+        .replace('paths = ["web"]', 'paths = ["no_such_web"]')
+        .replace('paths = ["opt"]', 'paths = ["no_such_opt"]'),
+        encoding="utf-8", newline="\n",
+    )
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+
+
 @pytest.fixture()
-def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
+def payloads(repo, template_repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     """Every declared payload, printed over one measured repo. The ranked
     payloads run twice, the second time over a run whose content record is
     gone, as on a run crapkit 0.8.0 wrote."""
@@ -392,10 +540,11 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     out: dict[str, list] = {}
     _print_all(out, repo, capsys, _READS)
     _carried(out, repo, capsys)
-    out["doctor --json"] = _doctor_payloads(repo, capsys)
+    out["doctor --json"] = _doctor_payloads(repo, capsys, monkeypatch)
     _print_all(out, repo, capsys, _CLAIMS)
+    _record_fields(out, repo, capsys)
     _forget_content(repo)
-    _print_all(out, repo, capsys, _RANKED.items())
+    _print_all(out, repo, capsys, (*_RANKED.items(), ("next-item", ("next-item", "--top", "2"))))
     _gate_and_errors(out, repo, capsys)
     _verifies(out, repo, capsys)
     _verify_stop(out, repo, capsys)
@@ -408,12 +557,24 @@ def payloads(repo, capsys, monkeypatch, tmp_path_factory) -> dict[str, list]:
     _print(out, repo, capsys, "runs prune --json", "runs", "prune", "--json")
     out["mutate --json"] = [_mutate_payload(capsys)]
     out[VERSION] = _version_payloads(capsys, monkeypatch, tmp_path_factory.mktemp("version"))
+    extra = tmp_path_factory.mktemp("extra-nulls") / "repo"
+    shutil.copytree(template_repo, extra)
+    _extra_null_payloads(out, extra, capsys)
     return out
 
 
 @NOT_UTF8_NAMES
 def test_every_declared_payload_is_printed_here(payloads):
     assert set(PAYLOADS) == set(payloads)
+
+
+@NOT_UTF8_NAMES
+def test_every_declared_payload_carries_schema_2_status_and_exit(payloads):
+    for name, samples in payloads.items():
+        for sample in samples:
+            assert sample["schema"] == 2, (name, sample)
+            assert sample["status"] in ("ok", "fail", "error"), (name, sample)
+            assert type(sample["exit"]) is int, (name, sample)
 
 
 def _maps(payload: str) -> set[str]:
@@ -605,8 +766,8 @@ def test_the_unread_finding_has_one_shape_in_every_payload(payloads):
     assert keys == {payload: [["dirty", "path", "reason"]] for payload in shapes}
 
 
-FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "new_failure",
-                 "diff_uncovered", "overridden", "carried", "suppression", "added_mark",
+FINDING_KINDS = ("unreadable_name", "gate_violation", "unread_file", "ratchet_regression", "crossing",
+                 "new_failure", "diff_uncovered", "overridden", "carried", "suppression", "added_mark",
                  "changed_function")
 
 
@@ -731,7 +892,7 @@ def test_each_mcp_tool_serves_its_payloads_declaration(payload: str):
     properties = dict(_served(payload)["properties"])
     del properties["truncated"]
 
-    assert properties == PAYLOADS[payload]
+    assert properties == output_schema(payload)
 
 
 @pytest.mark.parametrize("field", [f for f in ADDED if f.payload in MCP_TOOLS],
@@ -743,8 +904,703 @@ def test_the_mcp_output_schema_declares_the_same_types(field: AgentField):
     assert schema["description"] == field.description
 
 
-def test_the_agent_page_names_every_added_field():
-    page = (ROOT / "docs" / "agent-json.md").read_text(encoding="utf-8")
-    names = {f.key.rsplit(".", 1)[-1].replace("[]", "") for f in ADDED}
+def test_the_served_tool_listing_matches_its_golden():
+    """Every MCP tool name, description, inputSchema and outputSchema as
+    `tools/list` serves it; schema changes show up as a diff of this file."""
+    served = json.dumps(mcp_server.tool_listing(), indent=2) + "\n"
 
-    assert sorted(name for name in names if f"`{name}`" not in page) == []
+    assert TOOL_LISTING_GOLDEN.read_text(encoding="utf-8") == served
+
+
+@NOT_UTF8_NAMES
+def test_typed_samples_cover_the_retired_key_walk_cases(payloads):
+    """Cases the retired key-name walk pinned, now held by the typed checks:
+    worklist occurrence/handle, check_gate's path-keyed ceilings map, and
+    check_gate's claimed-name gate.unread_files item."""
+    active = payloads["worklist --json"][0]["active"]
+    assert active and all(isinstance(row["occurrence"], int) and isinstance(row["handle"], str)
+                          for row in active)
+    ceilings = payloads["rescore --gate --json"][0]["gate"]["ceilings"]
+    assert ceilings and all(isinstance(k, str) and type(v) is int for k, v in ceilings.items())
+    unread = [item for payload in payloads["rescore --gate --json"]
+              for item in payload["gate"]["unread_files"]]
+    assert any(item["path"] == "src/caf\\xe9.ts" and item["dirty"] is True for item in unread)
+
+
+# Every `_print_json` call site under `src/crapkit/cli`, mapped by (relpath, function)
+# to the declared payload name(s) it prints.
+PRINT_JSON_SITES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("src/crapkit/cli/admin.py", "_emit_doctor"): ("doctor --json",),
+    ("src/crapkit/cli/analyses.py", "cmd_coupling"): ("coupling --json",),
+    ("src/crapkit/cli/analyses.py", "_print_mutation"): ("mutate --json",),
+    ("src/crapkit/cli/analyses.py", "_print_duplication"): ("duplication --json",),
+    ("src/crapkit/cli/maintenance.py", "cmd_clean"): ("clean --json",),
+    ("src/crapkit/cli/parser.py", "_print_version_json"): (VERSION,),
+    ("src/crapkit/cli/parser.py", "_print_error_object"): (ERROR_OBJECT,),
+    ("src/crapkit/cli/queue.py", "_emit_next"): ("next-item",),
+    ("src/crapkit/cli/queue.py", "_print_claims"): ("claims --json",),
+    ("src/crapkit/cli/queue.py", "_print_released"): ("claims release --json",),
+    ("src/crapkit/cli/queue.py", "_print_brief"): ("brief --json",),
+    ("src/crapkit/cli/queue.py", "cmd_brief"): ("brief --batch",),
+    ("src/crapkit/cli/queue.py", "_worklist_print"): ("worklist --json", "worklist --batches --json"),
+    ("src/crapkit/cli/ratchet_cmds.py", "_ratchet_report"): ("ratchet report --json",),
+    ("src/crapkit/cli/reports.py", "_print_trend"): ("trend --json",),
+    ("src/crapkit/cli/reports.py", "_runs_list"): ("runs --json",),
+    ("src/crapkit/cli/reports.py", "_print_prune"): ("runs prune --json",),
+    ("src/crapkit/cli/reports.py", "cmd_overrides"): ("overrides --json",),
+    ("src/crapkit/cli/reports.py", "_print_explain"): ("explain --json",),
+    ("src/crapkit/cli/scoring.py", "cmd_inventory"): ("inventory --json",),
+    ("src/crapkit/cli/scoring.py", "_print_coverage"): ("coverage --json",),
+    ("src/crapkit/cli/scoring.py", "_rescore_json"): ("rescore --json", "rescore --gate --json"),
+    ("src/crapkit/cli/verifying.py", "_report_verify"): ("verify --json",),
+    ("src/crapkit/cli/verifying.py", "_stopped"): ("verify --json",),
+}
+
+
+def _call_name(node: ast.Call) -> str | None:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    return node.func.attr if isinstance(node.func, ast.Attribute) else None
+
+
+def _file_print_json_sites(path: Path, rel: str) -> list[tuple[str, str]]:
+    """Every (rel, enclosing_function) calling `_print_json` in PATH."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    found: list[tuple[str, str]] = []
+    stack: list[str] = []
+
+    def walk(node: ast.AST) -> None:
+        pushed = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        if pushed:
+            stack.append(node.name)
+        if isinstance(node, ast.Call) and _call_name(node) == "_print_json":
+            found.append((rel, ".".join(stack) or "<module>"))
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+        if pushed:
+            stack.pop()
+
+    walk(tree)
+    return found
+
+
+def _print_json_call_sites(root: Path) -> list[tuple[str, str]]:
+    """Every `_print_json` call site under `src/crapkit/cli`, found via git grep."""
+    done = subprocess.run(
+        ["git", "-C", str(root), "grep", "-l", "--no-index", "_print_json", "--", "src/crapkit/cli"],
+        capture_output=True, text=True, check=False)
+    assert done.returncode in (0, 1), done.stderr
+    files = sorted(line.replace("\\", "/") for line in done.stdout.splitlines() if line.endswith(".py"))
+    return sorted({site for rel in files for site in _file_print_json_sites(root / rel, rel)})
+
+
+def _undeclared_print_json_sites(root: Path, mapping: dict[tuple[str, str], tuple[str, ...]]) -> list[str]:
+    return [f"{rel}:{fn}" for rel, fn in _print_json_call_sites(root)
+            if (rel, fn) not in mapping or not all(p in PAYLOADS for p in mapping[(rel, fn)])]
+
+
+def test_every_print_json_call_site_maps_to_a_declared_payload():
+    found = _print_json_call_sites(ROOT)
+    undeclared = _undeclared_print_json_sites(ROOT, PRINT_JSON_SITES)
+    stale = [f"{rel}:{fn}" for rel, fn in sorted(PRINT_JSON_SITES) if (rel, fn) not in found]
+    covered = {payload for payloads in PRINT_JSON_SITES.values() for payload in payloads}
+
+    assert undeclared == [], f"undeclared _print_json call sites: {undeclared}"
+    assert stale == [], f"stale PRINT_JSON_SITES entries: {stale}"
+    assert covered == set(PAYLOADS)
+
+
+def test_an_undeclared_print_json_call_fails_naming_file_and_function(tmp_path):
+    extra = tmp_path / "src" / "crapkit" / "cli" / "extra.py"
+    extra.parent.mkdir(parents=True)
+    extra.write_text("def cmd_extra():\n    _print_json({'ok': True})\n", encoding="utf-8")
+
+    assert _undeclared_print_json_sites(tmp_path, PRINT_JSON_SITES) == [
+        "src/crapkit/cli/extra.py:cmd_extra"]
+
+
+def test_coverage_grade_declares_string_or_null_and_validates_empty_run(repo: Path, capsys):
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    grade_schema = PAYLOADS["coverage --json"]["grade"]
+    assert grade_schema["type"] == ("string", "null")
+    assert None in grade_schema["enum"]
+    assert any((c.payload, c.key) == ("coverage --json", "grade") for c in CHANGED_IN_2)
+
+    git(repo, "mv", "src", "lib")
+    git(repo, "mv", "web", "web_moved")
+    commit_all(repo, "empty scopes")
+    seed_artifacts(repo)
+    sample = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+
+    assert sample["grade"] is None
+    assert _undeclared("coverage --json", [sample]) == []
+    assert _mistyped("coverage --json", [sample]) == []
+
+
+def test_unmeasured_payloads_print_null_cov_null_budget_and_run_coverage(repo: Path, capsys):
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    assert {("*", "cov"), ("next-item", "est_uncovered_paths"),
+            ("brief --json", "est_uncovered_paths"), ("*", "remedy")} <= keys
+
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8") + '\n[[scope]]\nname = "opt"\npaths = ["opt"]\n'
+        'languages = ["typescript"]\ncoverage_optional = true\n',
+        encoding="utf-8", newline="\n",
+    )
+    (repo / "opt").mkdir(exist_ok=True)
+    (repo / "opt" / "m.ts").write_text(KNOTTY, encoding="utf-8", newline="\n")
+    commit_all(repo, "cc-only scope")
+    seed_artifacts(repo)
+    assert main(["coverage", "--reuse-artifacts", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+
+    brief = run_json(repo, capsys, "brief", "opt/m.ts", "knotty", "--json")
+    nxt = run_json(repo, capsys, "next-item")
+    wl = run_json(repo, capsys, "worklist", "--json")
+    exp = run_json(repo, capsys, "explain", "opt/m.ts", "knotty", "--json")
+
+    assert (brief["unmeasured"], brief["scored"]["cov"], brief["est_uncovered_paths"]) == (
+        True, None, None)
+    assert brief["est_splits"] == 2
+    assert (nxt["item"]["path"], nxt["item"]["cov"], nxt["item"]["est_uncovered_paths"],
+            nxt["item"]["unmeasured"]) == ("opt/m.ts", None, None, True)
+    (opt_row,) = [r for r in wl["active"] if r["path"] == "opt/m.ts"]
+    assert opt_row["cov"] is None
+    assert exp["functions"][0]["history"][0]["cov"] is None
+
+    # Added function in rescore prints cov=None and remedy=run-coverage
+    added = "\nexport function added(a: number, b: number): number {\n  if (a) return 1;\n  if (b) return 2;\n  return 0;\n}\n"
+    (repo / "src" / "app.ts").write_text(
+        (repo / "src" / "app.ts").read_text(encoding="utf-8") + added,
+        encoding="utf-8", newline="\n",
+    )
+    rescore = run_json(repo, capsys, "rescore", "src/app.ts", "--gate", "--json")
+    (added_row,) = [f for f in rescore["functions"] if f["function"].startswith("added")]
+    assert (added_row["unmeasured"], added_row["cov"], added_row["remedy"]) == (
+        True, None, "run-coverage")
+
+    for name, sample in (("brief --json", brief), ("next-item", nxt), ("worklist --json", wl),
+                         ("explain --json", exp), ("rescore --gate --json", rescore)):
+        assert _undeclared(name, [sample]) == [], name
+        assert _mistyped(name, [sample]) == [], name
+
+
+def test_criterion_declaration_and_cov_description():
+    from crapkit.score import CRITERIA
+
+    assert len(mcp_server.tool_listing()) == 12
+    expected_enum = (*CRITERIA, None)
+    schemas = [
+        _schema_at(_served("next-item"), "item.criterion"),
+        _schema_at(_served("next-item"), "items[].criterion"),
+        _schema_at(_served("brief --json"), "scored.criterion"),
+        _schema_at(_served("worklist --json"), "active[].criterion"),
+        _schema_at(_served("worklist --json"), "dormant_top[].criterion"),
+        _schema_at(_served("explain --json"), "functions[].history[].criterion"),
+        _schema_at(_served("rescore --gate --json"), "functions[].criterion"),
+        PAYLOADS["next-item"]["item"]["properties"]["criterion"],
+        PAYLOADS["brief --json"]["scored"]["properties"]["criterion"],
+        PAYLOADS["worklist --json"]["active"]["items"]["properties"]["criterion"],
+        PAYLOADS["worklist --batches --json"]["batches"]["items"]["properties"]["entries"]["items"]["properties"]["criterion"],
+        PAYLOADS["explain --json"]["functions"]["items"]["properties"]["history"]["items"]["properties"]["criterion"],
+        PAYLOADS["rescore --gate --json"]["functions"]["items"]["properties"]["criterion"],
+        PAYLOADS["rescore --json"]["functions"]["items"]["properties"]["criterion"],
+    ]
+    for schema in schemas:
+        assert _declared_types(schema) == ("string", "null")
+        assert tuple(schema["enum"]) == expected_enum
+        for word in ("0.9.0", "measured", "untested", "excluded", "no-lane", "cc-only"):
+            assert word in schema["description"], (word, schema["description"])
+
+    for payload, key in (("next-item", "item.cov"), ("brief --json", "scored.cov"),
+                         ("worklist --json", "active[].cov"),
+                         ("explain --json", "functions[].history[].cov"),
+                         ("rescore --gate --json", "functions[].cov")):
+        desc = _schema_at(_served(payload), key)["description"]
+        assert "branch coverage inside the span" not in desc
+        assert "branch coverage from the baseline run" not in desc
+        assert "criterion" in desc
+
+
+def test_mcp_next_item_and_brief_carry_criterion_and_validate_against_schema(tmp_path, capsys):
+    import shutil
+    from crapkit.score import CRITERIA
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    cases = {
+        "py-branch": [
+            ("src/py/branch.py", "decide", "branch"),
+            ("src/py/branch.py", "linear", "statement"),
+            ("src/py/branch.py", "inline_fn", None),
+            ("src/py/silent.py", "silent_fn", None),
+            ("src/cc_only/mod.py", "optional_fn", None),
+            ("src/unlaned/mod.py", "unlaned_fn", None),
+        ],
+        "py-statement": [
+            ("src/stmt.py", "choose", "statement"),
+            ("src/stmt.py", "plain", "statement"),
+        ],
+        "istanbul": [
+            ("src/sample.js", "branching", "branch"),
+            ("src/sample.js", "straight", "statement"),
+            ("src/sample.js", "empty", "invoked"),
+            ("src/sample.js", "pairA", None),
+            ("src/sample.js", "pairB", None),
+        ],
+    }
+    next_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("next-item"))))
+    brief_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("brief --json"))))
+
+    for name, rows in cases.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        toml = dest / "crapkit.toml"
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+            encoding="utf-8", newline="\n",
+        )
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        for args, cli_args in (({}, ("next-item",)), ({"top": 5}, ("next-item", "--top", "5"))):
+            mcp_res = mcp_server._call_tool(dest, "get_next_item", args)
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            next_validator.validate(body)
+            cli_body = run_json(dest, capsys, *cli_args)
+            if "item" in body:
+                assert body["item"]["criterion"] == cli_body["item"]["criterion"]
+                assert body["item"]["criterion"] in (*CRITERIA, None)
+            else:
+                assert [i["criterion"] for i in body["items"]] == [
+                    i["criterion"] for i in cli_body["items"]]
+
+        for rel, fn_name, want in rows:
+            mcp_res = mcp_server._call_tool(dest, "get_function_brief", {"path": rel, "name": fn_name})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            brief_validator.validate(body)
+            cli_body = run_json(dest, capsys, "brief", rel, fn_name, "--json")
+            assert body["scored"]["criterion"] == cli_body["scored"]["criterion"] == want
+
+
+def test_mcp_list_worklist_and_get_function_history_carry_criterion_and_validate(tmp_path, capsys):
+    import shutil
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    cases = {
+        "py-branch": [
+            ("src/py/branch.py", "decide", "branch"),
+            ("src/py/branch.py", "linear", "statement"),
+            ("src/py/branch.py", "inline_fn", None),
+            ("src/py/silent.py", "silent_fn", None),
+            ("src/cc_only/mod.py", "optional_fn", None),
+            ("src/unlaned/mod.py", "unlaned_fn", None),
+        ],
+        "py-statement": [
+            ("src/stmt.py", "choose", "statement"),
+            ("src/stmt.py", "plain", "statement"),
+        ],
+        "istanbul": [
+            ("src/sample.js", "branching", "branch"),
+            ("src/sample.js", "straight", "statement"),
+            ("src/sample.js", "empty", "invoked"),
+            ("src/sample.js", "pairA", None),
+            ("src/sample.js", "pairB", None),
+        ],
+    }
+    wl_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("worklist --json"))))
+    hist_validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("explain --json"))))
+
+    for name, rows in cases.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        toml = dest / "crapkit.toml"
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+            encoding="utf-8", newline="\n",
+        )
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        mcp_wl = mcp_server._call_tool(dest, "list_worklist", {})
+        assert mcp_wl["isError"] is False, mcp_wl["content"][0]["text"][-400:]
+        wl_body = mcp_wl["structuredContent"]
+        wl_validator.validate(wl_body)
+        cli_wl = run_json(dest, capsys, "worklist", "--json")
+        assert [(e["path"], e["function"], e["criterion"]) for e in wl_body["active"]] == [
+            (e["path"], e["function"], e["criterion"]) for e in cli_wl["active"]]
+        by_fn = {(e["path"], e["function"].split("(")[0].strip()): e["criterion"] for e in wl_body["active"]}
+        for rel, fn_name, want in rows:
+            assert by_fn[(rel, fn_name)] == want, (name, fn_name)
+
+        for rel, fn_name, want in rows:
+            mcp_hist = mcp_server._call_tool(dest, "get_function_history", {"path": rel, "name": fn_name})
+            assert mcp_hist["isError"] is False, mcp_hist["content"][0]["text"][-400:]
+            hist_body = mcp_hist["structuredContent"]
+            hist_validator.validate(hist_body)
+            cli_hist = run_json(dest, capsys, "explain", rel, fn_name, "--json")
+            assert [h["criterion"] for h in hist_body["functions"][0]["history"]] == [
+                h["criterion"] for h in cli_hist["functions"][0]["history"]] == [want]
+
+
+def test_mcp_check_gate_carries_criterion_and_matches_rescore_gate_json(tmp_path, capsys):
+    """check_gate validates against its output schema and its functions[] equal
+    rescore --gate --json's across untouched and edited working-tree files."""
+    import shutil
+
+    jsonschema = pytest.importorskip("jsonschema")
+    fixtures = ROOT / "tests" / "fixtures" / "criterion"
+    gate_validator = jsonschema.Draft202012Validator(
+        json.loads(json.dumps(_served("rescore --gate --json"))))
+    files = {
+        "py-branch": ["src/py/branch.py", "src/py/silent.py", "src/cc_only/mod.py", "src/unlaned/mod.py"],
+        "py-statement": ["src/stmt.py"],
+        "istanbul": ["src/sample.js"],
+    }
+
+    for name, rels in files.items():
+        dest = tmp_path / name
+        shutil.copytree(fixtures / name, dest)
+        git(dest, "init", "-q", "-b", "main")
+        commit_all(dest, f"seed {name}")
+        assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+        capsys.readouterr()
+
+        for rel in rels:
+            mcp_res = mcp_server._call_tool(dest, "check_gate", {"path": rel})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            gate_validator.validate(body)
+            cli_body = run_json(dest, capsys, "rescore", rel, "--gate", "--json")
+            assert body["functions"] == cli_body["functions"]
+            assert all("criterion" in row for row in body["functions"])
+
+        if name == "py-branch":
+            branch_py = dest / "src" / "py" / "branch.py"
+            branch_py.write_text(
+                branch_py.read_text(encoding="utf-8") + "\ndef extra(v):\n    return v + 1\n",
+                encoding="utf-8", newline="\n",
+            )
+            mcp_res = mcp_server._call_tool(dest, "check_gate", {"path": "src/py/branch.py"})
+            assert mcp_res["isError"] is False, mcp_res["content"][0]["text"][-400:]
+            body = mcp_res["structuredContent"]
+            gate_validator.validate(body)
+            cli_body = run_json(dest, capsys, "rescore", "src/py/branch.py", "--gate", "--json")
+            assert body["functions"] == cli_body["functions"]
+            by_name = {r["function"].split("(")[0].strip(): r for r in body["functions"]}
+            assert by_name["decide"]["criterion"] == "branch"
+            assert by_name["linear"]["criterion"] == "statement"
+            assert (by_name["extra"]["criterion"], by_name["extra"]["unmeasured"]) == (None, True)
+
+
+def test_record_fields_declaration_and_mcp_schemas():
+    assert len(mcp_server.tool_listing()) == 12
+    expected_val_types = ("string", "number", "integer", "boolean", "null")
+    schemas = [
+        _schema_at(_served("next-item"), "item.fields"),
+        _schema_at(_served("next-item"), "items[].fields"),
+        _schema_at(_served("brief --json"), "fields"),
+        _schema_at(_served("worklist --json"), "active[].fields"),
+        _schema_at(_served("worklist --json"), "dormant_top[].fields"),
+        PAYLOADS["next-item"]["item"]["properties"]["fields"],
+        PAYLOADS["next-item"]["items"]["items"]["properties"]["fields"],
+        PAYLOADS["brief --json"]["fields"],
+        PAYLOADS["brief --batch"]["packets"]["items"]["properties"]["fields"],
+        PAYLOADS["worklist --json"]["active"]["items"]["properties"]["fields"],
+        PAYLOADS["worklist --batches --json"]["batches"]["items"]["properties"]["entries"]["items"]["properties"]["fields"],
+    ]
+    for schema in schemas:
+        assert _declared_types(schema) == ("object",)
+        assert _declared_types(schema["additionalProperties"]) == expected_val_types
+        assert "0.9.0" in schema["description"]
+
+    assert "fields" not in PAYLOADS["rescore --json"]["functions"]["items"]["properties"]
+    assert "fields" not in PAYLOADS["rescore --gate --json"]["functions"]["items"]["properties"]
+    assert "fields" not in PAYLOADS["explain --json"]["functions"]["items"]["properties"]
+
+
+def test_mcp_results_with_record_fields_validate_against_output_schema(tmp_path, capsys):
+    import shutil
+    from crapkit.keys import lookup
+    from crapkit.store import SnapshotStore
+
+    jsonschema = pytest.importorskip("jsonschema")
+    dest = tmp_path / "py-branch"
+    shutil.copytree(ROOT / "tests" / "fixtures" / "criterion" / "py-branch", dest)
+    toml = dest / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace("target = 6", "target = 1\nworklist_floor = 1"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    git(dest, "init", "-q", "-b", "main")
+    commit_all(dest, "seed")
+    assert main(["coverage", "--reuse-artifacts", "--repo", str(dest)]) == 0
+    capsys.readouterr()
+
+    store = SnapshotStore(dest / ".crapkit" / "crap.sqlite")
+    run_id = store.list_runs()[-1]["id"]
+    rows = store.read_scored(run_id)
+    values = {
+        lookup(r): {
+            "acme.span": r.end - r.start + 1,
+            "acme.ratio": 0.25,
+            "acme.label": r.path,
+            "acme.ok": r.ccn == 1,
+            "acme.missing": None,
+        }
+        for r in rows
+    }
+    store.write_fields(run_id, values, kinds={
+        "acme.span": "int", "acme.ratio": "float", "acme.label": "str",
+        "acme.ok": "bool", "acme.missing": "str",
+    })
+
+    for payload, tool, args in (
+        ("next-item", "get_next_item", {}),
+        ("next-item", "get_next_item", {"top": 2}),
+        ("brief --json", "get_function_brief", {"path": "src/py/branch.py", "name": "decide"}),
+        ("worklist --json", "list_worklist", {}),
+    ):
+        validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served(payload))))
+        res = mcp_server._call_tool(dest, tool, args)
+        assert res["isError"] is False, res["content"][0]["text"][-400:]
+        body = res["structuredContent"]
+        validator.validate(body)
+        if tool == "get_next_item" and "item" in body:
+            assert "fields" in body["item"] and body["item"]["fields"]["acme.missing"] is None
+        elif tool == "get_next_item":
+            assert body["items"] and all("fields" in it for it in body["items"])
+        elif tool == "get_function_brief":
+            assert body["fields"]["acme.span"] == body["scored"]["end"] - body["scored"]["start"] + 1
+            assert body["fields"]["acme.missing"] is None
+        else:
+            assert body["active"] and all("fields" in r for r in body["active"])
+
+
+def test_mcp_budget_cuts_large_fields_map_without_wiping_error_or_dotting_keys():
+    payload = {
+        "schema": 2,
+        "status": "ok",
+        "exit": 0,
+        "error": {
+            "kind": "k" * 3000,
+            "message": "m" * 3000,
+            "unread_files": [{"path": f"f{i}.py", "reason": "bad", "dirty": False} for i in range(400)],
+        },
+        "fields": {f"acme.f{i:03d}": "v" * 500 for i in range(400)},
+    }
+    cut = mcp_server._budgeted(payload, lambda: "crapkit brief --json")
+    assert mcp_server._text_chars(cut) <= mcp_server.ANSWER_CHARS
+    assert "kind" in cut["error"] and "message" in cut["error"]
+    assert "fields" in cut["truncated"]["fields"]
+    assert not any(k.startswith("fields.") for k in cut["truncated"]["fields"])
+    assert "error" not in cut["truncated"]["fields"]
+
+
+def test_mcp_budget_counts_omits_children_dropped_by_truncated_parent_dict():
+    payload = {
+        "schema": 2,
+        "status": "ok",
+        "exit": 0,
+        "box": {**{f"k{i:03d}": i for i in range(800)}, "tail_str": "x" * 3000},
+    }
+    cut = mcp_server._budgeted(payload, lambda: "crapkit brief --json")
+    assert mcp_server._text_chars(cut) <= mcp_server.ANSWER_CHARS
+    assert "box" in cut["truncated"]["fields"]
+    assert "tail_str" not in cut["box"]
+    assert "box.tail_str" not in cut["truncated"]["fields"]
+
+
+def test_mutate_exit_5_schema_declarations_and_changed_in_2(capsys):
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    assert {("mutate --json", "killed"), ("mutate --json", "no_verdict")} <= keys
+    mutate = PAYLOADS["mutate --json"]
+    assert "no_verdict" in mutate["killed"]["description"]
+    assert "outside killed" in mutate["no_verdict"]["description"]
+    assert "inside killed" not in mutate["no_verdict"]["description"]
+    sample = _mutate_payload(capsys)
+    assert (sample["mutants"], sample["killed"], sample["survived"],
+            sample["timed_out"], sample["no_verdict"]) == (2, 0, 1, 0, 1)
+    assert sample["killed"] + sample["survived"] + sample["no_verdict"] == sample["mutants"]
+    assert _undeclared("mutate --json", [sample]) == []
+    assert _mistyped("mutate --json", [sample]) == []
+
+
+def test_stale_schema_declares_boolean_or_null_and_registers_changed_in_2():
+    from crapkit.agent_fields import CHANGED_IN_2
+
+    payloads = ("next-item", "brief --json", "brief --batch", "worklist --json",
+                "worklist --batches --json")
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    for name in payloads:
+        assert PAYLOADS[name]["stale"]["type"] == ("boolean", "null"), name
+        assert (name, "stale") in keys, name
+
+
+@NOT_UTF8_NAMES
+def test_analysis_version_table_declarations_and_payloads(payloads):
+    from crapkit.agent_fields import CHANGED_IN_2
+    from crapkit.analyze import ANALYSIS_VERSIONS
+    from crapkit.coverage_format import READER_VERSIONS
+
+    keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    for name in ("doctor --json", "brief --json", "brief --batch", VERSION):
+        assert (name, "analysis_version") in keys, name
+    for schema in (PAYLOADS["doctor --json"]["analysis_version"],
+                   PAYLOADS[VERSION]["analysis_version"],
+                   PAYLOADS["brief --json"]["versions"]["properties"]["analysis_version"]):
+        assert schema["type"] == "object"
+        assert set(schema["properties"]) == {"languages", "readers"}
+        for part in ("languages", "readers"):
+            assert schema["properties"][part]["additionalProperties"]["type"] == "integer"
+
+    full = {"languages": dict(ANALYSIS_VERSIONS), "readers": dict(READER_VERSIONS)}
+    for name in ("doctor --json", VERSION):
+        for sample in payloads[name]:
+            assert sample["analysis_version"] == full
+            assert "analysis_versions" not in sample and "reader_versions" not in sample
+
+    brief = payloads["brief --json"][0]
+    assert brief["versions"]["analysis_version"] == {
+        "languages": {"typescript": ANALYSIS_VERSIONS["typescript"]},
+        "readers": {"istanbul": READER_VERSIONS["istanbul"]}}
+    assert "analysis_versions" not in brief["versions"]
+    assert "reader_versions" not in brief["versions"]
+
+
+def _et_junit_counts(raw: bytes) -> tuple[int, int, list[str]]:
+    """Independent ElementTree oracle for junit counts and failing test ids."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(raw)
+    cases = list(root.iter("testcase"))
+    skipped = sum(1 for c in cases if c.find("skipped") is not None)
+    failed = sorted(
+        f"{c.get('classname')}::{c.get('name')}" if c.get("classname") else (c.get("name") or "")
+        for c in cases
+        if c.find("failure") is not None or c.find("error") is not None
+    )
+    return len(cases), skipped, failed
+
+
+def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Path, capsys):
+    """coverage --json always carries the four lane result keys, null when absent
+    and matching ElementTree when counted, 0 included where 0 was counted."""
+    import hashlib
+    from crapkit.agent_fields import CHANGED_IN_2
+    from crapkit.lane_results import read_results
+
+    lane_props = PAYLOADS["coverage --json"]["lanes"]["additionalProperties"]["properties"]
+    assert lane_props["tests_total"]["type"] == ("integer", "null")
+    assert lane_props["tests_skipped"]["type"] == ("integer", "null")
+    assert lane_props["failures"]["type"] == ("array", "null")
+    assert lane_props["results_artifact_sha256"]["type"] == ("string", "null")
+    changed_keys = {(c.payload, c.key) for c in CHANGED_IN_2}
+    assert {
+        ("coverage --json", "lanes.*.tests_total"),
+        ("coverage --json", "lanes.*.tests_skipped"),
+        ("coverage --json", "lanes.*.failures"),
+        ("coverage --json", "lanes.*.results_artifact_sha256"),
+        ("doctor --json", "lanes[].seconds"),
+    } <= changed_keys
+
+    seed_artifacts(repo)
+    # 1) No results_artifact declared -> all four keys present and None.
+    no_decl = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit = no_decl["lanes"]["unit"]
+    assert {k: unit[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
+        "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
+    }
+    assert _undeclared("coverage --json", [no_decl]) == [] and _mistyped("coverage --json", [no_decl]) == []
+
+    # Declare results_artifact = "junit.xml" on the unit lane.
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace(
+            'artifact = "coverage/unit.json"',
+            'artifact = "coverage/unit.json"\nresults_artifact = "junit.xml"', 1),
+        encoding="utf-8", newline="\n",
+    )
+    commit_all(repo, "declare junit")
+
+    # 2) Reused junit that is gone -> all four keys present and None.
+    gone = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit_gone = gone["lanes"]["unit"]
+    assert {k: unit_gone[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
+        "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
+    }
+    assert read_results(unit_gone) == (None, None, None, frozenset())
+
+    # 3) Reused junit with zero testcases -> all four keys present and None.
+    (repo / "junit.xml").write_bytes(b'<testsuite name="t" tests="0"></testsuite>')
+    zero = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit_zero = zero["lanes"]["unit"]
+    assert {k: unit_zero[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
+        "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
+    }
+    assert read_results(unit_zero) == (None, None, None, frozenset())
+
+    # 4) Counted junit (0 skipped, 0 failures) -> numbers match ElementTree, 0 included.
+    raw = (b'<testsuite name="t" tests="2">'
+           b'<testcase classname="t" name="a"/><testcase classname="t" name="b"/></testsuite>')
+    (repo / "junit.xml").write_bytes(raw)
+    counted = run_json(repo, capsys, "coverage", "--reuse-artifacts", "--json")
+    unit_counted = counted["lanes"]["unit"]
+    et_total, et_skipped, et_failed = _et_junit_counts(raw)
+    assert (unit_counted["tests_total"], unit_counted["tests_skipped"], unit_counted["failures"],
+            unit_counted["results_artifact_sha256"]) == (
+        et_total, et_skipped, et_failed, hashlib.sha256(raw).hexdigest())
+    assert read_results(unit_counted) == (et_total, et_skipped, frozenset(et_failed), frozenset())
+    assert _undeclared("coverage --json", [gone, zero, counted]) == []
+    assert _mistyped("coverage --json", [gone, zero, counted]) == []
+
+
+# `brief --batch` embeds `_BRIEF` verbatim as `packets[]` so clients parse one packet
+# shape, while `_batch_rows` filters out open claims (`_unclaimed`). Its null form is
+# therefore printed on `brief --json` rather than inside a batch packet.
+_SHARED_PACKET_UNREACHABLE_NULLS = {
+    ("brief --batch", "packets[].attempts[].closed"): ("brief --json", "attempts[].closed"),
+}
+
+
+@NOT_UTF8_NAMES
+def test_every_declared_nullable_field_prints_null_in_fixtures(payloads):
+    """Every declared field whose types include null prints null in at least one fixture payload,
+    and every field made nullable in this change prints both null and non-null forms."""
+    by_key = {(f.payload, f.key): f for f in FIELDS}
+    missing_null = [
+        f"{f.payload} {f.key}"
+        for f in FIELDS
+        if f.nullable
+        and (f.payload, f.key) not in _SHARED_PACKET_UNREACHABLE_NULLS
+        and True not in _null_forms(payloads, f)
+    ]
+    assert missing_null == [], "\n".join(missing_null)
+    for alias, source in _SHARED_PACKET_UNREACHABLE_NULLS.items():
+        assert by_key[alias].nullable and True in _null_forms(payloads, by_key[source]), alias
+
+    both_forms = (
+        ("coverage --json", "lanes.*.tests_total"),
+        ("coverage --json", "lanes.*.tests_skipped"),
+        ("coverage --json", "lanes.*.failures"),
+        ("coverage --json", "lanes.*.results_artifact_sha256"),
+        ("doctor --json", "lanes[].seconds"),
+    )
+    assert {k: _null_forms(payloads, by_key[k]) for k in both_forms} == {
+        k: {True, False} for k in both_forms
+    }
+

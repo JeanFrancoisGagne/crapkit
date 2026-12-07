@@ -21,7 +21,7 @@ import pytest
 
 from crapkit import universe, verify
 from crapkit.cli import verifying
-from crapkit.verify import FINDING_KINDS, Carried, Crossing, GateViolation, UnreadableName, Verdict
+from crapkit.verify import FINDING_KINDS, Carried, Crossing, GateViolation, Suppression, UnreadableName, Verdict
 
 BUILDER = Path(__file__).resolve().parents[2] / "tools" / "action" / "comment.py"
 BASELINE = {"id": 1, "commit": "a" * 40}
@@ -68,8 +68,10 @@ def payload(verdict: Verdict, run_id: int | None = 3) -> dict:
     """verify --json for the verdict. A breached ceiling of 0 makes each
     uncovered line fail."""
     lines = [(line.path, line.line) for line in verdict.uncovered_violations]
-    return json.loads(json.dumps(verifying._verify_result(
-        verdict, run_id, BASELINE, "b" * 40, {"src/m.py": [(1, 20)]}, lines, 0 if lines else None, 0)))
+    result = verifying._verify_result(
+        verdict, run_id, BASELINE, "b" * 40, {"src/m.py": [(1, 20)]}, lines, 0 if lines else None, 0)
+    result.update({"lanes_without_results": [], "lanes_without_baseline_results": []})
+    return json.loads(json.dumps(result))
 
 
 def rendered(verdict: Verdict, run_id: int | None = 3) -> list[str]:
@@ -177,8 +179,24 @@ def test_a_claimed_name_is_a_verdict_with_its_own_bullet_and_count():
 
 def test_a_kind_the_comment_never_heard_of_still_reads_its_rule():
     """A table of exit codes in comment.py would read `exit 10` here."""
-    later = {"ok": False, "run_id": 3, "baseline_run": 1, "changed_files": 1,
+    later = {"ok": False, "run_id": 3, "baseline_run": 1, "baseline_commit": "a" * 40,
+             "changed_files": 1, "changed_paths": ["src/m.py"],
+             "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+             "lanes_without_results": [], "lanes_without_baseline_results": [],
              "findings": [{"kind": "crossing", "fails": True, "exit_code": 10, "overridable": False,
                            "dirty": False, "rule": "crossing gate", "path": "src/m.py"}]}
 
     assert builder().verdict_line(later, 10).startswith("**verify failed, exit 10: crossing gate.**")
+
+
+def test_a_setting_suppression_with_none_line_renders_bare_path():
+    """Setting-edit Suppression carries line=None and must render `pyproject.toml`, not `pyproject.toml:None`."""
+    item = Suppression("pyproject.toml", None, "added", "app/generated.py",
+                       "pyproject.toml [tool.coverage.run] omit")
+
+    bullets = [line for line in rendered(holding("suppressions", [item])) if line.startswith("- ")]
+
+    assert bullets == [
+        "- coverage suppressions: `pyproject.toml`: marker `added`, "
+        "text `app/generated.py`, setting `pyproject.toml [tool.coverage.run] omit`"
+    ]

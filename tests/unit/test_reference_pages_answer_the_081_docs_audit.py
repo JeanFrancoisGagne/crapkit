@@ -18,7 +18,8 @@ from types import SimpleNamespace
 import pytest
 
 from crapkit import config_contract, invocation, keys
-from crapkit.analyze import ANALYSIS_VERSION
+from crapkit.analyze import ANALYSIS_VERSION, ANALYSIS_VERSIONS
+from crapkit.coverage_format import READER_VERSIONS
 from crapkit.ratchet import merge_stamps, stamp_conflict
 from stamps import lane, running, scope, shifted, single_number
 
@@ -79,7 +80,8 @@ def _doctor_example() -> dict:
 def test_the_doctor_example_is_a_current_capture():
     example = _doctor_example()
 
-    assert example["analysis_version"] == ANALYSIS_VERSION
+    assert example["analysis_version"] == {
+        "languages": dict(ANALYSIS_VERSIONS), "readers": dict(READER_VERSIONS)}
     assert len(example["resources"]) == 18 and example["lanes"][0]["refusal"] is None
     assert "The captured example below uses analysis version" not in _doc(AGENT)
 
@@ -99,7 +101,7 @@ def test_explain_json_lists_its_keys_and_ratchet_mark_note():
     row = _row(AGENT, "`explain`")
 
     for key in ("`ratchet_mark_note`", "`uncovered_lines_note`", "`commits_note`", "`tests_note`",
-                "`get_function_history`", "{run_id, kind, commit, created_at, ccn, cov, crap, flag}"):
+                "`get_function_history`", "{run_id, kind, commit, created_at, ccn, cov, criterion, crap, flag}"):
         assert key in row, key
 
 
@@ -112,11 +114,11 @@ def test_brief_lane_command_names_the_expanded_launcher_token():
     assert "with a `{python}` or `{python:DIR}` token expanded for this OS" in _row(AGENT, "`lane`")
 
 
-def test_brief_scored_lists_its_17_keys():
+def test_brief_scored_lists_its_18_keys():
     row = _row(AGENT, "`scored`")
-    listed = re.search(r"17 keys: (.*?)\. `next-item`", row)[1]
+    listed = re.search(r"18 keys: (.*?)\. `next-item`", row)[1]
 
-    assert len(re.findall(r"`(\w+)`", listed)) == 17
+    assert len(re.findall(r"`(\w+)`", listed)) == 18
 
 
 def test_inventory_json_lists_the_keys_it_keeps():
@@ -205,12 +207,12 @@ def test_the_live_merge_shows_the_file_a_current_merge_writes():
 
 # --- CONTEXT.md ---------------------------------------------------------------------
 
-def test_the_glossary_counts_a_no_verdict_mutant_inside_killed():
+def test_the_glossary_leaves_a_no_verdict_mutant_outside_killed():
     context = _prose("CONTEXT.md")
 
-    assert "JSON schema 1 counts it inside `killed` and the kill rate" in context
-    assert "it is in neither `killed` nor `survived`" not in context
-    assert '"killed": len(verdicts) - count[V.SURVIVED]' in _doc("src/crapkit/cli/analyses.py")
+    assert "counted as `no_verdict` outside `killed`" in context
+    assert "JSON schema 1 counts it inside `killed`" not in context
+    assert '"killed": count[V.KILLED] + count[V.TIMED_OUT]' in _doc("src/crapkit/cli/analyses.py")
 
 
 def test_the_glossary_matches_the_code_on_packets_lanes_runs_and_placeholders():

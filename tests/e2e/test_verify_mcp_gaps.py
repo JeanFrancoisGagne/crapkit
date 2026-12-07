@@ -393,7 +393,8 @@ def test_the_last_lane_failing_leaves_nothing_to_score(tmp_path: Path):
     assert "every lane failed" in res.stderr
     payload = json.loads(res.stdout)
     assert "run_id" not in payload, "no lane survived, so no run summary is printed"
-    assert payload["error"] == {"exit": 5, "kind": "tool",
+    assert (payload["schema"], payload["status"], payload["exit"]) == (2, "error", 5)
+    assert payload["error"] == {"kind": "tool",
                                 "message": "every lane failed (1 of 1); the errors are above"},         "what stdout carries instead is the one error object a wrapper can quote"
 
 
@@ -448,7 +449,7 @@ def test_mcp_tools_call_with_an_unknown_tool_name_is_an_error_result(solo_repo: 
     assert replies[1]["result"]["serverInfo"]["name"] == "crapkit"
 
     call = replies[2]["result"]
-    assert call["isError"] is True, call
+    assert call["isError"] is True and "structuredContent" not in call, call
     text = call["content"][0]["text"]
     assert "unknown tool" in text and "no_such_tool" in text
     assert replies[3]["error"]["code"] == -32601

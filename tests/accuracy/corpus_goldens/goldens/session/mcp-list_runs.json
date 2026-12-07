@@ -1,10 +1,11 @@
 {
  "isError": false,
  "structuredContent": {
+  "exit": 0,
   "runs": [
    {
     "baseline": false,
-    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,
@@ -15,7 +16,7 @@
    },
    {
     "baseline": true,
-    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,
@@ -28,13 +29,15 @@
     "verdict_ok": null
    }
   ],
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  },
  "text": {
+  "exit": 0,
   "runs": [
    {
     "baseline": false,
-    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,
@@ -45,7 +48,7 @@
    },
    {
     "baseline": true,
-    "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
     "created_at": "<created_at>",
     "dirty": false,
     "findings": 0,
@@ -58,6 +61,7 @@
     "verdict_ok": null
    }
   ],
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  }
 }

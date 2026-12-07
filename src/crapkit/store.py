@@ -30,7 +30,7 @@ from .keys import (claim_holds, claim_in_run, claim_key, expression_group, expre
                    expression_reader_current, key_names, position,
                    refuse_ambiguous, split_ordinal)
 from .dup import SHINGLE_FORMAT
-from .score import AT_CEILING, crap_load
+from .score import AT_CEILING, COV_FLOORS, REASONS, crap_load, criterion_of
 from .snapshot import InventoryRow
 from .worklist import Marks
 from .errors import CrapkitError, ToolError
@@ -52,7 +52,9 @@ _FUNCTIONS_DDL = """CREATE TABLE IF NOT EXISTS {table} (
     cov REAL, flag INTEGER, crap REAL, remedy INTEGER,
     cognitive INTEGER NOT NULL DEFAULT 0,
     occurrence INTEGER NOT NULL DEFAULT 0,
-    inline_body INTEGER NOT NULL DEFAULT 0
+    inline_body INTEGER NOT NULL DEFAULT 0,
+    cov_reason INTEGER,
+    cov_floor INTEGER
 )"""
 
 # The UNIQUE leads with the path, and that ordering IS the index the path-scoped
@@ -74,8 +76,11 @@ _CODE_DDL = """CREATE TABLE IF NOT EXISTS {table} (
 # stores that met the same names in a different order hold different integers,
 # and a store is a file people copy between machines. A name from outside this
 # list is still stored, at a code minted after these.
-_CODE_SEEDS = {"flags": ("measured", "untested", "no-lane", "cc-only", "excluded"),
-               "remedies": ("ok", "add-tests", "decompose", "split-lines")}
+_FLAG_CODES = {"measured": 1, "untested": 2, "no-lane": 3, "cc-only": 4, "excluded": 5}
+_CODE_SEEDS = {"flags": tuple(name for name, _ in sorted(_FLAG_CODES.items(), key=itemgetter(1))),
+               "remedies": ("ok", "add-tests", "decompose", "split-lines"),
+               "cov_reasons": REASONS,
+               "cov_floors": COV_FLOORS}
 
 # One run's shingle index, for brief's twins and for duplication: the marker
 # row, every indexed function under its number, and each digest with the
@@ -102,6 +107,25 @@ CREATE TABLE IF NOT EXISTS twin_postings (
     PRIMARY KEY (run_id, digest)
 ) WITHOUT ROWID;"""
 
+# Side table for extender-registered record fields (record_fields.py): names and
+# declared kinds live once in `field_names`, and per-row values key by run and
+# function identity/position so readers need only stored kinds, never extender code.
+_FIELDS_TABLES = ("field_names", "row_fields")
+_FIELDS_DDL = """CREATE TABLE IF NOT EXISTS field_names (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS row_fields (
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    identity_id INTEGER NOT NULL REFERENCES identities(id),
+    start INTEGER NOT NULL,
+    occurrence INTEGER NOT NULL DEFAULT 0,
+    field_id INTEGER NOT NULL REFERENCES field_names(id),
+    value TEXT,
+    PRIMARY KEY (run_id, identity_id, start, occurrence, field_id)
+) WITHOUT ROWID;"""
+
 _SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,6 +141,8 @@ CREATE TABLE IF NOT EXISTS runs (
 {_IDENTITIES_DDL.format(table="identities")};
 {_CODE_DDL.format(table="flags")};
 {_CODE_DDL.format(table="remedies")};
+{_CODE_DDL.format(table="cov_reasons")};
+{_CODE_DDL.format(table="cov_floors")};
 {_FUNCTIONS_DDL.format(table="functions")};
 CREATE TABLE IF NOT EXISTS overrides (
     run_id INTEGER NOT NULL REFERENCES runs(id),
@@ -159,6 +185,7 @@ CREATE TABLE IF NOT EXISTS lane_refusals (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) WITHOUT ROWID;
 {_TWIN_DDL}
+{_FIELDS_DDL}
 """
 
 # Indexes run after the migration, never before it: on a store still in the
@@ -182,14 +209,15 @@ _INDEXES = (
 # is what the reordered UNIQUE replaced; both are dropped on open.
 _DEAD_INDEXES = ("idx_functions_run_path", "idx_identities_path")
 
-_CURRENT_OBJECTS = frozenset(("runs", "identities", "flags", "remedies", "functions",
+_CURRENT_OBJECTS = frozenset(("runs", "identities", "flags", "remedies",
+                              "cov_reasons", "cov_floors", "functions",
                               "overrides", "attempts", "run_rollup", "run_collisions", "lane_refusals",
                               "run_sources",
                               "idx_functions_run",
                               "idx_functions_identity", "idx_attempts_open", "idx_attempts_identity",
-                              *_TWIN_TABLES))
+                              *_TWIN_TABLES, *_FIELDS_TABLES))
 _ADDED_COLUMNS = {"functions": {"cov", "flag", "crap", "remedy", "cognitive", "identity_id", "occurrence",
-                                "inline_body"},
+                                "inline_body", "cov_reason", "cov_floor"},
                   "runs": {"lanes", "kind", "verdict_ok", "findings", "dirty"},
                   "attempts": {"handle", "key_name", "key_version"}}
 
@@ -208,11 +236,12 @@ _ID_COLS = "i.scope, i.path, i.long_name"
 _METRIC_COLS = "f.start, f.end, f.ccn_std, f.ccn_mod, f.ccn, f.nloc, f.params, f.nesting"
 _INV_COLS = f"{_ID_COLS}, {_METRIC_COLS}, f.cognitive, f.occurrence, f.inline_body"
 _ALL_COLS = (f"{_ID_COLS}, {_METRIC_COLS}, f.cov, f.flag, f.crap, f.remedy, f.cognitive, "
-             "f.occurrence, f.inline_body")
+             "f.occurrence, f.inline_body, f.cov_reason, f.cov_floor")
 _CRAP_COLS = f"{_ID_COLS}, f.crap, f.start, f.occurrence"
 # what write_run binds per row: everything but the three identity strings
 _WRITE_COLS = ("start, end, ccn_std, ccn_mod, ccn, nloc, params, nesting, "
-               "cov, flag, crap, remedy, cognitive, occurrence, inline_body")
+               "cov, flag, crap, remedy, cognitive, occurrence, inline_body, "
+               "cov_reason, cov_floor")
 _N_COLS = _WRITE_COLS.count(",") + 3  # every _WRITE_COLS column plus run_id and identity_id
 # the identity strings, never the ids: a row's place in an export may not depend
 # on when its identity was first seen
@@ -365,25 +394,33 @@ def _inflate(stored) -> str:
 _SCORED_WIDTH = 16
 
 
-def _verdict_names(rows: list) -> tuple[set, set]:
-    """The flag and remedy strings this batch stores. Inventory rows carry
-    neither, so they name nothing."""
-    scored = [row for row in rows if len(row) >= _SCORED_WIDTH]
-    return ({row[12] for row in scored} - {None}, {row[14] for row in scored} - {None})
+def _verdict_names(rows: list) -> tuple[set, set, set, set]:
+    """The flag, remedy, coverage reason and floor strings this batch stores.
+    Inventory rows carry none of them, so they name nothing."""
+    flags, remedies, reasons, floors = set(), set(), set(), set()
+    for row in rows:
+        if len(row) >= _SCORED_WIDTH:
+            flags.add(row[12])
+            remedies.add(row[14])
+            reasons.add(getattr(row, "cov_reason", None))
+            floors.add(getattr(row, "cov_floor", None))
+    return flags - {None}, remedies - {None}, reasons - {None}, floors - {None}
 
 
-def _writable(row, flags: dict, remedies: dict):
+def _writable(row, flags: dict, remedies: dict, reasons: dict, floors: dict):
     """A row's metric columns in _WRITE_COLS order, identity dropped, verdict coded.
 
     Scored rows already carry the four coverage columns; inventory rows carry
     cognitive after nesting, so the four unscored columns slot in before it. A
-    row built before inline_body existed is stored unmarked.
+    row built before inline_body, cov_reason or cov_floor existed is stored unmarked.
     """
     occurrence, inline_body = position(row)[1], getattr(row, "inline_body", 0)
     if len(row) >= _SCORED_WIDTH:
         return (*row[3:12], _code(flags, row[12]), row[13], _code(remedies, row[14]), row[15],
-                occurrence, inline_body)
-    return (*row[3:11], None, None, None, None, row[11], occurrence, inline_body)
+                occurrence, inline_body,
+                _code(reasons, getattr(row, "cov_reason", None)),
+                _code(floors, getattr(row, "cov_floor", None)))
+    return (*row[3:11], None, None, None, None, row[11], occurrence, inline_body, None, None)
 
 
 def _own_ceilings(target: int, scope_targets: dict[str, int] | None) -> list[tuple[str, int]]:
@@ -516,7 +553,7 @@ def _by_run(rows) -> dict[int, dict[str, tuple]]:
     return out
 
 
-def _scored_rows(cur, flags: dict, remedies: dict) -> list:
+def _scored_rows(cur, flags: dict, remedies: dict, reasons: dict, floors: dict) -> list:
     """A cursor over _ALL_COLS, streamed into ScoredRows with identities interned.
 
     Rows stream off the cursor rather than through a fetchall list, and the
@@ -527,9 +564,10 @@ def _scored_rows(cur, flags: dict, remedies: dict) -> list:
     from .score import ScoredRow
     si = sys.intern
     return [ScoredRow(si(scope), si(path), si(name), a, b, c, d, e, f, g, h, cov,
-                      _name(flags, flag), crap, _name(remedies, remedy), cog, occurrence, inline)
-            for scope, path, name, a, b, c, d, e, f, g, h, cov, flag, crap, remedy, cog, occurrence, inline
-            in cur]
+                      _name(flags, flag), crap, _name(remedies, remedy), cog, occurrence, inline,
+                      _name(reasons, reason), _name(floors, floor))
+            for scope, path, name, a, b, c, d, e, f, g, h, cov, flag, crap, remedy, cog,
+            occurrence, inline, reason, floor in cur]
 
 
 def _scope_clause(scopes, *, keyword: str = "IN") -> tuple[str, list]:
@@ -584,6 +622,64 @@ def _owner_list(cell) -> list[int]:
 
 def _owner_cell(owners) -> int | str:
     return owners if type(owners) is int else ",".join(map(str, owners))
+
+
+_KIND_OF = {bool: "bool", int: "int", float: "float", str: "str"}
+_SCALAR_DECODERS = {"int": int, "float": float, "str": str}
+
+
+def _value_kind(val) -> str:
+    kind = _KIND_OF.get(type(val))
+    if kind is None:
+        raise ValueError(f"unsupported record field value type: {type(val).__name__}")
+    return kind
+
+
+def _encode_field_value(val) -> str | None:
+    """Encode one typed field value into TEXT (or SQL NULL for None)."""
+    if val is None:
+        return None
+    if type(val) is bool:
+        return "1" if val else "0"
+    if type(val) is float:
+        return repr(val)
+    return str(val)
+
+
+def _decode_field_value(kind: str, raw: str | None):
+    """Decode one stored row_fields cell using its field_names.kind."""
+    if raw is None or kind == "null":
+        return None
+    if kind == "bool":
+        return raw == "1"
+    return _SCALAR_DECODERS[kind](raw)
+
+
+def _inferred_kinds(values) -> dict[str, str]:
+    inferred: dict[str, str] = {}
+    for per_row in values.values():
+        for name, val in per_row.items():
+            if val is not None:
+                inferred[name] = _value_kind(val)
+            else:
+                inferred.setdefault(name, "null")
+    return inferred
+
+
+def _field_kinds(values, kinds) -> dict[str, str]:
+    found = _inferred_kinds(values)
+    if kinds:
+        for name, kind in kinds.items():
+            found[name] = kind.__name__ if isinstance(kind, type) else kind
+    return found
+
+
+def _field_rows(run_id: int, values, identities: dict, field_ids: dict) -> list[tuple]:
+    return [
+        (run_id, identities[key], key[2], key[3], field_ids[name], _encode_field_value(val))
+        for key, per_row in values.items() if key in identities
+        for name, val in per_row.items()
+    ]
 
 
 class _StoredTwins:
@@ -737,6 +833,7 @@ class SnapshotStore:
         self._add_cognitive_column()
         self._add_occurrence_column()
         self._add_inline_body_column()
+        self._add_cov_reason_columns()
         self._add_run_provenance_columns()
         self._add_dirty_column()
         self._add_claim_handle_column()
@@ -778,6 +875,13 @@ class SnapshotStore:
         if "inline_body" not in self._existing_columns("functions"):
             self._conn.execute(
                 "ALTER TABLE functions ADD COLUMN inline_body INTEGER NOT NULL DEFAULT 0")
+
+    def _add_cov_reason_columns(self) -> None:
+        """Rows written before 0.9.0 read None, never a guessed criterion or floor."""
+        have = self._existing_columns("functions")
+        for col in ("cov_reason", "cov_floor"):
+            if col not in have:
+                self._conn.execute(f"ALTER TABLE functions ADD COLUMN {col} INTEGER")
 
     def _add_run_provenance_columns(self) -> None:
         run_cols = self._existing_columns("runs")
@@ -934,7 +1038,7 @@ class SnapshotStore:
         in other bytes than `commit` does: `commit` stays HEAD's sha, the one
         git reads, and the flag keeps the run from passing for HEAD's
         measurement (`pick_baseline`)."""
-        flag_names, remedy_names = _verdict_names(rows)
+        flag_names, remedy_names, reason_names, floor_names = _verdict_names(rows)
         with self._conn:
             cur = self._conn.execute(
                 "INSERT INTO runs (commit_sha, tool_versions, lanes, kind, dirty) "
@@ -947,13 +1051,16 @@ class SnapshotStore:
             ids = self._identity_ids(rows)
             flags = self._code_ids("flags", flag_names)
             remedies = self._code_ids("remedies", remedy_names)
+            reasons = self._code_ids("cov_reasons", reason_names)
+            floors = self._code_ids("cov_floors", floor_names)
             # a generator, not two lists: executemany consumes any iterator, and
             # materializing the padded copy doubled the rows in memory alongside
             # the caller's own list for the length of the insert
             self._conn.executemany(
                 f"INSERT INTO functions (run_id, identity_id, {_WRITE_COLS}) "
                 f"VALUES ({','.join('?' * _N_COLS)})",
-                ((run_id, ids[row[:3]], *_writable(row, flags, remedies)) for row in rows),
+                ((run_id, ids[row[:3]], *_writable(row, flags, remedies, reasons, floors))
+                 for row in rows),
             )
         return run_id
 
@@ -961,6 +1068,64 @@ class SnapshotStore:
         if sources is not None:
             self._conn.execute("INSERT INTO run_sources (run_id, blobs) VALUES (?, ?)",
                                (run_id, _deflate(json.dumps(sources, sort_keys=True))))
+
+    def _insert_new_fields(self, kinds: dict[str, str], existing: dict[str, str]) -> None:
+        fresh = [(name, kind) for name, kind in sorted(kinds.items()) if name not in existing]
+        if fresh:
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO field_names (name, kind) VALUES (?, ?)", fresh)
+
+    def _upgrade_null_fields(self, kinds: dict[str, str], existing: dict[str, str]) -> None:
+        upgrades = [(kind, name) for name, kind in sorted(kinds.items())
+                    if existing.get(name) == "null" and kind != "null"]
+        if upgrades:
+            self._conn.executemany(
+                "UPDATE field_names SET kind = ? WHERE name = ? AND kind = 'null'", upgrades)
+
+    def _field_ids(self, kinds: dict[str, str]) -> dict[str, int]:
+        """Register each field name with its kind, upgrading 'null' once typed."""
+        existing = dict(self._conn.execute("SELECT name, kind FROM field_names"))
+        self._insert_new_fields(kinds, existing)
+        self._upgrade_null_fields(kinds, existing)
+        return dict(self._conn.execute("SELECT name, id FROM field_names"))
+
+    def _run_row_identities(self, run_id: int) -> dict[tuple[str, str, int, int], int]:
+        """Map each row's lookup key in `run_id` to its identities.id."""
+        cur = self._conn.execute(
+            "SELECT i.path, i.long_name, f.start, f.occurrence, f.identity_id "
+            f"{_JOINED} WHERE f.run_id = ?", (run_id,))
+        return {(path, name, start, occ): ident_id for path, name, start, occ, ident_id in cur}
+
+    def write_fields(self, run_id: int, values, kinds=None) -> None:
+        """Store per-row extender field values beside `run_id` in one transaction."""
+        if not values:
+            return
+        resolved_kinds = _field_kinds(values, kinds)
+        if not resolved_kinds:
+            return
+        with self._conn:
+            field_ids = self._field_ids(resolved_kinds)
+            identities = self._run_row_identities(run_id)
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO row_fields "
+                "(run_id, identity_id, start, occurrence, field_id, value) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                _field_rows(run_id, values, identities, field_ids))
+
+    def read_fields(self, run_id: int) -> dict[tuple[str, str, int, int], dict[str, object]]:
+        """Stored extender fields for `run_id`, keyed by keys.lookup(row) and decoded by kind."""
+        cur = self._conn.execute(
+            "SELECT i.path, i.long_name, rf.start, rf.occurrence, fn.name, fn.kind, rf.value "
+            "FROM row_fields rf "
+            "JOIN identities i ON i.id = rf.identity_id "
+            "JOIN field_names fn ON fn.id = rf.field_id "
+            "WHERE rf.run_id = ? "
+            "ORDER BY i.scope, i.path, rf.start, rf.occurrence, i.long_name, fn.name",
+            (run_id,))
+        out: dict[tuple[str, str, int, int], dict[str, object]] = {}
+        for path, name, start, occ, field_name, kind, raw in cur:
+            out.setdefault((path, name, start, occ), {})[field_name] = _decode_field_value(kind, raw)
+        return out
 
     def run_sources(self, run_id: int) -> dict[str, str] | None:
         """path -> the git blob id each scored file held when the run read it,
@@ -1007,7 +1172,8 @@ class SnapshotStore:
         ))
 
     def _scored(self, cur) -> list:
-        return _scored_rows(cur, self._codes["flags"].names, self._codes["remedies"].names)
+        return _scored_rows(cur, self._codes["flags"].names, self._codes["remedies"].names,
+                            self._codes["cov_reasons"].names, self._codes["cov_floors"].names)
 
     def read_crap(self, run_id: int) -> list[CrapRow]:
         """One run's names, scores, scopes and starts for ordinal matching.
@@ -1053,15 +1219,17 @@ class SnapshotStore:
         self._require_identity(run_id=run_id)
         clause, names = _scope_clause(scopes)
         cur = self._conn.execute(
-            f"SELECT i.path, i.long_name, f.start, f.occurrence, f.flag, f.remedy, f.crap, f.cov {_JOINED} "
+            f"SELECT i.path, i.long_name, f.start, f.occurrence, f.flag, f.remedy, "
+            f"f.crap, f.cov, f.cov_reason {_JOINED} "
             f"WHERE f.run_id = ? AND f.remedy IS NOT NULL AND f.ccn >= ? {clause} "
             "ORDER BY f.crap",
             (run_id, min_ccn, *names))
         flags, remedies = self._codes["flags"].names, self._codes["remedies"].names
+        reasons = self._codes["cov_reasons"].names
         verdicts, scores = {}, {}
-        for path, name, start, occurrence, flag, remedy, crap, cov in cur:
+        for path, name, start, occurrence, flag, remedy, crap, cov, reason in cur:
             verdicts[(path, name, start, occurrence)] = (_name(flags, flag), _name(remedies, remedy))
-            scores[(path, name, start, occurrence)] = (crap, cov)
+            scores[(path, name, start, occurrence)] = (crap, cov, criterion_of(_name(reasons, reason)))
         return Marks(verdicts, scores)
 
     def twin_key_names(self, run_id: int) -> dict[tuple[str, str, int, int], str]:
@@ -1588,19 +1756,20 @@ class SnapshotStore:
         cur = self._conn.execute(
             f"""WITH history AS (
                 SELECT f.run_id, r.commit_sha, r.kind, r.created_at,
-                       f.ccn, f.cov, f.flag, f.crap,
+                       f.ccn, f.cov, f.flag, f.crap, f.cov_reason,
                        DENSE_RANK() OVER (PARTITION BY f.run_id ORDER BY f.start, f.occurrence) AS twin,
                        ROW_NUMBER() OVER (PARTITION BY f.run_id, f.start, f.occurrence
                                           ORDER BY f.crap DESC, i.scope) AS copy
                 {_BY_PATH} JOIN runs r ON r.id = f.run_id
                 WHERE i.path = ? AND i.long_name = ? AND {_AGENT_RUN})
-                SELECT run_id, commit_sha, kind, created_at, ccn, cov, flag, crap
+                SELECT run_id, commit_sha, kind, created_at, ccn, cov, flag, crap, cov_reason
                 FROM history WHERE twin = ? AND copy = 1 ORDER BY run_id""",
             (path, name, ordinal))
-        flags = self._codes["flags"].names
+        flags, reasons = self._codes["flags"].names, self._codes["cov_reasons"].names
         return [{"run_id": rid, "commit": sha, "kind": kind, "created_at": ts,
-                 "ccn": ccn, "cov": cov, "flag": _name(flags, flag), "crap": crap}
-                for rid, sha, kind, ts, ccn, cov, flag, crap in cur if rid not in unplaced]
+                 "ccn": ccn, "cov": cov, "criterion": criterion_of(_name(reasons, reason)),
+                 "flag": _name(flags, flag), "crap": crap}
+                for rid, sha, kind, ts, ccn, cov, flag, crap, reason in cur if rid not in unplaced]
 
     def override_run_ids(self) -> set[int]:
         """Runs an override record names. Deleting one deletes an audit row."""
@@ -1636,8 +1805,11 @@ class SnapshotStore:
             self._conn.executemany("DELETE FROM run_rollup WHERE run_id = ?", doomed)
             self._conn.executemany("DELETE FROM run_collisions WHERE run_id = ?", doomed)
             self._conn.executemany("DELETE FROM run_sources WHERE run_id = ?", doomed)
+            self._conn.executemany("DELETE FROM row_fields WHERE run_id = ?", doomed)
             self._drop_twins("run_id = ?", doomed)
             self._conn.executemany("DELETE FROM runs WHERE id = ?", doomed)
+            # Also sweep orphan row_fields left by an older 0.8.x prune that never knew this table.
+            self._conn.execute("DELETE FROM row_fields WHERE run_id NOT IN (SELECT id FROM runs)")
         return len(doomed)
 
     def twin_index(self, run_id: int, build):

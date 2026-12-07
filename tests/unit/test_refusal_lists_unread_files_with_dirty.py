@@ -40,8 +40,8 @@ VERIFY_STOP = ("{shown} is in scope '{scope}', but git names it in bytes that ar
                "it unread: rename it (git mv) to a UTF-8 name")
 NAME = "src/caf\udce9.ts"   # b"src/caf\xe9.ts" on POSIX, a lone surrogate on NTFS
 SHOWN = "src/caf\\xe9.ts"
-# An expression-arrow body the TypeScript reader refuses: a file no reader reads.
-ARROW = "\nexport const pick = (x: number) => convert<string, number>(x);\n"
+# A Python def cut off at its signature: a file no reader reads.
+TRUNCATED = "def cut(a,\n        b"
 POSIX_NAME = pytest.mark.skipif(
     sys.platform == "win32", reason="needs a POSIX file system that stores any byte in a name")
 
@@ -91,7 +91,9 @@ def test_an_untracked_file_argument_is_listed_dirty(measured, capsys, argv):
     error = printed["error"]
 
     assert code == 3, err
-    assert (error["exit"], error["kind"]) == (3, "config")
+    assert (printed["schema"], printed["status"], printed["exit"], error["kind"]) == (
+        2, "error", 3, "config")
+    assert "exit" not in error
     assert error["unread_files"] == [{"path": SHOWN, "reason": REASON, "dirty": True}]
 
 
@@ -218,9 +220,12 @@ def test_the_error_object_and_the_gate_verdict_share_one_item_shape(measured, ca
     (measured / NAME).write_text(KNOTTY, encoding="utf-8")
     error = _run(measured, capsys, "rescore", "--gate", "--", NAME)[1]["error"]
     (measured / NAME).unlink()
-    with open(measured / "src" / "app.ts", "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(ARROW)
-    code = main(["rescore", "--gate", "--json", "--repo", str(measured), "--", "src/app.ts"])
+    toml = (measured / "crapkit.toml").read_text(encoding="utf-8")
+    (measured / "crapkit.toml").write_text(
+        toml.replace('languages = ["typescript"]', 'languages = ["typescript", "python"]', 1),
+        encoding="utf-8")
+    (measured / "src" / "cut.py").write_text(TRUNCATED, encoding="utf-8", newline="\n")
+    code = main(["rescore", "--gate", "--json", "--repo", str(measured), "--", "src/cut.py"])
     gate = json.loads(capsys.readouterr().out)["gate"]
 
     assert code == 6
@@ -244,6 +249,8 @@ def test_an_mcp_tool_handed_such_a_path_answers_the_clis_refusal(measured, tool)
     result = mcp_server._call_tool(measured, tool, {"path": NAME, "name": "knotty"})
 
     assert result["isError"] is True
-    error = json.loads(result["content"][0]["text"])["error"]
-    assert (error["exit"], error["kind"]) == (3, "config")
+    doc = json.loads(result["content"][0]["text"])
+    error = doc["error"]
+    assert (doc["schema"], doc["status"], doc["exit"], error["kind"]) == (2, "error", 3, "config")
+    assert "exit" not in error
     assert error["unread_files"] == [{"path": SHOWN, "reason": REASON, "dirty": True}]

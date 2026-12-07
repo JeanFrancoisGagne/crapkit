@@ -161,7 +161,9 @@ def test_an_edit_under_a_lane_turns_the_banner_on(scored_repo: Path):
     page = Path(after.stdout.strip()).read_text(encoding="utf-8")
     assert 'class="banner stale"' in page
     assert "1 of 1 lanes are stale" in page
-    assert "crapkit coverage" in page
+    assert "src/app.ts" in page
+    assert "crapkit coverage --reuse-unchanged" in page
+    assert "HEAD has moved on" not in page
 
 
 def test_an_inventory_only_repo_still_gets_a_page(tmp_path: Path):
@@ -194,3 +196,26 @@ def test_report_refuses_a_repo_with_no_store(tmp_path: Path):
 
     assert done.returncode == 1
     assert "no snapshot" in done.stderr
+
+
+def test_the_report_renders_a_null_grade_as_no_grade():
+    """A scope block carrying grade null renders a 'no grade' chip, never None."""
+    from crapkit.report import render_report
+
+    payload = {
+        "repo": "sample",
+        "generated_at": "2026-01-01T00:00:00Z",
+        "target": 6,
+        "lanes": [],
+        "worklist": {"run_id": 1, "commit": "a" * 40, "stale": False, "scored_changes": 0,
+                     "floor": 5, "churn_window_months": 12, "active": [], "dormant_count": 0},
+        "trend": {"target": 6, "runs": [{
+            "run_id": 1, "commit": "a" * 40, "created_at": "2026-01-01T00:00:00Z",
+            "functions": 0, "over_target": 0, "crap_load": 0.0, "avg": 0.0,
+            "by_scope": {"src": {"functions": 0, "over_target": 0, "crap_load": 0.0,
+                                 "grade": None}}}]},
+    }
+    page = render_report(payload)
+
+    assert '<span class="chip w">no grade</span>' in page
+    assert ">None<" not in page

@@ -8,7 +8,8 @@ import argparse
 import re
 import sys
 from pathlib import Path
-from typing import NamedTuple
+from types import MappingProxyType
+from typing import Mapping, NamedTuple
 
 from ..errors import ConfigError, CrapkitError, GitError, ToolError
 from ..invocation import _self
@@ -153,20 +154,16 @@ def cmd_trend(args: argparse.Namespace) -> int:
 # `load_uncovered` computes, and hands the lot to a pure renderer. Everything
 # below is collection; the markup lives in crapkit.report.
 
-def _report_worklist(root: Path, cfg, store: SnapshotStore) -> dict:
-    """The ranked queue through the SAME shaping `worklist --json` prints.
-
-    Reassembling it here would let the page rank one function first and the
-    command another, off one run.
-    """
-    from ..gitio import head_commit
+def _report_worklist(root: Path, cfg, store: SnapshotStore) -> tuple[dict, list[str] | None]:
+    """The ranked queue through the SAME shaping `worklist --json` prints,
+    beside the scored paths that moved since the run for the page's banner."""
     from ..report import report_top
     from .queue import _worklist_for, _worklist_payload, _worklist_run, run_freshness
 
     latest = _worklist_run(root, store)
     wl = _worklist_for(root, cfg, store, latest, top=report_top(cfg.worklist_top), scopes=[])
-    fresh = run_freshness(root, store, latest, head_commit(root))
-    return _worklist_payload(wl, latest, cfg, fresh.stale, None, changed=fresh.changed)
+    fresh = run_freshness(root, store, latest)
+    return _worklist_payload(wl, latest, cfg, fresh, None), fresh.changed
 
 
 def _report_lanes(root: Path, cfg) -> list[dict]:
@@ -180,12 +177,14 @@ def _report_lanes(root: Path, cfg) -> list[dict]:
 def _report_payload(root: Path, cfg, store: SnapshotStore) -> dict:
     from datetime import datetime, timezone
 
-    return {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    worklist, changed = _report_worklist(root, cfg, store)
+    return {"changed_files": changed,
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "lanes": _report_lanes(root, cfg),
             "repo": root.name,
             "target": cfg.target,
             "trend": _trend_payload(cfg, store),
-            "worklist": _report_worklist(root, cfg, store)}
+            "worklist": worklist}
 
 
 def _write_report(root: Path, out: str, page: str) -> Path:
@@ -346,6 +345,8 @@ class _ExplainCtx(NamedTuple):
     contexts: dict
     rows: list  # the selector run's rows of the file: what a carried mark is asked against
     proved: bool  # the marks file proves its key identity, so a mark may carry
+    scope: str = ""
+    unmeasured_by_run: Mapping = MappingProxyType({})
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
@@ -416,14 +417,32 @@ def _explain_ctx(root: Path, cfg, store: SnapshotStore, args, runs: list[dict],
     resolved in. The newest run can hold nothing of a file it dropped, and an
     empty proof covers no file the tree still holds."""
     from ..store import is_rowful
+    from ..universe import owning_scope, scope_matchers
+    from .scoring import _run_unmeasured_scopes
 
     run_id = _newest_id(runs, is_rowful)
     rows = store.read_positions(selector, args.path) if selector is not None else []
     entries = _ratchet_entries(root, cfg)
     proved = _ratchet_key_version(root, cfg, rows, store, entries) != 0
+    scope = owning_scope(args.path, scope_matchers(cfg.scopes)) or ""
+    unmeasured = {r["id"]: _run_unmeasured_scopes(cfg, r)
+                  for r in runs if r["kind"] != "inventory"}
     return _ExplainCtx(root, args.path, run_id, load_uncovered(root, cfg), entries,
                        _contexts_for_path(root, cfg, args.path) if args.tests else {},
-                       rows, proved)
+                       rows, proved, scope, unmeasured)
+
+
+def _explain_history(ctx: _ExplainCtx, store: SnapshotStore, key: str) -> list[dict]:
+    """One function's run history with published cov (None when unmeasured)."""
+    from types import SimpleNamespace
+    from ..score import published_coverage
+
+    out = []
+    for h in store.function_history(ctx.path, key):
+        unmeasured = ctx.unmeasured_by_run.get(h["run_id"], ())
+        row = SimpleNamespace(scope=ctx.scope, cov=h["cov"], flag=h["flag"], remedy=None)
+        out.append({**h, "cov": published_coverage(row, unmeasured).cov})
+    return out
 
 
 def _explain_payload(ctx: _ExplainCtx, store: SnapshotStore, args, long_name: str,
@@ -432,7 +451,7 @@ def _explain_payload(ctx: _ExplainCtx, store: SnapshotStore, args, long_name: st
     dark lines, --history and --tests all want the same line range."""
     span = _latest_place(store, ctx.run_id, ctx.path, key)
     out = {"long_name": long_name,
-           "history": store.function_history(ctx.path, key),
+           "history": _explain_history(ctx, store, key),
            **_mark_fields(ctx, key),
            **_dark_fields(ctx.uncovered, ctx.path, span)}
     if args.history:

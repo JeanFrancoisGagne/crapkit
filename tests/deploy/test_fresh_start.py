@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kit import docsnip, installers, repos, wheels
+from kit import docsnip, harness_call, installers, repos, wheels
 from kit.cells import cell
 from kit.installers import README, Expect, readme_start, said, shape
 
@@ -406,8 +406,8 @@ def test_a_provider_from_another_vitest_major_is_a_doctor_warn(box, templates, c
     vitest, provider = _fixture_pin(box, "vitest"), _fixture_pin(box, "coverage-v8-4")
     repo = repos.checkout(box, "ts-vitest-only", cache=templates)
     box.run(["npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=repo, expect=0)
-    box.run(["npm", "i", "-D", "--offline", "--legacy-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund",
-             f"@vitest/coverage-v8@{provider}"], cwd=repo, expect=0)
+    installed = harness_call.install_mismatched_provider(box, templates, repo)
+    assert installed == provider
     major, built = vitest.split(".")[0], provider.split(".")[0]
     line = (f"lane 'js': @vitest/coverage-v8 {provider} is built for vitest {built}, and vitest here is {vitest} "
             f'- run npm i -D "@vitest/coverage-v8@{major}" in .')
@@ -420,7 +420,7 @@ def test_a_provider_from_another_vitest_major_is_a_doctor_warn(box, templates, c
     assert f"note: {line}" in init.stderr.splitlines(), said(init)
     assert f"WARN {line}" in said(doctor).splitlines(), said(doctor)
     first = (said(coverage).splitlines() or [""])[0]
-    record_property("coverage_after_mismatch", f"exit {coverage.returncode}: {first}")
+    record_property("coverage_after_mismatch", f"exit {coverage.exit}: {first}")
 
 
 JEST_NOT_INSTALLED = ("lane 'js' runs jest and no node_modules at or above . holds it, so `crapkit coverage` "

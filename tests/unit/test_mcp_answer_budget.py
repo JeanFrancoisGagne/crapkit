@@ -41,8 +41,8 @@ def _row(n: int) -> dict:
 
 def _worklist() -> dict:
     return {"active": [_row(n) for n in range(50)], "active_total": 61, "churn_window_months": 2,
-            "commit": "a" * 40, "dormant_count": 0, "dormant_top": [], "floor": 1, "run_id": 1,
-            "schema": 1, "stale": False}
+            "commit": "a" * 40, "dormant_count": 0, "dormant_top": [], "exit": 0, "floor": 1,
+            "run_id": 1, "schema": 2, "stale": False, "status": "ok"}
 
 
 def _big_source() -> str:
@@ -54,9 +54,9 @@ def _brief() -> dict:
     siblings = [{"ccn": 7, "crap": 56.0, "end": 318 + 16 * n, "function": f"f{n}( a , b )",
                  "occurrence": 1, "remedy": "decompose", "start": 305 + 16 * n} for n in range(60)]
     return {"attempts": [], "ccn": 151, "commands": {"gate": "crapkit rescore calc/big.py --gate"},
-            "end": 302, "file_functions": siblings, "function": "big( x )", "path": "calc/big.py",
-            "schema": 1, "source": _big_source(), "start": 1,
-            "uncovered_lines": list(range(3, 302, 2))}
+            "end": 302, "exit": 0, "file_functions": siblings, "function": "big( x )",
+            "path": "calc/big.py", "schema": 2, "source": _big_source(), "start": 1,
+            "status": "ok", "uncovered_lines": list(range(3, 302, 2))}
 
 
 def _answer(monkeypatch, tmp_path: Path, name: str, arguments: dict, payload: dict) -> dict:
@@ -143,7 +143,7 @@ def test_a_source_longer_than_the_budget_keeps_its_first_lines(monkeypatch, tmp_
 
 
 def test_an_answer_under_the_budget_is_the_cli_text_itself(monkeypatch, tmp_path):
-    payload = {"runs": [], "schema": 1}
+    payload = {"exit": 0, "runs": [], "schema": 2, "status": "ok"}
 
     result = _answer(monkeypatch, tmp_path, "list_runs", {}, payload)
 
@@ -170,7 +170,7 @@ def test_a_2024_11_05_client_gets_the_text_alone_and_cline_keeps_it_whole(monkey
 
 
 def test_a_2025_06_18_client_keeps_structured_content(monkeypatch, tmp_path):
-    stdout = json.dumps({"runs": [], "schema": 1}) + "\n"
+    stdout = json.dumps({"exit": 0, "runs": [], "schema": 2, "status": "ok"}) + "\n"
     monkeypatch.setattr(mcp_server, "run_owned",
                         lambda argv, **_: subprocess.CompletedProcess(argv, 0, stdout, ""))
     session = mcp_server._Session(_measured(tmp_path / "repo"))
@@ -178,7 +178,7 @@ def test_a_2025_06_18_client_keeps_structured_content(monkeypatch, tmp_path):
 
     result = session.run_cli(mcp_server._tool_named("list_runs"), {}, str(tmp_path / "repo"))
 
-    assert result["structuredContent"] == {"runs": [], "schema": 1}
+    assert result["structuredContent"] == {"exit": 0, "runs": [], "schema": 2, "status": "ok"}
 
 
 def _listed_to(offered: str, tmp_path) -> list[dict]:
@@ -238,21 +238,23 @@ def test_the_pages_state_the_budget_the_server_holds():
     assert f"An answer over {ANSWER_CHARS:,} characters" in agents
 
 
-def test_a_failing_doctor_report_is_cut_to_the_budget_and_stays_an_error(monkeypatch, tmp_path):
-    """check_config answers doctor's JSON report even when doctor exits 1 on a
-    FAIL. A repo with 40 lanes that cannot start printed 18 KB of it."""
-    report = {"problems": [f"lane 'l{n}': sh cannot run 'nosuchtool{n}' (exit 127) - the lane cannot "
+def test_a_failing_doctor_report_is_cut_to_the_budget_and_stays_structured(monkeypatch, tmp_path):
+    """check_config answers doctor's JSON report with status fail and isError false
+    when doctor exits 1 on a FAIL. A repo with 40 lanes that cannot start printed 18 KB."""
+    report = {"exit": 1,
+              "problems": [f"lane 'l{n}': sh cannot run 'nosuchtool{n}' (exit 127) - the lane cannot "
                            "start, so its scopes can only ever score no-lane" for n in range(80)],
-              "schema": 1, "warnings": []}
+              "schema": 2, "status": "fail", "warnings": []}
     stdout = json.dumps(report, sort_keys=True) + "\n"
     monkeypatch.setattr(mcp_server, "run_owned",
                         lambda argv, **_: subprocess.CompletedProcess(argv, 1, stdout, ""))
 
     result = mcp_server._call_tool(_measured(tmp_path / "repo"), "check_config", {})
 
-    assert result["isError"] is True and "structuredContent" not in result
+    assert result["isError"] is False
     assert _embedded(result) <= ANSWER_CHARS
     answer = json.loads(result["content"][0]["text"])
+    assert result["structuredContent"] == answer
     assert _assert_cut_to_prefixes(answer, report) == {
         "problems": {"kept": len(answer["problems"]), "of": 80}}
     assert answer["truncated"]["full"].startswith('crapkit doctor --visible-only "--repo=')
@@ -271,10 +273,10 @@ def _gate(files: int = 1) -> dict:
                  "key_name": f"f{n}( a , b )", "path": "calc/big.py", "remedy": "decompose",
                  "start": 305 + 20 * n} for n in range(60)]
     ceilings = {f"src/pkg/module_{n:04}.py": 6 for n in range(files)}
-    return {"baseline_commit": "c" * 40, "baseline_run": 1, "functions": functions,
+    return {"baseline_commit": "c" * 40, "baseline_run": 1, "exit": 6, "functions": functions,
             "gate": {"breaches": breaches, "ceilings": ceilings, "judged": 61, "ok": False,
                      "untracked": []},
-            "note": "the gate judges the working tree against HEAD", "schema": 1}
+            "note": "the gate judges the working tree against HEAD", "schema": 2, "status": "fail"}
 
 
 def _cline_answer(monkeypatch, tmp_path: Path, name: str, arguments: dict, payload: dict) -> dict:

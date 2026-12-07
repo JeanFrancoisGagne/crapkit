@@ -57,7 +57,7 @@ def test_stored_same_line_callbacks_keep_scores_spans_and_history(tmp_path):
         assert [(r.occurrence, r.crap) for r in store.read_scored(run)] == [(1, 12), (2, 20)]
         assert [r.occurrence for r in store.read_rows(run)] == [1, 2]
         assert [r.occurrence for r in store.read_crap(run)] == [1, 2]
-        assert store.read_marks(run).score(second) == (20, 0)
+        assert store.read_marks(run).score(second) == (20, 0, None)
         assert store.function_span(run, 'app.ts', '(anonymous)#2') == (1, 1)
         assert store.function_history('app.ts', '(anonymous)#2')[0]['crap'] == 20
         assert _explain_selection(store, run, 'app.ts', '(anonymous)#2') == [

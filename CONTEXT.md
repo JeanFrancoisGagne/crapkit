@@ -15,7 +15,17 @@ The highest CRAP a function may carry before it is over; one per repository, ove
 _Avoid_: target (that is the configuration key that sets a ceiling, not the concept), threshold, limit
 
 **Coverage**:
-The share of a function's branches the suite ran, read from the artifact; never measured by crapkit itself. A function with no branches falls back to the share of its statements that ran, and one with no statements to invoked-or-not: 1 if the suite called it, 0 if not. Python's `and` and `or` add to complexity, but coverage.py records no branch arc for them, so a short-circuit the suite never took leaves the share unchanged.
+The share of a function's counters the suite ran, read from the artifact in branch, then statement, then invoked order; never measured by crapkit itself. A function with branches scores branch coverage, one with no branches falls back to the share of its statements that ran, and one with no statements to invoked-or-not: 1 if the suite called it, 0 if not. Python's `and` and `or` add to complexity, but coverage.py records no branch arc for them, so a short-circuit the suite never took leaves the share unchanged.
+
+**Coverage verdict**:
+One row's `cov`, `flag`, coverage reason (`branch`, `statement`, `invoked`, `silent-file`, `no-evidence` or `excluded`) and coverage floor (`shared-span`, `def-line` or none). Defined apart from Verdict, which is verify's outcome.
+
+**Coverage criterion**:
+Which counter the score used: `branch`, `statement` or `invoked`.
+
+**Coverage floor**:
+A row in a measured scope scored as uncovered because another function, or its own `def` statement, shares its lines.
+_Avoid_: floor (that is worklist admission)
 
 **Coverage evidence**:
 The line and branch hits an artifact reports without function records, which score attributes to inventory spans, each line and branch to the innermost span holding it. A span that owns evidence reads branch coverage when it owns a branch and statement coverage otherwise, never invoked-or-not.
@@ -118,15 +128,18 @@ The run of kind `held_out` that `coverage --lane NAME` writes for a held-out lan
 A stored run written before crapkit recorded where same-line functions sit. Its same-line twins cannot be told apart: a function's history leaves the run out, and a command that must read the twins from it, such as a seed, refuses and names the run.
 _Avoid_: legacy run (`legacy` is the `runs` kind of a run stored before crapkit recorded run kinds)
 
+**Fresh**:
+Every file the run scored holds the bytes the run recorded (`stale` is `false` and `scored_changes` is `0`). Defined at run level, apart from Lane freshness verdict, which judges one lane's artifact.
+
 **Stale**:
-The run's commit is not HEAD. It judges the commit, not the files: an amend that moves no byte makes a run stale, and an uncommitted edit leaves it fresh. Schema 2, planned for 0.9.0, redefines it as the content question.
-_Avoid_: out of date (say whether the commit or the content moved)
+At least one file the run scored holds other bytes now than the run recorded, deleted files included (`stale` is `true` and `scored_changes` is above `0`). A moved HEAD with the same scored bytes is fresh; `stale` is `null` when crapkit cannot tell (git failed, or the run recorded no content). Defined at run level, apart from Lane freshness verdict, which judges one lane's artifact.
+_Avoid_: out of date (say whether the run's scored files or a lane's artifact moved)
 
 **Scored changes**:
 How many files a run scored hold other content now than the run recorded, deleted files included; null when crapkit cannot compare. `0` is the only value that says the run's numbers describe the files on disk.
 
 **Lane freshness verdict**:
-Whether one lane's line numbers still hold: `fresh`, every file under its scopes that moved since its artifact measured them (`changed`), git's message when it could not say (`git_error`), and a `state` naming which answer it is. crapkit judges it once per command, after the run writes its stamps, and the `--reuse-artifacts` warning, `coverage --json` and `verify --json` print that one record. It asks about one lane's measured bytes, where Stale asks about the run's commit and Scored changes about the run's scored files; it is not a Verdict, which is verify's outcome.
+Whether one lane's line numbers still hold: `fresh`, every file under its scopes that moved since its artifact measured them (`changed`), git's message when it could not say (`git_error`), and a `state` naming which answer it is. crapkit judges it once per command, after the run writes its stamps, and the `--reuse-artifacts` warning, `coverage --json` and `verify --json` print that one record. It asks about one lane's measured bytes, where Fresh, Stale and Scored changes ask about the run's scored files; it is not a Verdict, which is verify's outcome.
 _Avoid_: lane staleness (say which files moved)
 
 **Baseline**:
@@ -226,10 +239,10 @@ A checkout that holds only part of its history (`git clone --depth N`, the `acti
 ### Mutation
 
 **Killed mutant**:
-A mutant whose suite failed a test, ran past `mutation_timeout_seconds`, or ran no test (exit 5), also reported as no verdict. A timeout counts as killed and is reported apart, as `timed_out`.
+A mutant whose suite failed a test or ran past `mutation_timeout_seconds`. A timeout counts as killed and is reported apart, as `timed_out`.
 
 **No verdict**:
-A mutant whose suite ran no test (exit 5, pytest's "no tests collected"). No test judged it. JSON schema 1 counts it inside `killed` and the kill rate and reports it again as `no_verdict`; schema 2 will leave it out of both.
+A mutant whose suite ran no test (exit 5, pytest's "no tests collected"). No test judged it. It is counted as `no_verdict` outside `killed` and left out of the kill rate (`killed + survived + no_verdict = mutants`).
 _Avoid_: a plain kill, for a suite that never ran a test
 
 ### What crapkit prints
@@ -239,3 +252,7 @@ The command a refusal or note tells its reader to run next. It names `crapkit` w
 
 **Typed path**:
 A path a message quotes back the way the reader typed it, in single quotes with one backslash where they typed one. A lane or scope name keeps its repr.
+
+**Record field**:
+A namespaced per-row value an installed extender registers, stored beside the run and never a core column.
+_Avoid_: field alone, which names a JSON key

@@ -377,3 +377,22 @@ def test_the_agent_page_says_diff_uncovered_items_stop_where_verify_stops_them()
 
     assert stops
     assert {int(cap) for cap in caps} == {verify.LISTED_LINES}
+
+
+def test_crossing_cause_reports_a_single_dropped_test_and_omits_zero():
+    one_dropped = verify.Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.3, 4, 0.25, 1, "py")
+    none_dropped = one_dropped._replace(tests_dropped=0)
+
+    assert verify.lines_of("crossing", [one_dropped]) == [
+        "  CROSSED crap 4.0 -> 13.3 ccn 4 cov 25% pkg/core.py:3 band( x ) "
+        "(untouched; lane 'py' runs 1 fewer tests)"
+    ]
+    assert verify.lines_of("crossing", [none_dropped]) == [
+        "  CROSSED crap 4.0 -> 13.3 ccn 4 cov 25% pkg/core.py:3 band( x ) (untouched)"
+    ]
+
+
+def test_each_formats_every_entry_with_its_paired_dirty_flag():
+    formatter = verify.each(lambda entry, dirty: f"{entry}:{dirty!r}")
+
+    assert formatter(["a", "b"], [False, True]) == ["a:False", "b:True"]

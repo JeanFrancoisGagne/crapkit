@@ -391,6 +391,86 @@ provider is checked. In CI, run the install step before `crapkit doctor`.
 <!-- /0.9.0:mission-9 -->
 
 <!-- 0.9.0:mission-2 -->
+### New languages and file extensions
+
+0.9.0 grows the language map to 20 languages and 37 file extensions. Neither the new
+extensions nor the six new languages raise any analysis number, and no already-scored
+function moves.
+
+- **New extensions of existing languages are on by default** with no `crapkit.toml` change:
+  - `typescript` now scores `.mts` and `.cts` through `TypeScriptReader` with template
+    masking and typed expression-arrow parsing enabled, joining istanbul coverage like
+    `.ts`. `crapkit init` also excludes `**/*.config.cts` by default.
+  - `cpp` now scores `.hh`, `.hxx` and `.ipp` headers
+    ([`cpp` gotchas](configuration.md#per-language-gotchas)).
+  - If your repo already holds functions over the ceiling in those extensions, `crapkit
+    verify` prints the unmarked-over-ceiling warning for them until the next seed (once
+    any scope whose analysis number moved in 0.9.0 is reseeded).
+- **Six new cc-only languages are opt-in per scope**: `csharp` (`.cs`), `php` (`.php`),
+  `kotlin` (`.kt`, `.kts`, with `**/*.gradle.kts` excluded by `init`), `ruby` (`.rb`),
+  `lua` (`.lua`) and `scala` (`.scala`). Existing scopes do not score them until you add
+  the language to a scope's `languages = [...]`. `crapkit doctor` prints a `WARN` naming
+  tracked files in unlisted languages by extension and the languages to add. Adding a
+  language to an existing scope causes no metric-stamp conflict; its functions over the
+  ceiling print as unmarked until seeded. Read each language's reader limits before opting
+  a scope in: [`csharp`](configuration.md#per-language-gotchas),
+  [`php`](configuration.md#per-language-gotchas),
+  [`kotlin`](configuration.md#per-language-gotchas),
+  [`ruby`](configuration.md#per-language-gotchas),
+  [`lua`](configuration.md#per-language-gotchas) and
+  [`scala`](configuration.md#per-language-gotchas).
+
+After upgrading from 0.8.1 in a repo whose `typescript` or `cpp` scopes already hold
+`.mts`, `.cts`, `.hh`, `.hxx` or `.ipp` files over the ceiling, run:
+
+```sh
+crapkit doctor
+crapkit coverage
+crapkit ratchet seed
+crapkit verify
+```
+
+`crapkit doctor` names any tracked files in unlisted languages and warns on any scope
+whose analysis number moved in 0.9.0 (`typescript` rises from `13` to `15` under
+[Analysis version 15](#analysis-version-15) and [Analysis version 16](#analysis-version-16),
+so `crapkit verify` exits 3 on a `typescript` scope until it is reseeded). Reseed before
+verifying: `crapkit ratchet seed` restamps any moved scope and signs functions that were
+already in the repo at the baseline commit with no `--reason`, and `crapkit verify` lists
+each added mark as held at the baseline commit and exits 0. Commit `crapkit-ratchet.tsv`
+once `verify` passes. When you later add a new language to a scope's `languages = [...]`,
+run `crapkit coverage`, then `crapkit ratchet seed`, and commit the updated config and
+marks file.
+
+### Analysis version 16
+
+In TypeScript, TSX and JavaScript, functions with return types, function-typed
+parameters, backtick regexes or optional calls now end on their own closing braces; an
+arrow whose body starts on the line after `=>` keeps that body's decisions and spans to
+its body; a generic function declaration (`function f<T>(x: T)`, `function f<T,>(x: T)`)
+gets a row; a function or constructor type (`(a: T) => R`, `new () => T`) in a type
+alias, conditional type, return type, parameter list or variable annotation lists no row
+and ends no enclosing function; and a conditional type's `?` adds nothing to `ccn` or
+`cognitive`. The `typescript`, `tsx` and `javascript` analysis numbers rise from `14` to
+`15` and the analysis version rises from `15` to `16`.
+
+For a repository with TypeScript, TSX or JavaScript scopes, reseed those scopes after
+upgrading: run `crapkit coverage`, then `crapkit ratchet seed --scope NAME` per TS, TSX or
+JS scope, and commit `crapkit-ratchet.tsv`. Scopes that read no TypeScript, TSX or
+JavaScript keep their marks and stamps.
+
+### Analysis version 15
+
+In TypeScript, TSX and JavaScript, `??`, `??=` and each `?.` now count as one decision
+each in `ccn` (and `0` in `cognitive`), and a regular expression literal reads as one
+token so a `?` or `(?` group inside it adds nothing to `ccn` or `cognitive`. Because
+`??`, `?.` and a regex's `?` now count as the CRAP formula's decisions do, the
+`typescript`, `tsx` and `javascript` analysis numbers rise from `13` to `14` and the
+analysis version rises from `14` to `15`.
+
+For a repository with TypeScript, TSX or JavaScript scopes, reseed those scopes after
+upgrading: run `crapkit coverage`, then `crapkit ratchet seed --scope NAME` per TS, TSX or
+JS scope, and commit `crapkit-ratchet.tsv`. Scopes that read no TypeScript, TSX or
+JavaScript keep their marks and stamps.
 <!-- /0.9.0:mission-2 -->
 
 <!-- 0.9.0:lanes-visible -->
@@ -454,9 +534,40 @@ is refused where 0.8.x let it run.
 <!-- /0.9.0:lanes-visible -->
 
 <!-- 0.9.0:schema-2 -->
+### JSON schema 2
+
+Every `--json` payload (and `next-item`, `brief --batch` and `--version --json`) moves to
+`schema: 2` and stamps its own outcome at the top level. A wrapper reads `status` (`ok`,
+`fail` or `error`) and `exit` instead of inferring failure from the presence of an `error`
+key; for the per-key mapping of `verify --json`'s replaced lists, see
+[verify --json drops the 0.8.1 per-kind keys](#verify---json-drops-the-081-per-kind-keys).
+
+| Key | Old meaning (schema 1) | New meaning (schema 2) | What a reader changes |
+|---|---|---|---|
+| `schema` | `1` on every JSON payload. | `2` on every JSON payload. | Accept `schema == 2` and reject older or newer versions you were not written for. |
+| `status` | Absent; callers inferred failure from the exit code or an `error` key. | `"ok"` (exit `0`), `"fail"` (nonzero verdict exit carrying its payload) or `"error"` (raised or returned an error exit, including partial `coverage --json` at exit `5`). | Read `status` first before branching on payload fields; never infer failure from the presence of `error`. |
+| `exit` | Absent on normal payloads; inside `error.exit` on error objects. | Process exit code on every JSON payload. | Read top-level `exit` on every payload (and compare with the process exit code if validating). |
+| `error.exit` | Carried inside `error` as `error.exit`. | Moved to top-level `exit`; `error` holds `kind`, `message` and optional `unread_files`, and appears only when the command raised. | Read top-level `exit` instead of `error.exit`, and check `status == "error"` before reading `error`. |
+| `problems` (`doctor --json`, `check_config`) | A `doctor` FAIL finding (non-empty `problems`, exit `1`) stamped no `status` and `check_config` answered `isError: true` with no `structuredContent`. | Stamps `status: "fail"`, `exit: 1`, and `check_config` answers `isError: false` with the payload in `structuredContent`. | Branch on `status == "fail"` (or non-empty `problems`) instead of treating `isError` as a config FAIL. |
+| MCP `isError` results | Nonzero verdict exits such as `doctor` FAIL answered `isError: true` with text only and no `structuredContent`. | Every MCP tool sets `isError: true` only when `status` is `"error"` (or the command printed no JSON) and attaches the schema 2 error envelope in `structuredContent`; argument refusals and the no-config pointer stay text-only `isError: true` results. | Treat `isError: true` as a command error, read `structuredContent.status` and `structuredContent.error` when present, and treat `isError: false` with `status: "fail"` as a verdict. |
+| `grade` (`coverage --json`) | `A+` on an empty run that judged no function. | `null` in `coverage --json` (`no grade: nothing scored` in text, `no grade (nothing scored)` in the Action comment, `no grade` in the HTML report). | Handle `grade is null` as "nothing scored", never as a passing `A+`. |
+| `cov` | `0.0` on unmeasured rows (`no-lane`, `cc-only`, a scope whose lane failed or `--lane` left out, and a function added or renamed since the run in `rescore`/`check_gate`). | `null` on unmeasured rows in `next-item`, `brief`, `worklist`, `rescore`, `check_gate`, `verify` `gate_violation` items and `explain` history (`-` in worklist and rescore text, `not measured` in brief text; a row measured at 0% keeps `0.0`). | Treat `cov is null` (or `unmeasured == true`) as "not measured", never as 0% coverage. |
+| `est_uncovered_paths` (`next-item`, `brief --json`) | `ccn` on unmeasured rows (computed from the `0.0` stand-in). | `null` whenever `unmeasured` is `true` (`est_splits` keeps its value). | Handle `est_uncovered_paths is null` as "not measured" instead of an integer count. |
+| `remedy` | `add-tests` even on an unmeasured row a coverage run would measure. | Gains `run-coverage` for an added or renamed function in `rescore`/`check_gate`, or a scope whose lane failed or `--lane` left out (`no-lane` and `cc-only` keep their remedy; `decompose`, `split-lines` and `ok` are unchanged). | Add `"run-coverage"` to remedy switches and run `crapkit coverage` before writing tests. |
+| `killed`, `no_verdict` (`mutate --json`) | Exit-5 mutants (suite ran no test) were counted inside `killed` and the kill rate; `no_verdict` was not separated from `killed`. | `no_verdict` sits outside `killed` (`killed + survived + no_verdict == mutants`; `timed_out` stays inside `killed`). The text rate divides `killed` by `killed + survived` (`n/a` when both are `0`, printing `mutation: 0/0 killed (n/a), N no verdict` and `no verdict: N ran no test (exit 5), left out of the score`). | Compute kill rates as `killed / (killed + survived)` (handling `0` as `n/a`) instead of `killed / mutants`, and surface `no_verdict` separately. |
+| `stale` (`next-item`, `brief --json`, `brief --batch`, `worklist --json`, `worklist --batches --json`) | `true` whenever the run's commit was not HEAD, even with identical scored bytes, and `false` on uncommitted edits at HEAD. | `true` when at least one scored file differs from the run's recorded content (deleted files included), `false` when none does, `null` when unknown (git failed or the run recorded no content, with a stderr warning), always agreeing with `scored_changes`. | Handle `stale` as boolean or `null`, treat `true` or `null` as needing `commands.refresh`, and stop refreshing on unchanged commits. |
+| `analysis_version` (`doctor --json`, `brief --json`, `brief --batch`, `--version --json`) | One integer across all languages and readers. | `{languages: {...}, readers: {...}}` (`doctor --json`, `check_config` and `--version --json` hold both full tables; `brief --json`, `brief --batch` and `get_function_brief` narrow it to the row's language(s) and its scope's lane reader, with `readers: {}` when no lane measures the row). | Read `analysis_version.languages` and `analysis_version.readers` instead of comparing a single integer. |
+| `lanes.*.tests_total`, `lanes.*.tests_skipped`, `lanes.*.failures`, `lanes.*.results_artifact_sha256` (`coverage --json`) | Omitted when a lane recorded no readable JUnit (no `results_artifact` declared, or an unreadable, missing or zero-testcase reused report). | Always present on every lane object; `null` when the lane recorded no readable JUnit (a lane that counted prints its numbers, `0` included). | Check for `null` ("not counted") instead of key absence, and stop defaulting `null` to `0`. |
+| `lanes[].seconds` (`doctor --json`) | Absent or unverified when a lane had no stamp duration. | Declared number or `null`: reads the lane's recorded stamp duration or its JUnit report's wall seconds when unstamped, and `null` when unknown. | Check `seconds is None` before formatting or summing lane durations. |
+| `findings` (`verify --json`) | Eight top-level per-kind lists and counts (`gate_violations`, `ratchet_regressions`, `overridden`, `new_failures`, `diff_uncovered`, `unread_files`, `diff_uncovered_count`, `diff_uncovered_max`). | One `findings` list in exit order (each item carrying `kind`, `fails`, `exit_code`, `overridable`, `dirty`, `rule` and its own fields) plus a `counts` object (`diff_uncovered_count`, `diff_uncovered_max`). | Read `findings` filtered by `kind` (or `fails`) and `counts`, per [verify --json drops the 0.8.1 per-kind keys](#verify---json-drops-the-081-per-kind-keys). |
 <!-- /0.9.0:schema-2 -->
 
 <!-- 0.9.0:criterion -->
+crapkit 0.8.x still opens a snapshot store 0.9.0 upgraded without migrating it. Any run 0.8.x writes into that store records no coverage criterion or floor, and 0.9.0 reads those runs as not recorded.
+
+`coverage --export` and `verify --emit-baseline` now write an 18th column, `criterion` (`branch`, `statement`, `invoked`, or empty). crapkit 0.8.x refuses an 18-column file: `verify --baseline FILE` (and `verify --baseline-tsv FILE`) exits 3 and says the scored row has 18 fields where it expects 16 or 17. Upgrade every reader, the Action's pinned crapkit included, before sharing an export or portable baseline 0.9.0 wrote ([Scored export shapes](portable-records.md#scored-export-shapes)).
+
+The snapshot store gains two tables (`field_names` and `row_fields`) for extender-registered record fields; crapkit 0.8.x still opens a store that has them without migrating it.
 <!-- /0.9.0:criterion -->
 
 <!-- 0.9.0:m6-step-coverage -->
@@ -743,7 +854,7 @@ Git filenames retain their literal identity through scoring and output. Coverage
 paths still have to name the measured tree. Use the documented
 [CLI path rules](configuration.md#file-paths-and-root-discovery) and
 [portable record reader](portable-records.md) when automating around exports.
-JSON stays at `schema: 1`; consumers must accept added fields.
+0.9.0 moved JSON payloads to `schema: 2` ([JSON schema 2](#json-schema-2)); consumers still accept added fields.
 
 ### What 0.8.1 changes in saved state
 
@@ -1059,8 +1170,9 @@ some of its paths as the text typed. 0.8.1 reads each one the way git spells a p
 ([the rules](configuration.md#file-paths-and-root-discovery)). Three of those changes
 can move what an existing config scores. None of them moves the analysis version or
 asks for a re-seed of its own: the re-seed for [analysis version
-13](#analysis-version-13) is the one 0.8.1 asks for, and [analysis version
-14](#analysis-version-14) the one 0.9.0 asks for in Python scopes. Before upgrading, run
+13](#analysis-version-13) is the one 0.8.1 asks for, [analysis version
+14](#analysis-version-14) the one 0.9.0 asks for in Python scopes, and [analysis version
+15](#analysis-version-15) and [analysis version 16](#analysis-version-16) the ones 0.9.0 asks for in TypeScript, TSX and JavaScript scopes. Before upgrading, run
 `crapkit doctor --show-files > before-doctor.txt` and
 `crapkit coverage --export before.tsv`; after, run both again into `after-doctor.txt` and
 `after.tsv` and compare the per-scope file counts and scores.

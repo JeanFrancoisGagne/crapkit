@@ -468,8 +468,11 @@ def run_changed_step(clone: Path, base_sha: str) -> tuple[str, Path]:
 def comment_from(state: Path) -> str:
     worklist = state / "worklist.json"
     worklist.write_text(json.dumps({"active": [
-        {"path": "m0.py", "function": "a", "start": 1, "ccn": 7, "risk": 7.0},
-        {"path": "m4.py", "function": "b", "start": 1, "ccn": 9, "risk": 9.0}]}), encoding="utf-8")
+        {"path": "m0.py", "function": "a", "handle": "a", "start": 1, "ccn": 7, "cov": None,
+         "crap": 7.0, "risk": 7.0, "remedy": "decompose", "ratchet_mark": None},
+        {"path": "m4.py", "function": "b", "handle": "b", "start": 1, "ccn": 9, "cov": None,
+         "crap": 9.0, "risk": 9.0, "remedy": "decompose", "ratchet_mark": None}],
+        "shallow": False, "exit": 0, "schema": 2, "status": "ok"}), encoding="utf-8")
     out = state / "comment.md"
     subprocess.run([sys.executable, str(ROOT / "tools" / "action" / "comment.py"),
                     "--worklist", str(worklist),

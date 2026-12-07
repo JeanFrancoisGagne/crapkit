@@ -4,8 +4,9 @@
   "commands": {
    "refresh": "crapkit coverage --reuse-unchanged"
   },
-  "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+  "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
   "empty": false,
+  "exit": 0,
   "items": [
    {
     "authors": 1,
@@ -15,6 +16,7 @@
     "commits": 1,
     "cov": 0.0,
     "crap": 30.0,
+    "criterion": "branch",
     "end": 28,
     "est_splits": 0,
     "est_uncovered_paths": 5,
@@ -46,6 +48,7 @@
     "commits": 1,
     "cov": 0.0,
     "crap": 20.0,
+    "criterion": "branch",
     "end": 11,
     "est_splits": 0,
     "est_uncovered_paths": 4,
@@ -88,18 +91,20 @@
    }
   },
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
   "scored_changes": 0,
   "shallow": false,
   "skipped_no_lane": 0,
-  "stale": false
+  "stale": false,
+  "status": "ok"
  },
  "text": {
   "commands": {
    "refresh": "crapkit coverage --reuse-unchanged"
   },
-  "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+  "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
   "empty": false,
+  "exit": 0,
   "items": [
    {
     "authors": 1,
@@ -109,6 +114,7 @@
     "commits": 1,
     "cov": 0.0,
     "crap": 30.0,
+    "criterion": "branch",
     "end": 28,
     "est_splits": 0,
     "est_uncovered_paths": 5,
@@ -140,6 +146,7 @@
     "commits": 1,
     "cov": 0.0,
     "crap": 20.0,
+    "criterion": "branch",
     "end": 11,
     "est_splits": 0,
     "est_uncovered_paths": 4,
@@ -182,10 +189,11 @@
    }
   },
   "run_id": 2,
-  "schema": 1,
+  "schema": 2,
   "scored_changes": 0,
   "shallow": false,
   "skipped_no_lane": 0,
-  "stale": false
+  "stale": false,
+  "status": "ok"
  }
 }

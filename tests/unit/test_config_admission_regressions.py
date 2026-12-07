@@ -52,7 +52,9 @@ def test_cli_returns_the_config_error_json_for_an_invalid_numeric_value(tmp_path
     result = subprocess.run([sys.executable, "-B", "-m", "crapkit", "inventory", "--json"],
                             cwd=tmp_path, text=True, encoding="utf-8", capture_output=True)
     assert result.returncode == 3
-    assert json.loads(result.stdout)["error"]["exit"] == 3
+    doc = json.loads(result.stdout)
+    assert (doc["schema"], doc["status"], doc["exit"], doc["error"]["kind"]) == (2, "error", 3, "config")
+    assert "exit" not in doc["error"]
     assert "target" in result.stderr
     assert "Traceback" not in result.stderr
 

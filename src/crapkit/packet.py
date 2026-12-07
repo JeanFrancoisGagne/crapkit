@@ -15,6 +15,7 @@ field types.
 from __future__ import annotations
 
 import base64
+from collections.abc import Collection
 from fractions import Fraction
 import os
 import re
@@ -24,7 +25,7 @@ from .invariants import check_budget, check_rejudged
 from .invocation import console_script
 from .ratchet_report import DAY, mark_age_days
 from .keys import position
-from .score import crap_load, over_ceiling, remedy, shares_its_def_line, unjoined
+from .score import cov_floor_for, crap_load, over_ceiling, published_coverage, remedy, unjoined
 from .sourcelines import source_lines
 
 # What the gate actually enforces, said once. A session that reads a ceiling of
@@ -65,14 +66,15 @@ def function_source(text: str | None, start: int, end: int) -> str | None:
     return "\n".join(source_lines(text)[start - 1:end])
 
 
-def file_functions(rows) -> list[dict]:
+def file_functions(rows, unmeasured_scopes: Collection[str] = ()) -> list[dict]:
     """Every scored row in the file, not just the one the brief is about.
 
     A decomposition lands in the neighbours: the helper it extracts into, the
     twin beside it, the row that is already at its ceiling and must stay there.
     """
     return [{"function": r.long_name, "start": r.start, "end": r.end, "ccn": r.ccn,
-             "crap": r.crap, "remedy": r.remedy, "occurrence": position(r)[1]} for r in rows]
+             "crap": r.crap, "remedy": published_coverage(r, unmeasured_scopes).remedy,
+             "occurrence": position(r)[1]} for r in rows]
 
 
 def file_totals(rows, scope_targets: dict, target: int) -> dict:
@@ -242,18 +244,14 @@ def refresh_command() -> dict:
     return {"refresh": _spelled(REFRESH)}
 
 
-def budget(row, ceiling: int) -> dict:
+def budget(row, ceiling: int, *, unmeasured: bool | None = None) -> dict:
     """What the work costs: pieces a decomposition needs, decision paths no test
-    walks.
-
-    One definition for both readers. `next-item` published these and `brief` did
-    not, so a session that opened on a packet re-derived numbers the queue had
-    already computed — and two derivations of one formula drift with nothing to
-    catch it. `invariants.check_budget` reads both against their definitions.
-    """
+    walks (None when nothing measured the row)."""
+    is_unmeasured = unjoined(row.flag) if unmeasured is None else unmeasured
+    paths = None if is_unmeasured else _uncovered_paths(row.ccn, row.cov)
     estimate = {"est_splits": 0 if row.ccn <= ceiling else -(-row.ccn // ceiling),
-                "est_uncovered_paths": _uncovered_paths(row.ccn, row.cov)}
-    check_budget(row, ceiling, estimate)
+                "est_uncovered_paths": paths}
+    check_budget(row, ceiling, estimate, unmeasured=is_unmeasured)
     return estimate
 
 
@@ -270,59 +268,20 @@ def _uncovered_paths(ccn: int, cov: float) -> int:
     return max(0, round((1 - Fraction(cov).limit_denominator(_COVERAGE_DENOMINATOR)) * ccn))
 
 
-def measurement(row) -> dict:
-    """Whether a measurement stands behind `cov`, and so behind the budget.
-
-    A `no-lane` or `cc-only` row scores at cov 0.0 because no artifact could
-    speak about it, and `est_uncovered_paths` multiplies that stand-in into a
-    count of paths no test walks. `unmeasured: true` says so beside them; the
-    numbers keep the values this payload has always given them.
-    """
-    return {"unmeasured": unjoined(row.flag)}
-
-
 def rejudged(row, ceiling: int, rows_of):
     """The row with the remedy it earns against `ceiling`, today's ceiling for
-    its scope: the scoring rule on its ccn and CRAP, and split-lines where
-    another function shares its span.
+    its scope: the scoring rule on its ccn and CRAP, and split-lines when
+    `score.cov_floor_for` answers a coverage floor.
 
-    A run stores the remedy its own ceiling produced, and the packet prints
-    `target` and the budget from the ceiling crapkit.toml holds now. After an
-    uncommitted edit from 6 to 4, a ccn-5 function read `remedy: ok` beside
-    `est_splits: 2`. `rows_of(path)` returns the file's scored rows and is
-    called only for a row whose stored verdict cannot say whether another
-    function declares its lines. The row it returns is checked against the
-    README's remedy table at `ceiling` (`invariants.check_rejudged`).
+    `rows_of(path)` returns the file's stored rows and is called only for a
+    pre-0.9.0 row whose verdict cannot say whether its span is shared.
     """
     verdict = remedy(row.ccn, row.crap, ceiling)
-    if verdict == "add-tests" and _shares_span(row, rows_of):
+    if verdict == "add-tests" and cov_floor_for(row, rows_of) is not None:
         verdict = "split-lines"
     judged = row if verdict == row.remedy else row._replace(remedy=verdict)
     check_rejudged(judged, ceiling)
     return judged
-
-
-def _shares_span(row, rows_of) -> bool:
-    """Whether another function declares this row's source lines, or a one-line
-    Python def shares its line with its own `def` statement.
-
-    The run answered it for every row it judged between its ccn and its CRAP:
-    split-lines is yes, add-tests is no. Only a row it judged ok or decompose
-    costs a read of the file's rows, and a one-line def answers without one.
-    """
-    if row.remedy in ("add-tests", "split-lines"):
-        return row.remedy == "split-lines"
-    if unjoined(row.flag):  # scoring leaves these out of the span check too
-        return False
-    return shares_its_def_line(row) or any(_same_span(row, other)
-                                           for other in rows_of(row.path))
-
-
-def _same_span(row, other) -> bool:
-    """Another function on the same lines. The same function scored under a
-    second scope carries the same name and occurrence, so it is not one."""
-    return (not unjoined(other.flag) and (other.start, other.end) == (row.start, row.end)
-            and (other.long_name, other.occurrence) != (row.long_name, row.occurrence))
 
 
 def regrowth(history: list[dict]) -> dict:
@@ -464,10 +423,16 @@ def _note_of(holder) -> list[str] | str | None:
     return list(found) if isinstance(found, tuple) else found
 
 
-def versions_block(report: dict, analysis_version: int) -> dict:
-    """What produced these numbers: the tools, plus the metric's own version.
+def versions_block(report: dict, path: str, reader: str | None = None) -> dict:
+    """What produced these numbers: the tools, plus this row's analysis and reader versions.
 
-    A packet outlives the run it describes. Without the analysis version, marks
-    and scores from two metric generations read as one series.
+    A packet outlives the run it describes. Narrowing `analysis_version` to the
+    row's language(s) and its lane's reader keeps an unrelated language or reader
+    bump from breaking the series.
     """
-    return {**report, "analysis_version": analysis_version}
+    from .analyze import analysis_version_of
+    from .coverage_format import READER_VERSIONS
+
+    readers = {reader: READER_VERSIONS[reader]} if reader is not None else {}
+    return {**report, "analysis_version": {"languages": dict(analysis_version_of(path)),
+                                           "readers": readers}}

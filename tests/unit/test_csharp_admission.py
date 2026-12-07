@@ -1,13 +1,13 @@
-"""C# enters the file universe as a cc-only language, on lizard 1.24.0's CSharpReader.
+"""C# enters the file universe as a cc-only language, on crapkit's correction of
+lizard 1.24.0's CSharpReader (`crapkit.lizardcsharp`).
 
-`languages = ["csharp"]` claims `.cs`, and crapkit reads it with lizard's own
-reader and no correction of its own. The shapes it reads right are pinned
-here with their hand counts. Four shapes it reads wrong are pinned as lizard
-reads them today, each a named limit in docs/configuration.md and a defect
-row in tests/accuracy/analysis_oracles/rulings.tsv: an expression-bodied
-switch member (the file is refused), a switch expression in a block (no arm
-counts), a property getter's `if` (a row named `C::if`) and a `foreach`
-(no decision).
+`languages = ["csharp"]` claims `.cs`. The shapes lizard's stock reader already
+read right are pinned here with their hand counts, along with the three shapes
+`lizardcsharp` corrects: an expression-bodied switch member (analyzable, scored
+beside its neighbors), a switch expression in a block (arms counted in ccn_std,
+counted once in ccn_mod and ccn), and a property getter's `if` (one row named
+after the property, no `C::if` row). One named limit remains: `foreach` adds no
+decision (`LZ-CS-FOREACH`, `AO-CS-FOREACH`).
 """
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def test_one_added_if_raises_ccn_by_exactly_one():
     assert (after.ccn_std - before.ccn_std, after.ccn - before.ccn) == (1, 1)
 
 
-# --- the four shapes it reads wrong, pinned as it reads them today ------------------
+# --- the three corrected shapes and the one remaining limit --------------------
 
 PROBES = Path(__file__).resolve().parents[1] / "accuracy" / "analysis_oracles" / "probes" / "cs"
 
@@ -136,31 +136,35 @@ def _probe(name: str) -> str:
     return (PROBES / name).read_text(encoding="utf-8")
 
 
-def test_an_expression_bodied_switch_member_makes_the_file_unanalyzable():
-    """Limit LZ-CS-SWITCH-MEMBER: lizard lists its `*global*` pseudo-function among
-    the functions, so the whole file, Twice beside Sign included, scores zero rows."""
-    refused = analyze._source_records("src/GapSwitchMember.cs", _probe("GapSwitchMember.cs"))
+def test_an_expression_bodied_switch_member_scores_beside_its_neighbor():
+    """Corrected by lizardcsharp: Sign scores ccn_std 3, ccn_mod 2, ccn 2 and
+    Twice beside it scores ccn 1; the file is analyzable."""
+    records = analyze._source_records("src/GapSwitchMember.cs", _probe("GapSwitchMember.cs"))
 
-    assert isinstance(refused, UnanalyzableFile)
-    assert analyze_source("src/GapSwitchMember.cs", _probe("GapSwitchMember.cs"),
-                          note=False) == []
+    assert not isinstance(records, UnanalyzableFile)
+    assert [(r.long_name, r.ccn_std, r.ccn_mod, r.ccn) for r in records] == [
+        ("GapSwitchMember::Sign( int x)", 3, 2, 2),
+        ("GapSwitchMember::Twice( int x)", 1, 1, 1),
+    ]
 
 
-def test_a_switch_expression_in_a_block_counts_no_arm():
-    """Limit LZ-CS-SWITCH-IN-BLOCK: three arms and a `_` default read ccn 1; by hand
-    ccn_std is 4."""
+def test_a_switch_expression_in_a_block_counts_its_arms():
+    """Corrected by lizardcsharp: three arms and a `_` default read ccn_std 4,
+    ccn_mod 2 and gated ccn 2."""
     (record,) = analyze_source("src/GapSwitchInBlock.cs", _probe("GapSwitchInBlock.cs"))
 
-    assert (record.long_name, record.ccn_std, record.ccn) == (
-        "GapSwitchInBlock::Name( int n)", 1, 1)
+    assert (record.long_name, record.ccn_std, record.ccn_mod, record.ccn) == (
+        "GapSwitchInBlock::Name( int n)", 4, 2, 2)
 
 
-def test_a_property_getters_if_comes_back_as_a_row_named_if():
-    """Limit LZ-CS-GETTER-IF: no row named Sign; the getter's decision sits in a row
-    named C::if at ccn 1, which by hand is Sign at ccn 2."""
+def test_a_property_getters_if_scores_under_the_property_name():
+    """Corrected by lizardcsharp: one row `C::Sign` spanning lines 8..18 at ccn 2,
+    no `C::if` row."""
     records = analyze_source("src/GapGetterIf.cs", _probe("GapGetterIf.cs"))
 
-    assert [(record.long_name, record.ccn) for record in records] == [("C::if( x>0)", 1)]
+    assert [(record.long_name, record.start, record.end, record.ccn) for record in records] == [
+        ("C::Sign", 8, 18, 2),
+    ]
 
 
 def test_a_foreach_is_no_decision():
@@ -212,7 +216,7 @@ def test_inventory_counts_both_files_and_both_methods_of_the_csharp_scope(dotnet
     assert (summary["files"], summary["functions"]) == (2, 2)
 
 
-def test_the_commit_gate_refuses_a_staged_expression_bodied_switch_member(dotnet_repo, capsys):
+def test_the_commit_gate_passes_a_staged_expression_bodied_switch_member(dotnet_repo, capsys):
     (dotnet_repo / "src" / "Shop" / "Sign.cs").write_text(_probe("GapSwitchMember.cs"),
                                                          encoding="utf-8")
     git(dotnet_repo, "add", "-A")
@@ -220,8 +224,8 @@ def test_the_commit_gate_refuses_a_staged_expression_bodied_switch_member(dotnet
     code = main(["hook-precommit", "--repo", str(dotnet_repo)])
     out = capsys.readouterr()
 
-    assert code == 6, out.out + out.err
-    assert "src/Shop/Sign.cs" in out.out + out.err
+    assert code == 0, out.out + out.err
+    assert "could not be read" not in out.out + out.err
 
 
 # --- the measurements C# does not take yet ------------------------------------

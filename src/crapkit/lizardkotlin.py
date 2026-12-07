@@ -104,7 +104,7 @@ class _Expression:
     def read(self, token: str, line: int) -> None:
         step = _BRACKETS.get(token, 0)
         if step == 1:
-            self.headers.append(self.last in _HEADERS)
+            self.headers.append(token == "(" and self.last in _HEADERS)
         self.after_header = step == -1 and self.headers.pop()
         self.depth += step
         if token in _TYPE_AFTER:

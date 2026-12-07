@@ -69,8 +69,8 @@ def test_an_empty_queue_prints_its_reasons_and_lanes_and_parses_no_artifact(tmp_
 
     assert code == 0, err
     assert json.loads(out) == {
-        "commit": head, "empty": True, "run_id": 1, "schema": 1, "skipped_no_lane": 0,
-        "stale": False, "scored_changes": None, "shallow": False,
+        "commit": head, "empty": True, "exit": 0, "run_id": 1, "schema": 2, "skipped_no_lane": 0,
+        "stale": None, "status": "ok", "scored_changes": None, "shallow": False,
         "commands": {"refresh": "crapkit coverage --reuse-unchanged"},
         "lanes": {"py": {"fresh": True, "changed": [], "git_error": None, "state": "fresh"}},
         "reasons": {"all_remaining_at_or_under_target": 1, "below_floor": 0,

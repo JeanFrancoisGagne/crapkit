@@ -1,8 +1,9 @@
 {
+ "exit": 0,
  "runs": [
   {
    "baseline": false,
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+   "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
    "created_at": "<created_at>",
    "dirty": false,
    "findings": 0,
@@ -13,7 +14,7 @@
   },
   {
    "baseline": true,
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+   "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
    "created_at": "<created_at>",
    "dirty": false,
    "findings": 0,
@@ -26,5 +27,6 @@
    "verdict_ok": null
   }
  ],
- "schema": 1
+ "schema": 2,
+ "status": "ok"
 }

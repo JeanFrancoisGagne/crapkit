@@ -50,12 +50,11 @@ from .repotext import source_bytes, source_text
 class MutantVerdict(Enum):
     """What one mutant's suite run said, worded the way its progress line
     prints it. A timeout is a kill counted apart. A suite that ran no test
-    judged nothing; JSON schema 1 still counts that mutant killed, as 0.8.0 did,
-    and reports it apart until schema 2 leaves it out of the score."""
+    (exit 5) judged nothing and is left out of killed and the score."""
     KILLED = "killed"
     TIMED_OUT = "timed out, counted killed"
     SURVIVED = "SURVIVED"
-    NO_VERDICT = "no verdict: the suite ran no test (exit 5), counted killed"
+    NO_VERDICT = "no verdict: the suite ran no test (exit 5)"
 
 
 _NO_TESTS_RAN = 5  # pytest's exit code when it collected no test

@@ -128,7 +128,9 @@ def test_two_packets_in_one_file_read_the_repo_once(counted):
     assert counted["churn"] == 1
     assert counted["coupling"] == 1, "the global ranking is cut per path, not rebuilt"
     assert counted["tracked"] == 1, "one ls-files for the batch, not one per packet"
-    assert counted["uncovered"] == 1 and counted["head"] == 1 and counted["versions"] == 1
+    assert counted["uncovered"] == 1 and counted["versions"] == 1
+    assert "head" not in counted, "staleness compares content, not HEAD"
+    assert store.calls["run_sources"] == 1, "content record read once per batch"
     assert counted["twin_index"] == 1, "the repo is shingled once, not once per packet"
     assert store.calls["twin_index"] == 1, "the stored index is asked for once per batch"
     assert counted["twins"] == 2, "each packet still asks about its own function"
@@ -171,12 +173,12 @@ def test_the_batch_envelope_names_the_run_and_its_staleness(counted):
     out = queue._brief_batch(loader(_Store()), 2)
 
     assert out["run_id"] == 7 and out["commit"] == "abc123def4567"
-    assert out["stale"] is False, "the snapshot commit is HEAD"
+    assert out["stale"] is None, "the store fixture recorded no content"
     assert len(out["packets"]) == 2
 
 
-def test_a_moved_head_makes_the_batch_and_its_packets_stale(monkeypatch, counted):
-    monkeypatch.setattr(queue, "head_commit", lambda root: "0000000000000")
+def test_a_changed_scored_file_makes_the_batch_and_its_packets_stale(monkeypatch, counted):
+    monkeypatch.setattr(queue, "_moved_since", lambda root, recorded: (["core/alpha.py"], ""))
 
     out = queue._brief_batch(loader(_Store()), 1)
 

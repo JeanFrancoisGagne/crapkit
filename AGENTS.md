@@ -44,9 +44,9 @@ Automatic reuse requires the same clean HEAD and unchanged configuration,
 environment, crapkit version and coverage/JUnit bytes, or, for a lane that lists its `inputs`, no
 change under those paths, its lane table or its `env` since the artifact's commit;
 every other lane reruns. That is what
-`stale: true` and a `scored_changes` above `0` ask for. Nothing else answers them: `stale`
-clears only when a run lands on the current commit, and `scored_changes` falls to `0` only
-when a run records the content on disk now. `commands.refresh_writes_run: true` marks that ledger write.
+`stale: true` (or `null`) and a `scored_changes` other than `0` ask for. Nothing else answers
+them: `stale` clears to `false` and `scored_changes` falls to `0` together only when a run
+records the content on disk now. `commands.refresh_writes_run: true` marks that ledger write.
 The other commands can still write caches or test artifacts; the field does not
 promise filesystem read-only execution.
 
@@ -75,15 +75,15 @@ do next.
 |---|---|
 | `source` | the function's own text, `start` to `end`. Edit from this, not from a fresh read |
 | `handle` | the name to pass back to `brief`, `explain` and `claims release`. It survives your own edit; `start` does not |
-| `remedy` | `decompose`, `split-lines`, `add-tests` or `ok`, at the top level: the same verdict `next-item` prints |
-| `est_splits`, `est_uncovered_paths` | the same two budget numbers `next-item` prints, out of the same code |
+| `remedy` | `decompose`, `split-lines`, `add-tests`, `run-coverage` or `ok`, at the top level: the same verdict `next-item` prints |
+| `est_splits`, `est_uncovered_paths` | the same two budget numbers `next-item` prints, out of the same code; `est_uncovered_paths` is `null` when nothing measured the row (`est_splits` keeps its value) |
 | `params` | its parameters in order, each `{name, type}`, so a new test can call it without opening the file |
 | `notes` | the repo's and the scope's house rules, carried in from crapkit.toml |
 | `gate_rule` | `ceiling` is the number step 3 judges ccn against; `binds` is the gate's scope rule as one fixed sentence: print it, do not branch on it |
 | `ratchet_mark`, `carried_from` | the mark the gate judges this function by, also `gate_rule.ratchet_mark`. A `carried_from` key means a signature edit carried the mark from that key: it is your debt, not new debt, and a passing verify re-keys it |
 | `commands` | the literal strings for steps 3, 4 and 5, plus `refresh` and `refresh_writes_run` |
 | `scored_changes` | how many files the run scored hold other content now, your own edits included. Anything but `0`, `null` included: run `commands.refresh` before trusting `cov` or `source` |
-| `stale` | `true` means HEAD moved past the run's commit; it says nothing about the files |
+| `stale` | `true` when at least one file the run scored holds other content now, `false` when none does, `null` when crapkit cannot tell (git failed or the run recorded no content); always agrees with `scored_changes` |
 | `file_functions`, `file_totals` | the siblings an extracted helper lands beside, and the file's rollup |
 | `regrowth` | `regrown: true` says an earlier decomposition of this function did not hold |
 | `attempts` | every claim already taken on it, oldest first. Not empty: read `regrowth.history` before repeating their split |
@@ -140,7 +140,7 @@ exits 1:
 
     crapkit brief --batch 5 --json
 
-`{"schema": 1, "run_id": ..., "commit": ..., "stale": ..., "scored_changes": ..., "commands": {"refresh": ...}, "packets": [...]}`: the top N
+`{"schema": 2, "status": ..., "exit": ..., "run_id": ..., "commit": ..., "stale": ..., "scored_changes": ..., "commands": {"refresh": ...}, "packets": [...]}`: the top N
 of the queue as N packets, `crap` descending, built from one read of the store, the
 churn log and the ratchet file. Hand one packet to one session. A function another
 session holds under `next-item --claim` is skipped, as `next-item` skips it, and the
@@ -484,23 +484,23 @@ Where a packet's `PATH` and `FUNCTION` come from when no orchestrator handed you
 `next-item` always prints one JSON object on stdout and has no `--json` flag. One real
 payload, one line, sorted keys:
 
-    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "f6e9bde18a7b4a4d4a0610c16b0526bd9aefc6c6", "empty": false, "item": {"authors": 1, "ccn": 11, "ccn_std": 11, "cognitive": 15, "commits": 6, "cov": 0.0, "crap": 132.0, "end": 84, "est_splits": 2, "est_uncovered_paths": 11, "flag": "measured", "function": "curve( scores , mode , floor , ceiling , skip_none )", "handle": "curve", "nesting": 3, "nloc": 17, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 67, "target": 6, "uncovered_lines": [69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84], "unmeasured": false}, "run_id": 5, "schema": 1, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false}
+    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "f6e9bde18a7b4a4d4a0610c16b0526bd9aefc6c6", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 11, "ccn_std": 11, "cognitive": 15, "commits": 6, "cov": 0.0, "crap": 132.0, "end": 84, "est_splits": 2, "est_uncovered_paths": 11, "flag": "measured", "function": "curve( scores , mode , floor , ceiling , skip_none )", "handle": "curve", "nesting": 3, "nloc": 17, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 67, "target": 6, "uncovered_lines": [69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 5, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
 
 Act on these fields:
 
 | Field | Use it for |
 |---|---|
-| `remedy` | `decompose` splits the function, `split-lines` moves it off a line it shares with another function or with its own `def`, `add-tests` covers it, `ok` needs nothing |
+| `remedy` | `decompose` splits the function, `split-lines` moves it off a line it shares with another function or with its own `def`, `add-tests` covers it, `run-coverage` measures an unmeasured row a coverage run would cover, `ok` needs nothing |
 | `est_splits` | pieces a decomposition needs: `0` when `ccn <= target`, else `ceil(ccn / target)` |
-| `est_uncovered_paths` | decision paths no test walks: `(1 - cov) * ccn` rounded half to even, so 2.5 reads 2 and 3.5 reads 4 |
+| `est_uncovered_paths` | decision paths no test walks: `(1 - cov) * ccn` rounded half to even, so 2.5 reads 2 and 3.5 reads 4; `null` when nothing measured the row |
 | `uncovered_lines` | the exact line numbers to cover |
 | `target` | the scope's ceiling; ccn above it cannot be saved by coverage |
 | `function` | pass verbatim to `brief` and `claims release` |
 | `handle` | the shorter name form, and the one to use on a function printed as `(anonymous)`: `(anonymous)#2` names a position in the file, so it outlives your own edit |
 | `start` | the other name form `brief` takes; a line number, so an edit above it invalidates it |
 | `scored_changes` | how many files the run scored hold other content now, your own uncommitted edits included. Anything but `0`, `null` included, means run `commands.refresh` before acting on `cov` or the span; `null` means the run recorded no content (crapkit 0.8.0 and older) or git could not read the tree to compare |
-| `stale` | `true` means HEAD moved past the run's commit. It judges the commit, not the files: an amend or an empty commit sets it with every number still true, and an uncommitted edit leaves it `false`, so read `scored_changes` for the content |
-| `unmeasured` | `true` means no measurement stands behind `cov` (`flag` `cc-only`, or `no-lane` on a `brief`), so `cov` 0.0 and `est_uncovered_paths` are stand-ins, and `brief`'s text prints `not measured`. A test does not move them: a `no-lane` scope needs a lane, and a `cc-only` scope has none by design |
+| `stale` | `true` when at least one file the run scored holds other content now than the run recorded (deleted files included), `false` when none does, `null` when crapkit cannot compare (the run recorded no content or git failed, with a stderr line naming the cause and `commands.refresh`). Always agrees with `scored_changes`: a moved HEAD with unchanged scored bytes is `false`, and an uncommitted edit is `true` |
+| `unmeasured` | `true` means no measurement stands behind `cov` (`flag` `cc-only`, `no-lane`, or a scope whose lane failed or `--lane` left out), so `cov` and `est_uncovered_paths` are `null`, and `brief`'s text prints `not measured`. A test does not move `no-lane` or `cc-only` rows: a `no-lane` scope needs a lane, and a `cc-only` scope has none by design |
 | `shallow` | on the envelope: `true` means the checkout is a shallow clone, so `commits`, `authors` and churn count only the commits it holds (one per file at depth 1), and stderr names the fix, `set fetch-depth: 0 on the checkout or run git fetch --unshallow` |
 
 `uncovered_lines: null` with a sibling `uncovered_lines_note` means no artifact could name
@@ -541,19 +541,20 @@ before:**
     reasons.no_lane_over_target  0, or absent
     scored_changes               0
 
-    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "8d10c13303dfd9ef4172d9f736582ff4ffa96e60", "empty": true, "reasons": {"all_remaining_at_or_under_target": 4, "below_floor": 1, "churn_window_months": 12, "excluded_by_flag": 0, "no_churn_in_window": 0, "no_lane": 0, "no_lane_over_target": 0}, "run_id": 3, "schema": 1, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false}
+    {"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "8d10c13303dfd9ef4172d9f736582ff4ffa96e60", "empty": true, "exit": 0, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "reasons": {"all_remaining_at_or_under_target": 4, "below_floor": 1, "churn_window_months": 12, "excluded_by_flag": 0, "no_churn_in_window": 0, "no_lane": 0, "no_lane_over_target": 0}, "run_id": 3, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
 
-That payload is a finished burn-down. `empty: true` on its own is not: it says the queue
+That payload is a finished burn-down (`status: "ok"`). `empty: true` on its own is not: it says the queue
 has nothing to hand out, and three things stop it handing out work that still exists. A
 claim hides a row from every session, yours included. A `no-lane` row never reaches this
-queue, because its `cov = 0` is a tooling gap rather than a testing one, and
+queue, because its unmeasured `cov: null` is a tooling gap rather than a testing one, and
 `no_lane_over_target` counts how many of those rows are over their ceiling anyway. Either
 count non-zero means work is left somewhere the queue cannot reach. `crapkit worklist` does
 rank those rows, marked `no-lane`, so the gap stays visible somewhere. And the queue ranks
 the run, not the tree: `scored_changes` counts the files the run scored whose content
 changed since, your own last edit included. Anything but `0`, `null` included, means run
-`commands.refresh` and ask again. `stale` is not part of the rule: it says HEAD moved past
-the run's commit, which an amend does with no byte moved.
+`commands.refresh` and ask again. `stale: false` and `scored_changes: 0` now agree: both
+judge the scored files' content, so a moved HEAD with unchanged bytes stays `false` and an
+uncommitted edit sets `stale: true`.
 
 The two read the same run, the newest trusted one, so where they disagree it is about
 ranking and never about which snapshot each is describing. `ratchet seed` and `prune` pick
@@ -604,7 +605,7 @@ prints one line per claim, `claims --json` one object:
     1 open claim(s)
       2026-08-23T01:43:36Z  2bac6bded4d  calc/report.py  spread( counts , low , high , invert , label , pad )
 
-    {"claims": [{"commit": "2bac6bded4d9853f5749017a6b897a7f942437fa", "created_at": "2026-08-23T01:43:36Z", "id": 4, "long_name": "spread( counts , low , high , invert , label , pad )", "path": "calc/report.py"}], "open": 1, "schema": 1}
+    {"claims": [{"commit": "2bac6bded4d9853f5749017a6b897a7f942437fa", "created_at": "2026-08-23T01:43:36Z", "handle": "spread", "id": 4, "long_name": "spread( counts , low , high , invert , label , pad )", "path": "calc/report.py"}], "exit": 0, "open": 1, "schema": 2, "status": "ok"}
 
 Two things close a claim for you: `verify` releases it once the function sits at or
 under its ceiling, or once the commit you claimed at leaves the history. Everything
@@ -720,15 +721,19 @@ not one JSON object gets no reply, and the server reads the next line. After a
 `pip install -U` under a running server, every call answers a tool result that names both
 versions and says to restart the server, instead of loading the new files into the old
 process.
-`structuredContent` rides beside the text whenever the CLI exited 0 and the client
-negotiated `2025-06-18`; a client on an older revision gets the text alone. An answer over
-7,500 characters loses the end of its largest lists, then of its strings, then of its
-objects, at any depth (`gate.breaches` counts as a field), and carries `truncated` with
-what each kept and the CLI command that prints it whole. A `doctor` that finds
-a FAIL exits 1 and answers its JSON text with `isError: true` and no `structuredContent`.
-`check_gate` is the one tool whose non-zero exit is an answer: exit 6 (a breach) comes
-back with `isError: false`, `structuredContent` and `gate.ok` false; exits 3, 4 and 5 stay
-tool errors, as does 1 (no scored run yet).
+`structuredContent` rides beside the text on every JSON reply when the client
+negotiated `2025-06-18`, error envelopes included; a client on an older revision gets the
+text alone, and text-only refusals (argument checks and the no-config pointer) carry no
+`structuredContent`. An answer over 7,500 characters loses the end of its largest lists,
+then of its strings, then of its objects, at any depth (`gate.breaches` counts as a field),
+and carries `truncated` with what each kept and the CLI command that prints it whole. All
+12 tools follow one `isError` rule: `isError` is true only when `status` is `"error"` (or
+the command printed no JSON). Verdict exits answer `isError: false` with `status: "fail"`
+and `structuredContent`: `check_config` on a `doctor` FAIL finding (exit 1, findings in
+`problems`), and `check_gate` on a breach or unread file (exit 6, or exit 3 for a
+non-UTF-8 path, `gate.ok` false). Error exits (`status: "error"`, such as exit 1 with no
+scored run yet, or exits 3, 4 and 5) stay tool errors with `isError: true` and the schema 2
+error envelope in `structuredContent`.
 
 The tools inspect scores and source without running test suites or editing source files.
 Calls can write caches, initialize or migrate the snapshot store, and fill rollups.
@@ -936,7 +941,7 @@ Shared rules belong to these modules:
 | `repopath.py` | which file git names by a path that did not come from git. One entry per source: `typed` and `typed_path` for a path a person or agent typed (arguments, `--repo`, writer flags, hook payloads), `declared` for one crapkit.toml holds, `Reported` for one a runner wrote, `fragment` for a piece to match. `place` is the one placing rule for an absolute path: the root-relative path, or the `Unplaced` reason (`ANOTHER_TREE`, `UNOPENABLE`); `inside` answers it as the path or None, and `Reported.unplaced` records each key the reported entry left unplaced with its reason |
 | `lane_results.py` | which run's record of a lane's test results a comparison reads. `read_results` parses a lane's record into `LaneResults`, where a lane with no junit this run has no count and no failure list (None), never 0 tests or no failures, and a list a verify older than 0.8.0 stored is not trusted; a comparison reads the run it compares against, else the newest run behind it that recorded one, else says it cannot compare. verify's baseline and coverage's `suite_drops` both walk it. No other module reads `failures`, `tests_total` or `tests_skipped` off a lane record, and `tests/unit/test_lane_results.py` fails on one that does |
 | `marks_history.py` | what the marks file held in the past: the history `ratchet report` and `brief` read mark ages off, followed back through every `git mv` of the marks file, and the newest committed marks verify judges a missing or emptied marks file against. A git read under it that fails raises `GitError`; none answers an empty history |
-| `agent_fields.py` | every field of every agent JSON payload (each `--json` command's, `next-item`'s, `brief --batch`'s, `--version --json` and the error object), declared once: its payload, key, JSON types (null among them only where it may be null) and meaning. `ADDED` names the fields a release adds. The MCP tools serve these declarations as their outputSchema, and `tests/unit/test_agent_fields.py` prints every payload and checks it, the MCP schemas and docs/agent-json.md against them. Add a field there first; JSON schema 1 never changes an existing field's meaning |
+| `agent_fields.py` | every field of every agent JSON payload (each `--json` command's, `next-item`'s, `brief --batch`'s, `--version --json` and the error object), declared once: its payload, key, JSON types (null among them only where it may be null) and meaning. `ADDED` names the fields a release adds, and `CHANGED_IN_2` registers each schema 2 change of meaning. The MCP tools serve `output_schema(payload)` as their outputSchema, and `tests/unit/test_agent_fields.py` prints every payload and checks it, the MCP schemas and docs/agent-json.md against them |
 | `ratchetfile.py` | which ratchet bytes a command admitted. Every writer publishes from that captured input under a short lock and refuses an intervening edit |
 | `gitpaths.py` | how Git path records become repository paths, preserving whitespace and Unicode separators. A name that is not UTF-8 comes back in its surrogateescape spelling and `readable` tells it apart; each reader decides what it means, and nothing here prints |
 | `repotext.py` | how bytes crapkit did not write become text. One named kind per source: a file the repository owns (`repo_text`, refused by the byte), JSON (`repo_json`, and `JsonStream` for a coverage artifact read a chunk at a time), the marks file, git's free text and a runner's output (`lenient`), bytes handed back to git (`escaped`), a plugin's JSON as Claude Code reads it, source files and OS text. `tests/unit/test_decode_guard.py` fails on a decode policy spelled anywhere else |
@@ -947,9 +952,10 @@ Shared rules belong to these modules:
 | `named.py` | how a message names a list of files or functions: `first_few` gives the first three in the caller's order and a count of the rest. The GitHub Action's comment builder (`tools/action/comment.py`) calls it too, for its verdict line and for the changed-files step's log line, and `tests/unit/test_named_lists.py` fails on a copy in src, tools or `action.yml` |
 | `sourcelines.py` | where a source's lines end: LF, CRLF and a lone CR, as the scores number them. Split source text with `source_lines`; `str.splitlines` also ends a line at a form feed and seven other characters. `line_starts` numbers a text by the reader's rule or by `LF_ONLY` and `ECMASCRIPT`, the rules git and the JavaScript coverage producers use |
 | `istanbul_lines.py` | which of the reader's lines an istanbul record's positions sit on. `on_reader_lines` runs on every record before attribution; a file with a lone CR, U+2028 or U+2029 is read and renumbered from the rule its producer used |
-| `score.py` | the coverage join: which coverage record scores a function. It owns `FnCoverage`, the record every coverage reader hands the join; `coverage_count`, which admits a producer's count as a nonnegative whole number or refuses it; and `span_owners`, the innermost-span rule that gives each position to the innermost span holding it. It also owns the coverage evidence join: `join_evidence` gives each line and branch of a `FileEvidence` (what an artifact without function records reports) to the innermost inventory span holding it and builds one `FnCoverage` per span that owns evidence, and `score_rows(evidence_by_path=...)` adds those records to the candidates it selects from, so a reader without function records writes no attribution of its own. It imports no coverage adapter: the istanbul and coverage.py readers import these from it |
+| `score.py` | the coverage join: which coverage record scores a function. It owns `FnCoverage`, the record every coverage reader hands the join; `coverage_count`, which admits a producer's count as a nonnegative whole number or refuses it; and `span_owners`, the innermost-span rule that gives each position to the innermost span holding it. It also owns the coverage evidence join: `join_evidence` gives each line and branch of a `FileEvidence` (what an artifact without function records reports) to the innermost inventory span holding it and builds one `FnCoverage` per span that owns evidence, and `score_rows(evidence_by_path=...)` adds those records to the candidates it selects from, so a reader without function records writes no attribution of its own. `score` decides each row's coverage verdict (`cov`, `flag`, `cov_reason` and `cov_floor`) and the store keeps it; no reader rebuilds it. It imports no coverage adapter: the istanbul and coverage.py readers import these from it |
 | `diffparse.py` | which lines a diff changed, on the lines a function span or a coverage report numbers. git ends a line at LF only and the reader also ends one at a lone CR, so `worktree_ranges` (a diff against the working tree) and `reader_ranges` (any other new side, such as the staged blobs) place each range by the new side's bytes. `changed_ranges` alone answers in git's numbers, and `git_span` turns a function's span into git's numbers before it goes to git |
 | `coupling_cache.py` | which files keep landing in the same commits. `coupling`, `brief` and `worklist --batches` all read this one door, and it caches the ranked pairs in `.crapkit/coupling-cache-v2.json` beside the churn caches |
+| `record_fields.py` | which extender fields a run stores; discovery by entry point, compute at the three run writes, read back by name with no extender import |
 
 `store.py` gained a `run_rollup` table: one row per run per scope, filled the first time
 something asks and pruned with its run. `trend` and `report` read it instead of

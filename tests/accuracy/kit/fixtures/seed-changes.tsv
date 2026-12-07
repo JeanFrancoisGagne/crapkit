@@ -13,4 +13,15 @@ K11	2026-11-03	none					the SARIF rules list crapkit/over-target, then one rule 
 K12	2026-11-03	none					coverage --json gives each lane fresh, changed, git_error and state, the line verdict the stderr reuse warning reads; the seed's py and ts lane objects gain the four keys and no seed score moved
 K13	2026-11-03	none					worklist --json and next-item carry a top-level lanes map, each visible lane's line verdict; the seed's py and ts lanes read fresh and no seed score moved
 K14	2026-11-03	none					doctor --json names analysis version 14, the raise the Python reader's PEP 701 f-string fix makes; no seed function or score moved		
-K15	2026-12-05	none					the SARIF rules add crapkit/ccn-limit and crapkit/coverage-limit after crapkit/gate in exit order; no seed score or result moved		
+K15	2026-12-05	none					JSON schema 2 envelope: every seed JSON golden moves to schema 2 with top-level status and exit; no seed score moved		
+K16	2026-12-05	none					doctor --json FAIL findings stamp status fail at exit 1 instead of status error; no seed score moved		
+K17	2026-12-06	none					doctor --json names analysis version 15, the raise the TypeScript and JavaScript shorthand decision and regex fix makes; no seed function or score moved		
+K18	2026-12-06	fix	Function discovery and spans; ccn_std, ccn_mod and gated ccn; Cognitive complexity; Nesting depth; nloc; CRAP score				doctor reports analysis version 16, and the seed's TypeScript src/ts/grade.ts ends band and label on their closing braces and gives the later-line arrow clamp its line-14 body decisions		
+K19	2026-12-06	none					report.html quiet banner drops "the run sits on HEAD" for content-based stale semantics; no seed score moved		
+K20	2026-12-06	none					schema 2 replaces doctor --json integer analysis_version with {languages, readers} tables; no seed score moved		
+K21	2026-12-06	none					coverage --json emits null for absent lane test counts (tests_total, tests_skipped, failures, results_artifact_sha256); no seed score moved		
+K22	2026-12-05	none					doctor --json reports 118784 store bytes after functions gains cov_reason and cov_floor with the cov_reasons and cov_floors code tables; no seed function or score moved		
+K23	2026-12-05	feature	coverage criterion			0.9.0	criterion column added, no score moved		
+K24	2026-12-06	feature	coverage criterion				criterion field added, no score moved		
+K25	2026-12-06	none					doctor --json reports 131072 store bytes (up 12288 bytes from 118784) after SnapshotStore gains field_names and row_fields tables for extender record fields; no seed function or score moved		
+K26	2026-12-05	none					the SARIF rules add crapkit/ccn-limit and crapkit/coverage-limit after crapkit/gate in exit order; no seed score or result moved		

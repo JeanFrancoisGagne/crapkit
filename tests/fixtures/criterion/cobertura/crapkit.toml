@@ -1,0 +1,19 @@
+[crapkit]
+target = 6
+
+[[scope]]
+name = "cpp"
+paths = ["cpp"]
+languages = ["cpp"]
+
+[exclude]
+globs = ["cov.xml"]
+
+[[lane]]
+name = "cobertura"
+command = "gcovr --root . --cobertura cov.xml"
+artifact = "cov.xml"
+parser = "cobertura"
+scopes = ["cpp"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true

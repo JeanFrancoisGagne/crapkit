@@ -1,4 +1,5 @@
 {
+ "exit": 0,
  "functions": [
   {
    "carried_from": null,
@@ -6,27 +7,29 @@
     {
      "body": "",
      "date": "2025-06-15",
-     "sha": "387fff1",
+     "sha": "0a91add",
      "subject": "seed"
     }
    ],
    "history": [
     {
      "ccn": 8,
-     "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+     "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
      "cov": null,
      "crap": null,
      "created_at": "<created_at>",
+     "criterion": null,
      "flag": null,
      "kind": "inventory",
      "run_id": 1
     },
     {
      "ccn": 8,
-     "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+     "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
      "cov": 0.6666666666666666,
      "crap": 10.37037037037037,
      "created_at": "<created_at>",
+     "criterion": "branch",
      "flag": "measured",
      "kind": "coverage",
      "run_id": 2
@@ -46,5 +49,6 @@
  ],
  "name": "curve",
  "path": "src/py/grades.py",
- "schema": 1
+ "schema": 2,
+ "status": "ok"
 }

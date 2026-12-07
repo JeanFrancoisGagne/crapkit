@@ -125,10 +125,11 @@ class WorklistEntry(NamedTuple):
     ratchet_mark: float | None = None
     occurrence: int = 0
     handle: str | None = None
+    criterion: str | None = None
 
 
 _NO_VERDICT = (None, None)
-_NO_SCORE = (None, None)
+_NO_SCORE = (None, None, None)
 
 
 class Marks(NamedTuple):
@@ -146,7 +147,8 @@ class Marks(NamedTuple):
                                  self.verdicts.get((r.path, r.long_name), _NO_VERDICT))
 
     def score(self, r: InventoryRow) -> tuple:
-        return self.scores.get(lookup(r), _NO_SCORE)
+        raw = self.scores.get(lookup(r), _NO_SCORE)
+        return raw if len(raw) == 3 else (*raw, None)
 
 
 NO_MARKS = Marks(MappingProxyType({}), MappingProxyType({}))
@@ -182,10 +184,15 @@ class Worklist(NamedTuple):
 
 
 def _entry(r: InventoryRow, churn: FileChurn, marks: Marks, ratchet: RatchetMarks) -> WorklistEntry:
-    return WorklistEntry(r.scope, r.path, r.long_name, r.start, r.end,
-                         r.ccn, r.ccn_std, r.nloc, churn.commits, churn.authors,
-                         churn.weight, round(r.ccn * churn.weight, RISK_PLACES),
-                         *marks.verdict(r), *marks.score(r), ratchet.of(r), position(r)[1])
+    flag, remedy = marks.verdict(r)
+    crap, cov, crit = marks.score(r)
+    return WorklistEntry(
+        scope=r.scope, path=r.path, long_name=r.long_name, start=r.start, end=r.end,
+        ccn=r.ccn, ccn_std=r.ccn_std, nloc=r.nloc, commits=churn.commits, authors=churn.authors,
+        weight=churn.weight, risk=round(r.ccn * churn.weight, RISK_PLACES),
+        flag=flag, remedy=remedy, crap=crap, cov=cov,
+        ratchet_mark=ratchet.of(r), occurrence=position(r)[1], criterion=crit,
+    )
 
 
 def _rank_key(e: WorklistEntry):

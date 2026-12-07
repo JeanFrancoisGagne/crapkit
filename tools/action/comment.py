@@ -28,9 +28,38 @@ import sys
 from pathlib import Path
 
 from crapkit.named import first_few
-from crapkit.payload import Outcome, read_outcome
 from crapkit.plaintext import strip_escapes, strip_junit_escapes
 from crapkit.repotext import lenient, plain_utf8, utf8_head
+
+try:
+    from crapkit.payload import Outcome, read_outcome
+except ModuleNotFoundError:  # pre-0.9.0 crapkit on PYTHONPATH lacks crapkit.payload
+    from collections import namedtuple
+
+    _LEGACY_VERIFY_EXITS = frozenset({6, 7, 8, 9})
+    _LEGACY_ERROR_KEY = "error"
+    Outcome = namedtuple("Outcome", ("kind", "failed", "exit_code", "payload", "error"))
+
+    def _legacy_parse(stdout: str) -> tuple[str, dict | None, dict | None]:
+        if not stdout.strip():
+            return "nothing", None, None
+        try:
+            parsed = json.loads(stdout)
+        except ValueError:
+            return "prose", None, None
+        if not isinstance(parsed, dict):
+            return "prose", None, None
+        err = parsed.get(_LEGACY_ERROR_KEY)
+        if isinstance(err, dict):
+            return "error", parsed, err
+        return "payload", parsed, None
+
+    def read_outcome(argv, stdout: str, exit_code: int) -> Outcome:
+        kind, document, err = _legacy_parse(stdout)
+        verdict = kind == "payload" and "verify" in argv and exit_code in _LEGACY_VERIFY_EXITS
+        failed = kind == "error" or (exit_code != 0 and not verdict)
+        return Outcome(kind=kind, failed=failed, exit_code=exit_code,
+                       payload=document, error=err)
 
 # The line that makes the comment findable. The action greps for it to decide
 # between a POST and a PATCH, so a second spelling means a comment per push
@@ -146,6 +175,33 @@ _ALL_FAILED = "every lane failed"
 # crapkit.toml. In a workflow the step that moves it is this action's input.
 _NO_CONFIG = "no crapkit.toml at "
 
+_COVERAGE_PAYLOAD = "coverage --json"
+_VERIFY_PAYLOAD = "verify --json"
+_WORKLIST_PAYLOAD = "worklist --json"
+_ERROR_PAYLOAD = "--json error object"
+
+
+class _MissingField(KeyError):
+    """A declared field missing from a crapkit JSON payload."""
+
+    def __init__(self, payload: str, field: str) -> None:
+        self.payload = payload
+        self.field = field
+        super().__init__(f"{payload}: missing field {field!r}")
+
+
+def _need(mapping: dict, key: str, payload: str, prefix: str = ""):
+    """Read declared KEY from MAPPING with no default, or raise _MissingField."""
+    if not isinstance(mapping, dict) or key not in mapping:
+        raise _MissingField(payload, f"{prefix}.{key}" if prefix else key)
+    return mapping[key]
+
+
+def _missing_line(err: _MissingField) -> str:
+    """One refusal line naming the missing declared field and its payload."""
+    return (f"`crapkit {err.payload}` payload is missing declared field `{err.field}`; "
+            "upgrade crapkit or the Action so both speak schema 2.")
+
 
 def _error_line(error: dict) -> str:
     """The error object's first line, with the CLI's own next step swapped for
@@ -153,7 +209,7 @@ def _error_line(error: dict) -> str:
     errors are above` means its stderr, which lands in the job log; nothing sits
     above the line in a pull request comment. With no crapkit.toml where
     coverage ran, a monorepo job left out `working-directory`."""
-    line = _first_line(error.get("message"))
+    line = _first_line(_need(error, "message", _ERROR_PAYLOAD, "error"))
     if line.startswith(_ALL_FAILED):
         return f"{line.split(';')[0]}; the lane errors are in the job log"
     if line.startswith(_NO_CONFIG):
@@ -177,7 +233,7 @@ def coverage_failure(coverage: Outcome) -> str:
     if coverage.kind != "payload":
         return ("it printed no run summary, so it crashed or was killed before scoring; "
                 "its error is in the job log")
-    for name, text in (coverage.payload.get("lane_failures") or {}).items():
+    for name, text in _need(coverage.payload, "lane_failures", _COVERAGE_PAYLOAD).items():
         return f"lane {name!r} failed: {_first_line(text)}"
     return "the summary names no failed lane; read the job log"
 
@@ -189,17 +245,23 @@ def no_verdict_line(coverage: Outcome) -> str:
     failed measurement read the artifact the dead lane left from an earlier
     run, passed over it, and became the trusted baseline.
     """
-    return _listed(f"**no verdict: `crapkit coverage` exited {coverage.exit_code} "
-                   f"({coverage_failure(coverage)}); verify did not run.**",
-                   _refused_bullets(coverage.error))
+    try:
+        return _listed(f"**no verdict: `crapkit coverage` exited {coverage.exit_code} "
+                       f"({coverage_failure(coverage)}); verify did not run.**",
+                       _refused_bullets(coverage.error))
+    except _MissingField as err:
+        return f"**{_missing_line(err)}**"
 
 
 def _refused_bullets(error: dict | None) -> list[str]:
     """One bullet per file an error object's `unread_files` lists. Its message
     names the first file and counts the rest, as the stderr line in the job log
     does, so the comment is where a reviewer reads every name."""
-    return [f"- refused: `{_cell_text(u.get('path'))}`: {_cell_text(u.get('reason'))}"
-            for u in (error or {}).get("unread_files") or []]
+    if not error or "unread_files" not in error:
+        return []
+    return [f"- refused: `{_cell_text(_need(u, 'path', _ERROR_PAYLOAD, 'error.unread_files[]'))}`: "
+            f"{_cell_text(_need(u, 'reason', _ERROR_PAYLOAD, 'error.unread_files[]'))}"
+            for u in error["unread_files"]]
 
 
 def _listed(line: str, bullets: list[str]) -> str:
@@ -208,51 +270,57 @@ def _listed(line: str, bullets: list[str]) -> str:
 
 
 def _over(coverage: dict) -> str:
-    """`over ceiling 6`, or the per-scope list when scopes set their own. A
-    payload without `ceilings` (a 0.4.x coverage) names no number."""
-    ceilings = coverage.get("ceilings")
-    if not ceilings:
-        return "over the ceiling"
+    """`over ceiling 6`, or the per-scope list when scopes set their own."""
+    ceilings = _need(coverage, "ceilings", _COVERAGE_PAYLOAD)
+    default = _need(ceilings, "default", _COVERAGE_PAYLOAD, "ceilings")
     scoped = [f"{scope} {ceiling}" for scope, ceiling in ceilings.items() if scope != "default"]
     if not scoped:
-        return f"over ceiling {ceilings.get('default')}"
-    return f"over their ceilings ({ceilings.get('default')}; {', '.join(scoped)})"
+        return f"over ceiling {default}"
+    return f"over their ceilings ({default}; {', '.join(scoped)})"
 
 
 def _lane_failures(coverage: dict) -> str:
     """One clause per failed lane, its first error line only: the rest is the
     lane's own log and belongs in the job log."""
     return "".join(f"; lane {name!r} failed: {_first_line(text)}"
-                   for name, text in (coverage.get("lane_failures") or {}).items())
+                   for name, text in _need(coverage, "lane_failures", _COVERAGE_PAYLOAD).items())
 
 
 def coverage_line(coverage: Outcome) -> str:
     """The comment's first line. When the command died before a summary,
     --json prints one error object and this line quotes the sentence that
     names the fix; when it printed no object at all, the line says so."""
-    if coverage.kind == "error":
-        error = coverage.error
-        return f"`crapkit coverage` exited {error.get('exit')}: {_first_line(error.get('message'))}."
-    if coverage.kind != "payload":
-        return "`crapkit coverage` wrote no run summary."
-    return scored_line(coverage.payload)
+    try:
+        if coverage.kind == "error":
+            msg = _first_line(_need(coverage.error, "message", _ERROR_PAYLOAD, "error"))
+            return f"`crapkit coverage` exited {coverage.exit_code}: {msg}."
+        if coverage.kind != "payload":
+            return "`crapkit coverage` wrote no run summary."
+        return scored_line(coverage.payload)
+    except _MissingField as err:
+        return _missing_line(err)
 
 
 def scored_line(coverage: dict) -> str:
     """What the run measured, in the words `crapkit coverage` uses for it,
     and the ceiling the over-count is judged against."""
-    return (f"{_plural(coverage.get('functions', 0), 'function')} in "
-            f"{_plural(coverage.get('files', 0), 'file')}, "
-            f"{coverage.get('over_target', 0)} {_over(coverage)}, "
-            f"CRAP load {coverage.get('crap_load', 0)}, "
-            f"grade {coverage.get('grade', '?')}{_empty_scopes(coverage)}{_lane_failures(coverage)}.")
+    try:
+        letter = _need(coverage, "grade", _COVERAGE_PAYLOAD)
+        grade_text = "no grade (nothing scored)" if letter is None else f"grade {letter}"
+        return (f"{_plural(_need(coverage, 'functions', _COVERAGE_PAYLOAD), 'function')} in "
+                f"{_plural(_need(coverage, 'files', _COVERAGE_PAYLOAD), 'file')}, "
+                f"{_need(coverage, 'over_target', _COVERAGE_PAYLOAD)} {_over(coverage)}, "
+                f"CRAP load {_need(coverage, 'crap_load', _COVERAGE_PAYLOAD)}, "
+                f"{grade_text}{_empty_scopes(coverage)}{_lane_failures(coverage)}.")
+    except _MissingField as err:
+        return _missing_line(err)
 
 
 def _empty_scopes(coverage: dict) -> str:
     """One clause per scope that scored no function: nothing in it counts over
     the ceiling, so without the clause the grade reads as a clean tree."""
     return "".join(f"; scope `{_cell_text(name)}` scored no function: {_why_empty(files)}"
-                   for name, files in (coverage.get("empty_scopes") or {}).items())
+                   for name, files in _need(coverage, "empty_scopes", _COVERAGE_PAYLOAD).items())
 
 
 def _why_empty(files: int) -> str:
@@ -262,19 +330,21 @@ def _why_empty(files: int) -> str:
 
 
 def _items(verify: dict | None) -> list[dict]:
-    """verify's findings items; none for a payload that lists none (a pass
-    printed by hand, or a verify older than 0.9.0)."""
-    return (verify or {}).get("findings") or []
+    """verify's findings items; empty only when no verify payload was read."""
+    if verify is None:
+        return []
+    return _need(verify, "findings", _VERIFY_PAYLOAD)
 
 
 def _of(verify: dict, kind: str) -> list[dict]:
     """The items of one kind, in the order verify lists them."""
-    return [item for item in _items(verify) if item.get("kind") == kind]
+    return [item for item in _items(verify)
+            if _need(item, "kind", _VERIFY_PAYLOAD, "findings[]") == kind]
 
 
 def _counts(verify: dict) -> dict:
     """The numbers beside the findings, which its items do not carry."""
-    return verify.get("counts") or {}
+    return _need(verify, "counts", _VERIFY_PAYLOAD)
 
 
 def _gate_count(verify: dict) -> str:
@@ -294,10 +364,11 @@ def _names_count(verify: dict) -> list[str]:
 
 
 def _findings(verify: dict) -> str:
+    uncovered = _need(_counts(verify), "diff_uncovered_count", _VERIFY_PAYLOAD, "counts")
     parts = [*_names_count(verify), _gate_count(verify),
              _plural(len(_of(verify, "ratchet_regression")), "ratchet regression"),
              _plural(len(_of(verify, "new_failure")), "new test failure"),
-             _plural(_counts(verify).get("diff_uncovered_count", 0), "uncovered changed line")]
+             _plural(uncovered, "uncovered changed line")]
     return ", ".join(parts)
 
 
@@ -308,8 +379,7 @@ def _code(value) -> str:
 
 def _named(paths: list) -> str:
     """` (`a`, `b`, `c` and 2 more)`: the files behind verify's count, so a
-    reader can check what it judged. "" for a verify that listed none (0.8.0
-    printed the count alone)."""
+    reader can check what it judged."""
     return f" ({first_few(_code(path) for path in paths)})" if paths else ""
 
 
@@ -322,25 +392,30 @@ def _against(verify: dict) -> str:
     """`Run 3 against baseline 1, 2 changed files`. A null run_id is a verify
     that stopped before any lane ran (a name a scope takes that is not
     UTF-8), so there is no run and no diff to name."""
-    if verify.get("run_id") is None:
+    run_id = _need(verify, "run_id", _VERIFY_PAYLOAD)
+    if run_id is None:
         return f"Nothing was measured against {_baseline_name(verify)}"
-    return (f"Run {verify.get('run_id')} against {_baseline_name(verify)}, "
-            f"{_plural(verify.get('changed_files', 0), 'changed file')}"
-            f"{_named(verify.get('changed_paths') or [])}")
+    return (f"Run {run_id} against {_baseline_name(verify)}, "
+            f"{_plural(_need(verify, 'changed_files', _VERIFY_PAYLOAD), 'changed file')}"
+            f"{_named(_need(verify, 'changed_paths', _VERIFY_PAYLOAD))}")
 
 
 def _baseline_name(verify: dict) -> str:
     """`baseline 4`, or the commit a `--baseline-tsv` file names: that
     baseline is no stored run, and its id is null."""
-    if verify.get("baseline_run") is not None:
-        return f"baseline {verify['baseline_run']}"
-    return f"the baseline file at {str(verify.get('baseline_commit') or '?')[:11]}"
+    baseline_run = _need(verify, "baseline_run", _VERIFY_PAYLOAD)
+    if baseline_run is not None:
+        return f"baseline {baseline_run}"
+    commit = _need(verify, "baseline_commit", _VERIFY_PAYLOAD)
+    if not isinstance(commit, str) or not commit:
+        raise _MissingField(_VERIFY_PAYLOAD, "baseline_commit")
+    return f"the baseline file at {commit[:11]}"
 
 
 def _unchecked(verify: dict) -> str:
     """A sentence naming the lanes whose new failures nothing checked, because
     they recorded no test results; "" when every lane was checked."""
-    lanes = verify.get("lanes_without_results") or []
+    lanes = _need(verify, "lanes_without_results", _VERIFY_PAYLOAD)
     if not lanes:
         return ""
     subject, pronoun = ("lane", "it") if len(lanes) == 1 else ("lanes", "they")
@@ -356,13 +431,15 @@ def _rule(verify: dict, exit_code: int) -> str | None:
     """The `rule` label of the first item that fails with verify's exit: an
     item carries an exit_code only when it fails. verify exits on the first
     kind that fires, so that label names the rule that refused the tree."""
-    return next((item.get("rule") for item in _items(verify) if item.get("exit_code") == exit_code), None)
+    return next((_need(item, "rule", _VERIFY_PAYLOAD, "findings[]")
+                 for item in _items(verify)
+                 if _need(item, "exit_code", _VERIFY_PAYLOAD, "findings[]") == exit_code), None)
 
 
 def _ceiling(verify: dict, exit_code: int) -> str:
     """` 3` after the exit-9 label: the number the uncovered lines went over,
     which was only in the job log."""
-    ceiling = _counts(verify).get("diff_uncovered_max")
+    ceiling = _need(_counts(verify), "diff_uncovered_max", _VERIFY_PAYLOAD, "counts")
     return f" {ceiling}" if exit_code == 9 and ceiling is not None else ""
 
 
@@ -386,9 +463,12 @@ def _function(item: dict) -> str:
     """A function as the gate judged it: where, which, its numbers, then the
     remedy when the item carries one (an overridden crossing does not)."""
     remedy = f" -> {item['remedy']}" if "remedy" in item else ""
-    return (f"`{item.get('path')}:{item.get('start')}` `{item.get('long_name')}` "
-            f"ccn {item.get('ccn')}, cov {_percent(item.get('cov'))}, crap {_crap(item.get('crap'))}"
-            f"{remedy}")
+    return (f"`{_need(item, 'path', _VERIFY_PAYLOAD, 'findings[]')}:"
+            f"{_need(item, 'start', _VERIFY_PAYLOAD, 'findings[]')}` "
+            f"`{_need(item, 'long_name', _VERIFY_PAYLOAD, 'findings[]')}` "
+            f"ccn {_need(item, 'ccn', _VERIFY_PAYLOAD, 'findings[]')}, "
+            f"cov {_percent(_need(item, 'cov', _VERIFY_PAYLOAD, 'findings[]'))}, "
+            f"crap {_crap(_need(item, 'crap', _VERIFY_PAYLOAD, 'findings[]'))}{remedy}")
 
 
 def _gate_bullets(verify: dict) -> list[str]:
@@ -406,29 +486,34 @@ def _overridden_bullets(verify: dict) -> list[str]:
 def _carried_bullets(verify: dict) -> list[str]:
     """A function a mark recorded under its old key passed: it fails nothing, so
     without its bullet a reviewer could not see which mark judged it."""
-    return _capped([f"- carried: `{c.get('path')}` `{c.get('key_name')}` carries the mark "
-                    f"{c.get('mark')} recorded for `{c.get('carried_from')}`"
+    return _capped([f"- carried: `{_need(c, 'path', _VERIFY_PAYLOAD, 'findings[]')}` "
+                    f"`{_need(c, 'key_name', _VERIFY_PAYLOAD, 'findings[]')}` carries the mark "
+                    f"{_need(c, 'mark', _VERIFY_PAYLOAD, 'findings[]')} recorded for "
+                    f"`{_need(c, 'carried_from', _VERIFY_PAYLOAD, 'findings[]')}`"
                     for c in _of(verify, "carried")], "carried mark")
 
 
 def _unreadable_bullets(verify: dict) -> list[str]:
     """A file a scope takes whose name is not UTF-8: verify stops on it before
     any lane runs. The reason names the scope and the rename that fixes it."""
-    return [f"- unreadable name: `{_cell_text(n.get('path'))}`: {_cell_text(n.get('reason'))}"
+    return [f"- unreadable name: `{_cell_text(_need(n, 'path', _VERIFY_PAYLOAD, 'findings[]'))}`: "
+            f"{_cell_text(_need(n, 'reason', _VERIFY_PAYLOAD, 'findings[]'))}"
             for n in _of(verify, "unreadable_name")]
 
 
 def _unread_bullets(verify: dict) -> list[str]:
     """A changed file no reader could read fails the gate with no function to
     name; the reason says what to change."""
-    return [f"- unread: `{u.get('path')}`, so the gate judged none of its functions: "
-            f"{_cell_text(u.get('reason'))}"
+    return [f"- unread: `{_need(u, 'path', _VERIFY_PAYLOAD, 'findings[]')}`, so the gate judged "
+            f"none of its functions: {_cell_text(_need(u, 'reason', _VERIFY_PAYLOAD, 'findings[]'))}"
             for u in _of(verify, "unread_file")]
 
 
 def _ratchet_bullets(verify: dict) -> list[str]:
-    return [f"- ratchet: `{r.get('path')}` `{r.get('long_name')}` "
-            f"{r.get('recorded')} -> {r.get('fresh_crap')} (recorded -> fresh)"
+    return [f"- ratchet: `{_need(r, 'path', _VERIFY_PAYLOAD, 'findings[]')}` "
+            f"`{_need(r, 'long_name', _VERIFY_PAYLOAD, 'findings[]')}` "
+            f"{_need(r, 'recorded', _VERIFY_PAYLOAD, 'findings[]')} -> "
+            f"{_need(r, 'fresh_crap', _VERIFY_PAYLOAD, 'findings[]')} (recorded -> fresh)"
             for r in _of(verify, "ratchet_regression")]
 
 
@@ -438,17 +523,20 @@ def _failure_bullets(verify: dict) -> list[str]:
     otherwise, and the reviewer should not read them as the change's doing."""
     unjudged = [f"- lane `{_cell_text(name)}`: the baseline recorded no failure list, so its "
                 "new failures may predate this change"
-                for name in verify.get("lanes_without_baseline_results") or []]
-    return [f"- new test failure: `{f.get('test')}`" for f in _of(verify, "new_failure")] + unjudged
+                for name in _need(verify, "lanes_without_baseline_results", _VERIFY_PAYLOAD)]
+    return [f"- new test failure: `{_need(f, 'test', _VERIFY_PAYLOAD, 'findings[]')}`"
+            for f in _of(verify, "new_failure")] + unjudged
 
 
 def _uncovered_bullets(verify: dict) -> list[str]:
     """The first twenty uncovered changed lines, one bullet per file, then how
     many the cut hid. The findings list at most fifty; counts holds them all."""
     shown = _of(verify, "diff_uncovered")[:20]
-    bullets = [f"- uncovered lines in `{path}`: " + ", ".join(str(e.get("line")) for e in group)
-               for path, group in itertools.groupby(shown, key=lambda e: e.get("path"))]
-    hidden = _counts(verify).get("diff_uncovered_count", 0) - len(shown)
+    bullets = [f"- uncovered lines in `{path}`: "
+               + ", ".join(str(_need(e, "line", _VERIFY_PAYLOAD, "findings[]")) for e in group)
+               for path, group in itertools.groupby(
+                   shown, key=lambda e: _need(e, "path", _VERIFY_PAYLOAD, "findings[]"))]
+    hidden = _need(_counts(verify), "diff_uncovered_count", _VERIFY_PAYLOAD, "counts") - len(shown)
     if hidden > 0:
         bullets.append(f"- and {_plural(hidden, 'more uncovered changed line')}")
     return bullets
@@ -470,14 +558,17 @@ def _generic_bullets(verify: dict, fails: bool = True) -> list[str]:
     the order verify lists them, the first twenty of a kind and then how many
     the cut hid."""
     others = (item for item in _items(verify)
-              if item.get("kind") not in _OWN_BULLETS and bool(item.get("fails")) is fails)
-    return [bullet for _, group in itertools.groupby(others, key=lambda item: item.get("kind"))
+              if _need(item, "kind", _VERIFY_PAYLOAD, "findings[]") not in _OWN_BULLETS
+              and bool(_need(item, "fails", _VERIFY_PAYLOAD, "findings[]")) is fails)
+    return [bullet for _, group in itertools.groupby(
+                others, key=lambda item: _need(item, "kind", _VERIFY_PAYLOAD, "findings[]"))
             for bullet in _kind_bullets(list(group))]
 
 
 def _kind_bullets(items: list[dict]) -> list[str]:
     hidden = len(items) - _SHOWN_GENERIC
-    more = [f"- and {hidden} more {_cell_text(items[0].get('rule'))}"] if hidden > 0 else []
+    rule = _cell_text(_need(items[0], "rule", _VERIFY_PAYLOAD, "findings[]"))
+    more = [f"- and {hidden} more {rule}"] if hidden > 0 else []
     return [_generic_bullet(item) for item in items[:_SHOWN_GENERIC]] + more
 
 
@@ -486,15 +577,16 @@ def _generic_bullet(item: dict) -> str:
     then its other fields in the order the item declares them."""
     rest = ", ".join(f"{key} {_shown(value)}" for key, value in item.items()
                      if key not in _COMMON and key not in _PLACE)
-    return f"- {_cell_text(item.get('rule'))}: {_place(item)}" + (f": {rest}" if rest else "")
+    rule = _cell_text(_need(item, "rule", _VERIFY_PAYLOAD, "findings[]"))
+    return f"- {rule}: {_place(item)}" + (f": {rest}" if rest else "")
 
 
 def _place(item: dict) -> str:
     """The item's file with its function, or with its line."""
-    path = _cell_text(item.get("path"))
-    if "long_name" in item:
+    path = _cell_text(_need(item, "path", _VERIFY_PAYLOAD, "findings[]"))
+    if item.get("long_name") is not None:
         return f"`{path}` `{_cell_text(item['long_name'])}`"
-    if "line" in item:
+    if item.get("line") is not None:
         return f"`{path}:{item['line']}`"
     return f"`{path}`"
 
@@ -539,13 +631,17 @@ def verify_line(verify: Outcome, base_reason: str | None = None) -> str:
     """The verdict when the payload reader reads verify's file as one, else the
     line that says verify wrote none: its error object's first line, or a
     pointer at the job log when it printed no verdict for its exit code."""
-    if verify.kind == "error":
-        return _listed(f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict: "
-                       f"{_first_line(verify.error.get('message'))}.**", _refused_bullets(verify.error))
-    if verify.kind != "payload" or verify.failed:
-        return (f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict.** "
-                f"Read the job log: this is tooling, not a score.")
-    return verdict_line(verify.payload, verify.exit_code, base_reason)
+    try:
+        if verify.kind == "error":
+            msg = _first_line(_need(verify.error, "message", _ERROR_PAYLOAD, "error"))
+            return _listed(f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict: "
+                           f"{msg}.**", _refused_bullets(verify.error))
+        if verify.kind != "payload" or verify.failed:
+            return (f"**`crapkit verify` exited {verify.exit_code} and wrote no verdict.** "
+                    f"Read the job log: this is tooling, not a score.")
+        return verdict_line(verify.payload, verify.exit_code, base_reason)
+    except _MissingField as err:
+        return f"**{_missing_line(err)}**"
 
 
 def verdict_line(verify: dict, exit_code: int, base_reason: str | None = None) -> str:
@@ -557,59 +653,72 @@ def verdict_line(verify: dict, exit_code: int, base_reason: str | None = None) -
     judged no changed function, and the line says so instead of "passed". A
     failure is a failure either way, since the ratchet runs without a base.
     """
-    if not verify.get("ok"):
-        return _failed(verify, exit_code)
-    if base_reason is not None:
-        return (f"**verify judged no changed function:** the base run was not made "
-                f"({base_reason}). {_against(verify)}.")
-    return _listed(f"**verify passed.** {_against(verify)}.{_unchecked(verify)}",
-                   _overridden_bullets(verify) + _carried_bullets(verify)
-                   + _generic_bullets(verify, fails=False))
+    try:
+        if not _need(verify, "ok", _VERIFY_PAYLOAD):
+            return _failed(verify, exit_code)
+        if base_reason is not None:
+            return (f"**verify judged no changed function:** the base run was not made "
+                    f"({base_reason}). {_against(verify)}.")
+        return _listed(f"**verify passed.** {_against(verify)}.{_unchecked(verify)}",
+                       _overridden_bullets(verify) + _carried_bullets(verify)
+                       + _generic_bullets(verify, fails=False))
+    except _MissingField as err:
+        return f"**{_missing_line(err)}**"
 
 
-def _in_diff(active: list[dict], changed: list[str]) -> list[dict]:
-    """Join worklist and Git records by their exact root-relative paths."""
-    return [row for row in active if row.get("path") in changed]
+def _in_diff(active: list[dict], changed: list[str], named=frozenset()) -> list[dict]:
+    """Join worklist and Git records by their exact root-relative paths,
+    keeping rows named by a failing finding even outside the diff."""
+    return [row for row in active
+            if _need(row, "path", _WORKLIST_PAYLOAD, "active[]") in changed
+            or (_need(row, "path", _WORKLIST_PAYLOAD, "active[]"),
+                _need(row, "function", _WORKLIST_PAYLOAD, "active[]")) in named]
 
 
 def named_by_findings(verify: dict | None) -> set[tuple[str, str]]:
-    """The (path, function) pairs verify's findings name: every item that
-    carries a path and a long_name (gate violations, ratchet regressions and
-    overridden functions). These are the only function identities the comment
-    holds: verify's `changed_paths` names files, not functions."""
+    """The (path, function) pairs verify's failing findings name: every failing
+    item that carries a path and a long_name (gate violations, ratchet
+    regressions and ceiling crossings). Report-only items (`fails` false) do
+    not crowd failing rows out of the capped table."""
     return {(item["path"], item["long_name"]) for item in _items(verify)
-            if "path" in item and "long_name" in item}
+            if _need(item, "fails", _VERIFY_PAYLOAD, "findings[]")
+            and "path" in item and "long_name" in item}
 
 
 def _named_first(active: list[dict], named) -> list[dict]:
     """The rows a finding names, in ranking order, then the rest: a stable
     sort on one bit."""
-    return sorted(active, key=lambda row: (row.get("path"), row.get("function")) not in named)
+    return sorted(active, key=lambda row: (_need(row, "path", _WORKLIST_PAYLOAD, "active[]"),
+                                           _need(row, "function", _WORKLIST_PAYLOAD, "active[]"))
+                  not in named)
 
 
 def rows(worklist: dict | None, changed: list[str], top: int, named=frozenset()) -> list[dict]:
     """The ranked rows for the changed files, worst first, capped at `top`,
-    the rows a finding names ahead of the rest.
+    the rows a failing finding names ahead of the rest even outside the diff.
 
     `crapkit worklist` ranks the whole repository by ccn times churn; the rows
-    a reviewer can act on are the ones in the diff in front of them. With no
-    changed-file list (a push, a shallow clone) every row is a candidate. The
-    cap comes last, so the function the gate stopped is never the row it drops.
+    a reviewer can act on are the ones in the diff in front of them, plus any
+    untouched function a failing finding (such as a ceiling crossing or ratchet
+    regression) names. With no changed-file list (a push, a shallow clone)
+    every row is a candidate. The cap comes last, so a function the verdict
+    stopped is never the row it drops.
     """
-    active = (worklist or {}).get("active") or []
+    if worklist is None:
+        return []
+    active = _need(worklist, "active", _WORKLIST_PAYLOAD)
     if changed:
-        active = _in_diff(active, changed)
+        active = _in_diff(active, changed, named)
     return _named_first(active, named)[:top]
 
 
 def _added_marks(verify: dict | None) -> set[tuple[str, str]]:
     """The `(path, key_name)` pairs of verify's `added_mark` findings."""
-    keys: set[tuple[str, str]] = set()
-    for item in _of(verify or {}, "added_mark"):
-        key = item.get("key_name") or item.get("long_name")
-        if "path" in item and key:
-            keys.add((item["path"], key))
-    return keys
+    if verify is None:
+        return set()
+    return {(_need(item, "path", _VERIFY_PAYLOAD, "findings[]"),
+             _need(item, "key_name", _VERIFY_PAYLOAD, "findings[]"))
+            for item in _of(verify, "added_mark")}
 
 
 def _twin_suffix(handle: str) -> str:
@@ -623,18 +732,21 @@ def _twin_suffix(handle: str) -> str:
 def _row_key(row: dict) -> tuple[str | None, str | None]:
     """`(path, key_name)` of a worklist row, keeping a named twin's `#N` suffix
     from its handle so twin #2 does not relabel twin #1."""
-    name = row.get("function")
-    suffix = _twin_suffix(row.get("handle") or "") if name else ""
-    return row.get("path"), f"{name}{suffix}" if suffix else name
+    name = _need(row, "function", _WORKLIST_PAYLOAD, "active[]")
+    handle = _need(row, "handle", _WORKLIST_PAYLOAD, "active[]")
+    suffix = _twin_suffix(handle or "") if name else ""
+    return _need(row, "path", _WORKLIST_PAYLOAD, "active[]"), f"{name}{suffix}" if suffix else name
 
 
 def _remedy(row: dict, added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
     """The run's verdict on the row, with `(marked on this branch)` for a row
     named by an `added_mark` finding and `(accepted debt)` for legacy marks."""
-    remedy = row.get("remedy") or "-"
+    raw = _need(row, "remedy", _WORKLIST_PAYLOAD, "active[]")
+    remedy = "-" if raw is None else raw
     if _row_key(row) in added:
         return f"{remedy} (marked on this branch)"
-    return f"{remedy} (accepted debt)" if row.get("ratchet_mark") is not None else remedy
+    mark = _need(row, "ratchet_mark", _WORKLIST_PAYLOAD, "active[]")
+    return f"{remedy} (accepted debt)" if mark is not None else remedy
 
 
 def _cell_text(value) -> str:
@@ -643,16 +755,23 @@ def _cell_text(value) -> str:
 
 
 def _cell(row: dict, added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
-    return (f"| `{_cell_text(row.get('path'))}:{row.get('start')}` | `{_cell_text(row.get('function'))}` "
-            f"| {row.get('ccn')} | {_percent(row.get('cov'))} | {_crap(row.get('crap'))} "
-            f"| {row.get('risk')} | {_remedy(row, added)} |")
+    return (f"| `{_cell_text(_need(row, 'path', _WORKLIST_PAYLOAD, 'active[]'))}:"
+            f"{_need(row, 'start', _WORKLIST_PAYLOAD, 'active[]')}` "
+            f"| `{_cell_text(_need(row, 'function', _WORKLIST_PAYLOAD, 'active[]'))}` "
+            f"| {_need(row, 'ccn', _WORKLIST_PAYLOAD, 'active[]')} "
+            f"| {_percent(_need(row, 'cov', _WORKLIST_PAYLOAD, 'active[]'))} "
+            f"| {_crap(_need(row, 'crap', _WORKLIST_PAYLOAD, 'active[]'))} "
+            f"| {_need(row, 'risk', _WORKLIST_PAYLOAD, 'active[]')} | {_remedy(row, added)} |")
 
 
 def table(entries: list[dict],
           added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> str:
     if not entries:
         return "No ranked function in these files."
-    return "\n".join([_HEADER] + [_cell(row, added) for row in entries])
+    try:
+        return "\n".join([_HEADER] + [_cell(row, added) for row in entries])
+    except _MissingField as err:
+        return _missing_line(err)
 
 
 def _scope_line(changed: list[str], entries: list[dict] | None) -> str:
@@ -674,8 +793,8 @@ def worklist_gap(worklist: dict | None) -> str | None:
     nonzero is not shown either: the payload reader reads it as a failure.
     """
     if worklist.kind == "error":
-        error = worklist.error
-        return f"`crapkit worklist` exited {error.get('exit')}: {_first_line(error.get('message'))}."
+        msg = _first_line(_need(worklist.error, "message", _ERROR_PAYLOAD, "error"))
+        return f"`crapkit worklist` exited {worklist.exit_code}: {msg}."
     if worklist.kind != "payload":
         return "`crapkit worklist` printed no ranking; its error is in the job log."
     if worklist.failed:
@@ -684,14 +803,19 @@ def worklist_gap(worklist: dict | None) -> str | None:
     return None
 
 
-def _worklist_section(worklist: Outcome, changed: list[str], entries: list[dict],
+def _worklist_section(worklist: Outcome, changed: list[str], top: int, named,
                       changed_error: str | None = None,
                       added: set[tuple[str, str]] | frozenset[tuple[str, str]] = frozenset()) -> list[str]:
-    gap = worklist_gap(worklist)
-    if gap is not None:
-        return [*_scope_lines(changed, None, changed_error), "", gap]
-    shallow = [SHALLOW_LINE, ""] if worklist.payload.get("shallow") else []
-    return [*_scope_lines(changed, entries, changed_error), "", *shallow, table(entries, added)]
+    try:
+        gap = worklist_gap(worklist)
+        if gap is not None:
+            return [*_scope_lines(changed, None, changed_error), "", gap]
+        entries = rows(worklist.payload, changed, top, named)
+        shallow = [SHALLOW_LINE, ""] if _need(worklist.payload, "shallow", _WORKLIST_PAYLOAD) else []
+        rendered = table(entries, added)
+        return [*_scope_lines(changed, entries, changed_error), "", *shallow, rendered]
+    except _MissingField as err:
+        return [*_scope_lines(changed, None, changed_error), "", _missing_line(err)]
 
 
 def _scope_lines(changed: list[str], entries: list[dict] | None,
@@ -710,20 +834,41 @@ def _scope_lines(changed: list[str], entries: list[dict] | None,
             "commit: `fetch-depth: 0` on `actions/checkout` brings it."]
 
 
+def _verify_sets(verify: Outcome) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Named failing rows and added marks when verify holds a verdict payload."""
+    if verify.kind != "payload" or verify.failed:
+        return set(), set()
+    return named_by_findings(verify.payload), _added_marks(verify.payload)
+
+
+def _verdict_and_worklist(verify: Outcome, worklist: Outcome, changed: list[str], top: int,
+                          base_reason: str | None, changed_error: str | None) -> tuple[str, list[str]]:
+    """Verdict and worklist sections, refusing both when verify's findings miss a declared field."""
+    try:
+        named, added = _verify_sets(verify)
+    except _MissingField as err:
+        return (f"**{_missing_line(err)}**",
+                [*_scope_lines(changed, None, changed_error), "", _missing_line(err)])
+    return (verify_line(verify, base_reason),
+            _worklist_section(worklist, changed, top, named, changed_error, added))
+
+
 def body(coverage: Outcome, verify: Outcome, worklist: Outcome, changed: list[str], top: int,
          base_reason: str | None = None, changed_error: str | None = None) -> str:
     """The whole comment. The marker leads, so a truncated body still carries
     it and the next run still edits this comment instead of adding one. A
     nonzero coverage exit gets no verdict: the action's verdict step skips
     verify on that same code."""
-    entries = rows(worklist.payload, changed, top, named_by_findings(verify.payload))
-    added = _added_marks(verify.payload)
-    verdict = (no_verdict_line(coverage) if coverage.exit_code
-               else verify_line(verify, base_reason))
+    if coverage.exit_code:
+        verdict = no_verdict_line(coverage)
+        worklist_lines = _worklist_section(worklist, changed, top, set(), changed_error)
+    else:
+        verdict, worklist_lines = _verdict_and_worklist(verify, worklist, changed, top,
+                                                        base_reason, changed_error)
     return "\n".join([MARKER, "", "## crapkit", "",
                       coverage_line(coverage), "",
                       verdict, "",
-                      *_worklist_section(worklist, changed, entries, changed_error, added), ""])
+                      *worklist_lines, ""])
 
 
 def request_text(text: str) -> str:

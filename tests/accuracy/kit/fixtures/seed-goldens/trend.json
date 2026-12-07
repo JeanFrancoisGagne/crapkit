@@ -1,7 +1,8 @@
 {
+ "exit": 0,
  "runs": [
   {
-   "avg": 3.6127,
+   "avg": 3.946,
    "by_scope": {
     "py": {
      "crap_load": 19.12,
@@ -10,20 +11,21 @@
      "over_target": 0
     },
     "ts": {
-     "crap_load": 13.4,
+     "crap_load": 16.4,
      "functions": 4,
      "grade": "A+",
      "over_target": 0
     }
    },
    "commit": "7d3c8e5207600c12307119cb006a526b8e16e039",
-   "crap_load": 32.51,
+   "crap_load": 35.51,
    "created_at": "<created_at>",
    "functions": 9,
    "over_target": 0,
    "run_id": 2
   }
  ],
- "schema": 1,
+ "schema": 2,
+ "status": "ok",
  "target": 6
 }

@@ -277,7 +277,7 @@ def test_a_flag_outside_the_seeded_domain_round_trips(tmp_path):
     assert store.read_scored(run_id) == [odd]
     marks = store.read_marks(run_id)
     assert marks.verdicts == {("src/m9.py", "g( )", 1, 0): ("brand-new-flag", "brand-new-remedy")}
-    assert marks.scores == {("src/m9.py", "g( )", 1, 0): (3.5, 0.5)}
+    assert marks.scores == {("src/m9.py", "g( )", 1, 0): (3.5, 0.5, None)}
 
 
 def test_an_inventory_run_still_stores_no_verdict(tmp_path):

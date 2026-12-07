@@ -234,7 +234,7 @@
 <h2 id="score"><span class="sn">02</span>The score</h2>
 <p class="lede">Two inputs, and the second one has an exponent on it. That is the whole design.</p>
 <p><code>ccn</code> is cyclomatic complexity, the count of independent paths through a function. crapkit takes the <strong>smaller</strong> of lizard's standard and modified counts, where modified treats a whole <code>switch</code> or <code>match</code> as one decision. A Rust <code>match</code>, a shell <code>case</code> and a PowerShell <code>switch</code> cost one point per arm in both counts, so the gate reads a twelve-arm one as 13. Comprehension <code>for</code> and <code>if</code>, ternaries, and <code>and</code>/<code>or</code> all count.</p>
-<p><code>cov</code> is branch coverage inside the function's span. With no branches it falls back to statement coverage, and with no statements to invoked-or-not. A half-executed straight-line function never reads as fully covered.</p>
+<p><code>cov</code> is branch coverage inside the function's span. With no branches it falls back to statement coverage, and with no statements to invoked-or-not, and <code>criterion</code> names which counter scored the row. A half-executed straight-line function never reads as fully covered.</p>
 
 <figure class="panel">
 <svg viewBox="0 0 460 268" role="img" aria-label="CRAP versus ccn at four coverage levels">
@@ -325,7 +325,7 @@
 <div class="tw" role="region" aria-label="Language support" tabindex="0"><table id="languages">
   <tr><th scope="col">Language</th><th scope="col">Extensions</th><th scope="col">Coverage</th></tr>
   <tr><td class="mono">python</td><td class="mono">.py</td><td><code>coveragepy</code></td></tr>
-  <tr><td class="mono">typescript</td><td class="mono">.ts</td><td><code>istanbul</code></td></tr>
+  <tr><td class="mono">typescript</td><td class="mono">.ts .mts .cts</td><td><code>istanbul</code></td></tr>
   <tr><td class="mono">tsx</td><td class="mono">.tsx</td><td><code>istanbul</code></td></tr>
   <tr><td class="mono">javascript</td><td class="mono">.js .jsx .mjs .cjs</td><td><code>istanbul</code></td></tr>
   <tr><td class="mono">vue</td><td class="mono">.vue</td><td><code>istanbul</code>, when your own vitest run reports on <code>.vue</code> files</td></tr>
@@ -334,7 +334,7 @@
   <tr><td class="mono">shell</td><td class="mono">.sh .bash</td><td>cc-only</td></tr>
   <tr><td class="mono">powershell</td><td class="mono">.ps1 .psm1</td><td>cc-only</td></tr>
   <tr><td class="mono">swift</td><td class="mono">.swift</td><td>lcov, once a lane is declared; cc-only until then</td></tr>
-  <tr><td class="mono">cpp</td><td class="mono">.c .cc .cpp .cxx .h .hpp</td><td>lcov or Cobertura, once a lane is declared; cc-only until then</td></tr>
+  <tr><td class="mono">cpp</td><td class="mono">.c .cc .cpp .cxx .h .hpp .hh .hxx .ipp</td><td>lcov or Cobertura, once a lane is declared; cc-only until then</td></tr>
   <tr><td class="mono">objectivec</td><td class="mono">.m .mm</td><td>lcov, once a lane is declared; cc-only until then</td></tr>
   <tr><td class="mono">java</td><td class="mono">.java</td><td>jacoco, once a lane is declared; cc-only until then</td></tr>
   <tr><td class="mono">zig</td><td class="mono">.zig</td><td>cc-only</td></tr>
@@ -361,6 +361,7 @@
   <li><strong>Ruby</strong> runs on a corrected reader. lizard 1.24.0's RubyReader lists no endless method, <code>def sign(x) = x &gt; 0 ? 1 : (x &lt; 0 ? -1 : 0)</code>, outside a class, and inside one runs its span to the class's <code>end</code>. crapkit ends the method where its expression ends and charges its decisions to it, so it scores ccn 3 like its block-bodied twin. It also counts <code>unless</code> and each <code>in</code> arm of a <code>case ... in</code>, leaves <code>ensure</code> out, and holds a method open through a <code>case</code> or <code>until</code> block, where lizard ended it. The cognitive and <code>nesting</code> columns read its blocks the way they close, with <code>end</code>: four nested <code>if</code>s score 10, as in every other language. A <code>do ... end</code> block raises the nesting; a modifier, <code>return 0 unless ok</code>, pays and opens nothing. A <code>case</code> counts each <code>when</code> in <code>ccn</code>, as a Rust <code>match</code> counts each arm. A test pins the stock reader's wrong answers, so each correction retires the day upstream lands its fix. The Ruby shapes still read another way are listed under <a href="https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas">per-language gotchas</a>.</li>
   <li><strong>Lua</strong> runs on a corrected reader. lizard 1.24.0's LuaReader names every colon method, <code>function M:foo()</code> and <code>function M:bar()</code>, after its table, <code>M</code>, so crapkit keyed them <code>M</code> and <code>M#2</code> in file order and swapping them moved each mark onto the other method. crapkit keeps each colon method's own name (<code>M:foo</code>, <code>A.B:m</code>) while leaving every <code>ccn</code> equal to stock lizard's. The cognitive and <code>nesting</code> columns read its blocks the way they close, with <code>end</code>, or <code>until</code> after <code>repeat</code>: four nested <code>if</code>s score 10, as in every other language. A test pins the stock reader's wrong answer, so the module retires the day upstream lands its fix. See <a href="https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas">per-language gotchas</a>.</li>
   <li><strong>Scala</strong> reads on lizard's own reader, which counts every <code>case</code> arm. The modified column reads a <code>match</code> once, as a <code>switch</code>, and so does a partial function, <code>xs.collect { case ... }</code>: a three-case <code>match</code> gates at 2. A <code>catch</code> block's cases are its handlers, one decision each, so a <code>try</code> with three catch cases gates at 4, as Java's three <code>catch</code> clauses do. A <code>?</code> (<code>List[?]</code>, <code>???</code>), the <code>do</code> of <code>while c do</code> and the word of an end marker (<code>end if</code>) decide nothing. A function value, <code>val f = (x: Int) =&gt; ...</code>, gives no row, and a <code>def</code> whose body has no braces keeps only what its <code>=</code> line holds.</li>
+  <li><strong>C#</strong> runs on a corrected reader. lizard 1.24.0's CSharpReader listed its <code>*global*</code> pseudo-function on an expression-bodied switch-expression member (making the whole file unanalyzable), counted zero arms on a switch expression in a block, and reported a property getter's <code>if</code> as a function named <code>C::if</code>. crapkit reads switch expressions inside expression- and block-bodied members (each non-discard arm adds 1 to <code>ccn_std</code>, <code>_</code> is free, and <code>ccn</code> counts each switch expression once) and records property and indexer accessor bodies (<code>get</code>, <code>set</code>, <code>init</code>) under the member's name and span while leaving auto-properties unlisted. A test pins the stock reader's wrong answers, so the module retires itself the day upstream lands its fix. See <a href="https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas">per-language gotchas</a>.</li>
 </ul>
 
 <h3>Three quirks worth knowing before you read a number</h3>
@@ -777,7 +778,7 @@ WARN lane 'unit' declares no results_artifact: the crashed-worker check and the 
   <text x="450" y="262" text-anchor="middle" class="sm mono">notes.repo · notes.scope: the written-down traps</text>
   <text x="450" y="280" text-anchor="middle" class="sm mono">attempts · regrowth: has someone tried this before, did it hold</text>
   <path class="arrow" d="M450 206 V 216"/>
-  <text x="450" y="330" text-anchor="middle" class="sm">33 top-level fields (additive-only, so this number only grows) · schema pinned at 1 · full reference in docs/agent-json.md</text>
+  <text x="450" y="330" text-anchor="middle" class="sm">33 top-level fields (plus status and exit in schema 2) · full reference in docs/agent-json.md</text>
 </svg>
 <figcaption>The packet, grouped by the question each field answers. Nothing here requires opening the file.</figcaption>
 </figure>
@@ -786,7 +787,7 @@ WARN lane 'unit' declares no results_artifact: the crashed-worker check and the 
   <li><strong>Batch mode:</strong> <code>crapkit brief --batch N --json</code> emits the top N queue items as N packets from <em>one</em> process. One store open, one churn load, one source read per file, and since 0.4.5 one shingling pass over the snapshot for the whole batch instead of one per packet: a batch of 5 on a 31k-file repo went from 11.8 s to 5.2 s, byte-identical output. An orchestrator dealing work to parallel agents pays the fixed costs once.</li>
   <li><strong>Run the supplied commands as written.</strong> For ordinary paths, <code>commands.gate</code> is <code>crapkit rescore PATH --gate</code> and <code>commands.scoped_tests</code> is <code>crapkit test-scoped PATH</code>. Paths that a Windows shell would expand use an encoded PowerShell wrapper. That preserves the path when the command is pasted into cmd.exe or PowerShell. The <code>crapkit</code> console script must be on PATH.</li>
   <li><strong>Five name forms:</strong> the long name the worklist prints, the bare name, the start line, the ordinal handle <code>(anonymous)#N</code> meaning the Nth anonymous function in the file by start order, or the twin selector <code>NAME#2</code> for one of several functions a file gives one name to. Both ordinal forms survive edits that shift lines above them, which a start line does not; <code>claims</code> takes the handle. The bare name is the long name's leading token, which in Rust and Go is all there is before the parameters: <code>route cmd : &amp; Cmd</code> is <code>route</code>. Matching is exact first and falls back to a substring search only when no function answers to the name, so <code>route</code> never also returns <code>route_chain</code>. Since 0.4.5 <code>explain</code> resolves a start line the same way, so <code>crapkit explain app/grade.py 1</code> answers where it used to want a name.</li>
-  <li><strong>Honesty flags:</strong> <code>scored_changes</code> counts the files the run scored whose content changed since, your own uncommitted edits included, and anything but <code>0</code>, <code>null</code> included, means run <code>commands.refresh</code> first. <code>stale</code> says HEAD moved past the run's commit, which an amend does with no byte moved. <code>uncovered_lines: null</code> plus a note names the lane that abstained, never conflated with "nothing to cover". <code>refresh_writes_run</code> warns that refreshing writes a run.</li>
+  <li><strong>Honesty flags:</strong> <code>scored_changes</code> counts the files the run scored whose content changed since, your own uncommitted edits included, and anything but <code>0</code>, <code>null</code> included, means run <code>commands.refresh</code> first. <code>stale</code> agrees with <code>scored_changes</code> (<code>true</code> above <code>0</code>, <code>false</code> at <code>0</code>, <code>null</code> when unknown): both judge the scored files' content rather than HEAD. <code>uncovered_lines: null</code> plus a note names the lane that abstained, never conflated with "nothing to cover". <code>refresh_writes_run</code> warns that refreshing writes a run.</li>
 </ul>
 
 <!-- ============================ 13 AGENTS ============================ -->
@@ -825,7 +826,7 @@ WARN lane 'unit' declares no results_artifact: the crashed-worker check and the 
   <div class="card"><h3>MCP server</h3><p><code>crapkit mcp</code> exposes discovery, briefing and gate checks over stdio. It does not run coverage lanes or claim items. Tools can populate caches or initialize and migrate local state. In an unmeasured directory it returns setup guidance.</p></div>
   <div class="card"><h3>The plugin</h3><p><code>plugin/</code> is the agent surface as one installable artifact: three skills (the loop, the failure router, the onboarding walk), the MCP server, and the advisory hook. Contract tests pin their text and the hook's handlers to the CLI so they cannot drift.</p></div>
   <div class="card"><h3>Notes</h3><p>Repo and scope <code>notes</code> in crapkit.toml ride into every packet. The channel for hard-won operational traps, delivered at the moment of use.</p></div>
-  <div class="card"><h3>Pinned JSON</h3><p>Every read command emits JSON under <code>--json</code>, with <code>next-item</code> always and <code>digest</code> alone staying plain lines by design. Payloads carry <code>schema: 1</code> and change additively only.</p></div>
+  <div class="card"><h3>Pinned JSON</h3><p>Every read command emits JSON under <code>--json</code>, with <code>next-item</code> always and <code>digest</code> alone staying plain lines by design. Payloads carry <code>schema: 2</code>, <code>status</code> and <code>exit</code>, and change additively only within a schema version.</p></div>
 </div>
 
 <!-- ============================ 14 CABINET ============================ -->
@@ -973,6 +974,7 @@ $ crapkit verify                       # the full verdict; green releases the cl
 wrote crapkit.toml with 4 scope(s): api, infra, ops, ui
 detected 2 lane(s) from this repo's own files: py, js - next: run `crapkit coverage`
 added to .gitignore: .crapkit/, .coverage, __pycache__/
+added to .gitattributes: crapkit-reasons.tsv merge=union
 
 $ crapkit doctor
 …
@@ -1093,7 +1095,7 @@ decompose before committing (coverage cannot save a function above the target).<
   <li><strong>The gate binds the future.</strong> Standing debt is pardoned and ratcheted; only touched functions are judged. A gate a team turns off is worse than no gate.</li>
   <li><strong>Above the ceiling, decompose.</strong> Coverage cannot save a function past its target. The design pressure is the point, and crapkit's own source is held to its own rule.</li>
   <li><strong>One enforcement point.</strong> Advisories annotate; the commit gate blocks. Two things that can refuse your work are two rules to keep in your head.</li>
-  <li><strong>Versioned JSON.</strong> Outputs declare <code>schema: 1</code>, and contract tests pin the fields callers depend on. Consumers should check the schema and tolerate added fields.</li>
+  <li><strong>Versioned JSON.</strong> Outputs declare <code>schema: 2</code>, <code>status</code> and <code>exit</code>, and contract tests pin the fields callers depend on. Consumers should check <code>status</code> and <code>schema</code>, and tolerate added fields.</li>
   <li><strong>Your test commands, not ours.</strong> Lanes run what the repo already runs and crapkit reads artifacts. There is no embedded test framework to fight.</li>
   <li><strong>Failure is data.</strong> A failed lane, a stale artifact, an abstaining scope: each is counted and named, never papered over with a zero that reads as health.</li>
   <li><strong>Docs are contracts.</strong> Tests diff this page and the README against the argument parser, and the shipped skills against the CLI, both directions. Documentation that can drift, will, so it is not allowed to.</li>

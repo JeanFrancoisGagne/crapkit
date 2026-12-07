@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parents[3]
 COMMENT = REPO / "tools" / "action" / "comment.py"
 CLASSIFY = ("src/py/calc.py", "classify")
 UNUSED = ("src/py/calc.py", "unused")
+CLAMP = ("src/ts/grade.ts", "clamp")
 LABEL = ("src/ts/grade.ts", "label")
 
 
@@ -147,7 +148,7 @@ def test_the_exports_key_every_function(bundle, roster):
     assert scored.keys() == inventory.keys()
     assert scored[CLASSIFY]["crap"] == "5.1157407407407405"
     assert scored[CLASSIFY]["remedy"] == "decompose"
-    assert ("src/ts/grade.ts", "clamp") in scored
+    assert CLAMP in scored
 
 
 @pytest.mark.nightly
@@ -156,7 +157,7 @@ def test_sarif_and_annotations_name_the_same_findings(bundle, roster):
     sarif = surfaces.from_sarif(json.loads(_file(bundle, "cov.sarif")), roster)
     annotations = surfaces.from_annotations(bundle["coverage_github"], roster)
 
-    assert sarif.keys() == annotations.keys() == {CLASSIFY, UNUSED, LABEL,
+    assert sarif.keys() == annotations.keys() == {CLASSIFY, UNUSED, CLAMP, LABEL,
                                                   ("src/ts/grade.ts", "never")}
     assert {name: sarif[CLASSIFY][name] for name in ("crap", "ceiling", "ccn", "cov", "remedy")} == {
         "crap": "5.1", "ceiling": "3", "ccn": "5", "cov": "83", "remedy": "decompose"}
@@ -201,7 +202,7 @@ def test_the_ratchet_file_and_the_baseline_export_key_by_name(bundle, roster):
     marks = surfaces.from_tsv(_file(bundle, "crapkit-ratchet.tsv"), roster)
     baseline = surfaces.from_tsv(_file(bundle, "baseline.tsv"), roster)
 
-    assert marks.keys() == {CLASSIFY, UNUSED, LABEL, ("src/ts/grade.ts", "never")}
+    assert marks.keys() == {CLASSIFY, UNUSED, CLAMP, LABEL, ("src/ts/grade.ts", "never")}
     assert marks[UNUSED]["crap"] == "6.0000"
     assert len(baseline) == 9
 
@@ -243,6 +244,7 @@ def test_the_pr_comment_reads_its_table_and_gate_bullets(bundle, roster, tmp_pat
 def test_an_error_envelope_and_the_run_list_name_no_function(bundle):
     error = surfaces.error_envelope(bundle["error"].json())[("", "error")]
 
-    assert (error["exit"], error["kind"], error["schema"]) == (bundle["error"].code, "state", 1)
+    assert (error["exit"], error["kind"], error["schema"], error["status"]) == (
+        bundle["error"].code, "state", 2, "error")
     listing = drive.Driver(bundle["root"]).json("runs", "list")
     assert ("", "run 1") in surfaces.runs(listing)

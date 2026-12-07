@@ -1,0 +1,19 @@
+[crapkit]
+target = 6
+
+[[scope]]
+name = "go"
+paths = ["."]
+languages = ["go"]
+
+[exclude]
+globs = ["cover.out", "go.mod"]
+
+[[lane]]
+name = "go"
+command = "go test -coverprofile=cover.out ./..."
+artifact = "cover.out"
+parser = "coverprofile"
+scopes = ["go"]
+env = { COVERAGE_PROCESS_CONFIG = "", COV_CORE_DATAFILE = "" }
+container_ok = true

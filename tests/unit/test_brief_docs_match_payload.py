@@ -241,5 +241,5 @@ def test_a_batch_packet_is_the_brief_payload_without_schema(tmp_path, capsys):
     single = json.loads(run(root, capsys, "brief", "src/app.py", "parse", "--json")[1])
     rows = _table(_subsection("`--batch N`"))
 
-    assert set(single) - set(batch["packets"][0]) == {"schema"}
-    assert "without `schema`" in rows["packets"][1], rows["packets"]
+    assert set(single) - set(batch["packets"][0]) == {"schema", "status", "exit"}
+    assert "without `schema`, `status` and `exit`" in rows["packets"][1], rows["packets"]

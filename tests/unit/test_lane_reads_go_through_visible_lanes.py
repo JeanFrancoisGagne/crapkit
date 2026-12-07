@@ -5,15 +5,19 @@ role = "held_out". A read of `.lanes` off a Config (`cfg.lanes`,
 `config.lanes`, `_load_repo_config(...).lanes`, `load_config_text(...).lanes`)
 anywhere under src/crapkit is allowed only in the places that need every lane:
 a whole file where the whole file may, else one named function.
+
+The scans read crapkit's source tree as written, the one kit.source_tree names:
+in the calc mutation stage the copy under mutants/ holds mutmut's trampolines
+and mutant bodies beside the originals.
 """
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "crapkit"
+from accuracy.kit import source_tree
+
 CONFIG_NAMES = frozenset({"cfg", "config"})
 CONFIG_LOADERS = frozenset({"_load_repo_config", "load_config_text"})
 
@@ -28,9 +32,6 @@ FUNCTIONS = frozenset({
     # score's flags build a Config of one lane with no role.
     ("one_shot.py", "_refuse_wrong_tree"),
     ("one_shot.py", "scored_rows"),
-    # The scope stamp names the parsers the config declares, so setting the
-    # role on a lane moves no stamp.
-    ("ratchet.py", "_coverage_mode"),
 })
 
 
@@ -75,8 +76,9 @@ def lane_reads(rel: str, source: str) -> list[str]:
 
 
 def _sources() -> dict[str, str]:
-    return {path.relative_to(SRC).as_posix(): path.read_text(encoding="utf-8")
-            for path in sorted(SRC.rglob("*.py"))}
+    src = source_tree.root()
+    return {path.relative_to(src).as_posix(): path.read_text(encoding="utf-8")
+            for path in sorted(src.rglob("*.py"))}
 
 
 def test_no_code_outside_the_allowlist_reads_every_lane():
@@ -88,7 +90,7 @@ def test_no_code_outside_the_allowlist_reads_every_lane():
 @pytest.mark.parametrize("read", ["cfg.lanes", "config.lanes", "_load_repo_config(root).lanes",
                                   "load_config_text(text).lanes"])
 def test_a_read_planted_in_queue_turns_the_scan_red(read):
-    source = (SRC / "cli" / "queue.py").read_text(encoding="utf-8")
+    source = (source_tree.root() / "cli" / "queue.py").read_text(encoding="utf-8")
     planted = source + f"\n\ndef _planted(cfg, config, root, text):\n    return {read}\n"
     line = planted.count("\n", 0, planted.index("    return " + read)) + 1
 
@@ -106,3 +108,16 @@ def test_the_allowlisted_functions_still_read_every_lane():
         used |= {(rel, fn) for _, fn in reads.found if fn == function}
 
     assert used == FUNCTIONS
+
+
+def test_the_scan_reads_the_tree_the_mutation_stage_names(tmp_path, monkeypatch):
+    (tmp_path / "cli").mkdir()
+    (tmp_path / "cli" / "scoring.py").write_text(
+        "def _select_lanes(cfg):\n    return cfg.lanes\n", encoding="utf-8")
+    (tmp_path / "cli" / "queue.py").write_text(
+        "def list_queue(cfg):\n    return cfg.lanes\n", encoding="utf-8")
+    monkeypatch.setenv(source_tree.ENV, str(tmp_path))
+
+    assert list(_sources()) == ["cli/queue.py", "cli/scoring.py"]
+    assert [read for rel, source in _sources().items()
+            for read in lane_reads(rel, source)] == ["cli/queue.py:2 in list_queue"]

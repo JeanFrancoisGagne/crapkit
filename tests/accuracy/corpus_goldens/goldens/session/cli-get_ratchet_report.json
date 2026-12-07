@@ -3,10 +3,12 @@
  "dropped_last_30d": 0,
  "dropped_last_90d": 0,
  "dropped_total": 0,
+ "exit": 0,
  "oldest": [],
  "open": 0,
  "policy_violations": null,
- "schema": 1,
+ "schema": 2,
  "shallow": false,
+ "status": "ok",
  "uncommitted": 0
 }

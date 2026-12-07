@@ -125,7 +125,7 @@ def test_plug_n_play_gets_a_note_and_doctor_exits_0(ts_repo, npm_on_path):
     assert [line for line in report["problems"] + report["warnings"] if "node_modules" in line] == []
 
 
-def test_check_config_answers_the_provider_fail_with_is_error(ts_repo, npm_on_path):
+def test_check_config_answers_the_provider_fail(ts_repo, npm_on_path):
     """The MCP side, over the stdio server a client spawns."""
     run = cli_runner(env_extra=npm_on_path)
     _install(ts_repo, "vitest")
@@ -133,8 +133,9 @@ def test_check_config_answers_the_provider_fail_with_is_error(ts_repo, npm_on_pa
 
     reply = _check_config(ts_repo, npm_on_path)
 
-    assert reply["isError"] is True, reply
-    problems = json.loads(reply["content"][0]["text"])["problems"]
+    assert reply["isError"] is False, reply
+    assert reply["structuredContent"]["status"] == "fail", reply
+    problems = reply["structuredContent"]["problems"]
     assert [line for line in problems if PROVIDER.fullmatch(line)], problems
 
 
@@ -207,15 +208,84 @@ def test_a_jest_repo_fails_doctor_naming_npm_ci_until_jest_is_installed(jest_rep
 
 
 def test_check_config_returns_the_jest_install_step_in_problems(jest_repo, npm_on_path):
-    """The text payload carries `problems` on both sides of schema-2-07's
-    isError flip, so no isError value is asserted here."""
+    """A doctor FAIL answers isError false with status fail and structuredContent."""
     run = cli_runner(env_extra=npm_on_path)
     assert run(jest_repo, "init").returncode == 0
 
     reply = _check_config(jest_repo, npm_on_path)
 
-    problems = json.loads(reply["content"][0]["text"])["problems"]
+    assert reply["isError"] is False, reply
+    assert reply["structuredContent"]["status"] == "fail", reply
+    problems = reply["structuredContent"]["problems"]
     assert [line for line in problems if JEST_INSTALL.fullmatch(line)], problems
+
+
+# --- POSIX chmod 000 degraded permissions (mission-9-03) ---------------------------------
+
+NON_ROOT_POSIX = os.name != "nt" and getattr(os, "geteuid", lambda: 0)() != 0
+
+
+@pytest.mark.skipif(not NON_ROOT_POSIX, reason="requires non-root POSIX chmod 000")
+@pytest.mark.parametrize("blocked_rel, pattern", [
+    ("node_modules", INSTALL),
+    ("node_modules/@vitest", PROVIDER),
+], ids=["chmod-000-node-modules", "chmod-000-at-vitest"])
+def test_chmod_000_node_modules_does_not_crash_init_doctor_or_mcp(ts_repo, npm_on_path,
+                                                                  blocked_rel, pattern):
+    run = cli_runner(env_extra=npm_on_path)
+    _install(ts_repo, "vitest")
+    _install(ts_repo, "@vitest/coverage-v8")
+    blocked = ts_repo / blocked_rel
+    blocked.chmod(0o000)
+    try:
+        init = run(ts_repo, "init")
+        doctor = run(ts_repo, "doctor")
+        doctor_json = run(ts_repo, "doctor", "--json")
+        reply = _check_config(ts_repo, npm_on_path)
+    finally:
+        blocked.chmod(0o755)
+
+    assert init.returncode == 0, init.stdout + init.stderr
+    assert _matching(pattern, init.stderr.splitlines(), "note: "), init.stderr
+    assert doctor.returncode == 1, doctor.stdout + doctor.stderr
+    assert _matching(pattern, doctor.stdout.splitlines(), "FAIL "), doctor.stdout
+    assert "Traceback" not in doctor.stderr
+    assert doctor_json.returncode == 1, doctor_json.stdout + doctor_json.stderr
+    report = json.loads(doctor_json.stdout)
+    assert [line for line in report["problems"] if pattern.fullmatch(line)], report
+    assert reply["isError"] is False, reply
+    assert reply["structuredContent"]["status"] == "fail", reply
+    problems = reply["structuredContent"]["problems"]
+    assert [line for line in problems if pattern.fullmatch(line)], problems
+
+
+@pytest.mark.skipif(not NON_ROOT_POSIX, reason="requires non-root POSIX chmod 000")
+def test_chmod_000_root_package_json_does_not_crash_doctor_or_mcp(ts_repo, npm_on_path):
+    run = cli_runner(env_extra=npm_on_path)
+    _install(ts_repo, "vitest")
+    _install(ts_repo, "@vitest/coverage-v8")
+    assert run(ts_repo, "init").returncode == 0
+
+    pkg = ts_repo / "package.json"
+    pkg.chmod(0o000)
+    try:
+        doctor = run(ts_repo, "doctor")
+        doctor_json = run(ts_repo, "doctor", "--json")
+        reply = _check_config(ts_repo, npm_on_path)
+    finally:
+        pkg.chmod(0o644)
+
+    assert doctor.returncode == 0, doctor.stdout + doctor.stderr
+    assert "WARN package.json: it cannot be read (Permission denied)" in doctor.stdout
+    assert "Traceback" not in doctor.stderr
+    assert doctor_json.returncode == 0, doctor_json.stdout + doctor_json.stderr
+    report = json.loads(doctor_json.stdout)
+    assert any("package.json: it cannot be read (Permission denied)" in line
+               for line in report["warnings"]), report
+    assert reply["isError"] is False, reply
+    assert reply["structuredContent"]["status"] == "ok", reply
+    assert any("package.json: it cannot be read (Permission denied)" in line
+               for line in reply["structuredContent"]["warnings"]), reply
 
 
 def _check_config(repo: Path, env: dict) -> dict:

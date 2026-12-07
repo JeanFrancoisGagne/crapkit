@@ -2397,6 +2397,7 @@ the held-out lane after the agent's session ends, or in a checkout the agent can
    artifact = ".crapkit/cov/unit.json"
    parser = "coveragepy"
    scopes = ["src"]
+   full_suite = false
 
    [[lane]]
    name = "hidden"
@@ -2404,6 +2405,7 @@ the held-out lane after the agent's session ends, or in a checkout the agent can
    artifact = ".crapkit/cov/hidden.json"
    parser = "coveragepy"
    scopes = ["src"]
+   full_suite = false
    role = "held_out"
    ```
 
@@ -2438,7 +2440,7 @@ the held-out lane after the agent's session ends, or in a checkout the agent can
    ```
 
    ```json
-   {"kind": "held_out", "run_id": 2, "lanes": {"hidden": {"exit_code": 0, "parser": "coveragepy", "scopes": ["src"], "state": "fresh"}}}
+   {"exit": 0, "kind": "held_out", "lanes": {"hidden": {"exit_code": 0, "parser": "coveragepy", "scopes": ["src"], "state": "fresh"}}, "run_id": 2, "schema": 2, "status": "ok"}
    ```
 
 A run recorded before the lane had the role is a `coverage` run, and agents keep reading
@@ -2454,10 +2456,11 @@ coverage and prune that retire the old runs.
 other tool that writes one. Each `SF:` record gives its file's `DA` lines (hit or not) and
 its `BRDA` arms (taken or not). crapkit gives each line and each arm to the innermost
 function that holds it, so a closure's lines score the closure and not the function around
-it. A function with `BRDA` arms scores branch coverage, one with `DA` lines only scores
-statement coverage. `FN` and `FNDA` records are checked and then ignored: crapkit never
-reads a function's coverage from its call count. A tracefile records no per-line test
-contexts, so `explain --tests` has none to show.
+it. A function with `BRDA` arms scores branch coverage (`criterion`: `branch`), and one with `DA`
+lines only scores statement coverage (`criterion`: `statement`). `FN`, `FNDA`, `FNL` and `FNA`
+records are checked and then ignored: crapkit never reads a function's coverage from its call
+count, so a function with only function records reads `untested` with `criterion` `null`. A
+tracefile records no per-line test contexts, so `explain --tests` has none to show.
 
 | Producer | Command the lane runs | Notes |
 |---|---|---|
@@ -2522,8 +2525,9 @@ the tracefile leaves a record with no `end_of_record`, which is refused with exi
 tool that writes one. Each `<class>` names a file, and each `<line>` under its `<lines>` gives
 a hit count. A `branch="true"` line's `condition-coverage` (`50% (1/2)`) gives the conditions
 it took of its total. crapkit gives each line and each condition to the innermost function
-that holds it, as it does for lcov: a function with condition lines scores branch coverage,
-one with line hits only scores statement coverage, and a branch line with no
+that holds it, as it does for lcov: a function with `branch="true"` `condition-coverage` lines
+scores branch coverage (`criterion`: `branch`), one with line `hits` only scores statement
+coverage (`criterion`: `statement`), and a branch line with no
 `condition-coverage` counts as a line. `<method>` elements are not read. Two classes that
 name one file merge by line: a line is hit when either hits it, and its conditions take the
 larger covered count over the one total both must report; two different totals for one line
@@ -2603,8 +2607,10 @@ under it lists its `<line nr mi ci mb cb>` counters: missed and covered instruct
 and covered branches. A line counts when it holds an instruction (`mi + ci > 0`) and is hit
 when one ran (`ci > 0`); a line with branches (`mb + cb > 0`) gives `mb + cb` branches with
 `cb` covered. crapkit gives each line and each branch to the innermost function that holds
-it, as it does for lcov and Cobertura: a method with branch lines scores branch coverage, one
-with line counters only scores statement coverage, and a lambda's lines score the lambda when
+it, as it does for lcov and Cobertura: a method with branch counters (`mb + cb > 0`) scores
+branch coverage (`criterion`: `branch`), even when all branches were missed (`cov` 0,
+`measured`), one with line counters (`mi + ci > 0`) only scores statement coverage
+(`criterion`: `statement`), and a lambda's lines score the lambda when
 the inventory holds a span for it. `<class>`, `<method>` and `<counter>` are not read: a method
 names only the first line that carries bytecode. An inner class (`Shapes$Box`) shares its
 outer class's `<sourcefile>`, so its lines count once. An aggregate report nests packages in
@@ -2682,7 +2688,8 @@ names the mode (`mode: set`, `mode: count` or `mode: atomic`), and each other li
 `<import path>/<file>.go:<line>.<column>,<line>.<column> <statements> <count>`. crapkit counts
 a block's lines: every line from the block's first to its last counts when the block holds a
 statement, and is hit when any block over it ran. A block with no statement gives nothing, and
-a profile holds no branches, so a Go function scores statement coverage. crapkit gives each
+a profile holds no branches, so a Go function always scores statement coverage (`criterion`:
+`statement`, never `branch`). crapkit gives each
 line to the innermost function that holds it, so a func literal's lines score the literal
 when the inventory holds a span for it. A profile records no per-line test contexts, so
 `explain --tests` has none to show.

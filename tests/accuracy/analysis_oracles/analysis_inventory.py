@@ -49,11 +49,13 @@ GIT_CONFIG = "[core]\n\tautocrlf = false\n\teol = lf\n\tquotePath = true\n"
 
 # The README "Languages" table: each file suffix and the language key that claims it.
 SUFFIX_LANGUAGE = {
-    ".py": "python", ".ts": "typescript", ".tsx": "tsx", ".js": "javascript",
+    ".py": "python", ".ts": "typescript", ".mts": "typescript", ".cts": "typescript",
+    ".tsx": "tsx", ".js": "javascript",
     ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".vue": "vue",
     ".swift": "swift", ".go": "go", ".rs": "rust", ".sh": "shell", ".bash": "shell",
     ".ps1": "powershell", ".psm1": "powershell", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp",
-    ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".m": "objectivec", ".mm": "objectivec",
+    ".cxx": "cpp", ".h": "cpp", ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp", ".ipp": "cpp",
+    ".m": "objectivec", ".mm": "objectivec",
     ".java": "java", ".zig": "zig", ".cs": "csharp", ".php": "php", ".kt": "kotlin",
     ".kts": "kotlin", ".rb": "ruby", ".lua": "lua", ".scala": "scala",
 }

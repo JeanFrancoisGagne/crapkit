@@ -1,9 +1,9 @@
-"""The action's comment renderer on payloads with fields missing, and its CLI.
+"""The action's comment renderer on schema-2 payloads, missing-field refusals, and its CLI.
 
-tools/action/comment.py reads crapkit's JSON and nothing else, so an older
-crapkit's payload, a skipped step's empty file and a push with no changed-file
-list all render; a missing count reads 0, a missing score `-` and a missing
-grade `?`. The sentences are quoted whole, since a reviewer acts on them.
+tools/action/comment.py reads crapkit's JSON and nothing else, so a skipped
+step's empty file and a push with no changed-file list render cleanly, while a
+payload missing a declared field prints one refusal line naming the field and
+payload instead of substituting 0 or ?. The sentences are quoted whole, since a reviewer acts on them.
 """
 import argparse
 import importlib.util
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from crapkit.payload import read_outcome
+from crapkit.payload import read_outcome, stamp
 
 BUILDER = Path(__file__).resolve().parents[2] / "tools" / "action" / "comment.py"
 
@@ -29,25 +29,50 @@ def builder():
 
 def read(command: str, payload, exit_code: int = 0):
     """What a step's file holds as the comment reads it: None is an empty file."""
-    return read_outcome([command, "--json"], "" if payload is None else json.dumps(payload), exit_code)
+    argv = [command, "--json"]
+    if payload is None:
+        return read_outcome(argv, "", exit_code)
+    doc = payload if "schema" in payload else {**payload, **stamp(argv, exit_code, False)}
+    return read_outcome(argv, json.dumps(doc), exit_code)
 
 
-def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_a_question_mark():
+def _coverage(**over) -> dict:
+    return {
+        "functions": 0, "files": 0, "over_target": 0, "crap_load": 0,
+        "grade": None, "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": {},
+        **over,
+    }
+
+
+def _verify(**over) -> dict:
+    return {
+        "ok": True, "run_id": 2, "baseline_run": 1, "baseline_commit": "a" * 40,
+        "changed_files": 0, "changed_paths": [], "findings": [],
+        "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+        "lanes_without_results": [], "lanes_without_baseline_results": [],
+        **over,
+    }
+
+
+def test_a_summary_with_no_counts_reads_zero_and_no_grade_reads_nothing_scored():
     c = builder()
 
-    assert (c.scored_line({"ceilings": {"default": 6}}), c.scored_line({"grade": "B"}),
+    assert (c.scored_line(_coverage()),
+            c.scored_line(_coverage(grade="B")),
             c.coverage_line(read("coverage", None))) == (
-        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, grade ?.",
-        "0 functions in 0 files, 0 over the ceiling, CRAP load 0, grade B.",
+        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, no grade (nothing scored).",
+        "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, grade B.",
         "`crapkit coverage` wrote no run summary.")
+    refused = c.scored_line({"ceilings": {"default": 6}})
+    assert "grade" in refused and "coverage --json" in refused and "0 function" not in refused
 
 
 def test_each_failed_lane_adds_its_own_clause():
-    coverage = {"functions": 1, "files": 1, "grade": "A",
-                "lane_failures": {"py": "boom\nmore", "ts": "\n  bang  \n"}}
+    coverage = _coverage(functions=1, files=1, grade="A",
+                         lane_failures={"py": "boom\nmore", "ts": "\n  bang  \n"})
 
     assert builder().scored_line(coverage) == (
-        "1 function in 1 file, 0 over the ceiling, CRAP load 0, grade A; lane 'py' failed: boom; "
+        "1 function in 1 file, 0 over ceiling 6, CRAP load 0, grade A; lane 'py' failed: boom; "
         "lane 'ts' failed: bang.")
 
 
@@ -58,27 +83,34 @@ _NO_SUMMARY = ("it printed no run summary, so it crashed or was killed before sc
 @pytest.mark.parametrize("stdout, reason", [
     ("", _NO_SUMMARY),
     ('{"functions": 3, "lane_fail', _NO_SUMMARY),
-    ('{"functions": 3}', "the summary names no failed lane; read the job log"),
+    ('{"exit": 5, "functions": 3, "lane_failures": {}, "schema": 2, "status": "error"}',
+     "the summary names no failed lane; read the job log"),
 ], ids=["empty", "truncated", "no-lane-named"])
 def test_a_failed_coverage_names_what_it_can(stdout, reason):
     assert builder().coverage_failure(read_outcome(["coverage", "--json"], stdout, 5)) == reason
 
 
 def test_a_failed_verify_with_no_findings_listed_reads_zero_of_each():
-    """No item fails with the exit, so the phrase has no label to name, and no
-    run_id means no run was measured."""
-    assert builder().verdict_line({"ok": False}, 6) == (
-        "**verify failed, exit 6.** Nothing was measured against the baseline file at ?: "
+    """No item fails with the exit, so the phrase has no label to name, and a
+    null run_id means no run was measured; missing declared fields refuse."""
+    refused = builder().verdict_line({"ok": False}, 6)
+    assert "verify --json" in refused and "?" not in refused and "0 gate violation" not in refused
+    full = _verify(ok=False, run_id=None, baseline_run=None, baseline_commit="a" * 40)
+    assert builder().verdict_line(full, 6) == (
+        "**verify failed, exit 6.** Nothing was measured against the baseline file at aaaaaaaaaaa: "
         "0 gate violations, 0 ratchet regressions, 0 new test failures, 0 uncovered changed lines.")
 
 
 def test_a_finding_s_missing_fields_read_as_dashes_and_the_cut_counts_what_it_hid():
-    verify = {"ok": False, "run_id": 4, "baseline_run": 3, "changed_files": 1,
-              "findings": [{"kind": "gate_violation", "exit_code": 6, "rule": "complexity gate",
-                            "path": "a.py", "start": 2, "long_name": "f( )", "ccn": 9, "cov": 0.8,
-                            "remedy": "decompose"},
-                           {"kind": "diff_uncovered", "path": "a.py", "line": 3}],
-              "counts": {"diff_uncovered_count": 2}}
+    verify = _verify(
+        ok=False, run_id=4, baseline_run=3, changed_files=1,
+        findings=[{"kind": "gate_violation", "fails": True, "exit_code": 6, "overridable": True,
+                   "dirty": False, "rule": "complexity gate", "path": "a.py", "start": 2,
+                   "long_name": "f( )", "ccn": 9, "cov": 0.8, "crap": None, "remedy": "decompose"},
+                  {"kind": "diff_uncovered", "fails": True, "exit_code": 9, "overridable": False,
+                   "dirty": False, "rule": "diff-coverage ceiling", "path": "a.py", "line": 3}],
+        counts={"diff_uncovered_count": 2, "diff_uncovered_max": None},
+    )
 
     assert builder().verdict_line(verify, 6).splitlines() == [
         "**verify failed, exit 6: complexity gate.**", "",
@@ -99,16 +131,19 @@ def test_a_cell_escapes_what_would_break_the_table_or_the_code_span():
 
 
 WORKLIST = {"active": [
-    {"path": "a.py", "start": 1, "function": "f( )", "ccn": 9, "risk": 3.0},
-    {"path": "b.py", "start": 5, "function": "g( )", "ccn": 7, "risk": 2.0, "remedy": "add-tests"},
-    {"path": "c.py", "start": 9, "function": "h( )", "ccn": 6, "risk": 1.0, "remedy": "ok"},
-]}
+    {"path": "a.py", "start": 1, "function": "f( )", "handle": "f", "ccn": 9, "cov": None,
+     "crap": None, "risk": 3.0, "remedy": None, "ratchet_mark": None},
+    {"path": "b.py", "start": 5, "function": "g( )", "handle": "g", "ccn": 7, "cov": None,
+     "crap": None, "risk": 2.0, "remedy": "add-tests", "ratchet_mark": None},
+    {"path": "c.py", "start": 9, "function": "h( )", "handle": "h", "ccn": 6, "cov": None,
+     "crap": None, "risk": 1.0, "remedy": "ok", "ratchet_mark": None},
+], "shallow": False, "exit": 0, "schema": 2, "status": "ok"}
 
 
 def test_the_comment_keeps_the_changed_files_rows_capped_at_top():
     """Coverage exited 0, so verify's line follows."""
-    text = builder().body(read("coverage", {"grade": "A"}),
-                          read("verify", {"ok": True, "run_id": 2, "baseline_run": 1}),
+    text = builder().body(read("coverage", _coverage(grade="A")),
+                          read("verify", _verify()),
                           read("worklist", WORKLIST), ["b.py", "c.py"], 1)
 
     assert text.splitlines()[6:] == [

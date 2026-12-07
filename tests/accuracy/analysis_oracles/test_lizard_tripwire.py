@@ -46,7 +46,7 @@ pytestmark = pytest.mark.process
 
 ORACLE = Path(__file__).parent / "oracles" / "lizard_tripwire.py"
 COLUMNS = ("start", "end", "nloc", "params", "ccn_std", "ccn_mod", "nesting")
-C_FAMILY = (".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".m", ".mm")
+C_FAMILY = (".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".ipp", ".m", ".mm")
 JS_FAMILY = (".js", ".cjs", ".mjs", ".jsx", ".ts", ".tsx", ".vue")
 
 # A construct lizard reads as C where Rust means something else: `?`, an operator
@@ -115,19 +115,24 @@ PATCHES = (
           "docs/configuration.md 'crapkit's correction of lizard's Lua reader keeps each colon "
           "method's own name': colon methods named `Table:method` instead of their table, their "
           "declared parameters, and nesting read off crapkit's cognitive pass"),
-    Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None, r"=>|`|\?[^\n]*:",
+    Patch("TRIP-JS-EXPRESSIONS", JS_FAMILY, None,
+          r"=>|`|\?[^\n]*:|\?\.|\?\?|/[^/\n]+/|\)\s*:|\bfunction\s+\w+\s*<",
           "README.md 'Expression arrows in arrays and argument lists are measured "
-          "separately'; docs/architecture/2026-09-06/arrow-reader-review.md line 7 (comma, "
-          "bracket and ternary-colon states)"),
-    # C# runs on the stock CSharpReader, so its rows match stock lizard's except in a
-    # file crapkit refuses: lizard lists `*global*` there, and crapkit lists no row.
-    Patch("TRIP-CSHARP-REFUSED", (".cs",), ("row",), None,
-          "docs/configuration.md 'csharp runs on lizard's CSharpReader with no correction "
-          "yet': an expression-bodied switch member makes lizard list its *global* "
-          "pseudo-function, and crapkit refuses the whole file"),
+          "separately'; docs/upgrading.md 'Analysis version 15' and 'Analysis version 16' "
+          "(arrows, templates, ??, ?., regexes, TS return/parameter/function/conditional types, "
+          "and generic declarations)"),
+    # Stock lizard declares only .ts for TypeScriptReader and answers .mts and .cts with
+    # its CLikeReader fallback (zero functions on typed generic arrows); crapkit maps both
+    # in analyze._SUFFIX_READERS to TypeScriptReader.
+    Patch("TRIP-ESM-TS", (".mts", ".cts"), None, None,
+          "README.md Languages table: TypeScript scores .ts, .mts and .cts through "
+          "TypeScriptReader instead of lizard's CLikeReader fallback"),
+    Patch("TRIP-CSHARP", (".cs",), None, None,
+          "docs/configuration.md 'csharp runs on crapkit's correction of lizard's CSharpReader': "
+          "switch expressions (expression- and block-bodied) and property/indexer accessors"),
     # PHP runs on the stock PHPReader, so only the nesting column, which crapkit
     # reads off its cognitive pass, can differ from stock lizard's.
-    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".cs", ".php"), ("nesting",), None,
+    Patch("TRIP-NESTING", (*JS_FAMILY, ".rs", ".php"), ("nesting",), None,
           "docs/agent-json.md `nesting` row: 'Maximum nesting depth, read off crapkit's "
           "cognitive pass in every language'; the other languages' patches already excuse "
           "every column"),
@@ -305,7 +310,12 @@ def test_a_row_only_crapkit_lists_reads_the_stock_span_that_holds_it():
 @pytest.fixture(scope="module")
 def probe_differences(oracle, probe_inventory):
     oracle("lizard")
-    return compare(grammar_probes.admitted(analysis_tables.probe_files()), probe_inventory)
+    all_probes = analysis_tables.probe_files()
+    files = dict(grammar_probes.admitted(all_probes))
+    for row in probe_inventory.rows:
+        if row["path"] in all_probes:
+            files[row["path"]] = all_probes[row["path"]]
+    return compare(files, probe_inventory)
 
 
 def test_every_probe_difference_is_excused(probe_differences):

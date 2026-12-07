@@ -374,8 +374,8 @@ _NO_RESULT = {
     "kill": ((2, 2, 0, 0, 0), "] killed"),
     "live": ((2, 0, 2, 0, 0), "] SURVIVED"),
     "timeout": ((2, 2, 0, 2, 0), "] timed out, counted killed"),
-    "nocollect": ((2, 2, 0, 0, 2), "] no verdict: the suite ran no test (exit 5), counted killed"),
-    "mixed": ((2, 2, 0, 0, 1), "] "),
+    "nocollect": ((2, 0, 0, 0, 2), "] no verdict: the suite ran no test (exit 5)"),
+    "mixed": ((2, 1, 0, 0, 1), "] "),
 }
 
 
@@ -415,6 +415,22 @@ def _progress_lines(stderr: str) -> list[str]:
     return [line for line in stderr.splitlines() if "mutant " in line]
 
 
+def _progress_counts(stderr: str) -> dict[str, int]:
+    """Count each MutantVerdict from mutate's stderr progress lines."""
+    from crapkit.mutate_pool import MutantVerdict
+
+    counts = {v: 0 for v in MutantVerdict}
+    for line in _progress_lines(stderr):
+        suffix = line.split("] ", 1)[1]
+        counts[MutantVerdict(suffix)] += 1
+    return {
+        "killed": counts[MutantVerdict.KILLED] + counts[MutantVerdict.TIMED_OUT],
+        "survived": counts[MutantVerdict.SURVIVED],
+        "timed_out": counts[MutantVerdict.TIMED_OUT],
+        "no_verdict": counts[MutantVerdict.NO_VERDICT],
+    }
+
+
 @pytest.mark.parametrize("mode", list(_NO_RESULT))
 def test_a_mutant_whose_suite_gave_no_result_is_counted_apart(tmp_path: Path, mode: str):
     counts, word = _NO_RESULT[mode]
@@ -426,18 +442,110 @@ def test_a_mutant_whose_suite_gave_no_result_is_counted_apart(tmp_path: Path, mo
     out = json.loads(res.stdout)
     assert tuple(out[k] for k in ("mutants", "killed", "survived", "timed_out",
                                   "no_verdict")) == counts, out
+    assert out["killed"] + out["survived"] + out["no_verdict"] == out["mutants"]
+    assert out["timed_out"] <= out["killed"]
     progress = _progress_lines(res.stderr)
     assert len(progress) == 2 and all(word in line for line in progress), res.stderr
+    assert _progress_counts(res.stderr) == {k: out[k] for k in ("killed", "survived",
+                                                                 "timed_out", "no_verdict")}
     assert (repo / "hot.py").read_text(encoding="utf-8") == HOT
 
 
-def test_the_printed_rate_counts_a_no_verdict_mutant_killed_and_names_it(tmp_path: Path):
+def test_the_printed_rate_leaves_no_verdict_out_of_killed_and_names_it(tmp_path: Path):
     repo = _no_result_repo(tmp_path, "mixed")
 
     res = run_cli(repo, "mutate", "--files", "hot.py")
 
     assert res.returncode == 0, res.stdout + res.stderr
     assert res.stdout.splitlines() == [
-        "mutation: 2/2 killed (100%)",
-        "  no verdict: 1 of the 2 killed ran no test (exit 5), so no test caught them; "
+        "mutation: 1/1 killed (100%), 1 no verdict",
+        "  no verdict: 1 ran no test (exit 5), left out of the score; "
         "check that mutation_command collects a test for them"]
+
+
+# Four mutants across two comparisons (`a > 0` grows `>=`, `<=`; `b == 1` grows `!=`;
+# `b > 0` grows `>=`, `<=`): pick three mutants for the all-exit-5 check and four for
+# the all-verdicts check (exit 1, exit 0, exit 5, timeout).
+THREE_MUT = "def f(a, b):\n    return a > 0 and b == 1\n"
+FOUR_MUT = "def f(a, b):\n    if a > 0:\n        return 1\n    return b > 0\n"
+FOUR_SCRIPT = r'''import sys, time
+src = open("four.py").read()
+if "if a > 0:" in src and "return b > 0" in src:
+    sys.exit(0)
+if "if a >= 0:" in src:
+    sys.exit(1)
+if "if a <= 0:" in src:
+    sys.exit(0)
+if "return b >= 0" in src:
+    sys.exit(5)
+time.sleep(60)
+'''
+
+
+def test_only_exit_5_mutants_print_n_a_and_zero_killed(tmp_path: Path):
+    """Three exit-5 mutants print `mutation: 0/0 killed (n/a), 3 no verdict`,
+    never 100%, and killed 0 in JSON."""
+    (tmp_path / "three.py").write_text(THREE_MUT, encoding="utf-8")
+    (tmp_path / "mut.py").write_text(
+        'import sys\nsrc = open("three.py").read()\n'
+        'sys.exit(0 if ("a > 0" in src and "and" in src and "b == 1" in src) else 5)\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "crapkit.toml").write_text(
+        f'[crapkit]\ntarget = 6\nmutation_command = "python mut.py"\n'
+        f'mutation_timeout_seconds = {HANG_SECONDS}\n\n'
+        '[[scope]]\nname = "py"\npaths = ["three.py"]\nlanguages = ["python"]\n',
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True, capture_output=True)
+    commit(tmp_path, "-A")
+
+    text = run_cli(tmp_path, "mutate", "--files", "three.py", "--max-mutants", "3")
+    as_json = run_cli(tmp_path, "mutate", "--files", "three.py", "--max-mutants", "3", "--json")
+
+    assert text.returncode == 0, text.stdout + text.stderr
+    assert text.stdout.splitlines() == [
+        "mutation: 0/0 killed (n/a), 3 no verdict",
+        "  no verdict: 3 ran no test (exit 5), left out of the score; "
+        "check that mutation_command collects a test for them",
+    ]
+    assert "100%" not in text.stdout
+    assert as_json.returncode == 0, as_json.stdout + as_json.stderr
+    out = json.loads(as_json.stdout)
+    assert (out["mutants"], out["killed"], out["survived"], out["timed_out"],
+            out["no_verdict"]) == (3, 0, 0, 0, 3)
+    assert _progress_counts(as_json.stderr) == {"killed": 0, "survived": 0,
+                                                "timed_out": 0, "no_verdict": 3}
+
+
+def test_scripted_command_covers_all_four_verdicts_in_one_run(tmp_path: Path):
+    """One run with exit 1 (killed), exit 0 (survived), exit 5 (no verdict)
+    and a timeout (killed + timed_out): hand rate is 2/3 = 67%, JSON counts
+    match stderr progress lines."""
+    (tmp_path / "four.py").write_text(FOUR_MUT, encoding="utf-8")
+    (tmp_path / "mut.py").write_text(FOUR_SCRIPT, encoding="utf-8")
+    (tmp_path / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\nmutation_command = "python mut.py"\n'
+        + _deadline("timeout") + '\n'
+        '[[scope]]\nname = "py"\npaths = ["four.py"]\nlanguages = ["python"]\n',
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True, capture_output=True)
+    commit(tmp_path, "-A")
+
+    as_json = run_cli(tmp_path, "mutate", "--files", "four.py", "--json")
+    text = run_cli(tmp_path, "mutate", "--files", "four.py")
+
+    assert as_json.returncode == 0, as_json.stdout + as_json.stderr
+    out = json.loads(as_json.stdout)
+    assert (out["mutants"], out["killed"], out["survived"], out["timed_out"],
+            out["no_verdict"]) == (4, 2, 1, 1, 1)
+    assert out["killed"] + out["survived"] + out["no_verdict"] == out["mutants"]
+    assert out["timed_out"] <= out["killed"]
+    assert len(out["survivors"]) == 1 and out["survivors"][0]["op"] == "> -> <="
+    assert _progress_counts(as_json.stderr) == {"killed": 2, "survived": 1,
+                                                "timed_out": 1, "no_verdict": 1}
+    assert text.returncode == 0, text.stdout + text.stderr
+    assert text.stdout.splitlines()[0] == "mutation: 2/3 killed (67%), 1 no verdict"
+    assert _progress_counts(text.stderr) == {"killed": 2, "survived": 1,
+                                             "timed_out": 1, "no_verdict": 1}

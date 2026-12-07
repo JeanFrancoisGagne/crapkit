@@ -242,13 +242,16 @@ def _version_json_asked(argv: list[str] | None) -> bool:
 
 def _print_version_json() -> int:
     """The version, the build's commit and dirty flag (null for a build made
-    with no checkout at hand), and the analysis version the ratchet stamp and
-    doctor carry."""
-    from ..analyze import ANALYSIS_VERSION
+    with no checkout at hand), and the per-language and per-reader analysis
+    version tables doctor carries."""
+    from ..analyze import ANALYSIS_VERSIONS
+    from ..coverage_format import READER_VERSIONS
     from ._shared import _print_json
 
     commit, dirty, _release = _build_identity()
-    _print_json({"analysis_version": ANALYSIS_VERSION, "commit": commit, "dirty": dirty,
+    _print_json({"analysis_version": {"languages": dict(ANALYSIS_VERSIONS),
+                                      "readers": dict(READER_VERSIONS)},
+                 "commit": commit, "dirty": dirty,
                  "version": _version_number()})
     return 0
 
@@ -366,8 +369,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action=_VersionAction, default=argparse.SUPPRESS,
                         help="print the program name and its version; on a terminal, a crapkit "
                              "built from a git checkout, other than a release, adds that commit "
-                             "and whether the checkout was dirty. --version --json prints one "
-                             "object: version, commit, dirty, analysis_version and schema")
+                             "and whether the checkout was dirty. --version --json reports "
+                             "analysis_version as the language and reader version tables; "
+                             "--version --json prints one object: version, commit, dirty, "
+                             "analysis_version, schema, status and exit")
     sub = parser.add_subparsers(dest="command", required=True)
 
     inv = sub.add_parser("inventory", help="build the per-function complexity inventory snapshot")
@@ -920,10 +925,11 @@ def main(argv: list[str] | None = None) -> int:
     command killed any other way prints none. The holder empties on every way
     out, so a second call in one process starts empty."""
     _reconfigure_streams()
+    words = sys.argv[1:] if argv is None else argv
     try:
         exit_code, raised = _dispatch(argv)
         if _PRINTER in sys.modules:
-            sys.modules[_PRINTER].flush_json(exit_code, raised)
+            sys.modules[_PRINTER].flush_json(exit_code, raised, words)
         return exit_code
     finally:
         if _PRINTER in sys.modules:
@@ -954,5 +960,5 @@ def _print_error_object(exc: CrapkitError) -> None:
     from . import _shared
 
     _shared._queued.clear()
-    _shared._print_json({"error": {"exit": exc.exit_code, "kind": exc.kind, "message": str(exc),
+    _shared._print_json({"error": {"kind": exc.kind, "message": str(exc),
                                    **exc.json_fields()}})

@@ -66,14 +66,23 @@ NAME = b"src/caf\xe9.py"
 SHOWN = "src/caf\\xe9.py"
 
 
-def _table() -> dict[frozenset, int]:
+def _rows() -> list[dict[str, str]]:
     with (HERE / "hand_exit.tsv").open(encoding="utf-8", newline="") as handle:
-        rows = list(csv.DictReader(handle, delimiter="\t"))
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def _table() -> dict[frozenset, int]:
     return {frozenset(name for name in COLUMNS if row[name] == "1"): int(row["exit"])
-            for row in rows}
+            for row in _rows()}
+
+
+def _status_table() -> dict[frozenset, str]:
+    return {frozenset(name for name in COLUMNS if row[name] == "1"): row["status"]
+            for row in _rows()}
 
 
 TABLE = _table()
+STATUS = _status_table()
 SUBSETS = [frozenset(name for name, on in zip(FINDINGS, bits) if on)
            for bits in product((0, 1), repeat=4)]
 # Each of the 16 beside a crossing, each of those 32 beside an unread file, then
@@ -94,6 +103,7 @@ def test_the_hand_table_holds_all_128_subsets_and_the_model_reads_it():
     driven = SUBSETS + CROSSED + UNREAD + NAMED
     assert sorted(map(sorted, TABLE)) == sorted(map(sorted, driven))
     assert {subset: model.exit_code(subset) for subset in driven} == TABLE
+    assert {subset: ("ok" if code == 0 else "fail") for subset, code in TABLE.items()} == STATUS
 
 
 @pytest.fixture(scope="module")
@@ -180,6 +190,8 @@ def _one_verdict(seeded: vw.Scenario, subset: frozenset, tmp_path: Path) -> None
     verdict = result.json()
 
     assert result.code == TABLE[subset]
+    assert (verdict["schema"], verdict["status"], verdict["exit"]) == (
+        2, STATUS[subset], TABLE[subset])
     assert {name for name in COLUMNS if KINDS[name] in _kinds(verdict)} == set(subset)
     assert verdict["ok"] is (not subset)
     assert scenario.runs()[-1]["kind"] == "verify"
@@ -220,6 +232,8 @@ def test_an_unreadable_name_stops_verify_at_3_and_stores_no_run(seeded, subset, 
     verdict = result.json()
 
     assert result.code == TABLE[subset]
+    assert (verdict["schema"], verdict["status"], verdict["exit"]) == (
+        2, STATUS[subset], TABLE[subset])
     assert [(item["kind"], item["path"], item["dirty"]) for item in verdict["findings"]] == [
         ("unreadable_name", SHOWN, True)]
     assert (verdict["ok"], verdict["run_id"]) == (False, None)

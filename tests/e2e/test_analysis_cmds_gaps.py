@@ -188,7 +188,7 @@ def test_coupling_json_reports_the_co_changing_pair(coupled_repo: Path):
     res = run_cli(coupled_repo, "coupling", "--json")
     assert res.returncode == 0, res.stdout + res.stderr
     assert json.loads(res.stdout) == {
-        "schema": 1,
+        "exit": 0, "schema": 2, "status": "ok",
         "pairs": [{"files": ["a.py", "b.py"], "support": 6, "confidence": 1.0}],
         "window_months": 12,
     }
@@ -375,7 +375,8 @@ def test_mutate_json_stays_well_formed_with_zero_mutants(diff_repo: Path):
     assert res.returncode == 0, res.stdout + res.stderr
     assert json.loads(res.stdout) == {"mutants": 0, "killed": 0, "survived": 0,
                                       "timed_out": 0, "no_verdict": 0,
-                                      "survivors": [], "outside_corpus": [], "schema": 1}
+                                      "survivors": [], "outside_corpus": [],
+                                      "exit": 0, "schema": 2, "status": "ok"}
 
 
 def test_snapshot_mtimes_keeps_present_files_and_drops_missing_ones(tmp_path: Path):

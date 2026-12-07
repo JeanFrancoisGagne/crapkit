@@ -28,6 +28,7 @@ from html import escape
 
 from .errors import ConfigError
 from .invocation import _self
+from .named import first_few
 from .packet import ENCODED_PREFIX, console_command
 
 # Measured at 46,567 rows / 9.85 MB. A few thousand rows is already a page
@@ -112,13 +113,12 @@ def _banner(payload: dict) -> str:
     """
     lanes = payload["lanes"]
     reasons = (_no_lane_reason(lanes) + _stale_lane_reason(lanes)
-               + _behind_head_reason(payload["worklist"])
-               + _changed_files_reason(payload["worklist"]))
+               + _changed_files_reason(payload["worklist"], payload.get("changed_files")))
     if reasons:
         return ('<div class="banner stale"><p class="shout">Read this before the '
                 'numbers below</p>' + "".join(reasons) + "</div>")
     return (f'<div class="banner fresh"><p>All {len(lanes)} lane artifact(s) still '
-            f'describe this working tree, and the run sits on HEAD.</p></div>')
+            'describe this working tree, and no scored file changed since the run.</p></div>')
 
 
 def _no_lane_reason(lanes: list[dict]) -> list[str]:
@@ -161,24 +161,17 @@ def _lane_list(stale: list[dict]) -> str:
     return f'<ul class="lanes">{items}</ul>'
 
 
-def _behind_head_reason(wl: dict) -> list[str]:
-    if not wl["stale"]:
-        return []
-    return [f'<p>The snapshot is run {_esc(wl["run_id"])} at '
-            f'<code>{_esc(wl["commit"][:11])}</code> and HEAD has moved on. Fresh '
-            f'artifacts do not rescue a run measured at another commit: rerun '
-            '<code>crapkit coverage</code>.</p>']
-
-
-def _changed_files_reason(wl: dict) -> list[str]:
+def _changed_files_reason(wl: dict, files: list[str] | None = None) -> list[str]:
     """Files the run scored hold other content now. A lane's note covers the
     lines its artifact names; this covers every number the run scored, a
     coverage_optional scope's included, which no lane note speaks for."""
     count = wl.get("scored_changes")
     if not count:
         return []
-    return [f'<p><b>{_esc(count)} file(s) the run scored changed since.</b> Its numbers '
-            'describe those files as they were: rerun <code>crapkit coverage</code>.</p>']
+    named = f" ({_esc(first_few(files))})" if files else ""
+    return [f'<p><b>{_esc(count)} file(s) the run scored changed since{named}.</b> Its numbers '
+            'describe those files as they were: rerun '
+            '<code>crapkit coverage --reuse-unchanged</code>.</p>']
 
 
 # --- per-scope grades --------------------------------------------------------
@@ -207,17 +200,18 @@ def _scope_row(name: str, block: dict) -> str:
             f'<td>{_grade_chip(block["grade"])}</td></tr>')
 
 
-def _grade_chip(grade: str) -> str:
-    return f'<span class="chip {_grade_tone(grade)}">{_esc(grade)}</span>'
+def _grade_chip(grade: str | None) -> str:
+    label = "no grade" if grade is None else _esc(grade)
+    return f'<span class="chip {_grade_tone(grade)}">{label}</span>'
 
 
-def _grade_tone(grade: str) -> str:
-    """One letter, one colour. `score.grade` answers A+, A, B, C, D or F: green
-    through B, amber at C, red at D and F."""
+def _grade_tone(grade: str | None) -> str:
+    """One letter, one colour. `score.grade` answers A+, A, B, C, D, F or None:
+    green through B, amber at C or None, red at D and F."""
+    if grade is None or grade.startswith("C"):
+        return "w"
     if grade.startswith(("A", "B")):
         return "o"
-    if grade.startswith("C"):
-        return "w"
     return "a"
 
 

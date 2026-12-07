@@ -482,9 +482,14 @@ def _builder():
 def _read(command: str, payload, exit_code: int = 0):
     """A step's saved file as the comment reads it, through crapkit.payload.
     None stands for the empty file a failed or skipped step leaves."""
-    from crapkit.payload import read_outcome
+    from crapkit.payload import read_outcome, stamp
 
-    return read_outcome([command, "--json"], "" if payload is None else json.dumps(payload), exit_code)
+    argv = [command, "--json"]
+    if payload is None:
+        return read_outcome(argv, "", exit_code)
+    doc = payload if "schema" in payload else {
+        **payload, **stamp(argv, exit_code, isinstance(payload.get("error"), dict))}
+    return read_outcome(argv, json.dumps(doc), exit_code)
 
 
 # The verify keys 0.8.1 printed one list or number per kind under. The comment
@@ -530,6 +535,10 @@ def _as_findings(payload: dict) -> dict:
     the old keys. The cases below keep their 0.8.1 inputs, so each one shows
     the comment it renders is the one it rendered from those lists."""
     kept = {key: value for key, value in payload.items() if key not in OLD_KEYS}
+    kept.setdefault("baseline_commit", "a" * 40)
+    kept.setdefault("changed_paths", [])
+    kept.setdefault("lanes_without_results", [])
+    kept.setdefault("lanes_without_baseline_results", [])
     counts = {"diff_uncovered_count": payload.get("diff_uncovered_count", 0),
               "diff_uncovered_max": payload.get("diff_uncovered_max")}
     findings = [item for row in FINDING_KINDS for item in _items_of(row, payload)]
@@ -538,11 +547,11 @@ def _as_findings(payload: dict) -> dict:
 
 def _worklist() -> dict:
     return {"active": [
-        {"path": "calc/grade.py", "start": 67, "function": "curve( scores )",
-         "ccn": 11, "risk": 3.5, "remedy": "decompose"},
-        {"path": "calc/report.py", "start": 4, "function": "render( rows )",
-         "ccn": 7, "risk": 0.5, "remedy": "add-tests"},
-    ]}
+        {"path": "calc/grade.py", "start": 67, "function": "curve( scores )", "handle": "curve",
+         "ccn": 11, "cov": None, "crap": None, "risk": 3.5, "remedy": "decompose", "ratchet_mark": None},
+        {"path": "calc/report.py", "start": 4, "function": "render( rows )", "handle": "render",
+         "ccn": 7, "cov": None, "crap": None, "risk": 0.5, "remedy": "add-tests", "ratchet_mark": None},
+    ], "shallow": False}
 
 
 def test_the_table_holds_only_the_changed_files():
@@ -572,8 +581,11 @@ def test_top_caps_the_rows_after_the_filter_not_before():
 def _three_rows(tmp_path) -> Path:
     worklist = tmp_path / "worklist.json"
     worklist.write_text(json.dumps({"active": [
-        {"path": f"calc/m{i}.py", "start": 1, "function": f"f{i}( x )", "ccn": 9 - i, "risk": 1.0,
-         "remedy": "decompose"} for i in range(3)]}), encoding="utf-8")
+        {"path": f"calc/m{i}.py", "start": 1, "function": f"f{i}( x )", "handle": f"f{i}",
+         "ccn": 9 - i, "cov": None, "crap": None, "risk": 1.0, "remedy": "decompose",
+         "ratchet_mark": None} for i in range(3)],
+        "shallow": False, "exit": 0, "schema": 2, "status": "ok"}),
+        encoding="utf-8")
     return worklist
 
 
@@ -619,8 +631,10 @@ def test_a_changed_file_with_no_ranked_function_says_so():
 
 def test_the_verdict_line_carries_the_exit_code_and_the_counts():
     verify = _as_findings({"ok": False, "run_id": 9, "baseline_run": 8, "changed_files": 1,
-                           "gate_violations": [{"path": "calc/grade.py"}], "ratchet_regressions": [],
-                           "new_failures": [], "diff_uncovered_count": 0})
+                           "gate_violations": [{"path": "calc/grade.py", "start": 1,
+                                                "long_name": "f( )", "ccn": 9, "cov": 0.0,
+                                                "crap": 90.0, "remedy": "decompose"}],
+                           "ratchet_regressions": [], "new_failures": [], "diff_uncovered_count": 0})
 
     line = _builder().verdict_line(verify, 6)
 
@@ -1052,7 +1066,8 @@ def _render(tmp_path, verify: dict, **files) -> str:
     import json
 
     payload = tmp_path / "verify.json"
-    payload.write_text(json.dumps(verify), encoding="utf-8")
+    doc = verify if "schema" in verify else {**verify, "exit": 0, "schema": 2, "status": "ok"}
+    payload.write_text(json.dumps(doc), encoding="utf-8")
     argv = ["--verify", str(payload), "--out", str(tmp_path / "c.md")]
     for flag, text in files.items():
         path = tmp_path / f"base.{flag}"
@@ -1156,8 +1171,8 @@ def test_no_verdict_falls_back_to_the_job_log_when_coverage_printed_no_summary()
 
 def test_no_verdict_quotes_the_error_object_when_coverage_printed_one():
     """0.5.0's --json prints one error object when a crapkit error escapes."""
-    coverage = {"error": {"exit": 5, "kind": "tool", "message": "lizard is not importable\n"},
-                "schema": 1}
+    coverage = {"error": {"kind": "tool", "message": "lizard is not importable\n"},
+                "exit": 5, "schema": 2, "status": "error"}
 
     line = _builder().no_verdict_line(_read("coverage", coverage, 5))
 
@@ -1167,9 +1182,9 @@ def test_no_verdict_quotes_the_error_object_when_coverage_printed_one():
 def test_every_lane_failing_points_at_the_job_log_not_above():
     """The CLI's `the errors are above` means stderr; nothing sits above the line
     in a pull request comment, and the lane errors are in the job log."""
-    coverage = {"error": {"exit": 5, "kind": "tool",
+    coverage = {"error": {"kind": "tool",
                           "message": "every lane failed (1 of 1); the errors are above\n"},
-                "schema": 1}
+                "exit": 5, "schema": 2, "status": "error"}
 
     line = _builder().no_verdict_line(_read("coverage", coverage, 5))
 
@@ -1187,7 +1202,8 @@ def _refusal_without_config(directory: Path) -> dict:
 
     with pytest.raises(ConfigError) as refused:
         _load_repo_config(directory)
-    return {"error": {"exit": 3, "kind": "config", "message": str(refused.value)}, "schema": 1}
+    return {"error": {"kind": "config", "message": str(refused.value)},
+            "exit": 3, "schema": 2, "status": "error"}
 
 
 _WORKING_DIRECTORY_STEP = "set the action's `working-directory` input to the directory that holds crapkit.toml"
@@ -1218,7 +1234,11 @@ def test_main_reads_coverages_exit_and_says_no_verdict(tmp_path):
     import json
 
     cov = tmp_path / "cov.json"
-    cov.write_text(json.dumps({"lane_failures": {"py": "lane 'py' wrote no artifact on its last attempt"}}), encoding="utf-8")
+    cov.write_text(
+        json.dumps({"exit": 5, "lane_failures": {"py": "lane 'py' wrote no artifact on its last attempt"},
+                    "schema": 2, "status": "error"}),
+        encoding="utf-8",
+    )
     out = tmp_path / "c.md"
     _builder().main(["--coverage", str(cov), "--coverage-exit", "5", "--verify-exit", "5", "--out", str(out)])
 
@@ -1284,18 +1304,20 @@ def test_lines_under_the_ceiling_label_no_exit():
 
 
 def _scanned_key_reads(source: str) -> set[tuple[str, str]]:
-    """(receiver, key) for every `x.get("key")` and `x["key"]` in source."""
+    """(receiver, key) for every `x.get("key")`, `x["key"]` and `_need(x, "key", ...)` in source."""
     import ast
 
     reads = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
             key, receiver = node.args[0] if node.args else None, node.func.value
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_need":
+            receiver, key = (node.args[0], node.args[1]) if len(node.args) >= 2 else (None, None)
         elif isinstance(node, ast.Subscript):
             key, receiver = node.slice, node.value
         else:
             continue
-        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+        if isinstance(key, ast.Constant) and isinstance(key.value, str) and receiver is not None:
             reads.add((ast.unparse(receiver), key.value))
     return reads
 
@@ -1303,7 +1325,7 @@ def _scanned_key_reads(source: str) -> set[tuple[str, str]]:
 # The two places an old key's name is still read, each off its own object: the
 # counts verify prints beside findings, and the error object's refused names.
 _ALLOWED_READS = {("_counts(verify)", "diff_uncovered_count"), ("_counts(verify)", "diff_uncovered_max"),
-                  ("error or {}", "unread_files")}
+                  ("error", "unread_files")}
 
 # The old keys no 0.9.0 name reuses, so comment.py holds none of them as text.
 # The read scan sees only a constant key, and a tuple of names read through a
@@ -1413,8 +1435,10 @@ def test_a_body_over_githubs_limit_is_cut_below_it_and_says_so(tmp_path):
     the job log keeps every row."""
     worklist = tmp_path / "worklist.json"
     worklist.write_text(json.dumps({"active": [
-        {"path": f"app/m{i}.py", "start": 1, "function": "é" * 300, "ccn": 9, "risk": 1.0,
-         "remedy": "decompose"} for i in range(1000)]}), encoding="utf-8")
+        {"path": f"app/m{i}.py", "start": 1, "function": "é" * 300, "handle": f"e{i}",
+         "ccn": 9, "cov": None, "crap": None, "risk": 1.0, "remedy": "decompose",
+         "ratchet_mark": None} for i in range(1000)],
+        "shallow": False, "exit": 0, "schema": 2, "status": "ok"}), encoding="utf-8")
     out, request = tmp_path / "c.md", tmp_path / "c.json"
 
     _builder().main(["--worklist", str(worklist), "--top", str(10 ** 20), "--out", str(out),
@@ -1432,7 +1456,11 @@ def test_a_flood_of_new_failures_posts_one_comment_github_accepts(tmp_path):
     """The whole route: main() writes the request body, the post step sends it,
     and the local API refuses a body over the limit with 422 as GitHub does."""
     verify = tmp_path / "verify.json"
-    verify.write_text(json.dumps(_failing_verify(new_failures=_failures(1500))), encoding="utf-8")
+    verify.write_text(
+        json.dumps({**_failing_verify(new_failures=_failures(1500)),
+                    "exit": 8, "schema": 2, "status": "fail"}),
+        encoding="utf-8",
+    )
     request = tmp_path / "request.json"
     _builder().main(["--verify", str(verify), "--verify-exit", "8", "--out", str(tmp_path / "c.md"),
                      "--json-out", str(request)])
@@ -1516,8 +1544,10 @@ def test_the_readme_quotes_the_count_an_unread_file_gets():
 
 def test_a_marked_row_is_labelled_accepted_debt():
     marked = {"path": "app/calc.py", "start": 19, "function": "legacy_router( a , b , c , d , e )",
-              "ccn": 8, "risk": 4.0, "remedy": "decompose", "ratchet_mark": 72.0}
-    fresh = {**marked, "start": 34, "function": "route( a , b , c , d )", "ratchet_mark": None}
+              "handle": "legacy_router", "ccn": 8, "cov": None, "crap": None,
+              "risk": 4.0, "remedy": "decompose", "ratchet_mark": 72.0}
+    fresh = {**marked, "start": 34, "function": "route( a , b , c , d )", "handle": "route",
+             "ratchet_mark": None}
 
     text = _builder().table([marked, fresh])
 
@@ -1544,8 +1574,9 @@ def test_rows_named_by_a_finding_come_first_and_survive_the_cap():
 
 
 def test_the_findings_name_the_rows_the_table_lists_first():
-    """Every item that carries a path and a long_name: an unread file and an
-    uncovered line name a file only."""
+    """Only failing items that carry a path and a long_name: an unread file and
+    an uncovered line name a file only, and report-only items such as overridden
+    functions do not crowd failing rows out of the capped table."""
     verify = _failing_verify(
         gate_violations=[_violation()],
         unread_files=[{"path": "src/a.ts", "reason": "arrow refused"}],
@@ -1556,8 +1587,7 @@ def test_the_findings_name_the_rows_the_table_lists_first():
 
     assert _builder().named_by_findings(verify) == {
         ("app/calc.py", "route( a , b , c , d )"),
-        ("app/calc.py", "legacy_router( a , b , c , d , e )"),
-        ("app/other.py", "f( )")}
+        ("app/calc.py", "legacy_router( a , b , c , d , e )")}
     assert _builder().named_by_findings(None) == set()
 
 
@@ -1622,12 +1652,11 @@ def _recorded_verify() -> dict:
 
 
 def test_the_recorded_findings_name_the_function_the_old_lists_named():
-    """The recorded findings carry route (gate violation & changed), score_tier
-    (crossing), parse_rule (added mark & changed) and normalize_tag (changed)."""
+    """The recorded findings carry failing route (gate violation) and score_tier
+    (crossing); report-only parse_rule (added mark & changed) and normalize_tag
+    (changed) have fails=False and are not prioritized."""
     assert _builder().named_by_findings(_recorded_verify()) == {
         ("app/calc.py", "route( a , b , c , d )"),
-        ("app/calc.py", "parse_rule( a , b , c , d , e )"),
-        ("app/calc.py", "normalize_tag( tag )"),
         ("app/tiers.py", "score_tier( a , b , c , d )"),
     }
 
@@ -1656,10 +1685,16 @@ _KINDS_TO_COUNTS = [
 
 
 def _kinds_payload(kinds: dict, uncovered: int) -> dict:
-    items = [{"kind": kind, "path": f"src/{kind}{n}.py", "long_name": f"f{n}( )", "test": f"t::{n}",
-              "line": n} for kind, count in kinds.items() for n in range(count)]
-    return {"ok": False, "run_id": 3, "baseline_run": 1, "changed_files": 1, "findings": items,
-            "counts": {"diff_uncovered_count": uncovered, "diff_uncovered_max": None}}
+    items = [{"kind": kind, "fails": kind not in ("overridden", "carried"),
+              "exit_code": None, "rule": kind,
+              "path": f"src/{kind}{n}.py", "start": 1, "long_name": f"f{n}( )",
+              "ccn": 8, "cov": 0.0, "crap": 72.0, "reason": "bad",
+              "recorded": 1.0, "fresh_crap": 2.0, "test": f"t::{n}", "line": n}
+             for kind, count in kinds.items() for n in range(count)]
+    return {"ok": False, "run_id": 3, "baseline_run": 1, "baseline_commit": "a" * 40,
+            "changed_files": 1, "changed_paths": [], "findings": items,
+            "counts": {"diff_uncovered_count": uncovered, "diff_uncovered_max": None},
+            "lanes_without_results": [], "lanes_without_baseline_results": []}
 
 
 @pytest.mark.parametrize("kinds, uncovered, counted", _KINDS_TO_COUNTS,
@@ -1715,7 +1750,7 @@ def test_the_readme_fence_names_the_file_behind_verify_s_count():
 
 def _coverage(**over) -> dict:
     base = {"functions": 12, "files": 3, "over_target": 2, "crap_load": 45.2, "grade": "B",
-            "lane_failures": {}}
+            "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": {}}
     return {**base, **over}
 
 
@@ -1728,11 +1763,13 @@ def test_the_scored_line_quotes_the_ceiling_the_count_is_judged_against():
 
 
 def test_a_payload_without_ceilings_names_no_number():
-    """A 0.4.x `coverage --json` carries `over_target` and no `ceilings`."""
-    line = _builder().scored_line(_coverage())
+    """A payload missing `ceilings` refuses naming the field instead of falling back."""
+    sample = _coverage()
+    del sample["ceilings"]
+    line = _builder().scored_line(sample)
 
-    assert "2 over the ceiling," in line
-    assert "target" not in line
+    assert "ceilings" in line and "coverage --json" in line
+    assert "over the ceiling" not in line
 
 
 def test_the_scored_line_quotes_the_first_line_of_a_lane_failure():
@@ -1747,21 +1784,34 @@ def test_the_scored_line_quotes_the_first_line_of_a_lane_failure():
 @pytest.mark.parametrize("files, why", [(0, "it claims no file"),
                                         (2, "no reader could read its 2 files")])
 def test_the_scored_line_names_a_scope_that_scored_no_function(files, why):
-    """A scope that scored nothing adds nothing over the ceiling, so the line's
-    grade reads as a clean tree unless the line says what went unscored."""
-    coverage = _coverage(functions=0, over_target=0, crap_load=0, grade="A+",
+    """A scope that scored nothing adds nothing over the ceiling, so the line
+    says no grade and names what went unscored."""
+    coverage = _coverage(functions=0, over_target=0, crap_load=0, grade=None,
                          empty_scopes={"src": files})
 
     line = _builder().scored_line(coverage)
 
-    assert line.endswith(f"grade A+; scope `src` scored no function: {why}."), line
+    assert line.endswith(
+        f"no grade (nothing scored); scope `src` scored no function: {why}."), line
+    assert "grade None" not in line and "grade ?" not in line, line
+
+
+def test_scored_line_prints_no_grade_when_nothing_was_scored():
+    sample = _coverage(functions=0, files=0, over_target=0, crap_load=0, grade=None)
+    line = _builder().scored_line(sample)
+
+    assert line == "0 functions in 0 files, 0 over ceiling 6, CRAP load 0, no grade (nothing scored)."
+    assert "grade None" not in line and "grade ?" not in line
+    del sample["grade"]
+    refused = _builder().scored_line(sample)
+    assert "grade" in refused and "coverage --json" in refused
 
 
 def test_the_scored_line_quotes_the_error_message_when_coverage_died_under_json():
     """0.5.0's --json prints one error object on stdout when a crapkit error
     escapes, so the sentence that names the fix reaches the comment."""
-    coverage = {"error": {"exit": 5, "kind": "tool", "message": "lane 'py' cannot import pytest-cov; pip install pytest-cov\n"},
-                "schema": 1}
+    coverage = {"error": {"kind": "tool", "message": "lane 'py' cannot import pytest-cov; pip install pytest-cov\n"},
+                "exit": 5, "schema": 2, "status": "error"}
 
     line = _builder().coverage_line(_read("coverage", coverage, 5))
 
@@ -1774,7 +1824,8 @@ def test_a_verify_error_object_is_quoted_and_never_counted():
     count nothing over "Run None against baseline None"."""
     message = ("baseline commit a74260f321f is not an ancestor of HEAD in this shallow clone, "
                "which does not hold it; set fetch-depth: 0 on the checkout or run git fetch --unshallow")
-    verify = {"error": {"exit": 4, "kind": "git", "message": message + "\n"}, "schema": 1}
+    verify = {"error": {"kind": "git", "message": message + "\n"},
+              "exit": 4, "schema": 2, "status": "error"}
 
     line = _builder().verify_line(_read("verify", verify, 4))
 
@@ -1886,14 +1937,24 @@ def _rendered(tmp_path, coverage, verify, worklist, *, coverage_exit=0, verify_e
 
 
 def _error_text(exit_code: int, message: str) -> str:
-    return json.dumps({"error": {"exit": exit_code, "kind": "tool", "message": message + "\n"}, "schema": 1})
+    return json.dumps({"error": {"kind": "tool", "message": message + "\n"},
+                       "exit": exit_code, "schema": 2, "status": "error"})
 
 
 _SUMMARY = json.dumps({"functions": 1, "files": 1, "over_target": 0, "crap_load": 1.0, "grade": "A",
-                       "ceilings": {"default": 6}})
-_PASSED = json.dumps({"ok": True, "run_id": 2, "baseline_run": 1, "changed_files": 0})
-_RANKED = json.dumps({"active": [{"path": "a.py", "start": 1, "function": "f( )", "ccn": 9, "risk": 3.0,
-                                  "remedy": "decompose"}]})
+                       "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": {},
+                       "exit": 0, "schema": 2, "status": "ok"})
+_PASSED = json.dumps({"ok": True, "run_id": 2, "baseline_run": 1, "baseline_commit": "a" * 40,
+                      "changed_files": 0, "changed_paths": [], "findings": [],
+                      "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+                      "lanes_without_results": [], "lanes_without_baseline_results": [],
+                      "exit": 0, "schema": 2, "status": "ok"})
+_RANKED_BODY = {"active": [{"path": "a.py", "start": 1, "function": "f( )", "handle": "f",
+                            "ccn": 9, "cov": None, "crap": None, "risk": 3.0,
+                            "remedy": "decompose", "ratchet_mark": None}],
+                "shallow": False}
+_RANKED = json.dumps({**_RANKED_BODY, "exit": 0, "schema": 2, "status": "ok"})
+_RANKED_ERROR = json.dumps({**_RANKED_BODY, "exit": 1, "schema": 2, "status": "error"})
 _ROW = "| `a.py:1` | `f( )` | 9 | - | - | 3.0 | decompose |"
 _NO_RANKING = "`crapkit worklist` printed no ranking; its error is in the job log."
 _NOT_SHOWN = "`crapkit worklist` exited 1, so its ranking is not shown; its error is in the job log."
@@ -1932,7 +1993,7 @@ def test_a_missing_empty_truncated_or_prose_file_reads_as_nothing_never_a_traceb
     (_error_text(1, "no snapshot in /repo/.crapkit/crap.sqlite: run `crapkit coverage` first"),
      "`crapkit worklist` exited 1: no snapshot in /repo/.crapkit/crap.sqlite: run `crapkit coverage` first."),
     ("", _NO_RANKING),
-    (_RANKED, _NOT_SHOWN),
+    (_RANKED_ERROR, _NOT_SHOWN),
 ], ids=["error-object", "empty-file", "ranking"])
 def test_a_worklist_at_exit_1_says_why_it_shows_no_ranking(tmp_path, worklist, gap):
     lines = _rendered(tmp_path, _SUMMARY, _PASSED, worklist, worklist_exit=1)
@@ -1940,17 +2001,21 @@ def test_a_worklist_at_exit_1_says_why_it_shows_no_ranking(tmp_path, worklist, g
     assert lines[-3:] == ["### Worklist: the whole repository", "", gap], lines
 
 
-@pytest.mark.parametrize("worklist_exit, last", [(None, _ROW), (0, _ROW), (1, _NOT_SHOWN)],
-                         ids=["flag-left-out", "exit-0", "exit-1"])
-def test_one_worklist_payload_is_a_table_at_exit_0_and_a_gap_at_exit_1(tmp_path, worklist_exit, last):
+@pytest.mark.parametrize("worklist_exit, payload, last", [
+    (None, _RANKED, _ROW), (0, _RANKED, _ROW), (1, _RANKED_ERROR, _NOT_SHOWN),
+], ids=["flag-left-out", "exit-0", "exit-1"])
+def test_one_worklist_payload_is_a_table_at_exit_0_and_a_gap_at_exit_1(tmp_path, worklist_exit, payload, last):
     """The saved-payload route passes no --worklist-exit, which reads as 0."""
-    assert _rendered(tmp_path, _SUMMARY, _PASSED, _RANKED, worklist_exit=worklist_exit)[-1] == last
+    assert _rendered(tmp_path, _SUMMARY, _PASSED, payload, worklist_exit=worklist_exit)[-1] == last
 
 
 def test_a_baseline_file_verdict_names_its_commit_from_saved_files(tmp_path):
     """`verify --baseline-tsv` measures against a file, so baseline_run is null."""
     verify = json.dumps({"ok": True, "run_id": 3, "baseline_run": None, "baseline_commit": "abc1234def5678",
-                         "changed_files": 1})
+                         "changed_files": 1, "changed_paths": [], "findings": [],
+                         "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+                         "lanes_without_results": [], "lanes_without_baseline_results": [],
+                         "exit": 0, "schema": 2, "status": "ok"})
 
     lines = _rendered(tmp_path, _SUMMARY, verify, _RANKED)
 
@@ -1958,7 +2023,10 @@ def test_a_baseline_file_verdict_names_its_commit_from_saved_files(tmp_path):
     assert not [line for line in lines if "baseline None" in line], lines
 
 
-_CLAIMED = {"ok": False, "run_id": None, "baseline_run": 1, "counts": {"diff_uncovered_count": 0},
+_CLAIMED = {"ok": False, "run_id": None, "baseline_run": 1, "baseline_commit": "a" * 40,
+            "changed_files": 0, "changed_paths": [],
+            "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+            "lanes_without_results": [], "lanes_without_baseline_results": [],
             "findings": [{"kind": "unreadable_name", "fails": True, "exit_code": 3, "rule": "unreadable name",
                           "path": "src/caf\\xe9.py", "scope": "src", "reason": "rename it (git mv)"}]}
 
@@ -1966,7 +2034,8 @@ _CLAIMED = {"ok": False, "run_id": None, "baseline_run": 1, "counts": {"diff_unc
 def test_a_claimed_name_at_exit_3_is_a_verdict_with_its_bullet(tmp_path):
     """The payload reader reads verify's exit 3 beside a payload as a verdict,
     since the unreadable_name row of verify.FINDING_KINDS exits 3."""
-    lines = _rendered(tmp_path, _SUMMARY, json.dumps(_CLAIMED), _RANKED, verify_exit=3)
+    verify = json.dumps({**_CLAIMED, "exit": 3, "schema": 2, "status": "fail"})
+    lines = _rendered(tmp_path, _SUMMARY, verify, _RANKED, verify_exit=3)
 
     assert lines[6:9] == ["**verify failed, exit 3: unreadable name.**", "",
                           "- unreadable name: `src/caf\\xe9.py`: rename it (git mv)"], lines
@@ -1975,7 +2044,8 @@ def test_a_claimed_name_at_exit_3_is_a_verdict_with_its_bullet(tmp_path):
 def test_a_verify_payload_beside_an_exit_no_finding_kind_has_is_no_verdict(tmp_path):
     """No finding kind exits 1, so a payload printed beside it comes from a
     verify that failed, and the reviewer never reads it as a verdict."""
-    lines = _rendered(tmp_path, _SUMMARY, json.dumps(_CLAIMED), _RANKED, verify_exit=1)
+    verify = json.dumps({**_CLAIMED, "exit": 1, "schema": 2, "status": "error"})
+    lines = _rendered(tmp_path, _SUMMARY, verify, _RANKED, verify_exit=1)
 
     assert lines[6] == ("**`crapkit verify` exited 1 and wrote no verdict.** Read the job log: this is "
                         "tooling, not a score.")
@@ -2018,12 +2088,11 @@ SHALLOW_LINE = ("warning: churn counts read only the commits this clone holds; t
 @pytest.mark.parametrize("payload, said", [
     ({"shallow": True}, True),
     ({"shallow": False}, False),
-    ({}, False),
 ])
 def test_the_table_repeats_the_shallow_clone_line_above_the_ranking(payload, said):
     """`risk` is ccn times churn, and a depth-1 checkout counts one commit per
     file: the ranking inverts and the job log is the only place worklist said
-    so. `{}` is a payload an older crapkit wrote, which names nothing."""
+    so."""
     text = _builder().body(_read("coverage", None), _read("verify", None),
                            _read("worklist", {**_worklist(), **payload}), [], 5)
 
@@ -2458,11 +2527,14 @@ def test_the_counts_line_of_a_failure_names_the_changed_files_too():
 
 
 def test_a_verify_payload_without_changed_paths_renders_the_count_alone():
-    """A verify older than 0.8.1 prints no changed_paths, and the Action may render one
-    a job saved before the upgrade."""
-    line = _builder().verdict_line({**_passing_verify(), "changed_files": 1}, 0)
+    """Empty `changed_paths` renders the count alone; missing `changed_paths` refuses."""
+    line = _builder().verdict_line({**_passing_verify(), "changed_files": 1, "changed_paths": []}, 0)
 
     assert line.endswith("1 changed file."), line
+    missing = {**_passing_verify(), "changed_files": 1}
+    del missing["changed_paths"]
+    refused = _builder().verdict_line(missing, 0)
+    assert "changed_paths" in refused and "verify --json" in refused, refused
 
 
 def test_a_path_with_a_backtick_or_a_line_break_stays_inside_its_code_span():
@@ -2573,9 +2645,10 @@ def _crossing_item(n: int = 0) -> dict:
 
 
 def _crossing_verify(*items: dict) -> dict:
-    return {"ok": False, "run_id": 3, "baseline_run": 1, "changed_files": 1,
-            "changed_paths": ["tests/test_core.py"], "findings": list(items),
-            "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None}}
+    return {"ok": False, "run_id": 3, "baseline_run": 1, "baseline_commit": "a" * 40,
+            "changed_files": 1, "changed_paths": ["tests/test_core.py"], "findings": list(items),
+            "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+            "lanes_without_results": [], "lanes_without_baseline_results": []}
 
 
 def test_a_crossing_only_exit_7_reads_ceiling_crossings_with_one_generic_bullet():
@@ -2692,14 +2765,14 @@ def test_comment_labels_added_mark_row_marked_on_this_branch_and_legacy_accepted
 
     coverage = Outcome("payload", False, 0, {"functions": 2, "files": 2, "over_target": 2,
                                              "ceilings": {"default": 6}, "crap_load": 144.0,
-                                             "grade": "F"}, None)
+                                             "grade": "F", "empty_scopes": {}, "lane_failures": {}}, None)
     verify = Outcome("payload", False, 0, _passed(_added_mark_item()), None)
     worklist = Outcome("payload", False, 0, {"active": [
         {"path": "calc/new.py", "start": 1, "function": "fresh( a , b )", "handle": "fresh",
-         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+         "ccn": 8, "cov": None, "crap": None, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
         {"path": "calc/old.py", "start": 1, "function": "legacy( x )", "handle": "legacy",
-         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
-    ]}, None)
+         "ccn": 8, "cov": None, "crap": None, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+    ], "shallow": False}, None)
 
     rendered = _builder().body(coverage, verify, worklist, ["calc/new.py", "calc/old.py"], 5)
 
@@ -2716,15 +2789,15 @@ def test_comment_labels_only_the_added_twin_marked_on_this_branch():
 
     coverage = Outcome("payload", False, 0, {"functions": 2, "files": 1, "over_target": 2,
                                              "ceilings": {"default": 6}, "crap_load": 144.0,
-                                             "grade": "F"}, None)
+                                             "grade": "F", "empty_scopes": {}, "lane_failures": {}}, None)
     verify = Outcome("payload", False, 0, _passed(_added_mark_item("calc/t.py", "dup( x )", "dup( x )#2")),
                      None)
     worklist = Outcome("payload", False, 0, {"active": [
         {"path": "calc/t.py", "start": 1, "function": "dup( x )", "handle": "dup",
-         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+         "ccn": 8, "cov": None, "crap": None, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
         {"path": "calc/t.py", "start": 20, "function": "dup( x )", "handle": "dup#2",
-         "ccn": 8, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
-    ]}, None)
+         "ccn": 8, "cov": None, "crap": None, "risk": 8.0, "remedy": "decompose", "ratchet_mark": 72.0},
+    ], "shallow": False}, None)
 
     rendered = _builder().body(coverage, verify, worklist, ["calc/t.py"], 5)
 
@@ -2751,16 +2824,16 @@ def test_the_worklist_table_shows_cov_and_crap_columns_and_dashes_for_null():
     """The table carries ccn, cov, crap, risk and remedy, and a row with null
     or missing cov and crap renders `-` in both cells."""
     rows = [
-        {"path": "a.py", "start": 1, "function": "zero( x )", "ccn": 8, "cov": 0.0, "crap": 72.0,
-         "risk": 4.0, "remedy": "decompose"},
-        {"path": "a.py", "start": 20, "function": "full( x )", "ccn": 1, "cov": 1.0, "crap": 1.0,
-         "risk": 0.5, "remedy": "ok"},
-        {"path": "a.py", "start": 30, "function": "part( x )", "ccn": 8, "cov": 2 / 3, "crap": 10.3704,
-         "risk": 4.0, "remedy": "decompose"},
-        {"path": "a.py", "start": 50, "function": "huge( x )", "ccn": 32, "cov": 0.0, "crap": 1056.0,
-         "risk": 16.0, "remedy": "decompose"},
-        {"path": "a.py", "start": 90, "function": "unscored( x )", "ccn": 7, "cov": None, "crap": None,
-         "risk": 3.5, "remedy": None},
+        {"path": "a.py", "start": 1, "function": "zero( x )", "handle": "zero", "ccn": 8, "cov": 0.0,
+         "crap": 72.0, "risk": 4.0, "remedy": "decompose", "ratchet_mark": None},
+        {"path": "a.py", "start": 20, "function": "full( x )", "handle": "full", "ccn": 1, "cov": 1.0,
+         "crap": 1.0, "risk": 0.5, "remedy": "ok", "ratchet_mark": None},
+        {"path": "a.py", "start": 30, "function": "part( x )", "handle": "part", "ccn": 8, "cov": 2 / 3,
+         "crap": 10.3704, "risk": 4.0, "remedy": "decompose", "ratchet_mark": None},
+        {"path": "a.py", "start": 50, "function": "huge( x )", "handle": "huge", "ccn": 32, "cov": 0.0,
+         "crap": 1056.0, "risk": 16.0, "remedy": "decompose", "ratchet_mark": None},
+        {"path": "a.py", "start": 90, "function": "unscored( x )", "handle": "unscored", "ccn": 7,
+         "cov": None, "crap": None, "risk": 3.5, "remedy": None, "ratchet_mark": None},
     ]
 
     lines = _builder().table(rows).splitlines()
@@ -2813,7 +2886,8 @@ def test_displayed_cov_and_crap_match_worklist_json_and_worklist_text_and_null_d
         "[[scope]]\nname = \"app\"\npaths = [\"app\"]\nlanguages = [\"python\"]\n\n"
         "[[lane]]\nname = \"py\"\n"
         f"command = \"{sys.executable.replace(chr(92), '/')} -m pytest -q --cov=app --cov-branch --cov-report=json:cov.json\"\n"
-        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n",
+        "artifact = \"cov.json\"\nparser = \"coveragepy\"\nscopes = [\"app\"]\n"
+        "container_ok = true\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -2887,5 +2961,268 @@ def test_the_readme_fence_shows_every_kind_and_the_new_columns():
     assert "- changed functions:" in fence
     assert "- coverage suppressions:" in fence
     assert "marker `" in fence and "setting `" in fence
+    assert ":None" not in fence
+    assert "| `app/tiers.py:4` | `score_tier( a , b , c , d )` |" in fence
+
+
+def test_place_renders_bare_path_when_line_is_none():
+    """Setting-edit suppressions carry line=None; _place renders `path`, never `path:None`."""
+    item = {"kind": "suppression", "fails": False, "exit_code": None, "overridable": False,
+            "dirty": False, "rule": "coverage suppressions", "path": "pyproject.toml",
+            "line": None, "marker": "added",
+            "setting": "pyproject.toml [tool.coverage.run] omit", "text": "app/generated.py"}
+
+    bullet = _builder()._generic_bullet(item)
+
+    assert bullet == (
+        "- coverage suppressions: `pyproject.toml`: marker `added`, "
+        "setting `pyproject.toml [tool.coverage.run] omit`, text `app/generated.py`"
+    )
+    assert ":None" not in bullet
+
+
+def test_report_only_findings_do_not_crowd_failing_rows_out_of_capped_table():
+    """Report-only changed_function and added_mark items (fails=False) are not
+    returned by named_by_findings and never push failing gate_violation or
+    crossing rows out of a capped worklist table."""
+    gate = {"kind": "gate_violation", "fails": True, "exit_code": 6, "overridable": True,
+            "dirty": False, "rule": "complexity gate", "path": "app/calc.py",
+            "long_name": "bad_gate( x )", "start": 40, "ccn": 8, "cov": 0.0,
+            "crap": 72.0, "remedy": "decompose"}
+    verify = _crossing_verify(
+        gate,
+        _crossing_item(0),
+        _changed_item(0),
+        _changed_item(1),
+        _added_mark_item("app/calc.py", "marked_fn( a )"),
+    )
+    worklist = {"active": [
+        {"path": "app/calc.py", "start": 10, "function": "route0( a )", "risk": 9.0},
+        {"path": "app/calc.py", "start": 20, "function": "route1( a )", "risk": 8.0},
+        {"path": "app/calc.py", "start": 30, "function": "marked_fn( a )", "risk": 7.0},
+        {"path": "app/calc.py", "start": 40, "function": "bad_gate( x )", "risk": 2.0},
+        {"path": "pkg/core.py", "start": 3, "function": "band0( x )", "risk": 0.0},
+    ]}
+
+    named = _builder().named_by_findings(verify)
+    picked = _builder().rows(worklist, ["app/calc.py", "pkg/core.py"], 2, named)
+
+    assert named == {("app/calc.py", "bad_gate( x )"), ("pkg/core.py", "band0( x )")}
+    assert [(row["path"], row["function"]) for row in picked] == [
+        ("app/calc.py", "bad_gate( x )"),
+        ("pkg/core.py", "band0( x )"),
+    ]
+
+
+def test_rows_keep_failing_findings_whose_file_is_outside_changed():
+    """An untouched crossing or ratchet regression in a file outside the diff
+    stays in the worklist table ahead of non-failing diff rows, while other
+    untouched files stay excluded."""
+    worklist = {"active": [
+        {"path": "app/untouched.py", "start": 1, "function": "unrelated( )", "risk": 10.0},
+        {"path": "app/calc.py", "start": 10, "function": "legacy( x )", "risk": 7.0},
+        {"path": "app/calc.py", "start": 44, "function": "route( x )", "risk": 5.0},
+        {"path": "app/tiers.py", "start": 4, "function": "score_tier( x )", "risk": 0.0},
+    ]}
+    named = {("app/calc.py", "route( x )"), ("app/tiers.py", "score_tier( x )")}
+
+    picked = _builder().rows(worklist, ["app/calc.py"], 5, named)
+
+    assert [(row["path"], row["function"]) for row in picked] == [
+        ("app/calc.py", "route( x )"),
+        ("app/tiers.py", "score_tier( x )"),
+        ("app/calc.py", "legacy( x )"),
+    ]
+
+
+def test_rows_show_outside_diff_crossing_even_when_changed_files_have_no_rows():
+    """A test-only PR that triggers an untouched crossing still lists the
+    crossing function in the worklist table instead of returning empty."""
+    worklist = {"active": [
+        {"path": "app/tiers.py", "start": 4, "function": "score_tier( x )", "risk": 0.0},
+        {"path": "app/other.py", "start": 1, "function": "other( x )", "risk": 9.0},
+    ]}
+    named = {("app/tiers.py", "score_tier( x )")}
+
+    picked = _builder().rows(worklist, ["tests/test_tiers.py"], 5, named)
+
+    assert [(row["path"], row["function"]) for row in picked] == [
+        ("app/tiers.py", "score_tier( x )"),
+    ]
+
+
+@pytest.mark.parametrize("drop_key", [
+    "functions", "files", "over_target", "crap_load", "grade", "ceilings", "empty_scopes", "lane_failures",
+])
+def test_coverage_missing_declared_field_prints_refusal_naming_field_and_payload(drop_key):
+    sample = {
+        "functions": 5, "files": 2, "over_target": 1, "crap_load": 12.5,
+        "grade": "B", "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": {},
+    }
+    del sample[drop_key]
+
+    line = _builder().scored_line(sample)
+
+    assert drop_key in line and "coverage --json" in line, line
+    assert "0 function" not in line and "over the ceiling" not in line, line
+
+
+@pytest.mark.parametrize("drop_key, expect_name", [
+    ("ok", "ok"),
+    ("run_id", "run_id"),
+    ("baseline_run", "baseline_run"),
+    ("changed_files", "changed_files"),
+    ("changed_paths", "changed_paths"),
+    ("findings", "findings"),
+    ("counts", "counts"),
+    ("lanes_without_results", "lanes_without_results"),
+])
+def test_verify_missing_declared_field_prints_refusal_naming_field_and_payload(drop_key, expect_name):
+    sample = {
+        "ok": False, "run_id": 3, "baseline_run": 1, "baseline_commit": "a" * 40,
+        "changed_files": 1, "changed_paths": ["src/a.py"], "findings": [],
+        "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+        "lanes_without_results": [], "lanes_without_baseline_results": [],
+    }
+    del sample[drop_key]
+
+    line = _builder().verdict_line(sample, 6)
+
+    assert expect_name in line and "verify --json" in line, line
+    assert "0 gate violation" not in line and "0 uncovered" not in line and "?" not in line, line
+
+
+def test_verify_missing_baseline_commit_prints_refusal_instead_of_question_mark():
+    sample = {
+        "ok": True, "run_id": 3, "baseline_run": None,
+        "changed_files": 0, "changed_paths": [], "findings": [],
+        "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+        "lanes_without_results": [], "lanes_without_baseline_results": [],
+    }
+
+    line = _builder().verdict_line(sample, 0)
+
+    assert "baseline_commit" in line and "verify --json" in line, line
+    assert "?" not in line, line
+
+
+def _valid_coverage_outcome():
+    return _read("coverage", {
+        "functions": 2, "files": 1, "over_target": 1, "crap_load": 10.0,
+        "grade": "B", "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": {},
+    })
+
+
+def _valid_verify_payload(**overrides) -> dict:
+    return {
+        "ok": True, "run_id": 3, "baseline_run": 1, "baseline_commit": "a" * 40,
+        "changed_files": 1, "changed_paths": ["calc/new.py"], "findings": [],
+        "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+        "lanes_without_results": [], "lanes_without_baseline_results": [],
+        **overrides,
+    }
+
+
+def _marked_worklist_outcome():
+    return _read("worklist", {
+        "active": [{
+            "path": "calc/new.py", "start": 10, "function": "fresh( a , b )", "handle": "fresh",
+            "ccn": 9, "cov": 0.0, "crap": 90.0, "risk": 2.0, "remedy": "decompose",
+            "ratchet_mark": "10",
+        }],
+        "shallow": False,
+    })
+
+
+def test_body_refuses_added_mark_missing_key_name_instead_of_printing_passed_and_accepted_debt():
+    """Swallowing _MissingField in _verify_sets printed verify passed and mislabeled the row."""
+    verify = _read("verify", _valid_verify_payload(findings=[
+        {"kind": "added_mark", "fails": False, "rule": "added mark", "path": "calc/new.py"},
+    ]))
+
+    text = _builder().body(_valid_coverage_outcome(), verify, _marked_worklist_outcome(),
+                           ["calc/new.py"], 5)
+
+    assert "findings[].key_name" in text and "verify --json" in text, text
+    assert "**verify passed.**" not in text, text
+    assert "accepted debt" not in text, text
+
+
+def test_body_refuses_verify_missing_findings_even_when_base_reason_is_set():
+    """With base_reason set, verdict_line skips findings, so body must still refuse missing findings."""
+    payload = _valid_verify_payload()
+    del payload["findings"]
+    verify = _read("verify", payload)
+
+    text = _builder().body(_valid_coverage_outcome(), verify, _marked_worklist_outcome(),
+                           ["calc/new.py"], 5, base_reason="shallow clone")
+
+    assert "findings" in text and "verify --json" in text, text
+    assert "verify judged no changed function" not in text, text
+    assert "accepted debt" not in text, text
+
+
+def test_body_refuses_verify_finding_missing_fails_flag():
+    """A gate_violation missing fails is caught by named_by_findings and must refuse, not fall back."""
+    verify = _read("verify", _valid_verify_payload(ok=False, findings=[{
+        "kind": "gate_violation", "exit_code": 6, "overridable": True, "dirty": False,
+        "rule": "complexity gate", "path": "calc/new.py", "start": 10,
+        "long_name": "fresh( a , b )", "ccn": 9, "cov": 0.0, "crap": 90.0, "remedy": "decompose",
+    }]), 6)
+
+    text = _builder().body(_valid_coverage_outcome(), verify, _marked_worklist_outcome(),
+                           ["calc/new.py"], 5)
+
+    assert "findings[].fails" in text and "verify --json" in text, text
+    assert "**verify failed" not in text, text
+
+
+@pytest.mark.parametrize("drop_key", ["active", "shallow"])
+def test_worklist_missing_top_level_field_prints_refusal_naming_field_and_payload(drop_key):
+    sample = _worklist()
+    del sample[drop_key]
+
+    text = _builder().body(_valid_coverage_outcome(), _read("verify", _valid_verify_payload()),
+                           _read("worklist", sample), ["calc/grade.py"], 5)
+
+    assert drop_key in text and "worklist --json" in text, text
+    assert "| File |" not in text and "No ranked function" not in text, text
+    assert "calc/grade.py" not in text, text
+
+
+@pytest.mark.parametrize("drop_key", [
+    "path", "start", "function", "handle", "ccn", "cov", "crap", "risk", "remedy", "ratchet_mark",
+])
+def test_worklist_row_missing_declared_field_prints_refusal_naming_field_and_payload(drop_key):
+    row = dict(_worklist()["active"][0])
+    del row[drop_key]
+
+    rendered_table = _builder().table([row])
+    assert f"active[].{drop_key}" in rendered_table and "worklist --json" in rendered_table, rendered_table
+    assert "| `" not in rendered_table and rendered_table != "0" and "?" not in rendered_table, rendered_table
+
+    rendered_body = _builder().body(
+        _valid_coverage_outcome(), _read("verify", _valid_verify_payload()),
+        _read("worklist", {"active": [row], "shallow": False}), [], 5)
+    assert f"active[].{drop_key}" in rendered_body and "worklist --json" in rendered_body, rendered_body
+    assert "| `" not in rendered_body, rendered_body
+
+
+def test_comment_has_no_declared_field_get_with_zero_question_or_empty_default():
+    """No declared field read in comment.py falls back to 0, '?', (), [] or {}."""
+    import ast
+
+    tree = ast.parse(BUILDER.read_text(encoding="utf-8"))
+    offenders = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get" and len(node.args) >= 2):
+            default = node.args[1]
+            if (isinstance(default, ast.Constant) and default.value in (0, "?")) or (
+                    isinstance(default, (ast.Tuple, ast.List, ast.Dict)) and not getattr(default, "elts", getattr(default, "keys", None))):
+                offenders.append((node.lineno, ast.unparse(node)))
+
+    assert offenders == [], offenders
+
 
 

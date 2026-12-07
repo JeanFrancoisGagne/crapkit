@@ -1,7 +1,8 @@
 {
+ "exit": 0,
  "runs": [
   {
-   "avg": 4.0648,
+   "avg": 4.0165,
    "by_scope": {
     "legacy": {
      "crap_load": 32.0,
@@ -10,8 +11,8 @@
      "over_target": 1
     },
     "native": {
-     "crap_load": 115.0,
-     "functions": 37,
+     "crap_load": 123.0,
+     "functions": 40,
      "grade": "B",
      "over_target": 1
     },
@@ -28,27 +29,27 @@
      "over_target": 0
     },
     "vendor": {
-     "crap_load": 1134.0,
-     "functions": 304,
+     "crap_load": 1158.0,
+     "functions": 314,
      "grade": "B",
      "over_target": 12
     },
     "web": {
-     "crap_load": 142.48,
-     "functions": 29,
-     "grade": "F",
-     "over_target": 7
+     "crap_load": 157.73,
+     "functions": 33,
+     "grade": "D",
+     "over_target": 6
     }
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
-   "crap_load": 1768.21,
+   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
+   "crap_load": 1815.46,
    "created_at": "<created_at>",
-   "functions": 435,
-   "over_target": 33,
+   "functions": 452,
+   "over_target": 32,
    "run_id": 2
   },
   {
-   "avg": 4.0051,
+   "avg": 3.959,
    "by_scope": {
     "legacy": {
      "crap_load": 6.0,
@@ -57,8 +58,8 @@
      "over_target": 0
     },
     "native": {
-     "crap_load": 115.0,
-     "functions": 37,
+     "crap_load": 123.0,
+     "functions": 40,
      "grade": "B",
      "over_target": 1
     },
@@ -75,26 +76,27 @@
      "over_target": 0
     },
     "vendor": {
-     "crap_load": 1134.0,
-     "functions": 304,
+     "crap_load": 1158.0,
+     "functions": 314,
      "grade": "B",
      "over_target": 12
     },
     "web": {
-     "crap_load": 142.48,
-     "functions": 29,
-     "grade": "F",
-     "over_target": 7
+     "crap_load": 157.73,
+     "functions": 33,
+     "grade": "D",
+     "over_target": 6
     }
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
-   "crap_load": 1742.21,
+   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
+   "crap_load": 1789.46,
    "created_at": "<created_at>",
-   "functions": 435,
-   "over_target": 32,
+   "functions": 452,
+   "over_target": 31,
    "run_id": 3
   }
  ],
- "schema": 1,
+ "schema": 2,
+ "status": "ok",
  "target": 6
 }

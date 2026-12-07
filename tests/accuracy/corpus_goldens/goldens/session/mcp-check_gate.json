@@ -1,13 +1,15 @@
 {
  "isError": false,
  "structuredContent": {
-  "baseline_commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+  "baseline_commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
   "baseline_run": 2,
+  "exit": 0,
   "functions": [
    {
     "ccn": 4,
     "cov": 0.5,
     "crap": 6.0,
+    "criterion": "branch",
     "end": 15,
     "flag": "measured",
     "function": "letter( score )",
@@ -23,6 +25,7 @@
     "ccn": 8,
     "cov": 0.6666666666666666,
     "crap": 10.37037037037037,
+    "criterion": "branch",
     "end": 32,
     "flag": "measured",
     "function": "curve( scores , mode , floor , ceiling , skip_none )",
@@ -38,6 +41,7 @@
     "ccn": 4,
     "cov": 1.0,
     "crap": 4.0,
+    "criterion": "branch",
     "end": 43,
     "flag": "measured",
     "function": "weighted( values , weights , cap )",
@@ -53,6 +57,7 @@
     "ccn": 3,
     "cov": 0.0,
     "crap": 12.0,
+    "criterion": null,
     "end": 46,
     "flag": "untested",
     "function": "pick( a , b )",
@@ -68,6 +73,7 @@
     "ccn": 2,
     "cov": 0.5,
     "crap": 2.5,
+    "criterion": "branch",
     "end": 52,
     "flag": "measured",
     "function": "spread( values )",
@@ -92,16 +98,19 @@
    "untracked": []
   },
   "note": "coverage is the baseline run's; complexity is the working tree's. Run verify for the real verdict.",
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  },
  "text": {
-  "baseline_commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+  "baseline_commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
   "baseline_run": 2,
+  "exit": 0,
   "functions": [
    {
     "ccn": 4,
     "cov": 0.5,
     "crap": 6.0,
+    "criterion": "branch",
     "end": 15,
     "flag": "measured",
     "function": "letter( score )",
@@ -117,6 +126,7 @@
     "ccn": 8,
     "cov": 0.6666666666666666,
     "crap": 10.37037037037037,
+    "criterion": "branch",
     "end": 32,
     "flag": "measured",
     "function": "curve( scores , mode , floor , ceiling , skip_none )",
@@ -132,6 +142,7 @@
     "ccn": 4,
     "cov": 1.0,
     "crap": 4.0,
+    "criterion": "branch",
     "end": 43,
     "flag": "measured",
     "function": "weighted( values , weights , cap )",
@@ -147,6 +158,7 @@
     "ccn": 3,
     "cov": 0.0,
     "crap": 12.0,
+    "criterion": null,
     "end": 46,
     "flag": "untested",
     "function": "pick( a , b )",
@@ -162,6 +174,7 @@
     "ccn": 2,
     "cov": 0.5,
     "crap": 2.5,
+    "criterion": "branch",
     "end": 52,
     "flag": "measured",
     "function": "spread( values )",
@@ -186,6 +199,7 @@
    "untracked": []
   },
   "note": "coverage is the baseline run's; complexity is the working tree's. Run verify for the real verdict.",
-  "schema": 1
+  "schema": 2,
+  "status": "ok"
  }
 }

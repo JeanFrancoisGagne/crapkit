@@ -2,7 +2,8 @@
  "commands": {
   "refresh": "crapkit coverage --reuse-unchanged"
  },
- "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+ "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
+ "exit": 0,
  "packets": [
   {
    "attempts": [],
@@ -20,16 +21,16 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
-   "est_uncovered_paths": 38,
+   "est_uncovered_paths": null,
    "file_functions": [
     {
-     "ccn": 1,
-     "crap": 1.0,
-     "end": 18,
+     "ccn": 3,
+     "crap": 3.0,
+     "end": 22,
      "function": "getReplaceState ( value T )",
      "occurrence": 1,
      "remedy": "ok",
@@ -83,7 +84,7 @@
     {
      "ccn": 1,
      "crap": 1.0,
-     "end": 117,
+     "end": 120,
      "function": "normalizeHeaderObject ( headers Record )",
      "occurrence": 1,
      "remedy": "ok",
@@ -106,6 +107,15 @@
      "occurrence": 1,
      "remedy": "ok",
      "start": 122
+    },
+    {
+     "ccn": 5,
+     "crap": 5.0,
+     "end": 134,
+     "function": "newHookValue ( original Hooks , incoming Hooks , property K )",
+     "occurrence": 1,
+     "remedy": "ok",
+     "start": 130
     },
     {
      "ccn": 1,
@@ -137,7 +147,7 @@
     {
      "ccn": 1,
      "crap": 1.0,
-     "end": 328,
+     "end": 329,
      "function": "deepMerge ( sources Array )",
      "occurrence": 1,
      "remedy": "ok",
@@ -145,8 +155,8 @@
     }
    ],
    "file_totals": {
-    "crap_load": 85.0,
-    "functions": 13,
+    "crap_load": 92.0,
+    "functions": 14,
     "over_target": 2
    },
    "function": "deepMergeInternal ( isRoot , sources Array )",
@@ -195,8 +205,9 @@
     "ccn_mod": 38,
     "ccn_std": 38,
     "cognitive": 82,
-    "cov": 0.0,
+    "cov": null,
     "crap": 38.0,
+    "criterion": null,
     "end": 326,
     "flag": "cc-only",
     "long_name": "deepMergeInternal ( isRoot , sources Array )",
@@ -218,7 +229,12 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/ky/merge.ts",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": {
+     "languages": {
+      "typescript": 15
+     },
+     "readers": {}
+    },
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -240,11 +256,11 @@
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
     "verify": "crapkit verify"
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 3,
-   "est_uncovered_paths": 37,
+   "est_uncovered_paths": null,
    "file_functions": [
     {
      "ccn": 2,
@@ -644,8 +660,9 @@
     "ccn_mod": 37,
     "ccn_std": 37,
     "cognitive": 82,
-    "cov": 0.0,
+    "cov": null,
     "crap": 37.0,
+    "criterion": null,
     "end": 1036,
     "flag": "cc-only",
     "long_name": "apply_patch( cJSON * object , const cJSON * patch , const cJSON_bool case_sensitive)",
@@ -667,7 +684,12 @@
    "uncovered_lines_note": "scope 'vendor' sets coverage_optional = true, so no artifact can name uncovered lines for vendor/cjson/cJSON_Utils.c; parser = \"cobertura\" reads cpp: declare its lane (docs/lanes.md#cobertura) and delete coverage_optional to measure it",
    "unmeasured": true,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": {
+     "languages": {
+      "cpp": 13
+     },
+     "readers": {}
+    },
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -688,7 +710,7 @@
     "scoped_tests": "crapkit test-scoped src/py/nested.py",
     "verify": "crapkit verify"
    },
-   "commit": "387fff1332e5c32e948bfe1de6990fe82221dd04",
+   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
    "coupling": [],
    "duplication_twins": [],
    "est_splits": 0,
@@ -799,6 +821,7 @@
     "cognitive": 4,
     "cov": 0.0,
     "crap": 30.0,
+    "criterion": "branch",
     "end": 28,
     "flag": "measured",
     "long_name": "unused_branchy( flag , other )",
@@ -825,7 +848,14 @@
    ],
    "unmeasured": false,
    "versions": {
-    "analysis_version": 14,
+    "analysis_version": {
+     "languages": {
+      "python": "<python>"
+     },
+     "readers": {
+      "coveragepy": 1
+     }
+    },
     "crapkit": "<crapkit>",
     "lizard": "1.24.0",
     "python": "<python>"
@@ -833,8 +863,9 @@
   }
  ],
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }

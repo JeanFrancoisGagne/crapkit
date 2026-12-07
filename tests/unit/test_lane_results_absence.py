@@ -102,7 +102,7 @@ def run_without_results(repo, capsys, form: str) -> None:
         break_junit(repo, form)
         code, _, err = run(["coverage", "--reuse-artifacts"], repo, capsys)
     assert code == 0, err
-    assert "tests_total" not in runs(repo)[-1]["lanes"]["unit"]
+    assert runs(repo)[-1]["lanes"]["unit"]["tests_total"] is None
 
 
 @pytest.fixture()
@@ -146,7 +146,7 @@ def test_coverage_warns_about_a_reused_junit_it_cannot_read_and_counts_nothing(
     assert code == 0, err
     assert f"lane 'unit' reused {JUNIT} and cannot check it" in err, err
     assert "ran 0 tests" not in err and "fewer" not in err, err
-    assert "tests_total" not in runs(counted)[-1]["lanes"]["unit"]
+    assert runs(counted)[-1]["lanes"]["unit"]["tests_total"] is None
 
 
 @pytest.mark.parametrize("reuse", [True, False], ids=["reuse", "real-run"])
@@ -534,7 +534,9 @@ def test_verify_names_the_lane_whose_failures_it_could_not_check(counted, capsys
     code, out, err = run(["verify", "--reuse-artifacts", "--json"], counted, capsys)
 
     assert code == 5, out + err
-    assert json.loads(out)["error"] == {"exit": 5, "kind": "tool", "message": unread_refusal()}
+    doc = json.loads(out)
+    assert (doc["schema"], doc["status"], doc["exit"]) == (2, "error", 5)
+    assert doc["error"] == {"kind": "tool", "message": unread_refusal()}
     assert f"lane 'unit' reused {JUNIT} and cannot check it" in err, err
     assert runs(counted) == stored
 

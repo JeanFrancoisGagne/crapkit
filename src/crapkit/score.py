@@ -13,17 +13,37 @@ by-design flags score crap = ccn.
 from __future__ import annotations
 
 from array import array
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 import heapq
 import math
+import re
 import sys
 from typing import NamedTuple
 
 from .covstream import REGENERATE
 from .errors import ToolError
-from .keys import require_unambiguous
+from .keys import FLAGS, lookup, require_unambiguous
 from .records import decode_record, encode_record, record_lines
-from .snapshot import InventoryRow
+from .snapshot import InventoryRow, tail_cells, tail_field_names
+
+
+# Coverage verdict vocabulary. CRITERIA is the measured subset in precedence
+# order (branch > statement > invoked); REASONS adds the three unmeasured
+# reasons. Fixed order matters: store.py seeds its code tables from these.
+CRITERIA = ("branch", "statement", "invoked")
+REASONS = (*CRITERIA, "silent-file", "no-evidence", "excluded")
+COV_FLOORS = ("shared-span", "def-line")
+_CRITERION_RANK = {name: rank for rank, name in enumerate(reversed(CRITERIA))}
+
+
+def criterion_of(reason: str | None) -> str | None:
+    """The criterion a coverage reason names, or None when no counter scored the row."""
+    return reason if reason in CRITERIA else None
+
+
+def criterion(row) -> str | None:
+    """Which counter scored this row: branch, statement, invoked, or None."""
+    return criterion_of(row.cov_reason)
 
 
 class FnCoverage(NamedTuple):
@@ -43,13 +63,17 @@ class FnCoverage(NamedTuple):
     # function missing from the list was left out on purpose.
     full_listing: bool = False
 
+    def measure(self) -> tuple[float, str]:
+        """(coverage, criterion) in branch, then statement, then invoked order."""
+        if self.branches_total > 0:
+            return self.branches_covered / self.branches_total, "branch"
+        if self.statements_total > 0:
+            return self.statements_covered / self.statements_total, "statement"
+        return (1.0 if self.invoked else 0.0), "invoked"
+
     @property
     def coverage(self) -> float:
-        if self.branches_total > 0:
-            return self.branches_covered / self.branches_total
-        if self.statements_total > 0:
-            return self.statements_covered / self.statements_total
-        return 1.0 if self.invoked else 0.0
+        return self.measure()[0]
 
 
 def coverage_count(value: object, field: str) -> int:
@@ -252,8 +276,10 @@ def flagged_crap(ccn: int, cov: float, flag: str) -> float:
 _GRADES = ((0.02, "A"), (0.05, "B"), (0.10, "C"), (0.20, "D"))
 
 
-def grade(over_target: int, total: int) -> str:
-    """One letter for over-target density; A+ is reserved for zero debt."""
+def grade(over_target: int, total: int) -> str | None:
+    """One letter for over-target density; None when nothing was judged, A+ at zero debt."""
+    if total == 0:
+        return None
     if over_target == 0:
         return "A+"
     ratio = over_target / total
@@ -282,59 +308,198 @@ class ScoredRow(NamedTuple):
     cognitive: int = 0  # Sonar-spec cognitive complexity; reporting only, never gated
     occurrence: int = 0  # Positive source order on one start line; 0 is legacy
     inline_body: int = 0  # FunctionRecord.inline_body: stored, never exported
+    cov_reason: str | None = None
+    cov_floor: str | None = None
 
 
 _FIELD_TYPES = (str, str, str, int, int, int, int, int, int, int, int,
                 float, str, float, str, int, int)
-# The export's columns end at occurrence, as the inventory export's do
-# (snapshot.INVENTORY_COLUMNS), and brief's `scored` object publishes the same
-# seventeen.
+# The 17 base fields of a scored row; EXPORT_COLUMNS adds criterion for TSV
+# exports, portable baselines and brief's `scored` object.
 SCORED_COLUMNS = ScoredRow._fields[:ScoredRow._fields.index("inline_body")]
-_SCORED_HEADER = "\t".join(SCORED_COLUMNS)
-_SCORED_HEADERS = {"\t".join(SCORED_COLUMNS[:-1]): 16, _SCORED_HEADER: 17}
+EXPORT_COLUMNS = (*SCORED_COLUMNS, "criterion")
+_SCORED_HEADER = "\t".join(EXPORT_COLUMNS)
+_TAIL_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
+_VALID_CRITERIA = frozenset(("", *CRITERIA))
 
 
-def scored_tsv_lines(rows: list[ScoredRow]) -> Iterator[str]:
+class ScoredExport(NamedTuple):
+    """Rows from a scored export plus any named extension columns by row lookup key."""
+    rows: list[ScoredRow]
+    fields: dict[tuple[str, str, int, int], dict[str, str]]
+
+
+def export_values(row: ScoredRow) -> tuple:
+    """One row's values in EXPORT_COLUMNS order; criterion is None when unrecorded."""
+    return (
+        row.scope, row.path, row.long_name, row.start, row.end,
+        row.ccn_std, row.ccn_mod, row.ccn, row.nloc, row.params, row.nesting,
+        row.cov, row.flag, row.crap, row.remedy, row.cognitive, row.occurrence,
+        criterion(row),
+    )
+
+
+def scored_tsv_lines(
+    rows: list[ScoredRow],
+    fields: Mapping[tuple[str, str, int, int], Mapping[str, object]] | None = None,
+) -> Iterator[str]:
     """Header then one newline-terminated line per row. With no rows the header
     is the empty string, so the file stays the single newline it always was."""
-    yield (_SCORED_HEADER if rows else "") + "\n"
-    width = len(SCORED_COLUMNS)
+    names = tail_field_names(fields)
+    header = "\t".join((_SCORED_HEADER, *names)) if rows else ""
+    yield header + "\n"
     for r in rows:
-        yield encode_record(r[:width]) + "\n"
+        base = tuple("" if v is None else v for v in export_values(r))
+        yield encode_record((*base, *tail_cells(r, fields, names))) + "\n"
 
 
 def parse_scored_row(line: str) -> ScoredRow:
     """One exported line back to a row. str() of every field round-trips through
     its own constructor, floats included, so the re-emitted bytes are identical."""
     parts = decode_record(line)
-    return _scored_parts(parts)
-
-
-def _scored_parts(parts: list[str]) -> ScoredRow:
-    if len(parts) not in (16, 17):
+    # Direct single-row API keeps its 0.8.x refusal strings (test_score_join_edges.py).
+    if len(parts) not in (16, 17, 18):
         raise ValueError(f"scored row has {len(parts)} fields, expected 16 or 17: {parts!r}")
-    row = ScoredRow(*[cast(part) for cast, part in zip(_FIELD_TYPES, parts)])
+    row = _scored_parts(parts, 1)
     if row.occurrence < 0:
         raise ValueError("scored occurrence must be nonnegative")
     return row
 
 
+def _validate_tail(name: str, line_no: int, col: int, seen: set[str]) -> None:
+    if not _TAIL_NAME.fullmatch(name):
+        raise ValueError(
+            f"line {line_no}, column {col}: invalid extension column {name!r}; "
+            "use namespace.name with lowercase ASCII letters, digits and underscores, "
+            "each part starting with a letter")
+    if name.partition(".")[0] == "crapkit":
+        raise ValueError(
+            f"line {line_no}, column {col}: extension column {name!r} uses the reserved "
+            "'crapkit' namespace; rename it under your own namespace")
+    if name in seen:
+        raise ValueError(
+            f"line {line_no}, column {col}: duplicate extension column {name!r}; "
+            "remove or rename the duplicate column")
+    seen.add(name)
+
+
+def _check_header_column(cols: list[str], index: int, line_no: int) -> None:
+    if len(cols) > index and cols[index] != EXPORT_COLUMNS[index]:
+        expected = EXPORT_COLUMNS[index]
+        raise ValueError(
+            f"line {line_no}, column {index + 1}: unexpected header {cols[index]!r}, "
+            f"expected {expected!r}; re-emit the export with {expected!r} in column {index + 1}")
+
+
+def _parse_scored_header(line: str, line_no: int) -> tuple[int, tuple[str, ...]] | None:
+    """Parse a scored-export header into (column count, tail names), or None for a data row."""
+    cols = line.split("\t")
+    if tuple(cols[:16]) != EXPORT_COLUMNS[:16]:
+        return None
+    _check_header_column(cols, 16, line_no)
+    _check_header_column(cols, 17, line_no)
+    seen: set[str] = set()
+    for col, name in enumerate(cols[18:], start=19):
+        _validate_tail(name, line_no, col, seen)
+    return len(cols), tuple(cols[18:])
+
+
+def _decode_scored_line(line: str, line_no: int) -> list[str]:
+    try:
+        return decode_record(line)
+    except ValueError as exc:
+        raise ValueError(
+            f"line {line_no}, column 1: {exc}; "
+            "re-emit the row as tab-separated fields or @crapkit-record-v1 JSON") from exc
+
+
+def _check_row_width(parts: list[str], expected: int | None, line_no: int) -> None:
+    got = len(parts)
+    if expected is not None:
+        if got != expected:
+            col = min(got, expected) + 1
+            raise ValueError(
+                f"line {line_no}, column {col}: scored row has {got} fields, header has {expected}; "
+                f"re-emit the file or match the header's {expected} columns")
+        return
+    if got > 18:
+        raise ValueError(
+            f"line {line_no}, column 19: scored row has {got} fields with no header; "
+            "add the 18-column header with namespace.name tail columns or drop columns after column 18")
+    if got < 16:
+        raise ValueError(
+            f"line {line_no}, column {got + 1}: scored row has {got} fields, expected 16, 17, or 18; "
+            "re-emit the file with all base columns")
+
+
+def _cast_field(cast, part: str, index: int, line_no: int):
+    try:
+        return cast(part)
+    except ValueError as exc:
+        name = EXPORT_COLUMNS[index]
+        raise ValueError(
+            f"line {line_no}, column {index + 1} ({name}): invalid {cast.__name__} {part!r}; "
+            "re-emit the file or fix the value") from exc
+
+
+def _parse_criterion(raw: str, line_no: int) -> str | None:
+    if raw not in _VALID_CRITERIA:
+        raise ValueError(
+            f"line {line_no}, column 18 (criterion): invalid criterion {raw!r}; "
+            "use branch, statement, invoked, or empty")
+    return raw or None
+
+
+def _scored_parts(parts: list[str], line_no: int) -> ScoredRow:
+    values = [_cast_field(cast, part, idx, line_no)
+              for idx, (cast, part) in enumerate(zip(_FIELD_TYPES, parts))]
+    if len(parts) >= 18:
+        return ScoredRow(*values, cov_reason=_parse_criterion(parts[17], line_no), cov_floor=None)
+    return ScoredRow(*values)
+
+
+def _scored_line(line: str, line_no: int, expected: int | None) -> tuple[ScoredRow, list[str]]:
+    parts = _decode_scored_line(line, line_no)
+    _check_row_width(parts, expected, line_no)
+    row = _scored_parts(parts, line_no)
+    if row.occurrence < 0:
+        raise ValueError(
+            f"line {line_no}, column 17 (occurrence): negative occurrence {row.occurrence}; "
+            "use 0 or a positive occurrence")
+    return row, parts[18:]
+
+
+def _numbered_lines(text: str, first_line: int) -> list[tuple[int, str]]:
+    return [(no, line) for no, line in enumerate(record_lines(text), start=first_line)
+            if line.strip()]
+
+
+def _read_scored_body(numbered: list[tuple[int, str]], expected: int | None,
+                      tails: tuple[str, ...]) -> ScoredExport:
+    rows: list[ScoredRow] = []
+    fields: dict[tuple[str, str, int, int], dict[str, str]] = {}
+    for line_no, line in numbered:
+        row, tail_values = _scored_line(line, line_no, expected)
+        rows.append(row)
+        if tails:
+            fields[lookup(row)] = dict(zip(tails, tail_values))
+    return ScoredExport(rows, fields)
+
+
+def parse_scored_export(text: str, *, first_line: int = 1) -> ScoredExport:
+    """Read a scored export (16, 17 or 18 base columns, plus optional header-named
+    `namespace.name` extension columns) into rows and per-row extension fields."""
+    numbered = _numbered_lines(text, first_line)
+    if not numbered:
+        return ScoredExport([], {})
+    header = _parse_scored_header(numbered[0][1], numbered[0][0])
+    if header is None:
+        return _read_scored_body(numbered, None, ())
+    return _read_scored_body(numbered[1:], *header)
+
+
 def parse_scored_tsv(text: str) -> list[ScoredRow]:
-    lines = [line for line in record_lines(text) if line.strip()]
-    if not lines:
-        return []
-    count = _SCORED_HEADERS.get(lines[0])
-    if count is not None:
-        lines = lines[1:]
-    return [_scored_line(line, count) for line in lines]
-
-
-def _scored_line(line: str, count: int | None) -> ScoredRow:
-    parts = decode_record(line)
-    fields = len(parts)
-    if count is not None and fields != count:
-        raise ValueError(f"scored row has {fields} fields, expected {count}")
-    return _scored_parts(parts)
+    return parse_scored_export(text).rows
 
 
 def _overlap(a_start: int, a_end: int, b_start: int, b_end: int) -> int:
@@ -353,7 +518,8 @@ def _best_match(row: InventoryRow, candidates: list[FnCoverage]) -> FnCoverage |
         o = _overlap(row.start, row.end, fn.start, fn.end)
         if o <= 0 or not _speaks_for(row, fn):
             continue
-        key = (fn.start == row.start, o, -(fn.end - fn.start), fn.coverage)
+        cov, crit = fn.measure()
+        key = (fn.start == row.start, o, -(fn.end - fn.start), cov, _CRITERION_RANK[crit])
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
@@ -377,7 +543,7 @@ _SCORED_ON_CCN = ("cc-only", "excluded")
 
 
 def _finish(row, cov: float, flag: str, *, target: int, scope_targets,
-            shared_span: bool = False) -> ScoredRow:
+            cov_reason: str | None, cov_floor: str | None) -> ScoredRow:
     # cc-only and excluded score crap = ccn, so remedy can only answer ok or
     # decompose. Feeding cov=0 through the formula would say add-tests about
     # code no test can reach.
@@ -389,8 +555,8 @@ def _finish(row, cov: float, flag: str, *, target: int, scope_targets,
     # built a throwaway dict per row and looked every field up by name.
     return ScoredRow(row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7],
                      row[8], row[9], row[10],
-                     cov, flag, score, remedy(row[7], score, ceiling, shared_span), row[11], row[12],
-                     row[13])
+                     cov, flag, score, remedy(row[7], score, ceiling, cov_floor is not None),
+                     row[11], row[12], row[13], cov_reason, cov_floor)
 
 
 def _nearest_overlay(row, candidates) -> list:
@@ -415,8 +581,8 @@ def _overlay_match(row, candidates, unique: bool):
     return None
 
 
-def _named_overlay_cov(row, by_key: dict, positions: dict) -> tuple[float, str] | None:
-    """The cov and flag of the baseline row this function joins by name, or None.
+def _named_overlay_cov(row, by_key: dict, positions: dict) -> tuple[float, str, str | None] | None:
+    """The cov, flag and cov_reason of the baseline row this function joins by name, or None.
 
     Search only this signature's candidates, keeping the baseline order for
     equal-distance starts. Occurrence separates siblings at that start.
@@ -424,7 +590,7 @@ def _named_overlay_cov(row, by_key: dict, positions: dict) -> tuple[float, str] 
     named = _nearest_overlay(row, by_key.get((row.path, row.long_name)))
     unique = len(positions[(row.path, row.long_name, row.start)]) == 1
     match = _overlay_match(row, named, unique)
-    return None if match is None else (match.cov, match.flag)
+    return None if match is None else (match.cov, match.flag, match.cov_reason)
 
 
 class _OverlayIndex(NamedTuple):
@@ -445,7 +611,7 @@ def _overlay_index(rows, baseline_scored) -> _OverlayIndex:
     return _OverlayIndex(by_flag["measured"], by_flag["untested"], _overlay_positions(rows))
 
 
-def _joined_overlay_cov(row, index: _OverlayIndex) -> tuple[float, str] | None:
+def _joined_overlay_cov(row, index: _OverlayIndex) -> tuple[float, str, str | None] | None:
     """The baseline's number for this function, else the untested verdict the
     baseline gave it, else None: the baseline holds no row this function joins,
     so nothing measured it (a function added or renamed since that run)."""
@@ -470,7 +636,50 @@ def unjoined(flag: str) -> bool:
     return flag in UNJOINED
 
 
-def _cov_without_join(row, lane_scopes: set, cc_only_scopes) -> tuple[float, str] | None:
+class PublishedCoverage(NamedTuple):
+    """A row's coverage as JSON and text publish it: cov (None when unmeasured),
+    whether nothing measured the row, and the published remedy."""
+    cov: float | None
+    unmeasured: bool
+    remedy: str | None
+
+
+def _is_unmeasured(flag: str, scope_unmeasured: bool, in_unjoined: bool) -> bool:
+    return unjoined(flag) or scope_unmeasured or in_unjoined
+
+
+def _would_measure(flag: str, scope_unmeasured: bool, in_unjoined: bool) -> bool:
+    """Whether a coverage run would measure this unmeasured row."""
+    if flag == "cc-only":
+        return False
+    return scope_unmeasured or (in_unjoined and not unjoined(flag))
+
+
+def published_coverage(
+    row,
+    unmeasured_scopes: Collection[str] = (),
+    unjoined_rows: Collection = (),
+) -> PublishedCoverage:
+    """Published (cov, unmeasured, remedy) for one scored or worklist row.
+
+    Unmeasured rows publish cov=None; rows a coverage run would measure
+    (a failed or skipped lane's scope, or a function added or renamed in
+    rescore) turn add-tests into run-coverage while no-lane and cc-only rows
+    keep their remedy.
+    """
+    remedy_in = getattr(row, "remedy", None)
+    if row.flag is None:
+        return PublishedCoverage(row.cov, False, remedy_in)
+    scope_unmeasured = bool(unmeasured_scopes) and getattr(row, "scope", None) in unmeasured_scopes
+    in_unjoined = row in unjoined_rows
+    if not _is_unmeasured(row.flag, scope_unmeasured, in_unjoined):
+        return PublishedCoverage(row.cov, False, remedy_in)
+    remedy_now = ("run-coverage" if remedy_in == "add-tests"
+                  and _would_measure(row.flag, scope_unmeasured, in_unjoined) else remedy_in)
+    return PublishedCoverage(None, True, remedy_now)
+
+
+def _cov_without_join(row, lane_scopes: set, cc_only_scopes) -> tuple[float, str, str] | None:
     """The verdict for a row no coverage artifact can speak about, else None.
 
     coverage_optional is checked FIRST: such a scope needs no lane, so the
@@ -478,9 +687,9 @@ def _cov_without_join(row, lane_scopes: set, cc_only_scopes) -> tuple[float, str
     not have.
     """
     if row.scope in cc_only_scopes:
-        return 0.0, "cc-only"
+        return 0.0, "cc-only", "no-evidence"
     if row.scope not in lane_scopes:
-        return 0.0, "no-lane"
+        return 0.0, "no-lane", "no-evidence"
     return None
 
 
@@ -515,16 +724,17 @@ def _best_exact(row, bucket) -> FnCoverage | None:
         o = min(row.end, fn.end) - row.start + 1
         if o <= 0 or not _speaks_for(row, fn):
             continue
-        key = (o, -(fn.end - fn.start), fn.coverage)
+        cov, crit = fn.measure()
+        key = (o, -(fn.end - fn.start), cov, _CRITERION_RANK[crit])
         if best_key is None or key > best_key:
             best, best_key = fn, key
     return best
 
 
-def _span_join_cov(row, coverage_by_path: dict, start_index: dict) -> tuple[float, str]:
+def _span_join_cov(row, coverage_by_path: dict, start_index: dict) -> tuple[float, str, str]:
     candidates = coverage_by_path.get(row.path)
     if candidates is None:
-        return 0.0, "untested"
+        return 0.0, "untested", "silent-file"
     # The bucket answers for most rows; the scan is the fallback for a row that
     # starts where no candidate does, or whose bucket overlaps it nowhere.
     match = _best_exact(row, start_index[row.path].get(row.start, ()))
@@ -532,10 +742,13 @@ def _span_join_cov(row, coverage_by_path: dict, start_index: dict) -> tuple[floa
         match = _best_match(row, candidates)
     if match is None:
         return _unlisted(candidates)
-    return (0.0, "excluded") if match.excluded else (match.coverage, "measured")
+    if match.excluded:
+        return 0.0, "excluded", "excluded"
+    cov, crit = match.measure()
+    return cov, "measured", crit
 
 
-def _unlisted(candidates: list) -> tuple[float, str]:
+def _unlisted(candidates: list) -> tuple[float, str, str]:
     """A function the artifact does not list in a file it measured.
 
     istanbul lists every function it instruments, and an `istanbul ignore
@@ -546,8 +759,8 @@ def _unlisted(candidates: list) -> tuple[float, str]:
     one name into one region: their gaps stay untested.
     """
     if any(fn.full_listing for fn in candidates):
-        return 0.0, "excluded"
-    return 0.0, "untested"
+        return 0.0, "excluded", "excluded"
+    return 0.0, "untested", "no-evidence"
 
 
 def overlay_stale_coverage(
@@ -586,11 +799,11 @@ def overlay_stale_coverage(
     scored = []
     for row in rows:
         verdict = _cov_without_join(row, lane_scopes, cc_only_scopes)
-        on_shared = _on_shared_span(row, verdict, shared)
+        floor = _cov_floor(row, verdict, shared)
         joined = verdict or _floored_overlay_cov(row, shared, index)
-        cov, flag = joined or (0.0, "untested")
+        cov, flag, reason = joined or (0.0, "untested", "no-evidence")
         scored.append(_finish(row, cov, flag, target=target, scope_targets=scope_targets,
-                              shared_span=on_shared))
+                              cov_reason=reason, cov_floor=floor))
         _collect_unjoined(unjoined, scored[-1], verdict is not None or joined is None)
     return scored
 
@@ -604,7 +817,7 @@ def _collect_unjoined(found: set | None, row: ScoredRow, stand_in: bool) -> None
 _JOINED_FLAGS = ("measured", "excluded")
 
 
-def _floored_overlay_cov(row, shared: dict, index: _OverlayIndex) -> tuple[float, str] | None:
+def _floored_overlay_cov(row, shared: dict, index: _OverlayIndex) -> tuple[float, str, str | None] | None:
     """Uncovered on a shared span, the floor score_rows gives a measured one.
 
     Joining by name there handed two functions edited onto one line their old
@@ -614,7 +827,7 @@ def _floored_overlay_cov(row, shared: dict, index: _OverlayIndex) -> tuple[float
     scores it.
     """
     if (row.path, row.start, row.end) in shared:
-        return 0.0, "untested"
+        return 0.0, "untested", "no-evidence"
     return _def_line_floor(row, _joined_overlay_cov(row, index))
 
 
@@ -701,30 +914,63 @@ def shares_its_def_line(row) -> bool:
 
 
 def _joined_cov(row, ambiguous: dict, coverage_by_path: dict,
-                start_index: dict) -> tuple[float, str]:
+                start_index: dict) -> tuple[float, str, str]:
     """Uncovered on an ambiguous span or a def line, never the neighbour's
     number: the honest floor for a function whose measurement cannot be told
     from another's."""
     if (row.path, row.start, row.end) in ambiguous:
-        return 0.0, "untested"
+        return 0.0, "untested", "no-evidence"
     return _def_line_floor(row, _span_join_cov(row, coverage_by_path, start_index))
 
 
-def _def_line_floor(row, joined: tuple[float, str] | None) -> tuple[float, str] | None:
+def _def_line_floor(row, joined: tuple[float, str, str | None] | None) -> tuple[float, str, str | None] | None:
     """Uncovered on a def line, where coverage.py cannot show a call. An
-    excluded def was never measured at all, so it keeps its flag. None, no
-    baseline row to join, floors the same way on a def line."""
-    if (joined is None or joined[1] != "excluded") and shares_its_def_line(row):
-        return 0.0, "untested"
-    return joined
+    excluded def or a silent-file row keeps its verdict; any other row (measured,
+    unmatched, or no baseline row) floors with no-evidence."""
+    if not shares_its_def_line(row):
+        return joined
+    if joined is not None and (joined[1] == "excluded" or joined[2] == "silent-file"):
+        return joined
+    return 0.0, "untested", "no-evidence"
 
 
-def _on_shared_span(row, verdict, shared: dict) -> bool:
-    """A row some lane measures, on a span it shares with another function or
-    with its own def statement. Measured yet or not: tests would only make the
-    span measured, and then it scores as uncovered."""
-    return verdict is None and (shares_its_def_line(row)
-                                or (row.path, row.start, row.end) in shared)
+def _cov_floor(row, verdict, shared: dict) -> str | None:
+    """Which floor applies to a joinable row: shared-span when another function
+    declares its span, def-line when a Python body starts on its def line, else
+    None. Measured yet or not: tests would only make the span measured, and then
+    it scores as uncovered."""
+    if verdict is not None:
+        return None
+    if (row.path, row.start, row.end) in shared:
+        return "shared-span"
+    return "def-line" if shares_its_def_line(row) else None
+
+
+def cov_floor_for(row, rows_of) -> str | None:
+    """The row's coverage floor: the stored `cov_floor` when the run recorded
+    `cov_reason`, else derived for a pre-0.9.0 row without calling `rows_of`
+    unless the file's stored rows are needed for a shared-span check."""
+    if row.cov_reason is not None:
+        return row.cov_floor
+    return _legacy_cov_floor(row, rows_of)
+
+
+def _legacy_cov_floor(row, rows_of) -> str | None:
+    """Pre-0.9.0 floor derivation through shares_its_def_line and _shared_source_spans."""
+    if unjoined(row.flag) or row.remedy == "add-tests":
+        return None
+    if shares_its_def_line(row):
+        return "def-line"
+    if row.remedy == "split-lines":
+        return "shared-span"
+    return _shared_in_file(row, rows_of(row.path))
+
+
+def _shared_in_file(row, file_rows) -> str | None:
+    """Whether another joinable row in the file declares `row`'s source span."""
+    joinable = [r for r in (row, *file_rows) if not unjoined(r.flag)]
+    shared = _shared_source_spans(joinable, {r.scope for r in joinable}, ())
+    return "shared-span" if (row.path, row.start, row.end) in shared else None
 
 
 def _rows_by_path(rows, paths) -> dict[str, list[InventoryRow]]:
@@ -747,6 +993,8 @@ def _with_evidence(rows, coverage_by_path: dict, evidence_by_path: Mapping | Non
         joined = _joined_records(by_path.get(path, ()), lanes)
         if joined:
             merged[path] = [*merged.get(path, ()), *joined]
+        elif lanes:
+            merged.setdefault(path, [])
     return merged
 
 
@@ -778,7 +1026,7 @@ def score_rows(
     scored = []
     for r in rows:
         verdict = _cov_without_join(r, lane_scopes, cc_only_scopes)
-        cov, flag = verdict or _joined_cov(r, ambiguous, coverage_by_path, start_index)
+        cov, flag, reason = verdict or _joined_cov(r, ambiguous, coverage_by_path, start_index)
         scored.append(_finish(r, cov, flag, target=target, scope_targets=scope_targets,
-                              shared_span=_on_shared_span(r, verdict, shared)))
+                              cov_reason=reason, cov_floor=_cov_floor(r, verdict, shared)))
     return scored

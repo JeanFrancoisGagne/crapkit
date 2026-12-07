@@ -283,6 +283,8 @@ class History(RuleBasedStateMachine):
         self.scoped: str | None = None
         self.overrides: set[int] = set()
         self.last_marks: dict = {}
+        self.committed_marks: tuple[str | None, dict] | None = None
+        self.ref_held: frozenset | None = None
         self.side = itertools.count()
 
     # --- the machine ----------------------------------------------------------------------
@@ -378,6 +380,9 @@ class History(RuleBasedStateMachine):
 
     def change_commit(self):
         self.trees[self.sc.commit()] = self.head = self.sc.world
+        if self.marks is not None and (self.stamp, self.marks) != self.committed_marks:
+            self.committed_marks = (self.stamp, dict(self.marks))
+            self.ref_held = frozenset(scores(self.sc.world))
 
     def change_edit(self, scope, index, decisions, share):
         name = NAMES[scope][index]
@@ -551,12 +556,23 @@ class History(RuleBasedStateMachine):
 
     def seed(self):
         base = self._baseline()
+        if base is None:
+            result = self.sc.run("ratchet", "seed")
+            assert result.code == 1, result.stdout + result.stderr
+            return
+        fresh = scores(base.world)
+        needs_reason = model.seed_needs_reason(self._marks(), fresh, vw.TARGET, self.ref_held)
         result = self.sc.run("ratchet", "seed")
-        assert result.code == (1 if base is None else 0), result.stdout + result.stderr
-        if base is not None:
-            self._read_upgraded_marks()
-            self.marks, _, _ = model.seed(self._marks(), scores(base.world), vw.TARGET)
-            self.stamp = self.scoped
+        if needs_reason:
+            assert result.code == 3, result.stdout + result.stderr
+            assert model.seed(self._marks(), fresh, vw.TARGET, self.ref_held)[0] == self._marks()
+            self._check_marks()
+            result = self.sc.run("ratchet", "seed", "--reason", "accepted by the machine")
+        assert result.code == 0, result.stdout + result.stderr
+        self._read_upgraded_marks()
+        reason = "accepted by the machine" if needs_reason else None
+        self.marks, _, _ = model.seed(self._marks(), fresh, vw.TARGET, self.ref_held, reason)
+        self.stamp = self.scoped
 
     def prune(self):
         base = self._baseline()
@@ -954,6 +970,26 @@ def _failed_verify(scenario: vw.Scenario) -> None:
 
 def _metric(scenario: vw.Scenario, run: int = -1) -> str:
     return model.run_stamp(json.loads(scenario.runs()[run]["tool_versions"]))
+
+
+@pytest.mark.process
+def test_seed_refuses_new_function_without_reason_then_accepts_with_reason(repo_templates, tmp_path):
+    """docs/ratchet.md:411-429: once a marks file is committed, a function the
+    reference commit did not hold is refused (exit 3) by plain `ratchet seed`
+    and written with `--reason`."""
+    machine = History(tmp_path, repo_templates)
+    machine.measured()
+    machine.step(("toggle", "app"), "coverage")   # drop a3 (dirty)
+    machine.step(("commit",), "coverage")          # commit without a3, clean coverage
+    machine.step(("none",), "seed")                # first seed (no committed marks yet)
+    machine.step(("commit",), "coverage")          # commit marks at a tree without a3
+    assert ("src/app.py", "a3( x )") not in machine.ref_held
+    machine.step(("toggle", "app"), "coverage")    # re-add a3 (dirty)
+    machine.step(("commit",), "coverage")          # commit with a3, clean coverage
+    machine.step(("none",), "seed")                # refuses plain seed (exit 3), writes with --reason
+    machine.agrees_with_the_model()
+    assert ("src/app.py", "a3( x )") in machine.marks
+    assert "accepted by the machine" in (machine.sc.root / "crapkit-reasons.tsv").read_text(encoding="utf-8")
 
 
 @pytest.mark.nightly

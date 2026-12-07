@@ -25,7 +25,8 @@ Alberto Savoia and Bob Evans in 2007.
 `ccn` is the smaller of standard and modified cyclomatic complexity, both read off one
 lizard pass. `cov` is branch coverage inside the function's span; with no branches it
 falls back to statement coverage, and with no statements to invoked-or-not, so a
-half-executed straight-line function never reads as fully covered.
+half-executed straight-line function never reads as fully covered; `criterion` names
+which counter scored the row ([Criterion](#criterion-which-coverage-the-number-counts)).
 
 Start one of three ways. Read
 [docs/first-run.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/first-run.md)
@@ -359,7 +360,7 @@ or `pip install crapkit` of the same version instead.
 
 Keep the CLI and plugin versions aligned, measure fresh coverage after upgrading,
 and review any ratchet identity refusal before reseeding. The current reader is
-analysis version 14: it ends a Python f-string where PEP 701 ends it, so a same-quote nested f-string no longer hides the functions after it, and Python scopes re-seed once. Version 13, in 0.8.1, reads a coverage.py function's span from the `start_line`
+analysis version 16: TypeScript and JavaScript functions end on their closing braces, later-line arrow bodies keep their decisions, generic declarations get a row, function and constructor types list no row, and a conditional type's `?` adds nothing to `ccn` or `cognitive`, so TypeScript, TSX and JavaScript scopes re-seed once. Version 15 counts `??`, `??=` and each `?.` as one decision, and a `?` inside a regex as none. Version 14 ends a Python f-string where PEP 701 ends it, so a same-quote nested f-string no longer hides the functions after it, and Python scopes re-seed once. Version 13, in 0.8.1, reads a coverage.py function's span from the `start_line`
 coverage.py 7.13.1 and newer write, and refuses a report without one. It scores a source
 saved as UTF-16 and keys an identifier that holds one of the five bytes cp1252 leaves
 undefined by its name. It moves numbers in every language but Python and some of
@@ -596,7 +597,7 @@ them; everything else scores on complexity alone.
 | Language | Files | Coverage |
 |---|---|---|
 | Python | `.py` | coverage.py |
-| TypeScript | `.ts` | istanbul |
+| TypeScript | `.ts` `.mts` `.cts` | istanbul |
 | TSX | `.tsx` | istanbul |
 | JavaScript | `.js` `.jsx` `.mjs` `.cjs` | istanbul |
 | Vue | `.vue` | istanbul, when your vitest run reports on `.vue` files |
@@ -605,11 +606,11 @@ them; everything else scores on complexity alone.
 | Rust | `.rs` | lcov, once a lane is declared; cc-only until then |
 | shell | `.sh` `.bash` | none: cc-only |
 | PowerShell | `.ps1` `.psm1` | none: cc-only |
-| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` | lcov or Cobertura, once a lane is declared; cc-only until then |
+| C and C++ | `.c` `.cc` `.cpp` `.cxx` `.h` `.hpp` `.hh` `.hxx` `.ipp` | lcov or Cobertura, once a lane is declared; cc-only until then |
 | Objective-C | `.m` `.mm` | lcov, once a lane is declared; cc-only until then |
 | Java | `.java` | jacoco, once a lane is declared; cc-only until then |
 | Zig | `.zig` | none: cc-only |
-| csharp | `.cs` | none: cc-only, with four [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
+| csharp | `.cs` | none: cc-only, with one [named limit](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | PHP | `.php` | none: cc-only, with three [named limits](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas) |
 | Kotlin | `.kt` `.kts` | none: cc-only |
 | Ruby | `.rb` | none: cc-only |
@@ -658,13 +659,13 @@ left unnamed and array parameters out of `params`; the
 [per-language notes](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#per-language-gotchas)
 list what crapkit reads differently.
 
-Expression arrows in arrays and argument lists are measured separately. In TypeScript,
-wrap an arrow body in parentheses when it contains `<` before a comma, such as
-`x => (pair<T,U>(x))` or `x => (x < 0)`. Without that delimiter, analysis refuses
-the file because this reader cannot distinguish type arguments from an expression
-separator. A run scores the refused file as zero functions and names it, and every gate
-refuses it once a change touches it ([The gate](#the-gate)). Generic arrow parameter
-declarations remain supported.
+Expression arrows in arrays and argument lists are measured separately. In TypeScript
+(`.ts`, `.tsx`, `.mts`, `.cts`), an unparenthesized arrow body with a generic call such as
+`x => pair<T,U>(x)` or a comparison before a comma is resolved the way the TypeScript
+compiler resolves it and scored directly. Generic arrow parameter declarations remain
+supported. A file no reader can parse (such as a truncated Python signature) still scores
+as zero functions and is refused by every gate once a change touches it
+([The gate](#the-gate)).
 
 Functions on the same line have separate occurrence identifiers. Existing ratchet
 marks with ambiguous old identities require a reviewed mapping; see
@@ -699,14 +700,14 @@ commit still goes through: add tests or decompose before `verify` judges it. A m
 
 Every gate refuses a changed file no reader could read, exit 6, because it judged none of
 the functions in it: `crapkit gate: 1 staged file(s) could not be read, so no function in
-them was judged:`, then `UNREAD  src/a.ts: ...` with the reader's reason, then what to
-do. A TypeScript expression-arrow body with `<` before a comma is the common case; wrap the
-body in parentheses or a block. `claude-hook` names the same file after the edit, and an
-override grants nothing while one is in the change. `crapkit coverage` scores such a file
-as zero functions and names it on stderr, and `crapkit doctor` WARNs about each one the
-newest run could not read, so you meet the file before the commit gate refuses it. A file
-the change never touched still passes, so an old unanalyzable file blocks nothing until
-someone edits it.
+them was judged:`, then `UNREAD  src/cut.py: ...` with the reader's reason, then what to
+do. A truncated Python signature or a file saved as UTF-16 without a byte-order mark is a
+typical cause; fix what the reason names so a reader can parse it, or exclude the file.
+`claude-hook` names the same file after the edit, and an override grants nothing while one
+is in the change. `crapkit coverage` scores such a file as zero functions and names it on
+stderr, and `crapkit doctor` WARNs about each one the newest run could not read, so you
+meet the file before the commit gate refuses it. A file the change never touched still
+passes, so an old unanalyzable file blocks nothing until someone edits it.
 
 **The crapkit root can sit below the Git top.** A config in `packages/api` gates
 that package's staged files as project-relative paths such as `app/m.py`. A CI step
@@ -1136,7 +1137,7 @@ their render, which needs crapkit installed and each file's exit code (`--workli
 - ceiling crossings: `app/tiers.py` `score_tier( a , b , c , d )`: baseline_crap 5.0, ccn 5, cov 0.0, crap 30.0, key_name `score_tier( a , b , c , d )`, start 4, tests_dropped 1
 - uncovered lines in `app/calc.py`: 36, 38, 40, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59
 - coverage suppressions: `app/calc.py:5`: marker `# pragma: no cover`, setting null, text `    if not tag:  # pragma: no cover`
-- coverage suppressions: `pyproject.toml:None`: marker `added`, setting `pyproject.toml [tool.coverage.run] omit`, text `app/generated.py`
+- coverage suppressions: `pyproject.toml`: marker `added`, setting `pyproject.toml [tool.coverage.run] omit`, text `app/generated.py`
 - marks added on this branch: `app/calc.py` `parse_rule( a , b , c , d , e )`: held_at_baseline false, key_name `parse_rule( a , b , c , d , e )`, mark 7.7656, reason `split rule parser in #42`
 - changed functions: `app/calc.py` `route( a , b , c , d )`: baseline_crap null, fresh_crap 72.0, key_name `route( a , b , c , d )`, start 44, status `new`
 - changed functions: `app/calc.py` `parse_rule( a , b , c , d , e )`: baseline_crap null, fresh_crap 7.7656, key_name `parse_rule( a , b , c , d , e )`, start 28, status `new`
@@ -1149,8 +1150,9 @@ Run 2 against baseline 1, 5 changed files (`app/calc.py`, `crapkit-ratchet.tsv`,
 | File | Function | ccn | cov | crap | risk | remedy |
 |---|---|---:|---:|---:|---:|---|
 | `app/calc.py:44` | `route( a , b , c , d )` | 8 | 0% | 72.0 | 7.02 | decompose |
-| `app/calc.py:28` | `parse_rule( a , b , c , d , e )` | 7 | 75% | 7.8 | 6.1425 | decompose (marked on this branch) |
+| `app/tiers.py:4` | `score_tier( a , b , c , d )` | 5 | 0% | 30.0 | 0.0 | add-tests |
 | `app/calc.py:10` | `legacy_router( a , b , c , d , e )` | 8 | 100% | 8.0 | 7.02 | decompose (accepted debt) |
+| `app/calc.py:28` | `parse_rule( a , b , c , d , e )` | 7 | 75% | 7.8 | 6.1425 | decompose (marked on this branch) |
 ```
 
 The first line is the run `crapkit coverage` wrote: functions and files, how many sit over
@@ -1364,14 +1366,14 @@ crapkit: error: argument command: invalid choice: '/path/to/repo' (choose from '
 | `init [--scopes per-package \| per-language]` | Sniffs tracked source into one scope per top-level source directory, writes a self-validated starter `crapkit.toml` whose lanes report into `.crapkit/cov/`, and appends `.crapkit/` plus each runner's own droppings to `.gitignore`. A language with more than 12 top-level packages gets one scope over all of them instead; `--scopes per-package` keeps one scope per directory and `--scopes per-language` folds every language. A directory holding a workspace whose `package.json` names its own runner keeps its own scope in every layout. Writes a live `[[lane]]` when it can detect the test runner, otherwise a commented template. Never rewrites an existing config: over one, it adds only the `.gitignore` entries an earlier run left out. |
 | `doctor [--show-files] [--json] [--tune] [--plugin-root [PATH]] [--visible-only]` | Checks the config still fits the repo: unknown keys (with accepted spellings), empty scopes, unclaimed source, uncovered scopes, dead lane cwds or commands, lizard importable, oversized files. FAILs an unresolvable or unstartable runner, `pytest --cov` with coverage.py < 7.13.1, a jest or vitest lane whose `node_modules` lacks its runner (naming the install step) or vitest's provider, and a marks file a newer crapkit or lizard stamped. WARNs on settings a later command refuses or skips, such as a measured scope without `[crapkit.scoped_tests]` or a test's Python subprocess coverage cannot see (`patch = ["subprocess"]`, `coverage>=7.13.1`), and lists all `crapkit` launchers on PATH when two or more exist. `--show-files` lists matched files. `--json` gives each lane a `refusal` (`--reuse-artifacts`) or `null`. `--tune` suggests parallelism knobs. `--plugin-root PATH` checks an installed [plugin](https://github.com/JeanFrancoisGagne/crapkit/tree/main/plugin) against `crapkit` on PATH on version and hook `--protocol`. `--visible-only` skips `role="held_out"` lanes and held-out runs (`check_config` sends it). Full list: [docs/commands.md: doctor](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#doctor); JSON: [docs/agent-json.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#doctor---json). |
 | `inventory [--db PATH] [--export PATH] [--json]` | One lizard pass over every in-scope file into a SQLite snapshot run, cached by content hash. `--db` is the only way to point crapkit at a store outside `.crapkit/`, and only this command accepts it. |
-| `coverage [--lane NAME] [--reuse-artifacts] [--reuse-unchanged] [--export PATH] [--sarif PATH] [--github] [--json]` | Runs the lanes, joins branch coverage onto a fresh inventory, writes a scored run. A failed lane is recorded, not fatal: its scopes fall back to `no-lane` and the run is typed `partial`, so it can never serve as a baseline. `--reuse-unchanged` reuses a lane whose proof still holds and says what that proof leaves out; `--reuse-artifacts` reads the saved files and warns, naming up to three files whose bytes moved since the lane measured them. A failed attempt's leftover stays refused while it holds the same bytes: a `touch` does not lift the refusal, new bytes do. See [docs/lanes.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md). |
+| `coverage [--lane NAME] [--reuse-artifacts] [--reuse-unchanged] [--export PATH] [--sarif PATH] [--github] [--json]` | Runs the lanes, joins branch coverage onto a fresh inventory, writes a scored run. A failed lane is recorded, not fatal: its scopes fall back to `no-lane` and the run is typed `partial`, so it can never serve as a baseline. `--reuse-unchanged` reuses a lane whose proof still holds and says what that proof leaves out; `--reuse-artifacts` reads the saved files and warns, naming up to three files whose bytes moved since the lane measured them. A failed attempt's leftover stays refused while it holds the same bytes: a `touch` does not lift the refusal, new bytes do. `--export PATH` writes 18 columns, ending with `criterion` (`branch`, `statement`, `invoked`, or empty). See [docs/lanes.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md). |
 | `verify [--baseline ID \| --base REF \| --baseline-tsv PATH] [--emit-baseline PATH] [--override REASON] [--reuse-artifacts] [--reuse-unchanged] [--no-tighten] [--sarif PATH] [--github] [--json]` | The full verdict against the trusted baseline: gate on touched functions, ratchet, no new test failures, optional diff-coverage ceiling. The three baseline selectors are mutually exclusive; `--baseline ID` also bypasses the taint rule ([The trusted baseline](#the-trusted-baseline)), and `--baseline-tsv` reads a commit-stamped file so a fresh clone verifies with no store. `--no-tighten` passes the verdict without rewriting the ratchet. Findings a dirty tree produced are tagged `dirty` and counted apart. A line under the verdict names the first three changed files, `--json` lists them all as `changed_paths`, and an untracked source file inside a scope is named on stderr as not judged. A changed file no reader could read fails the gate, exit 6, as an `UNREAD` finding (`unread_file` in `--json`'s `findings`), and `--override` grants nothing while one is present. It lists added suppression comments and coverage-setting edits; a listing is not a refusal. It reads each istanbul artifact once and skips the artifact walk on an empty diff; skipping the whole run on an unchanged tree was rejected because HEAD plus dirty names misses a second edit to an already-dirty file. |
 | `worklist [--top N] [--scope NAME] [--batches N] [--json]` | The risk map: every admitted function ranked by `ccn * churn weight`, floored by `worklist_floor`, with hot simple code and anything over its ceiling admitted past that floor. It ranks finished rows and `no-lane` rows too, marked `ok` and `no-lane`, so it never empties; `next-item` carries the stop condition. Every row carries the function's `crap` and `cov` off the ranked run and its `ratchet_mark` when the marks file in the working tree signs for it, and the header counts the active rows the cap hid: `50 of 3980 active (worklist_top 50)`. `--scope NAME` (repeatable) is exact, not a substring; a name no `[[scope]]` declares is a configuration error, exit 3, naming the declared scopes. `--batches N` **adds** a `batches[]` view cutting the active list into at most N file-disjoint batches with co-changing files kept together, off the same cached pairs `coupling` reads; the normal keys stay. Files go out largest summed `risk` first, each to the batch with the least `risk` so far (LPT scheduling). The text ends with the command to run next: `coverage` when the ranked run cannot serve as a baseline, `ratchet seed` while the repo has no marks file, `next-item` after that. |
 | `next-item [--top N] [--exclude FRAG] [--scope NAME] [--claim]` | The actionable queue as JSON, with churn, budget estimates and uncovered lines. Same run and same admission floor as `worklist`, a different view of it: `no-lane` rows are skipped and counted in `skipped_no_lane`, and what is left is ranked by `crap` descending rather than by risk, so the item it hands out is often not the worklist's first row. `--exclude FRAG` (repeatable) skips items whose path or function name contains FRAG, and reads a path fragment the way a [file argument](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#file-paths-and-root-discovery) is read, so `./pkg/legacy` is `pkg/legacy`, while a function name keeps its case. `--scope NAME` (repeatable) is exact, not a substring, and a name no `[[scope]]` declares is a configuration error, exit 3, naming the declared scopes. `--claim` holds what it hands out so a second session skips it. Every item carries a `handle`, the name form that survives the edit the item asks for. [docs/agent-json.md: next-item](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/agent-json.md#next-item) gives the tie order, `stale`, `scored_changes` and every field. `lanes` holds each visible lane's line verdict (`fresh`, `changed`, `git_error`, `state`): read `lanes.<name>.fresh` before trusting `uncovered_lines`, since a file the lane's `changed` names has its lines withheld. |
 | `claims [list \| release PATH NAME \| release --all] [--json]` | The open claims, and the way to hand one back without waiting for a verify. `release` takes the bare identifier, the whole long name, or the `handle` the claim was taken under, which is the only one that picks out a single `(anonymous)` claim. A claim taken before analysis version 11 on a nested Python def also answers to the name that version gives the def. |
 | `brief FILE NAME [--batch N] [--json]` | The start-editing packet for one function: its own `source` text, every function in the file, the scored row and the scope ceiling, the ratchet mark and what the gate will bind on (a mark a signature edit carried, with `carried_from` naming the key it was recorded under), uncovered lines, duplication twins, file churn, coupling partners, the config's notes, and the literal commands for the rest of the loop. Plus `handle`, `remedy` and the same `est_splits` / `est_uncovered_paths` the queue prints, and a `commands.refresh` that writes a run (`refresh_writes_run`) rather than re-reading the stale one. `NAME` takes the bare identifier, the long name `next-item` printed, the function's start line, `(anonymous)#N` for a function printed `(anonymous)` counting the file's anonymous functions from the top, or `NAME#2` for the second of several functions a file gives one name to. `--batch N` drops the positionals and emits `packets[]` instead: the top N of the queue, built from one read of the store and one duplication pass over the snapshot for the whole batch (batch of 5: 11.8 s to 5.2 s, output byte-identical to five separate calls). |
-| `explain FILE NAME [--history] [--tests] [--json]` | A function's score across runs plus its mark. `NAME` resolves exact first: a function whose bare identifier or long name is exactly `NAME` wins, and only when nothing matches exactly does it fall back to a prefix match, so `route` explains `route` rather than every `route_*` beside it. It also takes the function's start line, the form `brief` takes, which is how you open one printed `(anonymous)`. `--history` adds the commits that touched it (`git log -L` over the span the run measured, carried through your uncommitted edits onto HEAD's lines), each carrying its message `body` as committed, and says so when the span holds only uncommitted lines or git cannot answer; `--tests` adds the tests that covered it, which needs coverage.py contexts turned on ([recipe](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#test-attribution-for-explain---tests)), and withholds them with the same note whenever the file's dark lines are withheld. `--json` emits the same content as one `schema` 1 object. |
-| `rescore FILE ... [--gate] [--json]` | Fresh complexity for named files over the latest run's stale coverage, joined by name. A function on a line span another one shares, and a Python def whose body starts on the line its signature ends, scores untested, as the coverage run scores it. A function the run holds no row for (added or renamed since) or one in a scope no lane measures prints `-` for its cov and ends `(coverage not measured)`; `--json` marks it `unmeasured: true` and keeps its `cov`, `crap` and `remedy`. Advisory: it writes no run. `--gate` applies the pre-commit hook's policy to the same selection the hook uses (functions the tree changed since HEAD), minus functions whose CRAP sits at or under their ratchet mark, and exits 6. It also exits 6 on a changed file no reader could read, listed under `gate.unread_files` in `--json`. A marked function past its mark is gated; the pre-commit hook gates one only once its ccn alone passes the mark, because a staged blob has no coverage to score. |
+| `explain FILE NAME [--history] [--tests] [--json]` | A function's score across runs plus its mark. `NAME` resolves exact first: a function whose bare identifier or long name is exactly `NAME` wins, and only when nothing matches exactly does it fall back to a prefix match, so `route` explains `route` rather than every `route_*` beside it. It also takes the function's start line, the form `brief` takes, which is how you open one printed `(anonymous)`. `--history` adds the commits that touched it (`git log -L` over the span the run measured, carried through your uncommitted edits onto HEAD's lines), each carrying its message `body` as committed, and says so when the span holds only uncommitted lines or git cannot answer; `--tests` adds the tests that covered it, which needs coverage.py contexts turned on ([recipe](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#test-attribution-for-explain---tests)), and withholds them with the same note whenever the file's dark lines are withheld. `--json` emits the same content as one `schema` 2 object. |
+| `rescore FILE ... [--gate] [--json]` | Fresh complexity for named files over the latest run's stale coverage, joined by name. A function on a line span another one shares, and a Python def whose body starts on the line its signature ends, scores untested, as the coverage run scores it. A function the run holds no row for (added or renamed since) or one in a scope no lane measures prints `-` for its cov and ends `(coverage not measured)`; `--json` marks it `unmeasured: true`, prints `cov: null`, keeps `crap`, and turns `add-tests` into `run-coverage` when a coverage run would measure it. Advisory: it writes no run. `--gate` applies the pre-commit hook's policy to the same selection the hook uses (functions the tree changed since HEAD), minus functions whose CRAP sits at or under their ratchet mark, and exits 6. It also exits 6 on a changed file no reader could read, listed under `gate.unread_files` in `--json`. A marked function past its mark is gated; the pre-commit hook gates one only once its ccn alone passes the mark, because a staged blob has no coverage to score. |
 | `score PATH ... --coverage FILE [--format NAME] [--fail-above N] [--top K] [--junit FILE]` | CRAP per function from a coverage file your CI already wrote, with no `crapkit.toml`, no lane and no `init`: it scores the git-tracked source under each PATH in memory and writes nothing under the repo but the `--junit` report. It prints the functions over N (the default ceiling of 6 without `--fail-above`), worst first, then a total line such as `9 functions, 1 over 6`; `--top K` keeps the worst K lines. `--junit FILE` also writes JUnit XML, one test case per scored function, named by its ratchet key (`#2` on a file's second function of one name), and a failure for each one over N, whatever the exit. `--repo` defaults to the current directory: score reads no `crapkit.toml`, so it never walks up. The format is sniffed from the file's first bytes (lcov, coveragepy JSON, istanbul JSON, Cobertura XML, JaCoCo XML, Go coverprofile); `--format` names it when the sniff cannot. Exit 6 when `--fail-above N` is set and a function scores above N; 3 for an unknown or unrecognized format, naming `--format`; 4 outside a git repository; 5 for a file that measured no tracked file under PATH. An untracked source file under PATH is skipped and named. |
 | `ratchet seed \| prune \| merge \| move \| report [--baseline ID] [--scope NAME] [--reason TEXT] [--function PATH OLD NEW] [--enforce] [--json]` | The mark lifecycle: seed new debt, prune gone code (a renamed file's marks follow it, naming up to three renames; prune re-keys a carried mark after a signature edit, seed adds no second mark for it, and an ambiguous carry stays with its `move --function` fix; if this clone lacks the anchor commit and a marked file left before it, prune exits 4), merge as a git driver, move re-paths marks, `move --function PATH OLD NEW` re-keys one mark after a signature edit, report reads burn-down from git history. `seed` names the commit and `verify` that follow, and refuses (exit 3) an added mark on a function the marks file's newest commit did not hold unless given `--reason TEXT` (saved in `crapkit-reasons.tsv` for `verify` and the PR comment; refused outside `seed`). `seed` and `prune` take `--baseline ID`; `seed --scope NAME` repairs one scope. See [docs/ratchet.md](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/ratchet.md). |
 | `runs [list \| prune [--keep N]] [--json] [--visible-only]` | Run history, and retention. `list` marks the run `verify` compares against today `baseline`, and prints `verdict=-` for a run that produces no verdict rather than one that failed. See [The trusted baseline](#the-trusted-baseline). `--keep` (default 5) is a floor on the newest trusted runs, not a cap: the digest pair, every passing verify baseline, every run an override names, and the newest non-hook run are kept too. `prune` VACUUMs afterwards. `--visible-only` leaves out held-out runs; the MCP tool `list_runs` sends it. |
@@ -1381,7 +1383,7 @@ crapkit: error: argument command: invalid choice: '/path/to/repo' (choose from '
 | `report [--out PATH]` | One self-contained HTML page written to `.crapkit/report.html` (or `--out PATH`, repo-relative, or an absolute path you name), with the path printed on stdout. It renders what `worklist --json` and `trend --json` already answer at their defaults: the ranked worklist capped at `worklist_top`, the per-scope grades off the newest run, the trend series, and a banner naming every stale lane and, from `scored_changes`, how many files the run scored changed since. It measures nothing and opens no network connection. Every row carries the function's CRAP and coverage, and prints the `crapkit explain` call for the rest: dark lines, history, the mark. It reads the same per-run rollups `trend` does, and writes them on the same terms. |
 | `duplication [--min-lines N] [--similarity F] [--top N] [--json]` | Near-duplicate functions by normalized line shingles with containment scoring. Defaults: `--min-lines 8`, `--similarity 0.8`, `--top 50`. Ties have a stable order across hash seeds. A positive `--top` bounds retained candidates and output; dense inputs still require pair comparisons. Each function is shingled from its own lines: the lines of a function nested in it, past that function's first line, are the nested function's. A function and its nested closure never pair. Blank lines and comment lines stay out, and so does a Python line starting with three quotes. Code after a block comment's closer is code (`/* tag */ acc += 1;`, `*/ x = a`). `s = "http://x"; /* note` opens a block comment and `x = 1; // see /* here` does not. The reader knows plain strings and character literals only, so it misreads `r"C:\"`, `r#"a"b"#`, `R"(a"b)"`, `/"/`, `re = /a /* b/;` and `echo a#b <# note`: [docs/commands.md: duplication](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#duplication) gives the comment reader's rules and what each of these lines does. |
 | `coupling [--min-support N] [--min-confidence F] [--top N] [--json]` | File pairs that keep landing in the same commits. Defaults: `--min-support 5` shared commits, `--min-confidence 0.5` max-direction ratio, `--top 50`. Bulk commits never couple pairs, and a young repo returns nothing at the default support. Pairs rank by support times confidence, highest first, and pairs that tie rank by their paths. The ranked pairs are cached in `.crapkit/coupling-cache-v2.json`, keyed on HEAD, the churn window, today's UTC date, the path format, the clone's history depth and a digest of the tracked set, and shared with `brief` and `worklist --batches` (warm: 1.05 s to 0.11 s on a 72k-commit repo). The date is part of that key, so the first run after midnight UTC rebuilds the pairs on an unchanged HEAD, and gets the same pairs: the window ends at HEAD's commit date, not today's. The depth is part of it too, so `git fetch --unshallow` rebuilds them the same day. `--top` reads the cache, because it truncates that same order; `--min-support` or `--min-confidence` off their defaults ask a wider question than the file answers, so they bypass it and recompute. |
-| `mutate [--files F ...] [--max-mutants N] [--drop-pool] [--json]` | Diff-scoped mutation testing: flips comparisons, boundary shifts, boolean connectives and boolean literals on changed lines, runs `mutation_command` per mutant, lists survivors. `--files` replaces diff scope with the whole file. Both lists pass through the scored corpus first, the same predicate `coverage` uses: a file outside it is named on stderr and never mutated, `--json` lists it under `outside_corpus`, and when nothing is left stdout says `nothing to mutate` at exit 0. `--max-mutants` (default 100) caps the run, and `mutants` in `--json` is the capped count. A mutant whose suite timed out, or exited 5 and ran no test, counts as killed, and `--json` also counts it under `timed_out` or `no_verdict`, each a count inside `killed`. The summary counts the no-verdict ones on a line of its own, `no verdict: N of the K killed ran no test (exit 5), so no test caught them`. Shell and PowerShell files are refused by name on stderr, and some operators make no mutant in some languages: [docs/commands.md: mutate](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#mutate). Every worker uses a kept worktree, including one; see [mutation worktrees](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#mutation-worktrees). `--drop-pool` removes them and exits. |
+| `mutate [--files F ...] [--max-mutants N] [--drop-pool] [--json]` | Diff-scoped mutation testing: flips comparisons, boundary shifts, boolean connectives and boolean literals on changed lines, runs `mutation_command` per mutant, lists survivors. `--files` replaces diff scope with the whole file. Both lists pass through the scored corpus first, the same predicate `coverage` uses: a file outside it is named on stderr and never mutated, `--json` lists it under `outside_corpus`, and when nothing is left stdout says `nothing to mutate` at exit 0. `--max-mutants` (default 100) caps the run, and `mutants` in `--json` is the capped count. A timeout counts as `killed` and under `timed_out` inside it; exit 5 (no test ran) counts under `no_verdict` outside `killed` (`killed` + `survived` + `no_verdict` = `mutants`), rate `killed / (killed + survived)` (`n/a` when 0/0), and summary `no verdict: N ran no test (exit 5), left out of the score`. Shell and PowerShell files are refused by name on stderr: [docs/commands.md: mutate](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/commands.md#mutate). Every worker uses a kept worktree; see [mutation worktrees](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#mutation-worktrees). `--drop-pool` removes them and exits. |
 | `test-scoped FILE ...` | Runs each owning scope's `[crapkit.scoped_tests]` template on the files (quoted, longest-prefix scope wins). A file outside every scope runs only from a `test`, `tests` or `__tests__` directory, under the one scope that declares a template. A template with no `{files}` runs as written, which is how a scope whose tests live outside its own paths runs its whole suite. Exit code only; a nonzero runner exits 1. |
 | `step-coverage [FILE ...]` | Advisory, writes no run: the functions the working tree changed, scored before `verify` scores them. It writes the working tree as a commit on top of HEAD, lends a pooled worktree at it, and runs the `[crapkit.step_coverage]` template of each scope a changed file belongs to there, started the way the first lane claiming the scope starts. One row per function a changed line touches: ccn, cov, CRAP, the changed lines no test ran (or `no test loads this file`) and the remedy. With no FILE it measures every changed file a templated scope owns. HEAD, the index, the working tree, the store, `.crapkit/cov/`, the lane logs and the marks file stay as they were ([A step run is never a baseline](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/lanes.md#a-step-run-is-never-a-baseline)). Exit 1 when a scope's runner exits nonzero, 3 on an input refusal, 5 when the template exits 0 and writes no artifact. Off unless you write the table: [Advanced: per-step coverage](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#advanced-per-step-coverage). |
 | `hook-precommit [--base REF]` | The cc-only gate on staged blobs. No coverage, no snapshot, no repo-wide cache. A marked function over its ceiling passes while its ccn sits at or under its mark; a ccn above the mark is a violation, named with the mark under `rose past their ratchet mark`. Exit 6 on a violation, and on a staged file no reader could read, named on an `UNREAD` line with the reader's reason; `CRAPKIT_OVERRIDE_REASON` grants nothing while such a file is staged. `--base REF` compares the index with the merge base of REF and HEAD, the form a CI checkout runs. Outside a commit with nothing staged, as under `pre-commit run --all-files`, it judges every tracked file. With no `crapkit.toml` at or above where it runs, it gates in each root below that owns a staged file. |
@@ -1411,6 +1413,21 @@ goes out as UTF-8; to capture one of those, set
 The coverage summary counts all five as `measured` / `untested` / `excluded` / `no_lane` /
 `cc_only`.
 
+### Criterion: which coverage the number counts
+
+| Criterion | Meaning |
+|---|---|
+| `branch` | The lane's artifact recorded branch counters inside the span and `cov` is branch coverage. |
+| `statement` | The artifact recorded no branches in the span (either straight-line code or a statement-only run) and `cov` is statement coverage: 100% says every line ran, not every path. |
+| `invoked` | The artifact recorded neither branches nor statements in the span and `cov` is invoked-or-not (1.0 or 0.0). |
+| `null` | No counter scored the row: `untested` (silent file or a shared-span/def-line floor), `excluded`, `no-lane`, `cc-only`, or a `measured` row stored by an older crapkit. |
+
+`crapkit next-item`, `crapkit brief --json`, `brief --batch` and the MCP tools
+`get_next_item` and `get_function_brief` carry `criterion` beside `cov`. `brief`'s text
+line names it (`cov 50% (branch)`), or prints
+`cov 50% (criterion not recorded: an older crapkit stored run N; run crapkit coverage)`
+when an older crapkit stored the run.
+
 ### Remedy: what to do about it
 
 | Remedy | Condition | Action |
@@ -1426,14 +1443,14 @@ over-target count, the grade, `ratchet seed` and `verify`'s gate judge it the sa
 
 ### Grade and CRAP load
 
-The grade is the share of functions over their ceiling: `A+` at exactly zero, `A` under
-2%, `B` under 5%, `C` under 10%, `D` under 20%, `F` at 20% or more. `crap_load` beside it
-is the sum of every function's CRAP score, so it moves when a function gets better even if
-the letter does not. It is added exactly (`math.fsum`) and rounded once to 2 dp, so the
-order the rows come in and the Python or SQLite version never move it. Both are taken over the scopes the run measured: a scope
-whose lane failed or was left out by `--lane` scores at the cov-0 stand-in and reports
-its load under `by_scope` only. `trend`, `coverage`, the digest
-and `brief`'s file totals print the same load for the same rows.
+The grade is the share of functions over their ceiling: `A+` at exactly zero over one or
+more judged functions, `A` under 2%, `B` under 5%, `C` under 10%, `D` under 20%, `F` at 20%
+or more; an empty run that judged no function has no grade (`null` in JSON, `no grade` in
+text and reports). `crap_load` beside it is the sum of every function's CRAP score, added
+exactly (`math.fsum`) and rounded once to 2 dp, so row order and the Python or SQLite
+version never move it. Both are taken over the scopes the run measured: a scope whose lane
+failed or was left out by `--lane` scores at the cov-0 stand-in and reports its load under
+`by_scope` only. `trend`, `coverage`, the digest and `brief`'s file totals print the same load for the same rows.
 
 ### Risk: what ranks the worklist
 
@@ -1702,6 +1719,7 @@ globs = [
   "**/*.config.ts",
   "**/*.config.js",
   "**/*.config.mts",
+  "**/*.config.cts",
   "**/*.gradle.kts",
 ]
 
@@ -1793,15 +1811,15 @@ not empty when the burn-down does. `next-item` is the other view of that run: it
 
 ```
 $ crapkit next-item
-{"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "fae4db93108b4841a00959f9117430679e7250ca", "empty": false, "item": {"authors": 1, "ccn": 14, "ccn_std": 14, "cognitive": 13, "commits": 1, "cov": 0.5, "crap": 38.5, "end": 28, "est_splits": 3, "est_uncovered_paths": 7, "flag": "measured", "function": "classify( score , attempts , late , bonus )", "handle": "classify", "nesting": 3, "nloc": 22, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 7, "target": 6, "uncovered_lines": [9, 11, 15, 17, 19, 24, 25, 26, 27, 28], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 1, "schema": 1, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false}
+{"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "fae4db93108b4841a00959f9117430679e7250ca", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 14, "ccn_std": 14, "cognitive": 13, "commits": 1, "cov": 0.5, "crap": 38.5, "criterion": "branch", "end": 28, "est_splits": 3, "est_uncovered_paths": 7, "flag": "measured", "function": "classify( score , attempts , late , bonus )", "handle": "classify", "nesting": 3, "nloc": 22, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 7, "target": 6, "uncovered_lines": [9, 11, 15, 17, 19, 24, 25, 26, 27, 28], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 1, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
 ```
 
 `remedy: "decompose"`, `est_splits: 3` (this needs roughly three pieces to fit under 6),
 and `uncovered_lines` naming the ten lines no test walks. `handle` is the name form to
 pass back. `scored_changes: 0` says no file the run scored holds other content now, so
 these numbers describe the files on disk; anything but `0`, `null` included, means run
-`commands.refresh` before acting on them. `stale: false` says HEAD is still the run's
-commit, a question about the commit and not the files. `lanes` holds each lane's line
+`commands.refresh` before acting on them. `stale: false` agrees with `scored_changes: 0`:
+both judge the scored files' content rather than HEAD. `lanes` holds each lane's line
 verdict: read `lanes.<name>.fresh` before trusting `uncovered_lines`. `true` says the
 lane's line numbers still point at the files on disk; `false` lists the files that moved
 in `changed`, and their lines are withheld until `commands.refresh` runs. Every field is in
@@ -1835,13 +1853,16 @@ table of cases pushed into parametrized tests. Commit the fix, then:
 
 ```
 $ crapkit verify
-verify OK @ 8d10c13303d vs baseline fae4db93108 (5 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
-  changed files: calc/grade.py, .gitignore, crapkit-ratchet.tsv and 2 more
-  MARKED ON THIS BRANCH  calc/grade.py  classify( score , attempts , late , bonus ) 38.5 (held at the baseline commit)
+verify OK @ 8d10c13303d vs baseline fae4db93108 (6 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
+  changed files: calc/grade.py, .gitattributes, .gitignore and 3 more
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.config.cts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml scope calc paths  calc (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml lane py --cov  --cov --cov-branch --cov-report=json:.crapkit/cov/py.json (added; a suppression is not a fix)
+  MARKED ON THIS BRANCH  calc/grade.py  grade( score , attempts , late , bonus ) 38.5 (held at the baseline commit)
   CHANGED  new      crap - -> 6.0  calc/grade.py:14  _adjusted( score , attempts , late , bonus )
   CHANGED  new      crap - -> 6.0  calc/grade.py:23  _band( adjusted , attempts )
   CHANGED  new      crap - -> 3.0  calc/grade.py:8  _validate( score )
-  CHANGED  improved crap 38.5 -> 2.0  calc/grade.py:33  classify( score , attempts , late , bonus )
+  CHANGED  improved crap 38.5 -> 2.0  calc/grade.py:33  grade( score , attempts , late , bonus )
 
 $ crapkit coverage
 run 3 @ 8d10c13303d: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load 19.0, grade A+
@@ -1849,12 +1870,11 @@ run 3 @ 8d10c13303d: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load
 ```
 
 Each `CHANGED` line is a function the fix touched, highest score first: its CRAP in the
-baseline run, then now. `classify` went from 38.5 to 2.0, and the three pieces it calls
+baseline run, then now. `grade` went from 38.5 to 2.0, and the three pieces it calls
 read `new`, with `-` for the score they never had. The lines report; they never change
-the verdict. On 0.9.0, this `verify` also prints `SUPPRESSION` lines for `crapkit.toml`
-(`[exclude]` globs, scope `paths` and the lane's `--cov` words) because `crapkit.toml` was
-committed in step 5, after run 1's baseline commit; they report only and never fail the
-verdict.
+the verdict. The `SUPPRESSION` lines appear for `crapkit.toml` (`[exclude]` globs, scope
+`paths` and the lane's `--cov` words) because `crapkit.toml` was committed in step 5, after
+run 1's baseline commit; they report only and never fail the verdict.
 
 CRAP load 41.0 to 19.0, grade F to A+. `verify` reruns the lanes and checks three things
 against the trusted baseline: every function the diff touched sits at or under its
@@ -2070,9 +2090,9 @@ export function classify(row: Row): string {
 $ crapkit rescore src/grade.ts --gate
 rescore vs run 1 @ 8bfbe613fcd (coverage STALE, complexity fresh)
    ccn   cov     crap  remedy      function
-     5     -     30.0  add-tests   src/grade.ts:22  band ( score )  (coverage not measured)
-     5     -     30.0  add-tests   src/grade.ts:38  demote ( letter , row Row )  (coverage not measured)
-     4     -     20.0  add-tests   src/grade.ts:8  penalty ( attempts , late )  (coverage not measured)
+     5     -     30.0  run-coverage src/grade.ts:22  band ( score )  (coverage not measured)
+     5     -     30.0  run-coverage src/grade.ts:38  demote ( letter , row Row )  (coverage not measured)
+     4     -     20.0  run-coverage src/grade.ts:8  penalty ( attempts , late )  (coverage not measured)
      4   45%      6.7  add-tests   src/grade.ts:48  classify ( row Row )
      4   75%      4.2  ok          src/grade.ts:59  average ( scores Array )
 gate: 4 changed function(s) judged, 0 over ceiling 6
@@ -2081,8 +2101,8 @@ gate: 4 changed function(s) judged, 0 over ceiling 6
 Exit 0 and the `gate:` line: every changed piece is at or under 6. The `crap` column is loud because its coverage half
 is still run 1's, from before three of those functions existed. Run 1 has no row for
 `band`, `demote` or `penalty`, so each prints `-` for `cov`, ends `(coverage not
-measured)` and scores as if no test ran it. `add-tests` is the literal instruction for
-step 6.
+measured)` and reads `run-coverage` where `add-tests` would tell you to test code nobody
+measured yet. Step 6 covers the new pieces and runs `verify`.
 
 ### 6. Cover the new pieces
 
@@ -2113,12 +2133,12 @@ verdict, one for changed lines no test covers and one for debt no mark signs:
 
 ```
 $ crapkit verify
-verify FAILED @ 0296156ff21 vs baseline 8bfbe613fcd (6 changed files)
-  changed files: src/grade.ts, .gitignore, crapkit-ratchet.tsv and 3 more
+verify FAILED @ 0296156ff21 vs baseline 8bfbe613fcd (7 changed files)
+  changed files: src/grade.ts, .gitattributes, .gitignore and 4 more
   GATE  crap     17.8  ccn   5 cov 20%  src/grade.ts:38  demote ( letter , row Row )  -> add-tests  [dirty]
   GATE  crap     12.4  ccn   5 cov 33%  src/grade.ts:22  band ( score )  -> add-tests  [dirty]
   GATE  crap     10.8  ccn   4 cov 25%  src/grade.ts:8  penalty ( attempts , late )  -> add-tests  [dirty]
-  MARKED ON THIS BRANCH  src/grade.ts  classify ( row Row ) 52.4344 (held at the baseline commit)  [dirty]
+  MARKED ON THIS BRANCH  src/grade.ts  grade ( score , attempts , late , bonus ) 52.4344 (held at the baseline commit)  [dirty]
   findings: 0 committed / 3 dirty (uncommitted edits and untracked files)
 ```
 
@@ -2128,32 +2148,33 @@ Commit the fix and its tests, then:
 
 ```
 $ crapkit verify
-verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (7 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
-  changed files: src/grade.ts, .gitignore, crapkit-ratchet.tsv and 4 more
-  MARKED ON THIS BRANCH  src/grade.ts  classify ( row Row ) 52.4344 (held at the baseline commit)
+verify OK @ 2af3433d979 vs baseline 8bfbe613fcd (8 changed files) ratchet: 1 dropped, 0 tightened -> git add crapkit-ratchet.tsv
+  changed files: src/grade.ts, .gitattributes, .gitignore and 5 more
+  SUPPRESSION  crapkit.toml [exclude] globs  **/node_modules/**, **/dist/**, **/build/**, **/vendor/**, **/generated/**, **/__generated__/**, **/*.generated.*, **/*.test.*, **/*.spec.*, **/test_*.py, **/*_test.py, **/conftest.py, **/*_test.go, **/*.config.ts, **/*.config.js, **/*.config.mts, **/*.config.cts, **/*.gradle.kts (added; a suppression is not a fix)
+  SUPPRESSION  crapkit.toml scope src paths  src (added; a suppression is not a fix)
+  MARKED ON THIS BRANCH  src/grade.ts  grade ( score , attempts , late , bonus ) 52.4344 (held at the baseline commit)
   CHANGED  new      crap - -> 5.0  src/grade.ts:22  band ( score )
   CHANGED  new      crap - -> 5.0  src/grade.ts:38  demote ( letter , row Row )
   CHANGED  new      crap - -> 4.0  src/grade.ts:8  penalty ( attempts , late )
-  CHANGED  improved crap 52.4344 -> 4.0  src/grade.ts:48  classify ( row Row )
+  CHANGED  improved crap 52.4344 -> 4.0  src/grade.ts:48  grade ( score , attempts , late , bonus )
 
 $ crapkit coverage
 run 3 @ 2af3433d979: 5 functions scored: 5 measured, 0 over ceiling 6, CRAP load 22.0, grade A+
 -> next: crapkit worklist
 ```
 
-The `CHANGED` lines show what the split did to each function it touched: `classify` went
+The `CHANGED` lines show what the split did to each function it touched: `grade` went
 from run 1's 52.4344 to 4.0, and `penalty`, `band` and `demote` are `new`. A score prints
-to the 4 places a ratchet mark holds. On 0.9.0, this `verify` also prints `SUPPRESSION`
-lines for `crapkit.toml` (`[exclude]` globs and scope `paths`) because `crapkit.toml` was
-committed in step 4, after run 1's baseline commit; they report only and never fail the
-verdict.
+to the 4 places a ratchet mark holds. The `SUPPRESSION` lines appear for `crapkit.toml`
+(`[exclude]` globs and scope `paths`) because `crapkit.toml` was committed in step 4, after
+run 1's baseline commit; they report only and never fail the verdict.
 
 CRAP load 56.68 to 22.0, grade F to A+, and the mark seeded in step 4 is gone: `verify`
-dropped it once `classify` scored under the ceiling, rewriting the tracked
+dropped it once `grade` scored under the ceiling, rewriting the tracked
 `crapkit-ratchet.tsv` in place. Commit it as a follow-up. Marks only ever fall.
 Run 3 measured the commit, so it is the next `verify`'s baseline.
 
-The seven changed files are everything since run 1's commit: the three files step 4
+The eight changed files are everything since run 1's commit: the four files step 4
 committed, the `package.json` and `package-lock.json` that step 2's install changed, and
 the two files steps 5 and 6 edited.
 

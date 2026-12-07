@@ -30,10 +30,15 @@ def test_the_comment_is_built_whatever_bytes_a_changed_name_holds(tmp_path, reco
     leaves such a file out of every run, so no worklist row can name it."""
     changed = tmp_path / "changed"
     changed.write_bytes(b"src/app.py\0" + record + b"\0")
-    rows = [{"path": name, "function": f"row_{i}", "ccn": 7, "risk": 7, "remedy": "decompose"}
+    rows = [{"path": name, "start": 1, "function": f"row_{i}", "handle": f"row_{i}",
+             "ccn": 7, "cov": None, "crap": 7.0, "risk": 7, "remedy": "decompose",
+             "ratchet_mark": None}
             for i, name in enumerate(["src/app.py", *([path] if path else [])])]
     worklist = tmp_path / "worklist.json"
-    worklist.write_text(json.dumps({"active": rows}), encoding="utf-8")
+    worklist.write_text(
+        json.dumps({"active": rows, "shallow": False, "exit": 0, "schema": 2, "status": "ok"}),
+        encoding="utf-8",
+    )
     out = tmp_path / "comment.md"
 
     done = subprocess.run([sys.executable, str(ROOT / "tools/action/comment.py"),

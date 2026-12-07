@@ -1,10 +1,42 @@
 {
- "analysis_version": 14,
+ "analysis_version": {
+  "languages": {
+   "cpp": 13,
+   "csharp": 13,
+   "go": 13,
+   "java": 13,
+   "javascript": 15,
+   "kotlin": 13,
+   "lua": 13,
+   "objectivec": 13,
+   "php": 13,
+   "powershell": 13,
+   "python": "<python>",
+   "ruby": 13,
+   "rust": 13,
+   "scala": 13,
+   "shell": 13,
+   "swift": 13,
+   "tsx": 15,
+   "typescript": 15,
+   "vue": 13,
+   "zig": 13
+  },
+  "readers": {
+   "cobertura": 1,
+   "coveragepy": 1,
+   "coverprofile": 1,
+   "istanbul": 1,
+   "jacoco": 1,
+   "lcov": 1
+  }
+ },
+ "exit": 1,
  "lanes": [
   {
    "artifact": ".crapkit/cov/py.json",
    "artifact_present": true,
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+   "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
    "name": "py",
    "refusal": null,
    "seconds": "<seconds>",
@@ -16,7 +48,7 @@
   {
    "artifact": ".crapkit/cov/js.json",
    "artifact_present": true,
-   "commit": "c697316b6be8d119f4ac06060db5ebcf63be992b",
+   "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
    "name": "js",
    "refusal": null,
    "seconds": "<seconds>",
@@ -35,11 +67,12 @@
   "scope 'legacy' is in no lane's scopes list - its functions can only score no-lane (declare a lane, or coverage_optional = true)"
  ],
  "resources": "<resources>",
- "schema": 1,
+ "schema": 2,
+ "status": "fail",
  "store": {
   "path": ".crapkit/crap.sqlite",
   "present": true,
-  "size_bytes": 299008
+  "size_bytes": 327680
  },
  "versions": {
   "crapkit": "<crapkit>",

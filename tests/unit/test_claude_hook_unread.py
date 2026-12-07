@@ -49,16 +49,17 @@ def test_a_python_def_cut_off_at_its_signature_is_named(tmp_path, monkeypatch, c
     assert err[2] == claude_hook._unread_advisory("calc/grade.py", "why")[2]
 
 
-def test_signal_one_probe_a_refused_arrow_beside_a_breach_is_named(tmp_path, monkeypatch,
-                                                                    capsys):
-    """claude-hook exited 0 on this file while hook-precommit's fix refused it."""
+def test_signal_one_probe_scores_the_generic_arrow_and_catches_the_breach(tmp_path, monkeypatch,
+                                                                          capsys):
+    """The handler-table probe now scores its generic arrow and names `big` at ccn 8."""
     repo = measured(tmp_path, toml=TS_TOML)
     path = write(repo, "src/a.ts", TS_PROBE)
 
     code, err = hook(monkeypatch, capsys, edit_event(path))
 
-    assert (code, err[0]) == (2, _unread_head("src/a.ts"))
-    assert "src/a.ts:2" in err[1] and "wrap that arrow body in parentheses" in err[1], err
+    assert code == 2, err
+    assert "could not be read" not in err[0], err
+    assert any("ccn 8" in line and "big" in line for line in err), err
 
 
 @pytest.mark.parametrize("commit", [True, False], ids=["committed-repo", "unborn-staged"])

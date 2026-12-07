@@ -7,6 +7,7 @@
    "commits": 1,
    "cov": 0.8333333333333334,
    "crap": 5.1157407407407405,
+   "criterion": "branch",
    "end": 13,
    "flag": "measured",
    "function": "classify( score , late )",
@@ -30,6 +31,7 @@
  "commit": "7d3c8e5207600c12307119cb006a526b8e16e039",
  "dormant_count": 0,
  "dormant_top": [],
+ "exit": 0,
  "floor": 5,
  "lanes": {
   "py": {
@@ -46,8 +48,9 @@
   }
  },
  "run_id": 2,
- "schema": 1,
+ "schema": 2,
  "scored_changes": 0,
  "shallow": false,
- "stale": false
+ "stale": false,
+ "status": "ok"
 }
