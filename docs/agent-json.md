@@ -1987,7 +1987,9 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 | `session` | string or null | Session identifier passed with `--session`, or `null` when omitted. |
 | `step` | integer or null | 1-based ordinal of this step in the session (persisted under `.crapkit/steps/<session>.json`, last 20 steps kept); `null` when no usable session id (`[A-Za-z0-9_-]{1,128}`) was given or no config root was judged. |
 | `outcome` | string | `"silent"` when there is nothing to advise (including when every finding has `history.status` `"same"`), `"advice"` when a changed function needs attention or dropped back under, `"unjudged"` when a changed file could not be read or diffed. |
-| `coverage_source` | string | `"last_run"` when coverage was overlaid from the store's newest trusted run (never a held-out run); `"none"` when no store or run was available. |
+| `coverage_source` | string | `"step"` when coverage came from a fresh `[crapkit.step_coverage]` answer; `"last_run"` when overlaid from the store's newest trusted run (never a held-out run); `"none"` when neither was available. |
+| `step_answer` | object | Present when a judged root declares a `[crapkit.step_coverage]` template: delivery verdict from `step_coverage.last_answer` (`state`, plus `moved_files` on `"moved"` or `git_error` on `"unknown"`); omitted when no template is configured. |
+| `commands` | object | Present when a judged root declares a `[crapkit.step_coverage]` template: `{"step_coverage": "..."}` spelled through the active invocation (`invocation._self`); omitted when no template is configured. |
 | `store` | string or null | `StoreUnavailable` reason (`"missing"`, `"needs-migration"` or `"unreadable"`) when the read-only store open failed; `null` otherwise. |
 | `cap_bytes` | integer | Byte cap (`2000`) enforced by `crapkit.step.render_text` on the rendered step packet text. The JSON keeps every row. |
 | `roots` | array | One object per config root whose files this step considered, in path order. Empty when no `crapkit.toml` sits above any path or a root is mid-rebase or mid-merge. |
@@ -2018,9 +2020,11 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 | `line` | integer | 1-based start line of the function. |
 | `handle` | string | The function's ratchet key name (`#N` for a twin). |
 | `ccn` | integer | Cyclomatic complexity of the function. |
-| `crap` | number or null | `ccn^2 * (1 - cov)^3 + ccn` (or `ccn` on a `cc-only` row) computed from fresh `ccn` over the last trusted run's coverage; `null` when no run covers this function. |
-| `cov` | number or null | Branch coverage in the span, `0.0` to `1.0` (statement coverage when the span has no branches, invoked-or-not with no statements; Python `and`/`or` add to `ccn` with no branch arc), from the last trusted run; `null` when no run covers this function. |
+| `crap` | number or null | `ccn^2 * (1 - cov)^3 + ccn` (or `ccn` on a `cc-only` row) from a fresh step-coverage answer or computed from fresh `ccn` over the last trusted run's coverage; `null` when neither covers this function. |
+| `cov` | number or null | Branch coverage in the span, `0.0` to `1.0` (statement coverage when the span has no branches, invoked-or-not with no statements; Python `and`/`or` add to `ccn` with no branch arc), from a fresh step-coverage answer or the last trusted run; `null` when neither covers this function. |
 | `crap_bounds` | object or null | `{"low": L, "high": H}` from `gate.CrapBound` (`low` at 100% coverage, `high` at 0% coverage or `ccn` in a cc-only scope) when `crap` is `null`; `null` when `crap` is known. |
+| `uncovered_changed_lines` | array | Present when `coverage_source` is `"step"` and the fresh step-coverage answer measured this function: 1-based changed line numbers inside the function that no test ran (`[]` when every changed line ran); omitted otherwise. |
+| `loaded` | boolean | Present when `coverage_source` is `"step"` and the fresh step-coverage answer measured this function: `false` when no test loaded its file; omitted otherwise. |
 | `finding` | string | `"over_ceiling"`, `"marked_rise"`, `"unproven_rise"`, `"carried"` or `"back_under"`. |
 | `mark` | number or null | Ratchet mark covering the function; `null` for `"over_ceiling"` and `"back_under"`. |
 | `base_ccn` | integer or null | The function's ccn at HEAD for `"unproven_rise"`; `null` when new at HEAD or for other findings. |
@@ -2042,6 +2046,26 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 | `status` | string | `"new"` on first appearance (or with no session), `"changed"` when ccn moved since the last judged step, `"same"` when ccn is unchanged (omitted from the rendered step packet), or `"back_under"` once when a previously over-ceiling function drops back under its ceiling. |
 | `was` | object or null | `{"ccn": N, "step": K}` naming the ccn and 1-based step ordinal last recorded for this function; `null` when `status` is `"new"`. |
 
+### `step_answer`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `state` | string | Delivery state of the last recorded step-coverage answer: `"fresh"`, `"moved"` (a recorded file's bytes changed on disk), `"unknown"` (git failed checking disk), `"expired"` (deadline passed), or `"none"` (no answer recorded). |
+| `moved_files` | array | Present when `state` is `"moved"`: recorded step files whose bytes on disk differ from the measured tree. |
+| `git_error` | string | Present when `state` is `"unknown"`: git's error message while checking whether the measured files moved. |
+
+### `commands`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `step_coverage` | string | The `crapkit step-coverage` call spelled through the active invocation (`invocation._self`). |
+
+Captured sample with `[crapkit.step_coverage]` configured and a fresh step-coverage answer on `calc/grade.py`:
+
+```json
+{"cap_bytes": 2000, "commands": {"step_coverage": "crapkit step-coverage"}, "coverage_source": "step", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "cov": 0.07142857142857142, "crap": 59.24198250728863, "crap_bounds": null, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "new", "was": null}, "line": 7, "loaded": true, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py", "uncovered_changed_lines": [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]}], "root": "/home/user/demo"}], "schema": 2, "session": null, "status": "ok", "step": null, "step_answer": {"state": "fresh"}, "store": null}
+```
+
 ### Step packet
 
 Without `--json`, `crapkit step` passes the step result JSON to the pure renderer
@@ -2049,8 +2073,12 @@ Without `--json`, `crapkit step` passes the step result JSON to the pure rendere
 opens with the advisory head line, lists visible changed functions highest CRAP first
 (omitting `history.status == "same"` and `carried` rows), prints the count of rows left out
 once the text would pass `cap_bytes` (2,000 UTF-8 bytes), states the coverage source
-(`last run`, or `none` naming `crapkit coverage` when no run exists or the store needs a
-migration), ends with the four-line recipe, and prints its exact UTF-8 byte length:
+(`step` when a fresh `[crapkit.step_coverage]` answer covers the step, omitting the last-run
+line and printing each measured function's `changed lines no test ran:` or `no test loads
+this file`; else `last run`, or `none` naming `crapkit coverage`, followed by a
+`step-coverage:` line when a template is configured that marks a `moved` earlier tree, names
+git's error on `unknown`, or names `crapkit step-coverage` when expired or absent), ends
+with the four-line recipe, and prints its exact UTF-8 byte length:
 
 > ```
 > crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py
