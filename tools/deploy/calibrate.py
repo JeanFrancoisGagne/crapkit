@@ -139,7 +139,7 @@ def run_in_image(keys: list[str], online: bool, out: Path, prebuilt: Path | None
     if not run.build(pins, IMAGE, "local", False, out).get("skipped"):
         run.hold_to_pins(pins, IMAGE, out)
     run.export_into(out, prebuilt)
-    command = run.container_command(f"crapkit-deploy:{IMAGE}", out, selection(keys), online, 0)
+    command = run.container_command(run.image_tag(IMAGE), out, selection(keys), online, 0)
     return subprocess.run(command).returncode
 
 

@@ -47,7 +47,7 @@ HH:MM:SS starts the clock at that UTC time today, +400d runs 400 days ahead.
 A program that names no dynamic loader keeps the real clock: uv, Crush, act,
 the Codex CLI, and the rg and sandbox helpers Codex, the Cursor agent and VS
 Code ship (tests/deploy/kit/clock.py REAL_CLOCK lists each); a cell that
-starts Claude Code 2.1.281, which never starts under libfaketime, is skipped
+starts Claude Code 2.1.312, which never starts under libfaketime, is skipped
 at that step. Output: <out>/junit*.xml, <out>/transcripts/, <out>/build.json
 (build times and image sizes).
 
@@ -556,7 +556,7 @@ def container_command(tag: str, out: Path, selected: list[str], online: bool, ru
 # and VS Code ship (tests/deploy/kit/clock.py REAL_CLOCK lists each by file
 # name, and a kit test holds the list to each image's ELF headers). A Rust
 # binary linked against glibc, such as Goose or prek, reads the moved clock.
-# Claude Code 2.1.281 deadlocks under libfaketime before main, so the kit skips
+# Claude Code 2.1.312 deadlocks under libfaketime before main, so the kit skips
 # a cell at its first start of it (kit/clock.py CANNOT_START).
 
 FAKETIME_LIBRARY = "/usr/lib/{triplet}/faketime/libfaketime.so.1"
@@ -587,7 +587,7 @@ def faketime_mounts(out: Path, spec: str | None, platform: str, now: datetime.da
     print(f"run: --faketime {spec}: every dynamically linked process runs at libfaketime offset {offset} "
           "(a program with no dynamic loader, such as uv, Codex or Crush, keeps the real clock: "
           "tests/deploy/kit/clock.py REAL_CLOCK); a cell stops, skipped, at the first start of a release "
-          "tests/deploy/kit/clock.py names (Claude Code 2.1.281)")
+          "tests/deploy/kit/clock.py names (Claude Code 2.1.312)")
     return ["-v", f"{(clock / 'ld.so.preload').resolve()}:/etc/ld.so.preload:ro",
             "-v", f"{(clock / 'faketimerc').resolve()}:/etc/faketimerc:ro"]
 
