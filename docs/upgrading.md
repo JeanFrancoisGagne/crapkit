@@ -576,6 +576,11 @@ when the command holding it ends. Earlier versions kept one file there for every
 measured, so the folder grew with each checkout. Files an earlier version left in that folder
 can be deleted while no crapkit command runs. The checkout's `.crapkit/measurement.lock` stays
 ([Command lifetime](resources.md#command-lifetime)).
+
+Nothing an upgraded repository runs changes until it adds `[crapkit.step_coverage]`: `init`,
+`doctor` and `coverage` keep their output, and per-step coverage stays off by default. `brief`
+and `next-item` packets gain `commands.step_coverage`, which stays `null` until the owning scope
+declares a `[crapkit.step_coverage]` template.
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
