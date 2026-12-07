@@ -1003,6 +1003,24 @@ def plugin_handshake(*, where: str, version: str | None, cli_version: str, cli_w
     return [line for line in lines if line]
 
 
+_SESSION_BEHIND = {"plugin": "The plugin is behind", "cli": "The CLI is behind"}
+
+
+def session_version_line(plugin_version: str | None, cli_version: str) -> str | None:
+    """One ASCII line when the plugin and the CLI on PATH are different plain
+    releases, naming both, which side is behind, which CLI judges edits, and
+    `crapkit doctor --plugin-root`. None when they match or either is missing
+    or not a plain release."""
+    if not plugin_version or plugin_version == cli_version:
+        return None
+    behind = _behind(plugin_version, cli_version)
+    if behind is None:
+        return None
+    return (f"crapkit: the plugin is {plugin_version} and the crapkit on PATH is {cli_version}; "
+            f"{cli_version} judges these edits. {_SESSION_BEHIND[behind]}; "
+            "run `crapkit doctor --plugin-root` for the upgrade command.")
+
+
 # --- where a check passes without judging anything ------------------------------
 #
 # Each finding below is a place the gate or a lane is set up and does not run,
