@@ -434,6 +434,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
     "refresh": "crapkit coverage --reuse-unchanged",
     "refresh_writes_run": true,
     "scoped_tests": "crapkit test-scoped app/parse_csv.py",
+    "step_coverage": null,
     "verify": "crapkit verify"
   },
   "commit": "9c7eed1a91d12a4b84b51ecefbbf9e1f5551d216",
@@ -566,6 +567,7 @@ session need not read the config to learn which number it is aiming at.
 | `gate` | string | `rescore --gate` for this file. Step 3 of the loop. |
 | `scoped_tests` | string or null | A `crapkit test-scoped` call for the packet's literal file. It selects the scope's template and executes it from the project root with the inherited environment and literal filename transport. `null` when the scope declares no template; `doctor` warns about the gap. |
 | `scoped_tests_note` | string | Present **only** when `scoped_tests` is `null`, naming the scope that declares no template. |
+| `step_coverage` | string or null | Since 0.9.0. A `crapkit step-coverage` call for the packet's literal file when the scope declares a `[crapkit.step_coverage]` template, quoted for the host shell like `scoped_tests`; `null` otherwise, with no note key because the mode is opt-in and `doctor` raises no WARN for it. |
 | `verify` | string | The `verify` call. Step 5, the only authoritative one. |
 | `refresh` | string | The `coverage --reuse-unchanged` call that refreshes this packet. It reuses a lane only at the same clean HEAD with unchanged configuration, inherited environment and coverage/JUnit bytes, or, for a lane that declares `inputs`, while nothing under those paths, its lane table or its `env` changed and its coverage/JUnit bytes match; otherwise it runs the lane. Run it first when `scored_changes` is not `0` or `stale` is `true`. |
 | `refresh_writes_run` | bool | Always `true`. `refresh` appends a scored coverage run to `.crapkit/crap.sqlite`. Other commands can write caches or test artifacts; this field does not promise filesystem read-only execution. |
@@ -580,24 +582,26 @@ writing OS's form: POSIX shell quoting, or on Windows a form cmd.exe and
 PowerShell both read, using an encoded PowerShell command when a filename could
 trigger shell expansion.
 
-With a scoped template and without one:
+With `[crapkit.scoped_tests]` and `[crapkit.step_coverage]` templates, and without either:
 
 ```json
 {"gate": "crapkit rescore calc/grade.py --gate",
  "refresh": "crapkit coverage --reuse-unchanged", "refresh_writes_run": true,
  "scoped_tests": "crapkit test-scoped calc/grade.py",
+ "step_coverage": "crapkit step-coverage calc/grade.py",
  "verify": "crapkit verify"}
 
 {"gate": "crapkit rescore calc/grade.py --gate",
  "refresh": "crapkit coverage --reuse-unchanged", "refresh_writes_run": true,
  "scoped_tests": null,
  "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'calc'",
+ "step_coverage": null,
  "verify": "crapkit verify"}
 ```
 
-All four commands resolve the `crapkit` console script on PATH, including the
+All five commands resolve the `crapkit` console script on PATH, including the
 Windows encoded form. Activate the intended environment before executing them.
-A packet that `uvx crapkit brief` built spells all four `uvx crapkit ...`, and its
+A packet that `uvx crapkit brief` built spells all five `uvx crapkit ...`, and its
 encoded form starts `uvx`: uvx puts no `crapkit` on PATH, and the uvx line resolves
 in any shell on a machine that has uv.
 `test-scoped` then runs the owning scope's configured template; a template with

@@ -1840,6 +1840,13 @@
               "type": "string",
               "description": "present only when scoped_tests is null: names the scope missing a template"
             },
+            "step_coverage": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "since 0.9.0: the crapkit step-coverage call for this literal file, or null when the scope declares no [crapkit.step_coverage] template"
+            },
             "verify": {
               "type": "string",
               "description": "the crapkit verify call: the only authoritative verdict"

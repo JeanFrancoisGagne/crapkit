@@ -142,3 +142,63 @@ def test_multiple_console_installations_keep_the_first_path_match(tmp_path, monk
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads((tmp_path / 'captured.json').read_text())['args'] == ['src/%CRAPKIT_R2_LITERAL%.py']
+
+
+STEP_PATHS = {
+    'space': 'src/a b.py',
+    'leading-hyphen': '-x.py',
+    'percent': 'src/%CRAPKIT_R2_LITERAL%.py',
+    'dollar': 'src/$env`CRAPKIT_R2_LITERAL.py',
+    'non-ascii': 'src/caf\u00e9.py',
+}
+
+
+def step_project(root, path, monkeypatch):
+    monkeypatch.setenv('PATH', str(Path(sys.executable).parent) + os.pathsep + os.environ['PATH'])
+    monkeypatch.setenv('CRAPKIT_R2_LITERAL', 'expanded')
+    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
+    source = root / path
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text('def f(x):\n    return x\n', encoding='utf-8')
+    sink = (root / 'captured_step.json').as_posix()
+    (root / 'capture_step.py').write_text(
+        'import json, sys\nfrom pathlib import Path\n'
+        f'Path({sink!r}).write_text(json.dumps({{"args": sys.argv[1:]}}), encoding="utf-8")\n'
+        'Path("cov.json").write_text(\n'
+        '    json.dumps({"meta": {"branch_coverage": True}, "files": {}}), encoding="utf-8"\n'
+        ')\n',
+        encoding='utf-8',
+    )
+    py = Path(sys.executable).as_posix()
+    template = f'"{py}" capture_step.py {{files}}'
+    lane_cmd = f'"{py}" capture_step.py'
+    (root / 'crapkit.toml').write_text(
+        '[crapkit]\ntarget=6\n'
+        f'[crapkit.step_coverage]\nsrc={json.dumps(template)}\n'
+        '[[scope]]\nname="src"\npaths=["."]\nlanguages=["python"]\n'
+        f'[[lane]]\nname="py"\ncommand={json.dumps(lane_cmd)}\n'
+        'artifact="cov.json"\nparser="coveragepy"\nscopes=["src"]\n'
+        'full_suite=false\ncontainer_ok=true\n',
+        encoding='utf-8',
+    )
+    (root / '.gitignore').write_text('.crapkit/\ncaptured_step.json\ncov.json\n', encoding='utf-8')
+    git(root, 'init', '-q')
+    git(root, 'config', 'core.quotePath', 'false')
+    git(root, 'add', '.')
+    git(root, 'commit', '-qm', 'step packet fixture')
+    cli(root, 'coverage', '--json')
+    return cli(root, 'brief', '--json', '--', path, 'f')['commands']
+
+
+@pytest.mark.parametrize('shell', SHELLS)
+@pytest.mark.parametrize('path', list(STEP_PATHS.values()), ids=list(STEP_PATHS))
+def test_step_coverage_command_selects_the_same_literal_file_in_every_shell(
+        tmp_path, monkeypatch, path, shell):
+    commands = step_project(tmp_path, path, monkeypatch)
+    (tmp_path / path).write_text('def f(x):\n    return x + 1\n', encoding='utf-8')
+
+    result = execute(tmp_path, commands['step_coverage'], shell)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    captured = json.loads((tmp_path / 'captured_step.json').read_text(encoding='utf-8'))
+    assert captured == {'args': [path]}

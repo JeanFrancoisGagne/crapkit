@@ -489,6 +489,14 @@ def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
     _print(out, repo, capsys, "brief --json", "brief", "opt/m.ts", "unmeasured_fn", "--json")
     _print(out, repo, capsys, "brief --json", "brief", "src/old.ts", "dormant_fn", "--json")
     _print(out, repo, capsys, "brief --batch", "brief", "--batch", "5")
+    before_step = toml.read_text(encoding="utf-8")
+    toml.write_text(
+        before_step + '\n[crapkit.step_coverage]\nsrc = "python -c pass"\n',
+        encoding="utf-8", newline="\n",
+    )
+    _print(out, repo, capsys, "brief --json", "brief", "src/app.ts", "knotty", "--json")
+    _print(out, repo, capsys, "brief --batch", "brief", "--batch", "5")
+    toml.write_text(before_step, encoding="utf-8", newline="\n")
     _print(out, repo, capsys, "rescore --json", "rescore", "opt/m.ts", "--json")
 
     # 4) Legacy claim (handle=None) -> claims --json prints claims[].handle: null.
@@ -1815,4 +1823,36 @@ def test_step_coverage_json_file_args_and_no_args_share_item_shape(tmp_path, cap
     assert sorted(doc_all["scopes"][0]) == sorted(doc_one["scopes"][0])
     assert sorted(doc_all["functions"][0]) == sorted(doc_one["functions"][0])
     assert doc_one["functions"] == [row for row in doc_all["functions"] if row["path"] == "pkg/calc.py"]
+
+
+def test_brief_commands_step_coverage_declaration_and_mcp_validation(tmp_path, capsys):
+    """commands.step_coverage is declared on brief --json and brief --batch packets
+    only (never on next-item), validates against get_function_brief's output schema
+    in both null and configured states, and keeps the MCP tool count at 12."""
+    jsonschema = pytest.importorskip("jsonschema")
+
+    assert len(mcp_server.tool_listing()) == 12
+    field = added_field("brief --json", "commands.step_coverage")
+    assert field.types == ("string", "null")
+    assert added_field("brief --batch", "packets[].commands.step_coverage").types == ("string", "null")
+    assert _schema_at(_served("brief --json"), "commands.step_coverage") == field.schema()
+    assert "step_coverage" not in PAYLOADS["next-item"]["commands"]["properties"]
+    assert "step_coverage" not in _served("next-item")["properties"]["commands"]["properties"]
+
+    validator = jsonschema.Draft202012Validator(json.loads(json.dumps(_served("brief --json"))))
+    dest = _step_repo(tmp_path / "step-brief")
+    assert main(["coverage", "--repo", str(dest)]) == 0
+    capsys.readouterr()
+
+    for path, name, want in (("pkg/calc.py", "double", "crapkit step-coverage pkg/calc.py"),
+                             ("other/x.py", "x", None)):
+        res = mcp_server._call_tool(dest, "get_function_brief", {"path": path, "name": name})
+        assert res["isError"] is False, res["content"][0]["text"][-400:]
+        body = res["structuredContent"]
+        validator.validate(body)
+        assert body["commands"]["step_coverage"] == want
+        assert "step_coverage_note" not in body["commands"]
+        cli_body = run_json(dest, capsys, "brief", path, name, "--json")
+        assert cli_body["commands"]["step_coverage"] == want
+
 
