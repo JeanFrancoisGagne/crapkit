@@ -229,6 +229,10 @@ modules = ["tests/deploy/test_host_images.py"]
 [packets.mission-9-06]
 modules = ["tests/deploy/test_harness_ts_provider.py", "tests/deploy/test_kit_harness_call.py"]
 
+[packets.schema-2-15]
+modules = ["tests/deploy/test_schema2_harnesses.py", "tests/deploy/test_schema2_upgrade.py",
+           "tests/deploy/test_schema2_every_harness.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -1488,6 +1492,53 @@ lin-up-lane-lint-junie = { packet = "lanes-visible-10", cadence = "nightly", os 
 lin-up-lane-lint-omp = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "core", row = "lanes-visible-10" }
 lin-up-lane-lint-opencode = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
 lin-up-lane-lint-vscode-test-electron = { packet = "lanes-visible-10", cadence = "nightly", os = "linux", image = "full", row = "lanes-visible-10" }
+# schema-2-15: schema 2 success, failures and error envelopes on every pinned harness (fresh and upgrade),
+# plus MCP spec client, Action under act, and meaning-row cells
+lin-schema2-aider = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-amp = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-claude-agent-sdk = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-claude-agent-sdk-py = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-claude-code = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-schema2-cline = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-codex = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-schema2-continue = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-copilot-cli = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-crush = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-cursor-agent = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-schema2-gemini-cli = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-goose = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-junie = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-omp = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-schema2-opencode = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-vscode-test-electron = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-aider = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-amp = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-claude-agent-sdk = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-claude-agent-sdk-py = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-claude-code = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-up-schema2-cline = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-codex = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-up-schema2-continue = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-copilot-cli = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-crush = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-cursor-agent = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-up-schema2-gemini-cli = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-goose = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-junie = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-omp = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core", row = "schema-2-15" }
+lin-up-schema2-opencode = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-up-schema2-vscode-test-electron = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "full", row = "schema-2-15" }
+lin-schema2-mcp-client = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+lin-up-schema2-mcp-client = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+gha-act-schema2-fresh = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "ci" }
+gha-act-schema2-upgrade = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "ci" }
+lin-schema2-stale = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+lin-schema2-grade-null = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+lin-schema2-unmeasured-null = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+lin-schema2-mutate-no-verdict = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+lin-schema2-lane-counts-null = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+lin-schema2-doctor-analysis-version = { packet = "schema-2-15", cadence = "push", os = "linux", image = "core" }
+gha-act-schema2-findings-comment = { packet = "schema-2-15", cadence = "nightly", os = "linux", image = "ci" }
 
 # --- what blocks a cell or a job -------------------------------------------------
 # Each is work outside this packet (the kit, a cell no packet writes yet) or a
