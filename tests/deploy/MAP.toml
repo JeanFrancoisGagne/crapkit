@@ -232,6 +232,9 @@ modules = ["tests/deploy/test_harness_ts_provider.py", "tests/deploy/test_kit_ha
 [packets.protocol-2-step-17]
 modules = ["tests/deploy/test_onboard_trigger_cells.py"]
 
+[packets.protocol-2-step-20]
+modules = ["tests/deploy/test_init_workspace_cells.py"]
+
 # --- every-harness rows -----------------------------------------------------------
 # What a nightly run takes of each row: "all" its cells on all 17 harnesses,
 # "core" on the 3 core-image ones. The header says how a row's tests name it.
@@ -692,6 +695,8 @@ lin-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "push", os 
 lin-codex-adapter-upgrade = { packet = "protocol-2-step-11", cadence = "push", os = "linux", image = "core" }
 win-codex-adapter-fresh = { packet = "protocol-2-step-11", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-cursor-adapter-fresh = { packet = "protocol-2-step-12", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-init-js-workspaces = { packet = "protocol-2-step-20", cadence = "nightly", os = "linux", image = "full" }
+lin-up-init-js-workspaces = { packet = "protocol-2-step-20", cadence = "nightly", os = "linux", image = "full" }
 # release-bytes-09: the npm package packed from the staged tree, installed with npm i -D, run through npx
 lin-npx-start = { packet = "release-bytes-09", cadence = "push", os = "linux", image = "core" }
 win-npx-start = { packet = "release-bytes-09", cadence = "push", os = "windows" }
@@ -2217,6 +2222,11 @@ cells = ["lin-up-pip-0.7.6"]
 page = "docs/lanes.md"
 headings = ["The harness author's walkthrough"]
 cells = ["lin-held-out-claude-code", "lin-held-out-readers-claude-code", "lin-held-out-property-claude-code"]
+
+[[doc]]
+page = "docs/lanes.md"
+headings = ["JS workspaces"]
+cells = ["lin-init-js-workspaces", "lin-up-init-js-workspaces"]
 
 [[doc]]
 page = "docs/lanes.md"

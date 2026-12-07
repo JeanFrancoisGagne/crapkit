@@ -89,15 +89,63 @@ def source_candidates(files: list[str]) -> list[str]:
     return [p for p in files if _scoped_source(p)]
 
 
-def sniff_scopes(files: list[str]) -> dict[str, tuple[str, ...]]:
-    """Top-level source dirs -> their languages, sorted both ways for stable output.
-    `files` are git's paths, read as `source_candidates` reads them."""
+def _workspace_slug(directory: str) -> str:
+    """A lane or scope slug from a workspace directory, safe as a TOML bare key
+    and as a filename component on every OS."""
+    return "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in directory)
+
+
+def _scope_name(path: str) -> str:
+    """The scope name for a sniffed directory path: 'root' for '.', the path
+    itself when already a safe bare key, else its workspace slug."""
+    if path == ".":
+        return "root"
+    return path if all(ch.isalnum() or ch in "-_" for ch in path) else _workspace_slug(path)
+
+
+def _deepest(dirs) -> tuple[str, ...]:
+    return tuple(sorted(dirs, key=len, reverse=True))
+
+
+def _workspace_dirs(package_json: PackageJson) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(runner workspace dirs, non-runner workspace dirs), deepest first, when
+    the root names no JS runner and at least one workspace does; else empty."""
+    packages = _packages(package_json)
+    if _js_runner(packages.get("", NO_PACKAGE)) is not None:
+        return (), ()
+    runners = _deepest(d for d, _ in _runner_workspaces(packages))
+    if not runners:
+        return (), ()
+    return runners, _deepest(set(packages) - {"", *runners})
+
+
+def _under_any(path: str, dirs: tuple[str, ...]) -> str | None:
+    return next((d for d in dirs if path.startswith(d + "/")), None)
+
+
+def _scope_bucket(path: str, runners: tuple[str, ...], others: tuple[str, ...]) -> str | None:
+    top = _scoped_source(path)
+    if top is None:
+        return None
+    if not runners:
+        return top
+    hit = _under_any(path, runners)
+    if hit is not None:
+        return hit
+    return "." if _under_any(path, others) is not None else top
+
+
+def sniff_scopes(files: list[str],
+                 package_json: PackageJson = None) -> dict[str, tuple[str, ...]]:
+    """Source dirs -> their languages, sorted both ways for stable output.
+    With `package_json`, each runner workspace gets its own directory when the
+    root names no JS runner, and non-runner workspaces join the root ('.')."""
+    runners, others = _workspace_dirs(package_json)
     langs: dict[str, set[str]] = {}
     for path in files:
-        top = _scoped_source(path)
-        if top is None:
-            continue
-        langs.setdefault(top, set()).add(_language_of(path))
+        bucket = _scope_bucket(path, runners, others)
+        if bucket is not None:
+            langs.setdefault(bucket, set()).add(_language_of(path))
     return {d: tuple(sorted(v)) for d, v in sorted(langs.items())}
 
 
@@ -117,20 +165,30 @@ class ScopeCut(NamedTuple):
     paths: dict[str, tuple[str, ...]]
 
 
+def _named_kept(kept: dict[str, tuple[str, ...]]
+                ) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
+    languages: dict[str, tuple[str, ...]] = {}
+    paths: dict[str, tuple[str, ...]] = {}
+    for key, langs in kept.items():
+        name = _scope_name(key)
+        languages[name] = langs
+        paths[name] = (key,)
+    return languages, paths
+
+
 def cut_scopes(scopes: dict[str, tuple[str, ...]], layout: str | None = None,
                package_json: PackageJson = None) -> ScopeCut:
     """`sniff_scopes`'s one scope per package, folded per language past FOLD_PAST.
 
     A folded scope is named after its language and lists every package holding
     it; a package keeps its own scope for the languages left. A directory
-    holding a workspace that names its own runner is never folded: a lane runs
-    there. Accepted clash: a package named after a folded language loses the
-    scope for its other languages to the folded scope of that name.
+    holding a workspace that names its own runner, or the root scope '.', never
+    folds: each workspace lane runs in its own directory.
     """
     folded = _folded(scopes, _FOLD_FLOORS[layout], _routed_tops(package_json))
-    kept = _kept(scopes, folded)
-    languages = {**kept, **{language: (language,) for language in folded}}
-    paths = {**{name: (name,) for name in kept}, **folded}
+    kept_langs, kept_paths = _named_kept(_kept(scopes, folded))
+    languages = {**kept_langs, **{language: (language,) for language in folded}}
+    paths = {**kept_paths, **folded}
     return ScopeCut(languages, paths)
 
 
@@ -165,10 +223,11 @@ def _unfolded(name: str, languages: tuple[str, ...],
 
 
 def _routed_tops(package_json: PackageJson) -> frozenset[str]:
-    """The top-level directories holding a workspace whose package.json names a
-    runner: the lanes `_unrouted_workspaces_note` asks for run in each one."""
-    return frozenset(directory.partition("/")[0]
-                     for directory, _ in _runner_workspaces(_packages(package_json)))
+    """Workspace directories naming a runner (and their top-level dirs), plus
+    the root scope '.': none of these fold into a language scope."""
+    dirs = [directory for directory, _ in _runner_workspaces(_packages(package_json))]
+    tops = [directory.partition("/")[0] for directory in dirs]
+    return frozenset((*dirs, *tops, "."))
 
 
 class LaneSpec(NamedTuple):
@@ -342,7 +401,7 @@ def _js_runner(package: NpmPackage) -> str | None:
 
 
 def _js_junit(row: Toolchain, dev_dependencies: frozenset[str],
-              cov_dir: str) -> tuple[str, str, tuple]:
+              cov_dir: str, results: str = _JS_RESULTS) -> tuple[str, str, tuple]:
     """Flags, results_artifact and env for this runner's junit report, or three
     empty values when the reporter it needs is not installed.
 
@@ -355,7 +414,7 @@ def _js_junit(row: Toolchain, dev_dependencies: frozenset[str],
     if package is not None and package not in dev_dependencies:
         return "", "", ()
     env = tuple((key, value.format(cov=cov_dir)) for key, value in row.junit_env)
-    return f" {row.junit_flags.format(cov=cov_dir)}", _JS_RESULTS, env
+    return f" {row.junit_flags.format(cov=cov_dir)}", results, env
 
 
 def _npm_test_command(scripts: dict) -> str | None:
@@ -372,7 +431,8 @@ def _js_command(package: NpmPackage) -> str | None:
             or _js_runner_command(package.dev_dependencies))
 
 
-def _js_routed_lane(package: NpmPackage, command: str, runner: str, cwd: str) -> LaneSpec:
+def _js_routed_lane(package: NpmPackage, command: str, runner: str, cwd: str,
+                    name: str = "js") -> LaneSpec:
     """The lane with both of its reports routed under .crapkit/, run from `cwd`.
 
     Every path in the command is written from `cwd`, so a lane running in a
@@ -380,11 +440,12 @@ def _js_routed_lane(package: NpmPackage, command: str, runner: str, cwd: str) ->
     `.crapkit/`. `artifact` does not: crapkit resolves that against the root.
     """
     up = "../" * (cwd.count("/") + 1) if cwd else ""
-    cov_dir = up + _JS_COV_DIR
+    cov_rel = f"{_COV_DIR}/{name}"
+    cov_dir = up + cov_rel
     row = TOOLCHAINS[runner]
-    junit, results, env = _js_junit(row, package.dev_dependencies, cov_dir)
-    return LaneSpec("js", command + _js_routing(row, cov_dir) + junit,
-                    _JS_ARTIFACT, "istanbul", _JS_LANGUAGES, results, env, cwd)
+    junit, results, env = _js_junit(row, package.dev_dependencies, cov_dir, f"{cov_rel}/junit.xml")
+    return LaneSpec(name, command + _js_routing(row, cov_dir) + junit,
+                    f"{cov_rel}/coverage-final.json", "istanbul", _JS_LANGUAGES, results, env, cwd)
 
 
 def _js_routing(row: Toolchain, cov_dir: str) -> str:
@@ -420,26 +481,16 @@ def _runner_workspaces(packages: Packages) -> list[tuple[str, str]]:
     return sorted((directory, runner) for directory, runner in named if runner)
 
 
-def _js_workspace_lane(packages: Packages) -> LaneSpec | None:
-    """The lane for the one workspace that owns a runner, or None when the
-    workspaces name none or several.
-
-    A monorepo's root test script only chains the workspaces' own, so the root
-    package.json names no runner and the lane init built from it could not
-    produce a coverage artifact at all: unrouted command, no results_artifact,
-    two doctor WARNs on a config init had just written. The workspace that ships
-    the runner is the one that can produce it, so the lane runs there.
-
-    Several workspaces naming a runner is the case file presence cannot decide,
-    and it falls back to the root lane rather than picking one.
-    """
-    named = _runner_workspaces(packages)
-    if len(named) != 1:
-        return None
-    directory, runner = named[0]
-    package = packages[directory]
-    command = _npm_test_command(package.scripts) or TOOLCHAINS[runner].init_command
-    return _js_routed_lane(package, command, runner, directory)
+def _js_workspace_lanes(packages: Packages) -> tuple[LaneSpec, ...]:
+    """One lane per workspace naming a runner, named `js-<workspace slug>`,
+    with `cwd` its directory and its artifacts under `.crapkit/cov/js-<slug>/`."""
+    lanes = []
+    for directory, runner in _runner_workspaces(packages):
+        package = packages[directory]
+        command = _npm_test_command(package.scripts) or TOOLCHAINS[runner].init_command
+        lanes.append(_js_routed_lane(package, command, runner, directory,
+                                     f"js-{_workspace_slug(directory)}"))
+    return tuple(lanes)
 
 
 def _packages(package_json: PackageJson) -> Packages:
@@ -454,20 +505,21 @@ def _packages(package_json: PackageJson) -> Packages:
     return package_json or {}
 
 
-def _js_lane(package_json: PackageJson) -> LaneSpec | None:
-    """The js lane, from the root package.json and the workspaces beside it.
+def _js_lanes(package_json: PackageJson) -> tuple[LaneSpec, ...]:
+    """The js lanes from the root package.json and the workspaces beside it.
 
-    The root wins when it names a JS runner itself (_js_runner). Only a root
-    that names none hands the question to the workspaces, so a repo that
-    already worked keeps the lane it always got.
+    A root that names a JS runner itself keeps its single root lane. Otherwise
+    every workspace naming a runner gets its own lane; when none do, the root
+    falls back to its own test script if any.
     """
     packages = _packages(package_json)
     root = packages.get("", NO_PACKAGE)
     if _js_runner(root) is None:
-        workspace = _js_workspace_lane(packages)
-        if workspace is not None:
-            return workspace
-    return _js_root_lane(root)
+        workspaces = _js_workspace_lanes(packages)
+        if workspaces:
+            return workspaces
+    lane = _js_root_lane(root)
+    return (lane,) if lane else ()
 
 
 def detect_lanes(markers: frozenset[str], package_json: PackageJson, *,
@@ -478,8 +530,8 @@ def detect_lanes(markers: frozenset[str], package_json: PackageJson, *,
     file, and what the package.json files say about themselves, are the whole
     signal.
     """
-    found = (_pytest_lane(markers, interpreter), _js_lane(package_json))
-    return tuple(lane for lane in found if lane)
+    py = _pytest_lane(markers, interpreter)
+    return ((py,) if py else ()) + _js_lanes(package_json)
 
 
 def _quoted(names) -> str:
@@ -601,29 +653,43 @@ def _testpath_lane_stubs(lanes: tuple[LaneSpec, ...], scopes: dict[str, tuple[st
     return [*_TESTPATH_STUB_INTRO, *stubs]
 
 
-def _scopes_for(lane: LaneSpec, scopes: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
+def _scope_under_cwd(name: str, cwd: str,
+                     paths: Mapping[str, tuple[str, ...]] | None) -> bool:
+    """True when a lane at `cwd` measures scope `name`: any scope for a root
+    lane, else only a scope whose declared paths sit under `cwd`."""
+    if not cwd:
+        return True
+    declared = (paths or {}).get(name, (name,))
+    return all(path == cwd or path.startswith(cwd + "/") for path in declared)
+
+
+def _scopes_for(lane: LaneSpec, scopes: dict[str, tuple[str, ...]],
+                paths: Mapping[str, tuple[str, ...]] | None = None) -> tuple[str, ...]:
     return tuple(name for name, languages in scopes.items()
-                 if set(languages).intersection(lane.languages))
+                 if set(languages).intersection(lane.languages)
+                 and _scope_under_cwd(name, lane.cwd, paths))
 
 
 def live_lanes(lanes: tuple[LaneSpec, ...],
-               scopes: dict[str, tuple[str, ...]]) -> tuple[LaneSpec, ...]:
+               scopes: dict[str, tuple[str, ...]],
+               paths: Mapping[str, tuple[str, ...]] | None = None) -> tuple[LaneSpec, ...]:
     """The detected lanes init actually writes: the ones with a scope to measure.
 
     A lane with an empty scopes list measures nothing, so it goes back to being a
     template rather than papering over the gap — and it leaves no artifact behind
     either, which is what the .gitignore side of init needs to know.
     """
-    return tuple(lane for lane in lanes if _scopes_for(lane, scopes))
+    return tuple(lane for lane in lanes if _scopes_for(lane, scopes, paths))
 
 
 def _live_lanes(lanes: tuple[LaneSpec, ...],
-                scopes: dict[str, tuple[str, ...]]) -> tuple[list[str], set[str]]:
+                scopes: dict[str, tuple[str, ...]],
+                paths: Mapping[str, tuple[str, ...]] | None = None) -> tuple[list[str], set[str]]:
     """Stanzas for the lanes init writes, and the parsers they cover."""
     lines: list[str] = []
     covered = set()
-    for lane in live_lanes(lanes, scopes):
-        lines += _lane_stanza(lane, _scopes_for(lane, scopes))
+    for lane in live_lanes(lanes, scopes, paths):
+        lines += _lane_stanza(lane, _scopes_for(lane, scopes, paths))
         covered.add(lane.parser)
     return lines, covered
 
@@ -676,6 +742,7 @@ class _ScopedFacts(NamedTuple):
     test_dir: str              # the one test directory outside every scope, or ""
     covered: bool              # does pytest's testpaths already collect test_dir?
     packages: Packages         # package.json fields by directory, "" for the root
+    paths: Mapping[str, tuple[str, ...]] = ()  # declared paths per scope name
 
 
 # The shape that marks a detected lane as the pytest lane, read in one place:
@@ -776,15 +843,29 @@ def _workspace_script(packages: Packages, directory: str) -> str | None:
     return _npm_test_script(packages.get(directory, NO_PACKAGE).scripts)
 
 
+def _workspace_dir(name: str, facts: _ScopedFacts) -> str:
+    declared = facts.paths.get(name, (name,)) if facts.paths else (name,)
+    return declared[0] if len(declared) == 1 else name
+
+
+def _shell_ws_arg(directory: str) -> str:
+    return f'"{directory}"' if any(ch.isspace() for ch in directory) else directory
+
+
+def _toml_str(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _js_entry(name: str, facts: _ScopedFacts) -> ScopedEntry:
     """A workspace runs its own test script from the root; a root scope gets
     the related-tests mode of the runner package.json names; nothing named
     gets the placeholder. Keyed by runner, never by language: jest exits on
     vitest's flags and vitest on jest's."""
-    script = _workspace_script(facts.packages, name)
+    directory = _workspace_dir(name, facts)
+    script = _workspace_script(facts.packages, directory)
     if script:
-        return ScopedEntry(_NPM_WORKSPACE.format(script=script, directory=name),
-                           f"{name}/ is an npm workspace with its own {script} script, "
+        return ScopedEntry(_NPM_WORKSPACE.format(script=script, directory=_shell_ws_arg(directory)),
+                           f"{directory}/ is an npm workspace with its own {script} script, "
                            "run from the root with -w", True)
     runner = _js_runner(facts.packages.get("", NO_PACKAGE))
     if runner:
@@ -815,7 +896,7 @@ def _scoped_lines(scopes: dict[str, tuple[str, ...]],
         entry = _scoped_entry(name, languages, facts)
         target = live if entry.live else rest
         prefix = "" if entry.live else "# "
-        target += [f"# {name}: {entry.why}", f'{prefix}{name} = "{entry.command}"']
+        target += [f"# {name}: {entry.why}", f'{prefix}{name} = "{_toml_str(entry.command)}"']
     return live, rest
 
 
@@ -829,7 +910,7 @@ def _scoped_facts(declared: dict[str, tuple[str, ...]], lanes: tuple[LaneSpec, .
     return _ScopedFacts(launcher, _confirmed_languages(lanes),
                         scopes_with_tests(tracked, declared),
                         test_dir, _covered_by_testpaths(test_dir, testpaths),
-                        _packages(package_json))
+                        _packages(package_json), declared)
 
 
 def _scoped_tests_stub(scopes: dict[str, tuple[str, ...]], facts: _ScopedFacts) -> list[str]:
@@ -881,14 +962,16 @@ class CommentedLane(NamedTuple):
 
 
 def commented_lanes(scopes: dict[str, tuple[str, ...]], lanes: tuple[LaneSpec, ...],
-                    markers: frozenset[str]) -> tuple[CommentedLane, ...]:
+                    markers: frozenset[str],
+                    paths: Mapping[str, tuple[str, ...]] | None = None) -> tuple[CommentedLane, ...]:
     """One per toolchain whose markers sit at the repo root and whose languages
     some unmeasured scope holds, in table order. Markers are root files only:
     a nested Cargo.toml is a crate whose lane the owner declares with `cwd`.
     Each stanza's command is spelled for the shell lane commands run under."""
     from . import config
 
-    measured = {name for lane in live_lanes(lanes, scopes) for name in _scopes_for(lane, scopes)}
+    measured = {name for lane in live_lanes(lanes, scopes, paths)
+                for name in _scopes_for(lane, scopes, paths)}
     found = ((row, _unmeasured(row, scopes, measured)) for row in detected(markers))
     return tuple(CommentedLane(row.name, row.stanza.resolved(markers, config.SHELL_IS_CMD), names)
                  for row, names in found if names)
@@ -975,11 +1058,11 @@ def starter_toml(scopes: dict[str, tuple[str, ...]], lanes: tuple[LaneSpec, ...]
     for name, languages in scopes.items():
         lines += _scope_stanza(name, declared[name], languages)
     lines += _exclude_stanza()
-    live, covered = _live_lanes(lanes, scopes)
+    live, covered = _live_lanes(lanes, scopes, declared)
     live += _testpath_lane_stubs(lanes, scopes, testpaths)
     launcher = python_launcher(lanes, interpreter)
     facts = _scoped_facts(declared, lanes, launcher, testpaths, tracked, package_json)
-    commented = commented_lanes(scopes, lanes, markers)
+    commented = commented_lanes(scopes, lanes, markers, declared)
     return "\n".join(lines + live + _template_lines(covered, scopes, launcher, commented)
                      + _scoped_tests_stub(scopes, facts))
 

@@ -1,0 +1,8 @@
+{
+  "name": "demo-yarn",
+  "private": true,
+  "workspaces": ["web", "api"],
+  "scripts": {
+    "test": "yarn workspaces run test"
+  }
+}

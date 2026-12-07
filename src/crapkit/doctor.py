@@ -194,13 +194,12 @@ class Knobs(NamedTuple):
 def suggest_knobs(*, cpus: int, lanes: int, shared: tuple[tuple[str, ...], ...] = ()) -> Knobs:
     """Advisory parallelism for this machine.
 
-    One core stays for the shell watching the run. A lane and a mutation worker
-    each hold a whole test suite in memory, so they get a quarter of the box
-    rather than a core apiece, and there is never a reason to run more lane
-    slots than there are lanes. Lanes that share a coverage.py data file hold
-    the slots at 1: the scheduler does not know which lanes may run together.
+    One core stays for the shell watching the run. Parallel lanes can run up
+    to one per core and never more than the declared lanes; a mutation worker
+    holds a whole suite in memory and gets a quarter of the box. Lanes sharing
+    a coverage.py data file hold the lane slots at 1.
     """
-    slots = 1 if shared else max(1, min(lanes, cpus // 4))
+    slots = 1 if shared else max(1, min(lanes, cpus))
     return Knobs(max_parallel_lanes=slots,
                  analysis_workers=max(1, cpus - 1),
                  mutation_workers=max(1, cpus // 4), shared=shared)
@@ -1362,13 +1361,17 @@ class NodeInstall(NamedTuple):
     the nearest node_modules holding it; `lockfile` the lockfile nearest the
     lane, None for none; `package_dir` the repo-relative directory of the
     package.json nearest the lane, "." for the root; `unreadable` each
-    package.json that could not be read, with the reason, its package absent."""
+    package.json that could not be read, with the reason, its package absent;
+    `workspace_name` the workspace package.json's `name` field, if any;
+    `workspace` True when `package_dir` is a workspace under a root package.json."""
     pnp: bool
     node_modules: tuple[str, ...]
     packages: Mapping[str, NpmPackage]
     lockfile: str | None
     package_dir: str
     unreadable: tuple[tuple[str, str], ...] = ()
+    workspace_name: str | None = None
+    workspace: bool = False
 
 
 class PackageManager(NamedTuple):
@@ -1409,9 +1412,17 @@ def peer_key(version) -> str | None:
     return f"0.{minor}" if major == "0" else major
 
 
+_WORKSPACE_ADD = MappingProxyType({
+    "package-lock.json": 'npm i -D "{spec}" -w {dir}',
+    "npm-shrinkwrap.json": 'npm i -D "{spec}" -w {dir}',
+    None: 'npm i -D "{spec}" -w {dir}',
+    "pnpm-lock.yaml": 'pnpm --filter {name} add -D "{spec}"',
+    "yarn.lock": 'yarn workspace {name} add -D "{spec}"',
+})
+
 _NO_PROVIDER = (
     "lane {name!r} runs {runs} and no coverage provider is installed, so `{crapkit} coverage` "
-    'will exit 5 (MISSING DEPENDENCY) - run {add} "{spec}" in {where}, then `{crapkit} doctor`'
+    "will exit 5 (MISSING DEPENDENCY) - run {command}, then `{crapkit} doctor`"
 )
 _NO_RUNNER = (
     "lane {name!r} runs {runner} and no node_modules at or above {lane_dir} holds it, so "
@@ -1428,8 +1439,23 @@ _CHANGES_DIR = (
 _UNREADABLE_PROVIDER = "{path}: {reason}; doctor counts that package as not installed for lane {name!r}"
 _MAJOR_MISMATCH = (
     "lane {name!r}: {provider} {version} is built for vitest {built}, and vitest here is {vitest} "
-    '- run {add} "{provider}@{key}" in {where}'
+    "- run {command}"
 )
+
+
+def _ws_arg(value: str) -> str:
+    return f'"{value}"' if any(ch.isspace() for ch in value) else value
+
+
+def _add_command(install: NodeInstall, spec: str) -> str:
+    """Dev-dependency install command for `spec`: workspace-scoped when
+    `install.workspace` is set under npm, pnpm or yarn, else `add spec in where`."""
+    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
+    template = _WORKSPACE_ADD.get(install.lockfile) if install.workspace else None
+    if template is None:
+        return f'{manager.add} "{spec}" in {install.package_dir}'
+    return template.format(spec=spec, dir=_ws_arg(install.package_dir),
+                           name=_ws_arg(install.workspace_name or install.package_dir))
 
 
 def provider_findings(lane, toolchain: str | None, install: NodeInstall, changes_dir: bool, *,
@@ -1465,16 +1491,15 @@ def _vitest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
     """The install-step FAIL when no vitest resolves, the provider FAIL when
     vitest does and no provider does, else a WARN per provider built for
     another vitest major."""
-    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
     vitest = install.packages.get("vitest")
     if vitest is None:
         return (_install_step(install, words),)
-    mismatched = _major_mismatches(install, vitest.version, manager.add, words["name"])
+    mismatched = _major_mismatches(install, vitest.version, words["name"])
     if any(provider in install.packages for provider in VITEST_PROVIDERS):
         return mismatched
     runs, spec = _pinned(vitest.version)
-    return (Finding("FAIL", _NO_PROVIDER.format(runs=runs, add=manager.add, spec=spec,
-                                                where=install.package_dir, **words)),)
+    return (Finding("FAIL", _NO_PROVIDER.format(runs=runs, command=_add_command(install, spec),
+                                                **words)),)
 
 
 def _pinned(version: str | None) -> tuple[str, str]:
@@ -1486,7 +1511,7 @@ def _pinned(version: str | None) -> tuple[str, str]:
     return f"vitest {version.strip()}", f"{VITEST_PROVIDERS[0]}@{key}"
 
 
-def _major_mismatches(install: NodeInstall, vitest: str | None, add: str, name: str) -> tuple[Finding, ...]:
+def _major_mismatches(install: NodeInstall, vitest: str | None, name: str) -> tuple[Finding, ...]:
     """One WARN per installed provider whose peer key is not vitest's: npm let
     it in only past ERESOLVE, or vitest moved and the provider stayed. The
     line installs that provider at vitest's key. A version on either side
@@ -1501,7 +1526,7 @@ def _major_mismatches(install: NodeInstall, vitest: str | None, add: str, name: 
         if built not in (None, key):
             found.append(Finding("WARN", _MAJOR_MISMATCH.format(
                 name=name, provider=provider, version=package.version.strip(), built=built,
-                vitest=vitest.strip(), add=add, key=key, where=install.package_dir)))
+                vitest=vitest.strip(), command=_add_command(install, f"{provider}@{key}"))))
     return tuple(found)
 
 
