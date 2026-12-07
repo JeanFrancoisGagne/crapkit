@@ -385,9 +385,77 @@ def assert_mcp_wire_calls(client: McpClient, repos_set: SuiteRepos, *, expect_st
     assert_config_fail(client.call("check_config", {"repo": str(repos_set.bad_config)}))
 
 
+def _dict_or_none(value: object) -> dict | None:
+    return value if isinstance(value, dict) else None
+
+
+def _decode_embedded_json(text: str):
+    """Decode the first JSON object or array embedded in `text`, or None."""
+    positions = [pos for marker in ("{", "[") if (pos := text.find(marker)) >= 0]
+    if not positions:
+        return None
+    try:
+        return json.JSONDecoder().raw_decode(text[min(positions):])[0]
+    except ValueError:
+        return None
+
+
+def _embedded_gemini_payload(error_text: str):
+    """Parse the JSON payload inside a Gemini CLI MCP error string, or None."""
+    _, sep, tail = error_text.partition("with response:")
+    if sep:
+        return _decode_embedded_json(tail)
+    if "functionResponse" in error_text:
+        return _decode_embedded_json(error_text)
+    return None
+
+
+def _first_content_text(content: object) -> str | None:
+    if not isinstance(content, list) or not content:
+        return None
+    first = _dict_or_none(content[0])
+    text = first.get("text") if first is not None else None
+    return text if isinstance(text, str) else None
+
+
+def _response_doc(response: object) -> dict | None:
+    if not isinstance(response, dict):
+        return None
+    structured = _dict_or_none(response.get("structuredContent"))
+    if structured is not None:
+        return structured
+    text = _first_content_text(response.get("content"))
+    return _dict_or_none(profiles.result_json(text)) if text is not None else None
+
+
+def _function_response_doc(entry: object) -> dict | None:
+    if not isinstance(entry, dict):
+        return None
+    fn_resp = _dict_or_none(entry.get("functionResponse"))
+    return _response_doc(fn_resp.get("response")) if fn_resp is not None else None
+
+
+def _unwrap_gemini_error(doc: dict) -> list[dict]:
+    """Unwrap Gemini CLI's `{"error": "... with response: [...]"}` MCP error wrapper."""
+    error_text = doc.get("error")
+    if not isinstance(error_text, str):
+        return []
+    payload = _embedded_gemini_payload(error_text)
+    entries = payload if isinstance(payload, list) else [payload]
+    return [inner for entry in entries if (inner := _function_response_doc(entry)) is not None]
+
+
+def _expand_stub_doc(doc: dict) -> list[dict]:
+    return _unwrap_gemini_error(doc) or [doc]
+
+
 def _parsed_stub_results(results: list[str]) -> list[dict]:
-    parsed = [profiles.result_json(text) for text in results]
-    return [doc for doc in parsed if isinstance(doc, dict)]
+    docs: list[dict] = []
+    for text in results:
+        doc = profiles.result_json(text)
+        if isinstance(doc, dict):
+            docs.extend(_expand_stub_doc(doc))
+    return docs
 
 
 def assert_stub_transcript(results: list[str], *, expect_stale: bool | None = None) -> None:
@@ -718,3 +786,76 @@ def test_schema2_meaning_findings_in_action_comment(box, templates, candidate, r
     body = logged_comment(result)
     assert_comment_renders_findings(body, BREACH)
     assert posted_bodies(runner) == [body]
+
+
+# --- 5. Pure-Python kit checks for stub transcript parsing -----------------------------
+
+def _gemini_error_wrapper(response_payload: object, *, prefix: str = (
+        "MCP tool 'list_worklist' reported tool error for function call: "
+        '{"name":"list_worklist","args":{"repo":"/repo"}} with response: ')) -> str:
+    return json.dumps({"error": f"{prefix}{json.dumps(response_payload)}"})
+
+
+@pytest.mark.kit
+def test_parsed_stub_results_unwraps_gemini_function_response_errors():
+    """Gemini CLI wraps MCP isError results in `{"error": "... with response: [...]"}`."""
+    state_err = {
+        "schema": 2, "status": "error", "exit": 1,
+        "error": {"kind": "state", "message": "no scored run in repo"},
+    }
+    via_structured = _gemini_error_wrapper([{
+        "functionResponse": {
+            "name": "list_worklist",
+            "response": {
+                "content": [{"type": "text", "text": json.dumps(state_err)}],
+                "structuredContent": state_err,
+                "isError": True,
+            },
+        },
+    }])
+    via_content_text = _gemini_error_wrapper([{
+        "functionResponse": {
+            "name": "list_worklist",
+            "response": {
+                "content": [{"type": "text", "text": json.dumps(state_err)}],
+                "isError": True,
+            },
+        },
+    }])
+    via_single_dict = _gemini_error_wrapper({
+        "functionResponse": {
+            "name": "list_worklist",
+            "response": {"structuredContent": state_err, "isError": True},
+        },
+    })
+    via_bare_fn_resp = json.dumps({"error": json.dumps([{
+        "functionResponse": {
+            "name": "list_worklist",
+            "response": {"structuredContent": state_err, "isError": True},
+        },
+    }])})
+    plain_text_fn_resp = _gemini_error_wrapper([{
+        "functionResponse": {
+            "name": "get_next_item",
+            "response": {"content": [{"type": "text", "text": "no scored run"}], "isError": True},
+        },
+    }])
+    plain_err = json.dumps({"error": "plain tool failure without json"})
+    malformed_err = json.dumps({"error": "MCP tool failed with response: [{broken"})
+    missing_fn_resp = _gemini_error_wrapper([{"other": 1}, "not-a-dict", None])
+    direct_err = json.dumps(state_err)
+    ok_doc = {"schema": 2, "status": "ok", "exit": 0, "stale": False, "item": {"name": "classify"}}
+    gate_doc = {"schema": 2, "status": "fail", "exit": 6, "gate": {"ok": False, "breaches": [{"name": "tangled"}]}}
+    cfg_doc = {"schema": 2, "status": "fail", "exit": 1, "problems": ["untracked scope"]}
+
+    assert _parsed_stub_results([via_structured]) == [state_err]
+    assert _parsed_stub_results([via_content_text]) == [state_err]
+    assert _parsed_stub_results([via_single_dict]) == [state_err]
+    assert _parsed_stub_results([via_bare_fn_resp]) == [state_err]
+    assert _parsed_stub_results([direct_err]) == [state_err]
+    assert _parsed_stub_results([plain_text_fn_resp]) == [json.loads(plain_text_fn_resp)]
+    assert _parsed_stub_results([plain_err]) == [{"error": "plain tool failure without json"}]
+    assert _parsed_stub_results([malformed_err]) == [{"error": "MCP tool failed with response: [{broken"}]
+    assert _parsed_stub_results([missing_fn_resp]) == [json.loads(missing_fn_resp)]
+    assert_stub_transcript([json.dumps(ok_doc), via_structured, json.dumps(gate_doc), json.dumps(cfg_doc)],
+                           expect_stale=False)
