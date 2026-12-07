@@ -199,3 +199,142 @@ def test_a_setting_suppression_with_none_line_renders_bare_path():
         "- coverage suppressions: `pyproject.toml`: marker `added`, "
         "text `app/generated.py`, setting `pyproject.toml [tool.coverage.run] omit`"
     ]
+
+
+# --- null JSON containers and schema-1 refusals ------------------------------------
+
+def _schema2_coverage(**over) -> dict:
+    return {
+        "schema": 2, "status": "ok", "exit": 0,
+        "functions": 2, "files": 1, "over_target": 0, "crap_load": 2.0, "grade": "A",
+        "ceilings": {"default": 6}, "empty_scopes": {}, "lane_failures": {},
+        **over,
+    }
+
+
+def _schema2_verify(**over) -> dict:
+    return {
+        "schema": 2, "status": "ok", "exit": 0,
+        "ok": True, "run_id": 3, "baseline_run": 1, "baseline_commit": "a" * 40,
+        "changed_files": 1, "changed_paths": ["src/m.py"], "findings": [],
+        "counts": {"diff_uncovered_count": 0, "diff_uncovered_max": None},
+        "lanes_without_results": [], "lanes_without_baseline_results": [],
+        **over,
+    }
+
+
+def _schema2_worklist(**over) -> dict:
+    return {"schema": 2, "status": "ok", "exit": 0, "active": [], "shallow": False, **over}
+
+
+def _outcome(command: str, doc: dict, exit_code: int = 0):
+    from crapkit.payload import read_outcome
+
+    return read_outcome([command, "--json"], json.dumps(doc), exit_code)
+
+
+@pytest.mark.parametrize("field", ["lane_failures", "empty_scopes", "ceilings"])
+def test_null_coverage_container_renders_refusal_instead_of_crashing(field):
+    c = builder()
+    cov = _schema2_coverage(**{field: None})
+
+    line = c.scored_line(cov)
+
+    assert field in line and "coverage --json" in line, line
+    assert "0 function" not in line
+
+
+def test_null_lane_failures_on_failed_coverage_renders_refusal_in_no_verdict_line():
+    c = builder()
+    cov = _outcome("coverage", _schema2_coverage(status="error", exit=5, lane_failures=None), 5)
+
+    line = c.no_verdict_line(cov)
+
+    assert "lane_failures" in line and "coverage --json" in line, line
+
+
+@pytest.mark.parametrize("field, ok, exit_code", [
+    ("findings", True, 0),
+    ("counts", False, 6),
+    ("changed_paths", True, 0),
+    ("lanes_without_results", True, 0),
+    ("lanes_without_baseline_results", False, 8),
+])
+def test_null_verify_container_renders_refusal_instead_of_crashing(field, ok, exit_code):
+    c = builder()
+    status = "ok" if exit_code == 0 else "fail"
+    ver = _outcome("verify", _schema2_verify(ok=ok, status=status, exit=exit_code, **{field: None}), exit_code)
+
+    text = c.body(_outcome("coverage", _schema2_coverage()), ver,
+                  _outcome("worklist", _schema2_worklist()), ["src/m.py"], 5)
+
+    assert field in text and "verify --json" in text, text
+    assert "**verify passed.**" not in text and "**verify failed" not in text, text
+
+
+def test_null_worklist_active_renders_refusal_instead_of_crashing():
+    c = builder()
+    wl = _outcome("worklist", _schema2_worklist(active=None))
+
+    text = c.body(_outcome("coverage", _schema2_coverage()), _outcome("verify", _schema2_verify()),
+                  wl, ["src/m.py"], 5)
+
+    assert "active" in text and "worklist --json" in text, text
+    assert "No ranked function" not in text, text
+
+
+@pytest.mark.parametrize("surface", ["coverage", "verify"])
+def test_null_error_unread_files_renders_refusal_instead_of_crashing(surface):
+    c = builder()
+    err_doc = {"schema": 2, "status": "error", "exit": 3,
+               "error": {"kind": "config", "message": "bad path", "unread_files": None}}
+    out = _outcome(surface, err_doc, 3)
+
+    line = c.no_verdict_line(out) if surface == "coverage" else c.verify_line(out)
+
+    assert "error.unread_files" in line and "--json error object" in line, line
+
+
+def test_schema_1_payloads_refuse_consistently_with_and_without_crapkit_payload(monkeypatch):
+    """Both with crapkit.payload installed and under the ModuleNotFoundError fallback
+    (pre-0.9.0 crapkit on PYTHONPATH), schema 1 payloads are refused by name and
+    exit mismatches are refused instead of falling back to schema-1 rendering."""
+    import builtins
+    import sys
+
+    real_import = builtins.__import__
+
+    def _block_payload(name, *args, **kwargs):
+        if name == "crapkit.payload":
+            raise ModuleNotFoundError("No module named 'crapkit.payload'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.delitem(sys.modules, "crapkit.payload", raising=False)
+    monkeypatch.setattr(builtins, "__import__", _block_payload)
+    spec = importlib.util.spec_from_file_location("crapkit_action_comment_fallback", BUILDER)
+    fallback = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fallback)
+    monkeypatch.undo()
+
+    cov_s1 = json.dumps({"schema": 1, "functions": 2, "files": 2, "over_target": 1,
+                         "crap_load": 8.0, "grade": "F", "ceilings": {"default": 6},
+                         "empty_scopes": {}, "lane_failures": {}})
+    ver_s1 = json.dumps({"schema": 1, "ok": False, "run_id": 2, "baseline_run": 1,
+                         "changed_files": 1, "gate_violations": []})
+    wl_s1 = json.dumps({"schema": 1, "active": []})
+
+    for mod in (builder(), fallback):
+        text = mod.body(
+            mod.read_outcome(["coverage", "--json"], cov_s1, 0),
+            mod.read_outcome(["verify", "--json"], ver_s1, 6),
+            mod.read_outcome(["worklist", "--json"], wl_s1, 0),
+            ["src/m.py"], 5,
+        )
+        assert "`crapkit coverage` exited 0: schema 1 payload: crapkit before 0.9.0." in text, text
+        assert ("**`crapkit verify` exited 6 and wrote no verdict: "
+                "schema 1 payload: crapkit before 0.9.0.**") in text, text
+        assert "`crapkit worklist` exited 0: schema 1 payload: crapkit before 0.9.0." in text, text
+
+    mismatch = fallback.read_outcome(["worklist", "--json"], json.dumps(_schema2_worklist()), 1)
+    assert mismatch.kind == "error" and mismatch.failed is True
+    assert "payload exit 0 differs from process exit 1" in mismatch.error["message"]

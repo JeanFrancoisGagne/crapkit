@@ -36,30 +36,57 @@ try:
 except ModuleNotFoundError:  # pre-0.9.0 crapkit on PYTHONPATH lacks crapkit.payload
     from collections import namedtuple
 
-    _LEGACY_VERIFY_EXITS = frozenset({6, 7, 8, 9})
-    _LEGACY_ERROR_KEY = "error"
-    Outcome = namedtuple("Outcome", ("kind", "failed", "exit_code", "payload", "error"))
+    _SCHEMA_VERSION = 2
+    _VALID_STATUSES = frozenset({"ok", "fail", "error"})
+    _FALLBACK_ERROR_KEY = "error"
+    Outcome = namedtuple("Outcome", ("kind", "failed", "exit_code", "payload", "error", "status"),
+                         defaults=(None,))
 
-    def _legacy_parse(stdout: str) -> tuple[str, dict | None, dict | None]:
+    def _fallback_parse(stdout: str) -> tuple[str, dict | None]:
         if not stdout.strip():
-            return "nothing", None, None
+            return "nothing", None
         try:
             parsed = json.loads(stdout)
         except ValueError:
-            return "prose", None, None
-        if not isinstance(parsed, dict):
-            return "prose", None, None
-        err = parsed.get(_LEGACY_ERROR_KEY)
-        if isinstance(err, dict):
-            return "error", parsed, err
-        return "payload", parsed, None
+            return "prose", None
+        return ("payload", parsed) if isinstance(parsed, dict) else ("prose", None)
+
+    def _fallback_schema_error(document: dict) -> str | None:
+        schema = document.get("schema")
+        if type(schema) is not int:
+            return f"schema {schema!r} payload: expected schema {_SCHEMA_VERSION}"
+        if schema < _SCHEMA_VERSION:
+            return f"schema {schema} payload: crapkit before 0.9.0"
+        if schema != _SCHEMA_VERSION:
+            return f"schema {schema} payload: expected schema {_SCHEMA_VERSION}"
+        return None
+
+    def _fallback_stamp_error(document: dict, exit_code: int) -> str | None:
+        msg = _fallback_schema_error(document)
+        if msg is not None:
+            return msg
+        status = document.get("status")
+        if status not in _VALID_STATUSES:
+            return f"schema {_SCHEMA_VERSION} payload has invalid status {status!r}"
+        payload_exit = document.get("exit")
+        if type(payload_exit) is not int:
+            return f"schema {_SCHEMA_VERSION} payload has invalid exit {payload_exit!r}"
+        if payload_exit != exit_code:
+            return f"payload exit {payload_exit} differs from process exit {exit_code}"
+        return None
 
     def read_outcome(argv, stdout: str, exit_code: int) -> Outcome:
-        kind, document, err = _legacy_parse(stdout)
-        verdict = kind == "payload" and "verify" in argv and exit_code in _LEGACY_VERIFY_EXITS
-        failed = kind == "error" or (exit_code != 0 and not verdict)
-        return Outcome(kind=kind, failed=failed, exit_code=exit_code,
-                       payload=document, error=err)
+        kind, document = _fallback_parse(stdout)
+        if document is None:
+            return Outcome(kind, exit_code != 0, exit_code, None, None, None)
+        refusal = _fallback_stamp_error(document, exit_code)
+        if refusal is not None:
+            return Outcome("error", True, exit_code, document,
+                           {"kind": "schema", "message": refusal}, "error")
+        status, err = document["status"], document.get(_FALLBACK_ERROR_KEY)
+        if status == "error" and isinstance(err, dict):
+            return Outcome("error", True, exit_code, document, err, status)
+        return Outcome("payload", status == "error", exit_code, document, None, status)
 
 # The line that makes the comment findable. The action greps for it to decide
 # between a POST and a PATCH, so a second spelling means a comment per push
@@ -190,11 +217,19 @@ class _MissingField(KeyError):
         super().__init__(f"{payload}: missing field {field!r}")
 
 
-def _need(mapping: dict, key: str, payload: str, prefix: str = ""):
-    """Read declared KEY from MAPPING with no default, or raise _MissingField."""
+def _field_name(prefix: str, key: str) -> str:
+    return f"{prefix}.{key}" if prefix else key
+
+
+def _need(mapping: dict, key: str, payload: str, prefix: str = "", expected: type | None = None):
+    """Read declared KEY from MAPPING with no default, or raise _MissingField.
+    When EXPECTED is given, a null or wrong-typed value refuses the same way."""
     if not isinstance(mapping, dict) or key not in mapping:
-        raise _MissingField(payload, f"{prefix}.{key}" if prefix else key)
-    return mapping[key]
+        raise _MissingField(payload, _field_name(prefix, key))
+    value = mapping[key]
+    if expected is not None and not isinstance(value, expected):
+        raise _MissingField(payload, _field_name(prefix, key))
+    return value
 
 
 def _missing_line(err: _MissingField) -> str:
@@ -233,7 +268,7 @@ def coverage_failure(coverage: Outcome) -> str:
     if coverage.kind != "payload":
         return ("it printed no run summary, so it crashed or was killed before scoring; "
                 "its error is in the job log")
-    for name, text in _need(coverage.payload, "lane_failures", _COVERAGE_PAYLOAD).items():
+    for name, text in _need(coverage.payload, "lane_failures", _COVERAGE_PAYLOAD, expected=dict).items():
         return f"lane {name!r} failed: {_first_line(text)}"
     return "the summary names no failed lane; read the job log"
 
@@ -259,9 +294,10 @@ def _refused_bullets(error: dict | None) -> list[str]:
     does, so the comment is where a reviewer reads every name."""
     if not error or "unread_files" not in error:
         return []
+    unread = _need(error, "unread_files", _ERROR_PAYLOAD, "error", list)
     return [f"- refused: `{_cell_text(_need(u, 'path', _ERROR_PAYLOAD, 'error.unread_files[]'))}`: "
             f"{_cell_text(_need(u, 'reason', _ERROR_PAYLOAD, 'error.unread_files[]'))}"
-            for u in error["unread_files"]]
+            for u in unread]
 
 
 def _listed(line: str, bullets: list[str]) -> str:
@@ -271,7 +307,7 @@ def _listed(line: str, bullets: list[str]) -> str:
 
 def _over(coverage: dict) -> str:
     """`over ceiling 6`, or the per-scope list when scopes set their own."""
-    ceilings = _need(coverage, "ceilings", _COVERAGE_PAYLOAD)
+    ceilings = _need(coverage, "ceilings", _COVERAGE_PAYLOAD, expected=dict)
     default = _need(ceilings, "default", _COVERAGE_PAYLOAD, "ceilings")
     scoped = [f"{scope} {ceiling}" for scope, ceiling in ceilings.items() if scope != "default"]
     if not scoped:
@@ -283,7 +319,7 @@ def _lane_failures(coverage: dict) -> str:
     """One clause per failed lane, its first error line only: the rest is the
     lane's own log and belongs in the job log."""
     return "".join(f"; lane {name!r} failed: {_first_line(text)}"
-                   for name, text in _need(coverage, "lane_failures", _COVERAGE_PAYLOAD).items())
+                   for name, text in _need(coverage, "lane_failures", _COVERAGE_PAYLOAD, expected=dict).items())
 
 
 def coverage_line(coverage: Outcome) -> str:
@@ -320,7 +356,7 @@ def _empty_scopes(coverage: dict) -> str:
     """One clause per scope that scored no function: nothing in it counts over
     the ceiling, so without the clause the grade reads as a clean tree."""
     return "".join(f"; scope `{_cell_text(name)}` scored no function: {_why_empty(files)}"
-                   for name, files in _need(coverage, "empty_scopes", _COVERAGE_PAYLOAD).items())
+                   for name, files in _need(coverage, "empty_scopes", _COVERAGE_PAYLOAD, expected=dict).items())
 
 
 def _why_empty(files: int) -> str:
@@ -333,7 +369,7 @@ def _items(verify: dict | None) -> list[dict]:
     """verify's findings items; empty only when no verify payload was read."""
     if verify is None:
         return []
-    return _need(verify, "findings", _VERIFY_PAYLOAD)
+    return _need(verify, "findings", _VERIFY_PAYLOAD, expected=list)
 
 
 def _of(verify: dict, kind: str) -> list[dict]:
@@ -344,7 +380,7 @@ def _of(verify: dict, kind: str) -> list[dict]:
 
 def _counts(verify: dict) -> dict:
     """The numbers beside the findings, which its items do not carry."""
-    return _need(verify, "counts", _VERIFY_PAYLOAD)
+    return _need(verify, "counts", _VERIFY_PAYLOAD, expected=dict)
 
 
 def _gate_count(verify: dict) -> str:
@@ -397,7 +433,7 @@ def _against(verify: dict) -> str:
         return f"Nothing was measured against {_baseline_name(verify)}"
     return (f"Run {run_id} against {_baseline_name(verify)}, "
             f"{_plural(_need(verify, 'changed_files', _VERIFY_PAYLOAD), 'changed file')}"
-            f"{_named(_need(verify, 'changed_paths', _VERIFY_PAYLOAD))}")
+            f"{_named(_need(verify, 'changed_paths', _VERIFY_PAYLOAD, expected=list))}")
 
 
 def _baseline_name(verify: dict) -> str:
@@ -415,7 +451,7 @@ def _baseline_name(verify: dict) -> str:
 def _unchecked(verify: dict) -> str:
     """A sentence naming the lanes whose new failures nothing checked, because
     they recorded no test results; "" when every lane was checked."""
-    lanes = _need(verify, "lanes_without_results", _VERIFY_PAYLOAD)
+    lanes = _need(verify, "lanes_without_results", _VERIFY_PAYLOAD, expected=list)
     if not lanes:
         return ""
     subject, pronoun = ("lane", "it") if len(lanes) == 1 else ("lanes", "they")
@@ -523,7 +559,7 @@ def _failure_bullets(verify: dict) -> list[str]:
     otherwise, and the reviewer should not read them as the change's doing."""
     unjudged = [f"- lane `{_cell_text(name)}`: the baseline recorded no failure list, so its "
                 "new failures may predate this change"
-                for name in _need(verify, "lanes_without_baseline_results", _VERIFY_PAYLOAD)]
+                for name in _need(verify, "lanes_without_baseline_results", _VERIFY_PAYLOAD, expected=list)]
     return [f"- new test failure: `{_need(f, 'test', _VERIFY_PAYLOAD, 'findings[]')}`"
             for f in _of(verify, "new_failure")] + unjudged
 
@@ -536,7 +572,7 @@ def _uncovered_bullets(verify: dict) -> list[str]:
                + ", ".join(str(_need(e, "line", _VERIFY_PAYLOAD, "findings[]")) for e in group)
                for path, group in itertools.groupby(
                    shown, key=lambda e: _need(e, "path", _VERIFY_PAYLOAD, "findings[]"))]
-    hidden = _need(_counts(verify), "diff_uncovered_count", _VERIFY_PAYLOAD, "counts") - len(shown)
+    hidden = _need(_counts(verify), "diff_uncovered_count", _VERIFY_PAYLOAD, "counts", int) - len(shown)
     if hidden > 0:
         bullets.append(f"- and {_plural(hidden, 'more uncovered changed line')}")
     return bullets
@@ -575,9 +611,9 @@ def _kind_bullets(items: list[dict]) -> list[str]:
 def _generic_bullet(item: dict) -> str:
     """`- RULE: PLACE: field value, ...`: the item's rule label, where it is,
     then its other fields in the order the item declares them."""
+    rule = _cell_text(_need(item, "rule", _VERIFY_PAYLOAD, "findings[]"))
     rest = ", ".join(f"{key} {_shown(value)}" for key, value in item.items()
                      if key not in _COMMON and key not in _PLACE)
-    rule = _cell_text(_need(item, "rule", _VERIFY_PAYLOAD, "findings[]"))
     return f"- {rule}: {_place(item)}" + (f": {rest}" if rest else "")
 
 
@@ -706,7 +742,7 @@ def rows(worklist: dict | None, changed: list[str], top: int, named=frozenset())
     """
     if worklist is None:
         return []
-    active = _need(worklist, "active", _WORKLIST_PAYLOAD)
+    active = _need(worklist, "active", _WORKLIST_PAYLOAD, expected=list)
     if changed:
         active = _in_diff(active, changed, named)
     return _named_first(active, named)[:top]

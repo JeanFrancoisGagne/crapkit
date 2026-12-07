@@ -366,16 +366,26 @@ def test_a_retro_replay_runs_the_action_its_commit_holds(tmp_path, monkeypatch):
 def test_the_comment_renders_what_the_last_release_wrote(tmp_path):
     """The Action's steps run the last PyPI release (unpacked on PYTHONPATH, so
     the console script loads it) and this checkout's comment.py renders its
-    payloads: the pull request above still fails at exit 6, and the worklist
-    table names late( v ). The verdict's label and bullets come from verify's
-    `findings`, which no release before 0.9.0 prints, so they are not asked of
-    an older one; the Action installs crapkit from its own checkout, so a pinned
-    tag never pairs this comment.py with an older payload."""
+    payloads. Under schema 2, a pre-0.9.0 release's schema 1 payloads are
+    refused by name (`schema 1 payload: crapkit before 0.9.0`) instead of
+    rendering partial or defaulted output, while the Action still exits 6; once
+    the last PyPI release speaks schema 2, the comment renders the full exit-6
+    verdict and worklist row."""
     site = releases.site(releases.last(1)[0], tmp_path / "site")
 
     released = _run(tmp_path / "run", env={"PYTHONPATH": str(site)},
                     path=Path(__file__).resolve().parents[3])
 
-    assert _verdict_line(released.comment).startswith("**verify failed, exit 6")
-    assert "| `src/late.py:1` | `late( v )` | 7 |" in released.comment
+    verify_schema = json.loads(released.file("crapkit-verify.json")).get("schema")
+    if verify_schema == 2:
+        assert _verdict_line(released.comment).startswith("**verify failed, exit 6")
+        assert "| `src/late.py:1` | `late( v )` | 7 |" in released.comment
+    else:
+        assert verify_schema == 1
+        assert _verdict_line(released.comment) == (
+            "**`crapkit verify` exited 6 and wrote no verdict: "
+            "schema 1 payload: crapkit before 0.9.0.**"
+        )
+        assert "`crapkit coverage` exited 0: schema 1 payload: crapkit before 0.9.0." in released.comment
+        assert "`crapkit worklist` exited 0: schema 1 payload: crapkit before 0.9.0." in released.comment
     assert released.exit == 6

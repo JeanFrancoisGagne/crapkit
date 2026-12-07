@@ -835,3 +835,30 @@ def test_unread_name_gate_crapkit_error_attaches_structured_error_envelope(
     assert (envelope["schema"], envelope["status"], envelope["exit"]) == (2, "error", expected_exit)
     assert envelope["error"]["kind"] == expected_kind
     assert isinstance(envelope["error"]["message"], str) and envelope["error"]["message"]
+
+
+@pytest.mark.parametrize("returncode, stdout, expected_message", [
+    (0, json.dumps({"schema": 1, "runs": [{"id": 7, "secret_marker": "raw-s1"}]}),
+     "schema 1 payload: crapkit before 0.9.0"),
+    (1, json.dumps({"schema": 2, "status": "ok", "exit": 0, "runs": [{"secret_marker": "mismatch"}]}),
+     "payload exit 0 differs from process exit 1"),
+    (0, json.dumps({"schema": 2, "status": "bogus", "exit": 0, "runs": [{"secret_marker": "bad-status"}]}),
+     "schema 2 payload has invalid status 'bogus'"),
+], ids=["schema-1", "exit-mismatch", "invalid-status"])
+def test_payload_schema_refusals_return_message_without_leaking_raw_json(
+        monkeypatch, tmp_path, returncode, stdout, expected_message):
+    """Schema-1, exit-mismatched, and invalid-stamp refusals preserve
+    outcome.error['message'] in content[0].text and omit structuredContent
+    rather than leaking raw invalid JSON."""
+    _cli_answers(monkeypatch, returncode, stdout)
+    replies = _serve(monkeypatch, tmp_path, [
+        _rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}),
+        _call(2, "list_runs", {}),
+    ])
+
+    call = replies[2]["result"]
+    assert call["isError"] is True, call
+    assert call["content"] == [{"type": "text", "text": expected_message}]
+    assert "structuredContent" not in call
+    assert "secret_marker" not in call["content"][0]["text"]
+    assert stdout not in call["content"][0]["text"]
