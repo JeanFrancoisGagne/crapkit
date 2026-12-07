@@ -262,10 +262,14 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # added 1, criterion JSON/MCP surfaces (criterion-06..08, -11, -12) and the
 # record-field hook, side table and export/JSON/MCP surfaces (criterion-09, -10)
 # added 34, and the sync with 090/integration met at 4,906.
+# Rejecting non-finite record-field floats and promoting cross-run field kind
+# changes to JSON (crit-r0-fields / criterion-09) added 3, for 4,909;
+# multi-lane union and step-coverage (m6-step-coverage-06, -09) brought
+# 090/integration to 4,948.
 # Enforcing per-scope ccn_max and coverage_min in gate, verify, hook-precommit,
 # rescore --gate, claude-hook and invariants (thresholds-02) added 26, and the
-# sync with 090/integration met at 4,932.
-SRC_DEFS = 4932
+# sync with 090/integration met at 4,974.
+SRC_DEFS = 4974
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

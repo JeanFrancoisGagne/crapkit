@@ -248,9 +248,10 @@ def check_brief_json(path: str, name: str, payload: dict, want: str | None, *,
     """Verify one `brief --json` or `get_function_brief` payload."""
     issues = []
     scored = payload.get("scored") or {}
-    got = scored.get("criterion")
-    if got != want:
-        issues.append(f"brief --json {(path, name)}: wanted criterion {want!r}, got {got!r}")
+    if "criterion" not in scored:
+        issues.append(f"brief --json {(path, name)}: missing 'criterion' key (wanted {want!r})")
+    elif scored["criterion"] != want:
+        issues.append(f"brief --json {(path, name)}: wanted criterion {want!r}, got {scored['criterion']!r}")
     if expect_field:
         span = int(scored["end"]) - int(scored["start"]) + 1
         fields = payload.get("fields")
@@ -284,8 +285,10 @@ def _check_entries(surface: str, entries: list[dict], expected: dict[tuple[str, 
         entry = by_key.get(key)
         if entry is None:
             issues.append(f"{surface}: missing entry {key}")
-        elif entry.get("criterion") != want:
-            issues.append(f"{surface} {key}: wanted criterion {want!r}, got {entry.get('criterion')!r}")
+        elif "criterion" not in entry:
+            issues.append(f"{surface} {key}: missing 'criterion' key (wanted {want!r})")
+        elif entry["criterion"] != want:
+            issues.append(f"{surface} {key}: wanted criterion {want!r}, got {entry['criterion']!r}")
     return issues
 
 
@@ -298,8 +301,11 @@ def check_next_item(payload: dict, expected: dict[tuple[str, str], str | None]) 
         return _check_entries("next-item --top", entries, expected)
     entry = entries[0]
     key = (entry["path"], _bare_name(entry["function"]))
-    if key in expected and entry.get("criterion") != expected[key]:
-        return [f"next-item {key}: wanted criterion {expected[key]!r}, got {entry.get('criterion')!r}"]
+    if key in expected:
+        if "criterion" not in entry:
+            return [f"next-item {key}: missing 'criterion' key (wanted {expected[key]!r})"]
+        if entry["criterion"] != expected[key]:
+            return [f"next-item {key}: wanted criterion {expected[key]!r}, got {entry['criterion']!r}"]
     return []
 
 
@@ -644,6 +650,16 @@ def test_surface_checks_pass_expected_and_fail_on_planted_wrong_criterion():
     planted = [entries[0], entries[1], {**entries[2], "criterion": "statement"}]
     assert check_next_item({"empty": False, "items": planted}, EXPECTED)
     assert check_worklist({"active": planted}, EXPECTED)
+
+    # Omitted 'criterion' key must fail even when want is None (EXPECTED_NULL).
+    null_entries = [{**e, "criterion": None} for e in entries]
+    omitted_entries = [{k: v for k, v in e.items() if k != "criterion"} for e in entries]
+    assert check_brief_json("py_branch/decide.py", "decide", {"scored": {"criterion": None}}, None) == []
+    assert check_brief_json("py_branch/decide.py", "decide", {"scored": {}}, None)
+    assert check_worklist({"active": null_entries}, EXPECTED_NULL) == []
+    assert check_worklist({"active": omitted_entries}, EXPECTED_NULL)
+    assert check_next_item({"empty": False, "item": null_entries[0]}, EXPECTED_NULL) == []
+    assert check_next_item({"empty": False, "item": omitted_entries[0]}, EXPECTED_NULL)
 
 
 @pytest.mark.kit

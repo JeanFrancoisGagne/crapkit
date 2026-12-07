@@ -81,7 +81,7 @@ do next.
 | `notes` | the repo's and the scope's house rules, carried in from crapkit.toml |
 | `gate_rule` | `ceiling` is the number step 3 judges ccn against; `binds` is the gate's scope rule as one fixed sentence: print it, do not branch on it |
 | `ratchet_mark`, `carried_from` | the mark the gate judges this function by, also `gate_rule.ratchet_mark`. A `carried_from` key means a signature edit carried the mark from that key: it is your debt, not new debt, and a passing verify re-keys it |
-| `commands` | the literal strings for steps 3, 4 and 5, plus `refresh` and `refresh_writes_run` |
+| `commands` | the literal strings for steps 3, 4 and 5 (including `step_coverage` when configured), plus `refresh` and `refresh_writes_run` |
 | `scored_changes` | how many files the run scored hold other content now, your own edits included. Anything but `0`, `null` included: run `commands.refresh` before trusting `cov` or `source` |
 | `stale` | `true` when at least one file the run scored holds other content now, `false` when none does, `null` when crapkit cannot tell (git failed or the run recorded no content); always agrees with `scored_changes` |
 | `file_functions`, `file_totals` | the siblings an extracted helper lands beside, and the file's rollup |
@@ -228,6 +228,11 @@ below apply to both packet commands and direct `test-scoped` calls.
 `commands.scoped_tests` is `null` when this scope declares no template, and then there
 is no step 4 to run: go to step 5. `crapkit doctor` warns about every scope a lane
 measures with no template behind it, which is the gap to close.
+
+In a repo that turned per-step coverage on (`[crapkit.step_coverage]`), the packet also
+carries `commands.step_coverage` (`crapkit step-coverage FILE`), quoted the same way: run
+it verbatim to measure the step before `verify`. It is `null` (with no note key) when the
+scope declares no template.
 
 This needs one template per scope in crapkit.toml. `crapkit init` writes the block at the
 end of the file, one entry per scope it found under a comment line naming the form it

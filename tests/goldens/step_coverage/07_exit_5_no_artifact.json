@@ -1,0 +1,9 @@
+{
+  "error": {
+    "kind": "tool",
+    "message": "the [crapkit.step_coverage] template for scope 'pkg' exited 0 and wrote no artifact at .crapkit/cov/py.json, where lane 'py' reads it; make the template write that file, in the format the lane's parser reads"
+  },
+  "exit": 5,
+  "schema": 2,
+  "status": "error"
+}

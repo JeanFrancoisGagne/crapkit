@@ -11,6 +11,7 @@
   "refresh": "crapkit coverage --reuse-unchanged",
   "refresh_writes_run": true,
   "scoped_tests": "crapkit test-scoped src/web/arrows.js",
+  "step_coverage": null,
   "verify": "crapkit verify"
  },
  "commit": "74f93c498e165293991da20778dc5ae5ec72f8d4",
@@ -168,7 +169,7 @@
     "javascript": 15
    },
    "readers": {
-    "istanbul": 1
+    "istanbul": 2
    }
   },
   "crapkit": "<crapkit>",

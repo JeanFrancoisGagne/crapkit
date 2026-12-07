@@ -1,0 +1,38 @@
+{
+  "commit": "<sha>",
+  "exit": 0,
+  "functions": [
+    {
+      "ccn": 5,
+      "cov": 0.25,
+      "crap": 15.546875,
+      "function": "band_of( score , curve )",
+      "line": 5,
+      "loaded": true,
+      "path": "pkg/calc.py",
+      "remedy": "add-tests",
+      "uncovered_changed_lines": [
+        7,
+        10,
+        11,
+        12,
+        13,
+        14
+      ]
+    }
+  ],
+  "parent": "<sha>",
+  "schema": 2,
+  "scopes": [
+    {
+      "lane": "py",
+      "runner_exit": 0,
+      "scope": "pkg",
+      "seconds": "<seconds>"
+    }
+  ],
+  "status": "ok",
+  "tree": "<sha>",
+  "unread_files": [],
+  "writes_run": false
+}

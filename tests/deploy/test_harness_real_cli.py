@@ -69,7 +69,7 @@ def remove_scope(box, repo: Path, scope: str) -> None:
     box.run(["claude", "mcp", "remove", "-s", scope, "crapkit"], cwd=repo, expect=0)
 
 
-@cell("lin-claude-mcp-scopes", channel="claude mcp add local/project/user", harness="Claude Code 2.1.281",
+@cell("lin-claude-mcp-scopes", channel="claude mcp add local/project/user", harness="Claude Code 2.1.312",
       scenario="fresh: three scopes Connected; user entry hides plugin server; shim cwd and CLAUDE_PROJECT_DIR",
       use_cases="MCP client wiring, check_config", os="linux", image="core", cadence="push")
 def test_claude_mcp_scopes(box, templates, candidate):

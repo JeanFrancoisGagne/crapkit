@@ -434,6 +434,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
     "refresh": "crapkit coverage --reuse-unchanged",
     "refresh_writes_run": true,
     "scoped_tests": "crapkit test-scoped app/parse_csv.py",
+    "step_coverage": null,
     "verify": "crapkit verify"
   },
   "commit": "9c7eed1a91d12a4b84b51ecefbbf9e1f5551d216",
@@ -501,7 +502,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
   "target": 6,
   "uncovered_lines": [6, 8, 12, 14],
   "unmeasured": false,
-  "versions": {"analysis_version": {"languages": {"python": 14}, "readers": {"coveragepy": 1}}, "crapkit": "<version>", "lizard": "1.24.0", "python": "3.11.2"}
+  "versions": {"analysis_version": {"languages": {"python": 14}, "readers": {"coveragepy": 2}}, "crapkit": "<version>", "lizard": "1.24.0", "python": "3.11.2"}
 }
 ```
 
@@ -566,6 +567,7 @@ session need not read the config to learn which number it is aiming at.
 | `gate` | string | `rescore --gate` for this file. Step 3 of the loop. |
 | `scoped_tests` | string or null | A `crapkit test-scoped` call for the packet's literal file. It selects the scope's template and executes it from the project root with the inherited environment and literal filename transport. `null` when the scope declares no template; `doctor` warns about the gap. |
 | `scoped_tests_note` | string | Present **only** when `scoped_tests` is `null`, naming the scope that declares no template. |
+| `step_coverage` | string or null | Since 0.9.0. A `crapkit step-coverage` call for the packet's literal file when the scope declares a `[crapkit.step_coverage]` template, quoted for the host shell like `scoped_tests`; `null` otherwise, with no note key because the mode is opt-in and `doctor` raises no WARN for it. |
 | `verify` | string | The `verify` call. Step 5, the only authoritative one. |
 | `refresh` | string | The `coverage --reuse-unchanged` call that refreshes this packet. It reuses a lane only at the same clean HEAD with unchanged configuration, inherited environment and coverage/JUnit bytes, or, for a lane that declares `inputs`, while nothing under those paths, its lane table or its `env` changed and its coverage/JUnit bytes match; otherwise it runs the lane. Run it first when `scored_changes` is not `0` or `stale` is `true`. |
 | `refresh_writes_run` | bool | Always `true`. `refresh` appends a scored coverage run to `.crapkit/crap.sqlite`. Other commands can write caches or test artifacts; this field does not promise filesystem read-only execution. |
@@ -580,24 +582,26 @@ writing OS's form: POSIX shell quoting, or on Windows a form cmd.exe and
 PowerShell both read, using an encoded PowerShell command when a filename could
 trigger shell expansion.
 
-With a scoped template and without one:
+With `[crapkit.scoped_tests]` and `[crapkit.step_coverage]` templates, and without either:
 
 ```json
 {"gate": "crapkit rescore calc/grade.py --gate",
  "refresh": "crapkit coverage --reuse-unchanged", "refresh_writes_run": true,
  "scoped_tests": "crapkit test-scoped calc/grade.py",
+ "step_coverage": "crapkit step-coverage calc/grade.py",
  "verify": "crapkit verify"}
 
 {"gate": "crapkit rescore calc/grade.py --gate",
  "refresh": "crapkit coverage --reuse-unchanged", "refresh_writes_run": true,
  "scoped_tests": null,
  "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'calc'",
+ "step_coverage": null,
  "verify": "crapkit verify"}
 ```
 
-All four commands resolve the `crapkit` console script on PATH, including the
+All five commands resolve the `crapkit` console script on PATH, including the
 Windows encoded form. Activate the intended environment before executing them.
-A packet that `uvx crapkit brief` built spells all four `uvx crapkit ...`, and its
+A packet that `uvx crapkit brief` built spells all five `uvx crapkit ...`, and its
 encoded form starts `uvx`: uvx puts no `crapkit` on PATH, and the uvx line resolves
 in any shell on a machine that has uv.
 `test-scoped` then runs the owning scope's configured template; a template with
@@ -966,7 +970,7 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
   "run_id": 2,
   "schema": 2,
   "status": "fail",
-  "tool_versions": {"analysis_version": "16", "crapkit": "<version>", "lizard": "1.24.0"},
+  "tool_versions": {"analysis_version": "17", "crapkit": "<version>", "lizard": "1.24.0"},
   "unmarked_over_target": 1,
   "unreadable_names": [],
   "untracked_in_scope": []
@@ -1341,7 +1345,7 @@ $ crapkit doctor --json
 
 ```json
 {
-  "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 15, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 15, "typescript": 15, "vue": 13, "zig": 13}, "readers": {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1, "lcov": 1}},
+  "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 15, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 15, "typescript": 15, "vue": 13, "zig": 13}, "readers": {"cobertura": 2, "coveragepy": 2, "coverprofile": 2, "istanbul": 2, "jacoco": 2, "lcov": 2}},
   "exit": 0,
   "lanes": [
     {
@@ -1763,6 +1767,88 @@ and so does a count or confidence the JSON spells `Infinity` or `NaN`.
 The paths are decoded. git spells a non-ASCII name in a log with C-style escapes, and since
 0.4.5 all three readers undo that before joining, so a pair names the file `git ls-files`
 names rather than a spelling that joins to nothing.
+
+---
+
+## `step-coverage --json`
+
+Advisory per-step coverage for the working tree against HEAD: the snapshot ids, each scope's
+template run, one item per function a changed line touches, unread files and `writes_run: false`.
+No MCP tool returns this payload.
+
+```json
+{
+  "commit": "b7505574bf30429f55d0ff540c974a400efddbe3",
+  "exit": 0,
+  "functions": [
+    {
+      "ccn": 5,
+      "cov": 0.25,
+      "crap": 15.546875,
+      "function": "band_of( score , curve )",
+      "line": 5,
+      "loaded": true,
+      "path": "pkg/calc.py",
+      "remedy": "add-tests",
+      "uncovered_changed_lines": [7, 10, 11, 12, 13, 14]
+    }
+  ],
+  "parent": "7d3c8e5207600c12307119cb006a526b8e16e039",
+  "schema": 2,
+  "scopes": [
+    {
+      "lane": "py",
+      "runner_exit": 0,
+      "scope": "pkg",
+      "seconds": 0.42
+    }
+  ],
+  "status": "ok",
+  "tree": "d26e3fe34219b8f6049269bf647ac6e5d4a22fb7",
+  "unread_files": [],
+  "writes_run": false
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `tree` | Git tree sha of the working-tree snapshot measured. |
+| `commit` | Git commit sha of the unreferenced snapshot written on top of `parent`. |
+| `parent` | HEAD commit sha the step diff was taken against. |
+| `scopes` | Each scope whose `[crapkit.step_coverage]` template ran, in scope order. Each item carries `scope`, `lane` (the first visible lane claiming the scope), `runner_exit` and `seconds`. |
+| `functions` | One item per function a changed line touches, ordered by `path` then `line`. Each item carries `path`, `function` (long name), `line`, `ccn`, `crap`, `cov` (always a number, never `null`; `0.0` when `loaded` is `false`), `uncovered_changed_lines`, `loaded` (`false` when no test loaded the file) and `remedy`. |
+| `unread_files` | Changed files in a measured scope that no reader could read. Each item carries `path`, `reason` and `dirty` (always `true`: a step's files are uncommitted edits). |
+| `writes_run` | Always `false`: `step-coverage` is advisory and writes no run. |
+
+Exit 1 (a scope's runner exited nonzero) is `step-coverage`'s verdict exit: `--json` prints
+`status: "fail"` and `exit: 1` with the rows the artifact holds (if written), while stderr
+carries the runner's tail. Exits 3 (input refusal, such as no `[crapkit.step_coverage]`
+template for a named `FILE`'s scope) and 5 (the template exited 0 and wrote no artifact)
+print the schema 2 error envelope on stdout with `error.message` matching text mode:
+
+```json
+{
+  "error": {
+    "kind": "config",
+    "message": "no [crapkit.step_coverage] template for scope 'other'"
+  },
+  "exit": 3,
+  "schema": 2,
+  "status": "error"
+}
+```
+
+```json
+{
+  "error": {
+    "kind": "tool",
+    "message": "the [crapkit.step_coverage] template for scope 'pkg' exited 0 and wrote no artifact at .crapkit/cov/py.json, where lane 'py' reads it; make the template write that file, in the format the lane's parser reads"
+  },
+  "exit": 5,
+  "schema": 2,
+  "status": "error"
+}
+```
 
 ---
 

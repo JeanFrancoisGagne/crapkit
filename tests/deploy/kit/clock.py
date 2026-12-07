@@ -60,7 +60,7 @@ REAL_CLOCK = frozenset({
 # start, as do Bun, OpenCode and Amp.
 CANNOT_START = {
     "@anthropic-ai/claude-code": (
-        "Claude Code 2.1.281 deadlocks before main: libfaketime's constructor looks up libc symbols, "
+        "Claude Code 2.1.312 deadlocks before main: libfaketime's constructor looks up libc symbols, "
         "the lookup calls the binary's own malloc, and that malloc reads the clock through libfaketime, "
         "which waits on its own unfinished start"),
 }

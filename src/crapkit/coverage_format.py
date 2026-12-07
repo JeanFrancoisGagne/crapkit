@@ -96,8 +96,8 @@ _FORMATS = {"istanbul": coverage_istanbul, "coveragepy": coverage_py, "lcov": co
 # new reader enters at FIRST_READER_VERSION and raises nothing. Literals:
 # tools/accuracy reads them with ast.literal_eval.
 FIRST_READER_VERSION = 1
-READER_VERSIONS = {"istanbul": 1, "coveragepy": 1, "lcov": 1, "cobertura": 1, "jacoco": 1,
-                   "coverprofile": 1}
+READER_VERSIONS = {"istanbul": 2, "coveragepy": 2, "lcov": 2, "cobertura": 2, "jacoco": 2,
+                   "coverprofile": 2}
 
 
 def lane_format(lane: Lane) -> CoverageFormat:

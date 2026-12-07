@@ -151,6 +151,8 @@
 - On Windows, a long `{tests}`, `{files}` or `{names}` list runs in batches under cmd.exe's line limit instead of vanishing from the command. [A long list on Windows](docs/lanes.md#a-long-list-on-windows)
 - crapkit removes each measurement lock file when the command holding it ends, so `~/.cache/crapkit/measurements/` no longer grows with every checkout it measures. [Command lifetime](docs/resources.md#command-lifetime)
 - A rerun keeps the previous run's lane log as `lane-<name>.previous.log`, and a lane failure names it. [A rerun keeps the previous run's log](docs/lanes.md#a-rerun-keeps-the-previous-runs-log)
+- `crapkit step-coverage --json` prints the answer as one schema 2 payload, documented in docs/agent-json.md.
+- `brief --json`, `brief --batch` and `get_function_brief` carry `commands.step_coverage`, the per-step coverage command, when the scope has a template; null otherwise (accuracy change C238).
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
@@ -170,10 +172,11 @@
 
 <!-- 0.9.0:hash-cost -->
 - The Python reader reads a same-quote nested f-string (PEP 701), so the functions after one keep their rows and scores; Python scopes reseed after upgrading. The Python analysis number and analysis version 14 record the move. [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-14) (accuracy change C196)
+- A function measured by several lanes scores the statements and branches they ran together, instead of the better lane's record alone; a reader that keeps no branch arcs counts each branch line by the lane that ran most of it (analysis version 17; every coverage reader in `READER_VERSIONS` moves to 2). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-17) (accuracy change C235)
 <!-- /0.9.0:hash-cost -->
 
 - `crapkit.toml` gains five optional threshold keys on `[crapkit]` and `[[scope]]`: `ccn_max` and `coverage_min` (limits, off when absent) plus `crap_goal`, `ccn_goal` and `coverage_goal` (steering goals that never fail a gate, off when absent), with `0..100` schema bounds, `coverage_optional` scope checks, and contradictory limit/goal refusals at load (exit 3). [`[crapkit]`](docs/configuration.md#crapkit)
-- Per-scope `ccn_max` and `coverage_min` limits are enforced across `hook-precommit`, `claude-hook`, `rescore --gate`, and `verify`: touched functions over `ccn_max` fail with exit 6 (and `claude-hook` exit 2), touched measured functions below `coverage_min` fail `verify` and `rescore --gate` with exit 6 (never `hook-precommit` or `cc-only` scopes), `verify --json` gains overridable `ccn_limit` and `coverage_limit` finding kinds, `--sarif` adds `crapkit/ccn-limit` and `crapkit/coverage-limit` rules, and `--override` / `CRAPKIT_OVERRIDE_REASON` grant both with full audit; repos without those keys behave unchanged (accuracy change C236). [Per-scope limits](docs/ratchet.md#per-scope-ccn_max-and-coverage_min-limits)
+- Per-scope `ccn_max` and `coverage_min` limits are enforced across `hook-precommit`, `claude-hook`, `rescore --gate`, and `verify`: touched functions over `ccn_max` fail with exit 6 (and `claude-hook` exit 2), touched measured functions below `coverage_min` fail `verify` and `rescore --gate` with exit 6 (never `hook-precommit` or `cc-only` scopes), `verify --json` gains overridable `ccn_limit` and `coverage_limit` finding kinds, `--sarif` adds `crapkit/ccn-limit` and `crapkit/coverage-limit` rules, and `--override` / `CRAPKIT_OVERRIDE_REASON` grant both with full audit; repos without those keys behave unchanged (accuracy change C240). [Per-scope limits](docs/ratchet.md#per-scope-ccn_max-and-coverage_min-limits)
 
 ## 0.8.2 — unreleased
 

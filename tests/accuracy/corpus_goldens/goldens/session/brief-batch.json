@@ -19,6 +19,7 @@
     "refresh_writes_run": true,
     "scoped_tests": null,
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
+    "step_coverage": null,
     "verify": "crapkit verify"
    },
    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
@@ -254,6 +255,7 @@
     "refresh_writes_run": true,
     "scoped_tests": null,
     "scoped_tests_note": "no [crapkit.scoped_tests] template for scope 'vendor'",
+    "step_coverage": null,
     "verify": "crapkit verify"
    },
    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
@@ -708,6 +710,7 @@
     "refresh": "crapkit coverage --reuse-unchanged",
     "refresh_writes_run": true,
     "scoped_tests": "crapkit test-scoped src/py/nested.py",
+    "step_coverage": null,
     "verify": "crapkit verify"
    },
    "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
@@ -853,7 +856,7 @@
       "python": "<python>"
      },
      "readers": {
-      "coveragepy": 1
+      "coveragepy": 2
      }
     },
     "crapkit": "<crapkit>",

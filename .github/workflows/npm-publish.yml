@@ -63,7 +63,20 @@ jobs:
           TARBALL: ${{ inputs.tarball }}
         run: |
           printf '%s' "$TARBALL" | base64 --decode > crapkit.tgz
-          echo "$SHA256  crapkit.tgz" | sha256sum --check --strict
+          node --eval '
+            const crypto = require("crypto");
+            const fs = require("fs");
+            const expected = process.env.SHA256 || "";
+            if (!/^[0-9a-f]{64}$/i.test(expected)) {
+              console.error(`${process.argv[1]}: FAILED (malformed sha256)`);
+              process.exit(1);
+            }
+            const actual = crypto.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex");
+            if (actual !== expected.toLowerCase()) {
+              console.error(`${process.argv[1]}: FAILED (expected ${expected.toLowerCase()}, got ${actual})`);
+              process.exit(1);
+            }
+          ' crapkit.tgz
           mkdir checked
           tar --extract --gzip --file crapkit.tgz --directory checked package/package.json
           node --eval '

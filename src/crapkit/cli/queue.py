@@ -941,8 +941,10 @@ def _packet_gate(loader, row, mark: BriefMark) -> dict:
 
 def _packet_commands(cfg, row, scope: str) -> dict:
     scoped = bool(dict(cfg.scoped_tests).get(scope))
+    step = bool(dict(cfg.step_coverage).get(scope))
     return packet.commands(row.path, scoped,
-                           f"no [crapkit.scoped_tests] template for scope {scope!r}")
+                           f"no [crapkit.scoped_tests] template for scope {scope!r}",
+                           step=step)
 
 
 def _packet_context(loader, row, rows: list, mark: BriefMark) -> dict:

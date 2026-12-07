@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from functools import cache
 import importlib.metadata
+import math
 from pathlib import Path
 import re
 import sys
@@ -118,15 +119,26 @@ def field_kinds() -> dict[str, str]:
     return {field.full_name: field.kind.__name__ for field in registered()}
 
 
+def _coerce_float(value: object) -> tuple[bool, object]:
+    """Accept finite floats and widen ints, rejecting NaN/Inf so JSON stays RFC 8259 valid."""
+    if type(value) is int:
+        return True, float(value)
+    if type(value) is float:
+        if math.isfinite(value):
+            return True, value
+        return False, f"expected finite float, got {value!r}"
+    return False, f"expected float, got {type(value).__name__}"
+
+
 def _coerce_value(value: object, kind: type) -> tuple[bool, object]:
-    """Check `value` against `kind` strictly: bool is not int, int widens to float."""
+    """Check `value` against `kind` strictly: bool is not int, int widens to finite float."""
     if value is None:
         return True, None
-    if kind is float and type(value) is int:
-        return True, float(value)
+    if kind is float:
+        return _coerce_float(value)
     if type(value) is kind:
         return True, value
-    return False, None
+    return False, f"expected {kind.__name__}, got {type(value).__name__}"
 
 
 def _warn_once(warned: set[str], field: RecordField, row, reason: str) -> None:
@@ -147,8 +159,7 @@ def _eval_field(field: RecordField, row, source: str | None, warned: set[str]) -
         return None
     ok, value = _coerce_value(raw, field.kind)
     if not ok:
-        _warn_once(warned, field, row,
-                   f"expected {field.kind.__name__}, got {type(raw).__name__}")
+        _warn_once(warned, field, row, str(value))
         return None
     return value
 

@@ -625,7 +625,7 @@ def _owner_cell(owners) -> int | str:
 
 
 _KIND_OF = {bool: "bool", int: "int", float: "float", str: "str"}
-_SCALAR_DECODERS = {"int": int, "float": float, "str": str}
+_SCALAR_DECODERS = {"int": int, "float": float, "str": str, "json": json.loads}
 
 
 def _value_kind(val) -> str:
@@ -635,12 +635,14 @@ def _value_kind(val) -> str:
     return kind
 
 
-def _encode_field_value(val) -> str | None:
+def _encode_field_value(val, kind: str = "") -> str | None:
     """Encode one typed field value into TEXT (or SQL NULL for None)."""
     if val is None:
         return None
+    if kind == "json":
+        return json.dumps(val)
     if type(val) is bool:
-        return "1" if val else "0"
+        return str(int(val))
     if type(val) is float:
         return repr(val)
     return str(val)
@@ -659,10 +661,12 @@ def _inferred_kinds(values) -> dict[str, str]:
     inferred: dict[str, str] = {}
     for per_row in values.values():
         for name, val in per_row.items():
-            if val is not None:
-                inferred[name] = _value_kind(val)
-            else:
+            if val is None:
                 inferred.setdefault(name, "null")
+            else:
+                kind = _value_kind(val)
+                prev = inferred.get(name, "null")
+                inferred[name] = kind if prev in ("null", kind) else "json"
     return inferred
 
 
@@ -670,13 +674,16 @@ def _field_kinds(values, kinds) -> dict[str, str]:
     found = _inferred_kinds(values)
     if kinds:
         for name, kind in kinds.items():
-            found[name] = kind.__name__ if isinstance(kind, type) else kind
+            declared = kind.__name__ if isinstance(kind, type) else kind
+            prev = found.get(name, "null")
+            found[name] = declared if prev in ("null", declared) else "json"
     return found
 
 
-def _field_rows(run_id: int, values, identities: dict, field_ids: dict) -> list[tuple]:
+def _field_rows(run_id: int, values, identities: dict, field_specs: dict) -> list[tuple]:
     return [
-        (run_id, identities[key], key[2], key[3], field_ids[name], _encode_field_value(val))
+        (run_id, identities[key], key[2], key[3], field_specs[name][0],
+         _encode_field_value(val, field_specs[name][1]))
         for key, per_row in values.items() if key in identities
         for name, val in per_row.items()
     ]
@@ -1082,12 +1089,42 @@ class SnapshotStore:
             self._conn.executemany(
                 "UPDATE field_names SET kind = ? WHERE name = ? AND kind = 'null'", upgrades)
 
-    def _field_ids(self, kinds: dict[str, str]) -> dict[str, int]:
-        """Register each field name with its kind, upgrading 'null' once typed."""
-        existing = dict(self._conn.execute("SELECT name, kind FROM field_names"))
-        self._insert_new_fields(kinds, existing)
-        self._upgrade_null_fields(kinds, existing)
-        return dict(self._conn.execute("SELECT name, id FROM field_names"))
+    def _promote_field_to_json(self, field_id: int, prev_kind: str) -> None:
+        """Re-encode prior rows of a field as JSON so cross-run kind changes never corrupt or crash."""
+        rows = [
+            (json.dumps(_decode_field_value(prev_kind, raw)), run_id, ident_id, start, occ, field_id)
+            for run_id, ident_id, start, occ, raw in self._conn.execute(
+                "SELECT run_id, identity_id, start, occurrence, value FROM row_fields "
+                "WHERE field_id = ? AND value IS NOT NULL",
+                (field_id,))
+        ]
+        if rows:
+            self._conn.executemany(
+                "UPDATE row_fields SET value = ? "
+                "WHERE run_id = ? AND identity_id = ? AND start = ? AND occurrence = ? AND field_id = ?",
+                rows)
+        self._conn.execute("UPDATE field_names SET kind = 'json' WHERE id = ?", (field_id,))
+
+    def _promote_changed_fields(self, kinds: dict[str, str],
+                                existing: dict[str, tuple[int, str]]) -> None:
+        for name, kind in sorted(kinds.items()):
+            entry = existing.get(name)
+            if entry is None or kind == "null":
+                continue
+            field_id, prev = entry
+            if prev not in ("null", "json", kind):
+                self._promote_field_to_json(field_id, prev)
+
+    def _field_ids(self, kinds: dict[str, str]) -> dict[str, tuple[int, str]]:
+        """Register each field name with its kind, upgrading 'null' and promoting kind changes."""
+        existing = {name: (fid, kind) for name, fid, kind in
+                    self._conn.execute("SELECT name, id, kind FROM field_names")}
+        existing_kinds = {name: kind for name, (_, kind) in existing.items()}
+        self._insert_new_fields(kinds, existing_kinds)
+        self._upgrade_null_fields(kinds, existing_kinds)
+        self._promote_changed_fields(kinds, existing)
+        return {name: (fid, kind) for name, fid, kind in
+                self._conn.execute("SELECT name, id, kind FROM field_names")}
 
     def _run_row_identities(self, run_id: int) -> dict[tuple[str, str, int, int], int]:
         """Map each row's lookup key in `run_id` to its identities.id."""

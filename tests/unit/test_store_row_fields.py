@@ -241,3 +241,65 @@ def test_read_fields_needs_no_adapter_in_a_fresh_process(tmp_path):
     assert proc.stdout.strip() == (
         f'{{"{k0}": {{"nonexistent_ext.flag": true, "nonexistent_ext.n": 9}}}}'
     )
+
+
+def test_field_kind_change_across_runs_preserves_prior_and_new_types(tmp_path):
+    store = SnapshotStore(tmp_path / "crap.sqlite")
+    rows = _sample_rows()
+    k0, k1 = lookup(rows[0]), lookup(rows[1])
+    r1 = store.write_run(commit="c1", tool_versions={}, rows=rows, kind="coverage")
+    r2 = store.write_run(commit="c2", tool_versions={}, rows=rows, kind="coverage")
+    r3 = store.write_run(commit="c3", tool_versions={}, rows=rows, kind="coverage")
+
+    # Run 1: initial scalar kinds.
+    store.write_fields(
+        r1,
+        {
+            k0: {"ext.i2s": 42, "ext.b2i": True, "ext.s2i": "hello"},
+            k1: {"ext.i2s": -7, "ext.b2i": False, "ext.s2i": "123"},
+        },
+        kinds={"ext.i2s": int, "ext.b2i": bool, "ext.s2i": str},
+    )
+
+    # Run 2: every field changes kind across runs (int->str, bool->int, str->int).
+    store.write_fields(
+        r2,
+        {
+            k0: {"ext.i2s": "forty-two", "ext.b2i": 42, "ext.s2i": 99},
+            k1: {"ext.i2s": "7", "ext.b2i": 1, "ext.s2i": 0},
+        },
+        kinds={"ext.i2s": str, "ext.b2i": int, "ext.s2i": int},
+    )
+
+    # Run 3: further values (including None and -0.0) after widening to json keep exact types.
+    store.write_fields(
+        r3,
+        {
+            k0: {"ext.i2s": None, "ext.b2i": -0.0, "ext.s2i": False},
+        },
+        kinds={"ext.i2s": str, "ext.b2i": float, "ext.s2i": bool},
+    )
+
+    got1 = store.read_fields(r1)
+    assert got1 == {
+        k0: {"ext.i2s": 42, "ext.b2i": True, "ext.s2i": "hello"},
+        k1: {"ext.i2s": -7, "ext.b2i": False, "ext.s2i": "123"},
+    }
+    assert type(got1[k0]["ext.i2s"]) is int
+    assert type(got1[k0]["ext.b2i"]) is bool and got1[k0]["ext.b2i"] is True
+    assert type(got1[k1]["ext.b2i"]) is bool and got1[k1]["ext.b2i"] is False
+    assert type(got1[k0]["ext.s2i"]) is str and type(got1[k1]["ext.s2i"]) is str
+
+    got2 = store.read_fields(r2)
+    assert got2 == {
+        k0: {"ext.i2s": "forty-two", "ext.b2i": 42, "ext.s2i": 99},
+        k1: {"ext.i2s": "7", "ext.b2i": 1, "ext.s2i": 0},
+    }
+    assert type(got2[k0]["ext.i2s"]) is str and type(got2[k1]["ext.i2s"]) is str
+    assert type(got2[k0]["ext.b2i"]) is int and type(got2[k1]["ext.b2i"]) is int
+    assert type(got2[k0]["ext.s2i"]) is int and type(got2[k1]["ext.s2i"]) is int
+
+    got3 = store.read_fields(r3)
+    assert got3[k0]["ext.i2s"] is None
+    assert type(got3[k0]["ext.b2i"]) is float and math.copysign(1.0, got3[k0]["ext.b2i"]) == -1.0
+    assert type(got3[k0]["ext.s2i"]) is bool and got3[k0]["ext.s2i"] is False

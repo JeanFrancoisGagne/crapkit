@@ -1152,6 +1152,15 @@ Platform-only code measured on two machines is the other: the Windows branch run
 machine and the Linux branch on the other. Each lane feeds crapkit its own record of the
 file, and crapkit joins the records.
 
+When several lanes measure one file, crapkit scores each function over the union of what
+those lanes ran: a statement counts as covered when any lane ran it, a branch arc counts as
+covered when any lane ran it (exact for `coveragepy` and `istanbul`), and for readers that
+keep no branch arcs (`lcov`, `cobertura`, `jacoco`, `coverprofile`) each branch line takes
+the largest covered count any lane reported for that line. The joined figure is never below
+the best single lane's figure, and lane declaration order never changes a score. For
+`coveragepy` lanes, crapkit's join equals `coverage combine`; combining raw coverage files
+first gives an exact branch count only for readers that keep no arcs.
+
 To keep one report that holds what both runs ran, combine the raw coverage.py data before
 crapkit reads it. Run each half with `COVERAGE_FILE` set to its own data file, merge the
 two files with [`coverage combine`](https://coverage.readthedocs.io/en/7.16.1/commands/cmd_combine.html#cmd-combine),

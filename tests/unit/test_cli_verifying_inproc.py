@@ -1570,10 +1570,13 @@ def test_a_green_run_with_nothing_to_move_prints_no_ratchet_suffix(marked_debt, 
 
 
 def test_a_single_number_file_this_crapkit_runs_converts_on_the_first_passing_verify(
-        marked_debt, capsys):
+        marked_debt, capsys, monkeypatch):
     """A 0.8.1 file whose one number this crapkit runs needs no reseed: the
     pass that moves no mark rewrites it with one stamp per scope and says
     `restamped`, and the next verify passes with no warning and no rewrite."""
+    from crapkit.coverage_format import READER_VERSIONS
+
+    monkeypatch.setitem(READER_VERSIONS, "istanbul", 1)
     write_marks(marked_debt, ("src/app.ts", "knotty ( n )", 16.0),
                 stamp=single_number(ANALYSIS_VERSIONS["typescript"], running_in(marked_debt).lizard),
                 key_version=1)
@@ -1591,8 +1594,11 @@ def test_a_single_number_file_this_crapkit_runs_converts_on_the_first_passing_ve
     assert "ratchet:" not in out and (marked_debt / MARKS).read_bytes() == converted, out
 
 
-def test_no_tighten_leaves_a_single_number_file_byte_identical(marked_debt, capsys):
+def test_no_tighten_leaves_a_single_number_file_byte_identical(marked_debt, capsys, monkeypatch):
     """So a 0.8.x checkout that shares the file still reads it."""
+    from crapkit.coverage_format import READER_VERSIONS
+
+    monkeypatch.setitem(READER_VERSIONS, "istanbul", 1)
     write_marks(marked_debt, ("src/app.ts", "knotty ( n )", 16.0),
                 stamp=single_number(ANALYSIS_VERSIONS["typescript"], running_in(marked_debt).lizard),
                 key_version=1)

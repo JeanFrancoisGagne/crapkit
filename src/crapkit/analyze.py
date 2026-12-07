@@ -120,7 +120,11 @@ _POOL_THRESHOLD = 16
 # closing braces, later-line arrow bodies keep their decisions, generic
 # declarations get a row, function/constructor types list no row, and a
 # conditional type's `?` adds nothing to ccn or cognitive.
-ANALYSIS_VERSION = 16
+# Version 17 raises every coverage reader in READER_VERSIONS to 2: a function
+# measured by several lanes scores the statements and branch arcs they ran
+# together (exact for coverage.py and istanbul; per-line maximum for readers
+# that keep no arcs), floored at the best single lane.
+ANALYSIS_VERSION = 17
 # 13: 0.8.1's one bump from 11; 12 was an unreleased step. The
 #                       nesting column reads crapkit's cognitive pass in every
 #                       language, and that pass charges each language's own structures,

@@ -210,9 +210,12 @@ def test_a_single_number_file_warns_once_naming_the_scopes_whose_mode_it_inferre
     """Both scopes' languages run at the file's one number, so only the mode
     it never recorded is left to infer."""
     from crapkit.analyze import ANALYSIS_VERSIONS
+    from crapkit.coverage_format import READER_VERSIONS
 
     for language in ("python", "typescript"):
         monkeypatch.setitem(ANALYSIS_VERSIONS, language, 13)
+    for reader in ("coveragepy", "istanbul"):
+        monkeypatch.setitem(READER_VERSIONS, reader, 1)
     _two_scopes(repo)
     _stamped(repo, ratchet.MetricStamp.parse(f"crapkit-analysis=13 lizard={lizard.version}"))
     _coverage(repo, capsys)

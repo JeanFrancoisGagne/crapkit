@@ -7,7 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from ._shared import (_command_root, _load_repo_config, _repo_relative,
+from ._shared import (_command_root, _load_repo_config, _print_json, _repo_relative,
                       _say_left_out_arguments, _stand)
 
 
@@ -18,7 +18,10 @@ def cmd_step_coverage(args: argparse.Namespace) -> int:
     cfg = _load_repo_config(root)
     answer = step_coverage.measure(root, cfg, _placed_files(args, root))
     _say_left_out_arguments(answer.left_out)
-    print(step_coverage.render(answer))
+    if args.json:
+        _print_json(answer.to_json())
+    else:
+        print(step_coverage.render(answer))
     return _failures(answer.scopes)
 
 

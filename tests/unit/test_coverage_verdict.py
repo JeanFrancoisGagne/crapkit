@@ -568,7 +568,7 @@ def _independent_floor(rows: list[InventoryRow], lane_scopes: set[str],
     return floors
 
 
-def test_seed_corpus_lane_order_and_independent_cov_floor():
+def test_seed_corpus_lane_order_and_independent_cov_floor(tmp_path):
     """Accuracy checks 3 and 4 over the small seed corpus's two lanes:
     every lane order gives identical scored rows, and cov_floor equals what an
     independent scan of the inventory rows alone finds."""
@@ -576,7 +576,9 @@ def test_seed_corpus_lane_order_and_independent_cov_floor():
     from crapkit.config import load_config_text
     from crapkit.universe import assign_files
 
-    small = Path(__file__).resolve().parents[1] / "accuracy" / "corpus_goldens" / "small"
+    small_src = Path(__file__).resolve().parents[1] / "accuracy" / "corpus_goldens" / "small"
+    small = tmp_path / "small"
+    shutil.copytree(small_src, small, ignore=shutil.ignore_patterns(".crapkit"))
     cfg = load_config_text((small / "crapkit.toml").read_text(encoding="utf-8"), root=small)
     rel_files = sorted(
         p.relative_to(small).as_posix() for p in small.rglob("*") if p.is_file()

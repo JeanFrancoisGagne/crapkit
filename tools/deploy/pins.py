@@ -137,7 +137,7 @@ def _harness_versions(pins: dict, image: str) -> dict[str, str]:
 
 
 def _binary_versions(pins: dict, image: str) -> dict[str, str]:
-    extra = {"full": {"bun": pins["toolchain"]["bun"]},
+    extra = {"core": {"bun": pins["toolchain"]["bun"]},
              "ci": {"act": pins["toolchain"]["act"]}}.get(image, {})
     gui = {key.split("-")[0]: spec["version"] for key, spec in pins["binary"].items()
            if spec.get("image") == image and "version" in spec}

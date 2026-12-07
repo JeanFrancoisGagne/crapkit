@@ -13,4 +13,6 @@ CHECKS = [
      "pytest": [_HERE + "test_criterion_surfaces_agree.py"]},
     {"name": "criterion lane order, no score moved and seed change control", "seconds": 8,
      "pytest": [_HERE + "test_criterion_moves_no_score.py"]},
+    {"name": "criterion across lcov, cobertura, jacoco and gocover formats", "seconds": 8,
+     "pytest": [_HERE + "test_formats_oracle.py"]},
 ]

@@ -28,13 +28,13 @@ SRC = Path(analyze.__file__).resolve().parent
 # --- the pin ----------------------------------------------------------------------
 
 # (ANALYSIS_VERSION, ANALYSIS_VERSIONS, READER_VERSIONS) as this tree ships them.
-PINNED = (16,
+PINNED = (17,
           {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 15, "kotlin": 13,
            "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13,
            "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 15, "typescript": 15,
            "vue": 13, "zig": 13},
-          {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1,
-           "lcov": 1})
+          {"cobertura": 2, "coveragepy": 2, "coverprofile": 2, "istanbul": 2, "jacoco": 2,
+           "lcov": 2})
 FIRSTS = {"ANALYSIS_VERSIONS": 13, "READER_VERSIONS": 1}
 RULE = ("raise the language's or reader's number and ANALYSIS_VERSION by one in one change, "
         "then update PINNED in tests/unit/test_analysis_versions.py")
@@ -91,11 +91,11 @@ def test_a_key_added_at_its_first_number_passes_with_the_revision_unchanged(move
 @pytest.mark.parametrize("moved, broken", [
     (_moved(languages={"erlang": 14}), "ANALYSIS_VERSIONS['erlang'] enters at 14, not 13"),
     (_moved(readers={"gocover": 2}), "READER_VERSIONS['gocover'] enters at 2, not 1"),
-    (_moved(revision=1, languages={"erlang": 13}), "ANALYSIS_VERSION is 17, pinned 16"),
+    (_moved(revision=1, languages={"erlang": 13}), "ANALYSIS_VERSION is 18, pinned 17"),
     (_moved(languages={"go": 14}), "ANALYSIS_VERSIONS['go'] is 14, pinned 13"),
     (_moved(revision=1, languages={"go": 14}), "ANALYSIS_VERSIONS['go'] is 14, pinned 13"),
-    (_moved(readers={"istanbul": 2}), "READER_VERSIONS['istanbul'] is 2, pinned 1"),
-    (_moved(revision=1), "ANALYSIS_VERSION is 17, pinned 16"),
+    (_moved(readers={"istanbul": 3}), "READER_VERSIONS['istanbul'] is 3, pinned 2"),
+    (_moved(revision=1), "ANALYSIS_VERSION is 18, pinned 17"),
     (_moved(drop="zig"), "ANALYSIS_VERSIONS dropped 'zig'"),
     (_moved(drop="coveragepy"), "READER_VERSIONS dropped 'coveragepy'"),
 ], ids=["language-off-first", "reader-off-first", "added-with-a-raise", "raise-unpinned",

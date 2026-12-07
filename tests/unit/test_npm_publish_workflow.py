@@ -54,7 +54,7 @@ def _publish_index() -> int:
 
 
 def _check_index() -> int:
-    return _index(lambda step: "sha256sum" in step.get("run", ""))
+    return _index(lambda step: "process.env.SHA256" in step.get("run", ""))
 
 
 def test_the_workflow_runs_only_by_dispatch_with_the_three_inputs():
@@ -114,7 +114,8 @@ def test_the_publish_runs_last_after_the_sha256_and_name_and_version_checks():
     check = _steps()[_check_index()]["run"]
 
     assert _check_index() < _publish_index() == len(_steps()) - 1
-    assert "sha256sum --check --strict" in check and "process.env.VERSION" in check
+    assert 'createHash("sha256")' in check and "process.env.SHA256" in check and "process.env.VERSION" in check
+    assert "sha256sum --check --strict" not in check
     assert _steps()[_publish_index()]["run"].strip() == "npm publish ./crapkit.tgz --access public"
 
 
@@ -203,15 +204,27 @@ def test_the_job_shell_is_bash_with_pipefail():
 
 # change -> what the step prints when it stops the job
 STOPS = {"sha256": "crapkit.tgz: FAILED",
+         "sha256-malformed": "crapkit.tgz: FAILED",
+         "sha256-multiline": "crapkit.tgz: FAILED",
          "name": f"the tarball holds another-package@{VERSION}, not crapkit@{VERSION}",
          "version": f"the tarball holds crapkit@0.8.1, not crapkit@{VERSION}"}
+
+
+def _digest(raw: bytes, change: str) -> str:
+    good = hashlib.sha256(raw).hexdigest()
+    overrides = {
+        "sha256": hashlib.sha256(raw + b"x").hexdigest(),
+        "sha256-malformed": f"{good}  other.tgz",
+        "sha256-multiline": f"{good}\n{good}  crapkit.tgz",
+    }
+    return overrides.get(change, good)
 
 
 @pytest.mark.parametrize("change", ["none", *STOPS])
 def test_the_check_stops_any_other_tarball_before_the_publish(tmp_path, change):
     name = "another-package" if change == "name" else "crapkit"
     raw = _packed(tmp_path, name, "0.8.1" if change == "version" else VERSION)
-    digest = hashlib.sha256(raw + (b"x" if change == "sha256" else b"")).hexdigest()
+    digest = _digest(raw, change)
     inputs = {"version": VERSION, "sha256": digest, "tarball": base64.b64encode(raw).decode("ascii")}
 
     code, printed = _run_job(tmp_path, inputs)

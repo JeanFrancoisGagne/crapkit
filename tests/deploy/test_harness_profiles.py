@@ -111,10 +111,34 @@ def answer_of(result: dict, revision: str) -> dict:
     return json.loads(result["content"][0]["text"])
 
 
-def assert_calls(client: McpClient, profile, revision: str) -> None:
+def _assert_brief_step_coverage(client: McpClient, revision: str, repo: Path, picked: dict) -> None:
+    args = {"path": picked["path"], "name": picked["handle"]}
+    brief = client.call("get_function_brief", args)
+    assert not brief["isError"], brief["content"][0]["text"]
+    commands = answer_of(brief, revision)["commands"]
+    assert commands["step_coverage"] is None and "step_coverage_note" not in commands
+    config = repo / "crapkit.toml"
+    saved = config.read_text(encoding="utf-8")
+    try:
+        config.write_text(
+            saved.rstrip() + f'\n\n[crapkit.step_coverage]\n{picked["scope"]} = "python -m pytest"\n',
+            encoding="utf-8", newline="\n",
+        )
+        templated = client.call("get_function_brief", args)
+        assert not templated["isError"], templated["content"][0]["text"]
+        assert answer_of(templated, revision)["commands"]["step_coverage"] == (
+            f"crapkit step-coverage {picked['path']}"
+        )
+    finally:
+        config.write_text(saved, encoding="utf-8", newline="\n")
+
+
+def assert_calls(client: McpClient, profile, revision: str, repo: Path) -> None:
     item = client.call("get_next_item", {})
     assert not item["isError"], item["content"][0]["text"]
-    assert answer_of(item, revision)["item"]["path"] == "calc/grade.py"
+    picked = answer_of(item, revision)["item"]
+    assert picked["path"] == "calc/grade.py"
+    _assert_brief_step_coverage(client, revision, repo, picked)
     worklist = client.call("list_worklist", {"top": 50})
     text = worklist["content"][0]["text"]
     assert not worklist["isError"] and json.loads(text)
@@ -122,14 +146,14 @@ def assert_calls(client: McpClient, profile, revision: str) -> None:
     assert not cap or len(text) / 4 <= cap, f"list_worklist top 50 is {len(text)} chars, past {cap} tokens"
 
 
-def drive_python(profile, started: profiles.Launch, box, candidate) -> None:
+def drive_python(profile, started: profiles.Launch, box, candidate, repo: Path) -> None:
     box.transcript.note(f"{started.rule}: {started.argv} in {started.cwd}, env {sorted(started.env)}")
     with McpClient(started.argv, cwd=started.cwd, env=started.env, transcript=box.transcript) as client:
         info = handshake(client, profile)
         assert info["protocolVersion"] == expected_protocol(profile.initialize["protocol"])
         assert info["serverInfo"] == {"name": "crapkit", "version": candidate.version}
         assert len(client.tools()) == TOOLS
-        assert_calls(client, profile, info["protocolVersion"])
+        assert_calls(client, profile, info["protocolVersion"], repo)
 
 
 def drive_sdk(profile, server: writers.Server, started: profiles.Launch, box, templates, candidate) -> None:
@@ -176,7 +200,7 @@ def sim(profile_key: str, box, templates, candidate, record_property) -> None:
         return drive_lint(server, box, repo)
     assert server.command == "crapkit"
     started = profiles.launch(profile, server, box, repo)
-    drive_python(profile, started, box, candidate)
+    drive_python(profile, started, box, candidate, repo)
     if profile.initialize["client"] == "ts-sdk":
         drive_sdk(profile, server, started, box, templates, candidate)
 
