@@ -691,10 +691,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     ini = sub.add_parser("init", help="sniff the repo and write a starter crapkit.toml",
                          description="Sniff the repo and write a starter crapkit.toml, or "
-                                     "install crapkit's skills with --skills. Exit 0 on "
-                                     "success; exit 3 on a config refusal, a read-only skills "
-                                     "directory, or a skill file you edited without "
-                                     "--overwrite-skills.")
+                                     "install crapkit's skills and AGENTS.md block with --skills. "
+                                     "Exit 0 on success; exit 3 on a config refusal, a read-only "
+                                     "skills directory, or a skill file or AGENTS.md block you "
+                                     "edited without --overwrite-skills.")
     ini.add_argument("--repo", default=None,
                      help="directory to write crapkit.toml in (default: the current directory; "
                           "init never walks up)")
@@ -705,14 +705,15 @@ def build_parser() -> argparse.ArgumentParser:
                           "the rest one per package. A directory holding a workspace that "
                           "names its own test runner keeps its own scope in every layout")
     ini.add_argument("--skills", nargs="?", const="", default=None, metavar="DIR",
-                     help="install the three crapkit skills into DIR (.agents/skills by default) "
-                          "and record their sha256 in .crapkit-skills.json; on a repo with "
-                          "crapkit.toml, only install the skills and leave crapkit.toml and "
-                          ".gitignore as they are; exit 0 when written or up to date, exit 3 on "
-                          "a skill file you edited or a read-only DIR" + _TYPED)
+                     help="install the three crapkit skills into DIR (.agents/skills by default), "
+                          "write crapkit's block between markers in AGENTS.md when DIR sits inside "
+                          "the repo, and record their sha256 in .crapkit-skills.json; on a repo "
+                          "with crapkit.toml, leave crapkit.toml and .gitignore as they are; "
+                          "exit 0 when written or up to date, exit 3 on a skill file or "
+                          "AGENTS.md block you edited or a read-only DIR" + _TYPED)
     ini.add_argument("--overwrite-skills", action="store_true",
-                     help="with --skills, overwrite a skill file whose bytes differ from both "
-                          "the packaged copy and the recorded sha256")
+                     help="with --skills, overwrite a skill file or AGENTS.md block whose bytes "
+                          "differ from both the packaged copy and the recorded sha256")
     ini.set_defaults(func=_Handler("admin", "cmd_init"))
 
     doc = sub.add_parser("doctor", help="check that crapkit.toml still describes this repo",

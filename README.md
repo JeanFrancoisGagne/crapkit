@@ -473,7 +473,7 @@ any function an edit pushed over its ceiling. Claude reaches all three skills by
 threshold or a crap.py script there, and the agent sets up crapkit instead of writing that
 script by hand. `/crapkit:crapkit-onboard` starts it by name. `crapkit` and
 `crapkit-recover` take over once crapkit measures the repo.
-It adds no files to your repo, and it needs the crapkit CLI on PATH.
+It adds no files to your repo, and it needs the crapkit CLI on PATH. For a whole team, commit `.claude/settings.json` instead ([Team rollout](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/adoption.md#team-rollout)).
 
 The hook is one shell command, `crapkit claude-hook --protocol 2`, so it runs as written in
 any Claude Code version with plugin support, and in the other agents that load Claude Code

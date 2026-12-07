@@ -273,8 +273,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # score.published_coverage) met at 5,032 (recounted from 5,031). Adding
 # doctor.session_version_line (protocol-2-step-19) added 1, for 5,033, and
 # moving Bash/pathless tree walk into step._walk_tree (protocol-2-step-07)
-# added 5, for 5,038.
-SRC_DEFS = 5038
+# added 5, for 5,038. Adding agents_block and init --skills AGENTS.md wiring
+# (protocol-2-step-18) added 20, for 5,058.
+SRC_DEFS = 5058
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
