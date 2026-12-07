@@ -1980,6 +1980,24 @@ function at or under its ceiling, that function is a
 [crossing](ratchet.md#a-function-that-crosses-its-ceiling-untouched) and verify exits 7,
 naming the lane and how many fewer tests it ran.
 
+When a lane skips more tests than the baseline, `verify` names the tests that skip now and
+ran in the baseline, with the first line of each skip message (cut at 200 characters), the
+first 10 in id order and the count of the rest:
+
+```
+warning: lane 'py' skips 12 more tests than the baseline; newly skipped (first 10):
+  tests/test_api.py::test_live_call: needs NETWORK=1
+  ...
+  and 2 more
+```
+
+`verify --json` carries every newly skipped `[id, message]` pair under
+`lanes.<name>.newly_skipped` (`null` when skips did not rise or a baseline stored before
+0.9.0 holds no names; the warning then says `the baseline holds no names`). Each stored run
+keeps every skipped id and reason in its lane record, and `verify --emit-baseline` writes
+the ids alone without messages into the baseline file's stamp line so `--baseline-tsv`
+names the new skips with their fresh messages.
+
 Both counts are optional and neither absence is an error. A baseline recorded before the
 lane declared a `results_artifact` carries no count and compares nothing. A lane that
 declares no junit this run gets one line naming the gap. Here the baseline had a junit and

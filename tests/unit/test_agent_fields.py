@@ -528,6 +528,14 @@ def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
         encoding="utf-8",
     )
     _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    counted_id = str(out["coverage --json"][-1]["run_id"])
+    (repo / "junit.xml").write_text(
+        '<testsuite name="t" tests="2" skipped="1"><testcase classname="t" name="a"/>'
+        '<testcase classname="t" name="b"><skipped message="needs NET"/></testcase></testsuite>',
+        encoding="utf-8",
+    )
+    _print(out, repo, capsys, "verify --json", "verify", "--reuse-artifacts",
+           "--baseline", counted_id, "--json")
 
     # 7) Empty scopes -> coverage --json prints grade: null.
     toml.write_text(
@@ -643,8 +651,9 @@ def test_both_payloads_print_each_lane_s_line_verdict_under_its_name(payloads):
     keys = {"fresh", "changed", "git_error", "state"}
 
     assert set(coverage["lanes"]) == set(verify["lanes"]) and coverage["lanes"]
-    assert all(keys <= set(lane) and "artifact_sha256" in lane for lane in coverage["lanes"].values())
-    assert all(set(lane) == keys for lane in verify["lanes"].values())
+    assert all(keys <= set(lane) and "artifact_sha256" in lane and "skipped_ids" not in lane
+               for lane in coverage["lanes"].values())
+    assert all(set(lane) == keys | {"newly_skipped"} for lane in verify["lanes"].values())
     assert {"coverage --json lanes.*", "verify --json lanes.*"} <= {
         f"{name} {key}" for name in ("coverage --json", "verify --json") for key in _maps(name)}
 
@@ -654,7 +663,9 @@ def test_the_state_enum_is_every_state_the_verdict_renders():
 
     assert sorted(lane["state"]["enum"]) == sorted(_SAY)
     coverage = PAYLOADS["coverage --json"]["lanes"]["additionalProperties"]["properties"]
-    assert {key: coverage[key] for key in lane} == lane
+    assert {key: coverage[key] for key in _LANE_KEYS} == {key: lane[key] for key in _LANE_KEYS}
+    assert "newly_skipped" in lane and "newly_skipped" not in coverage
+    assert "skipped_ids" not in coverage
     assert [v.fields() for v in _VERDICTS[:1]] == [
         {"fresh": None, "changed": None, "git_error": "fatal: bad object", "state": "git_error"}]
 
@@ -1559,7 +1570,7 @@ def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Pa
     assert {k: unit_gone[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
         "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
     }
-    assert read_results(unit_gone) == (None, None, None, frozenset())
+    assert read_results(unit_gone) == (None, None, None, frozenset(), None)
 
     # 3) Reused junit with zero testcases -> all four keys present and None.
     (repo / "junit.xml").write_bytes(b'<testsuite name="t" tests="0"></testsuite>')
@@ -1568,7 +1579,7 @@ def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Pa
     assert {k: unit_zero[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
         "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
     }
-    assert read_results(unit_zero) == (None, None, None, frozenset())
+    assert read_results(unit_zero) == (None, None, None, frozenset(), None)
 
     # 4) Counted junit (0 skipped, 0 failures) -> numbers match ElementTree, 0 included.
     raw = (b'<testsuite name="t" tests="2">'
@@ -1580,7 +1591,7 @@ def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Pa
     assert (unit_counted["tests_total"], unit_counted["tests_skipped"], unit_counted["failures"],
             unit_counted["results_artifact_sha256"]) == (
         et_total, et_skipped, et_failed, hashlib.sha256(raw).hexdigest())
-    assert read_results(unit_counted) == (et_total, et_skipped, frozenset(et_failed), frozenset())
+    assert read_results(unit_counted) == (et_total, et_skipped, frozenset(et_failed), frozenset(), None)
     assert _undeclared("coverage --json", [gone, zero, counted]) == []
     assert _mistyped("coverage --json", [gone, zero, counted]) == []
 
