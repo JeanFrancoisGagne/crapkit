@@ -35,7 +35,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .errors import GitError
-from .gitio import index_blobs, worktree_blobs, worktree_changes
+from .gitio import index_blobs, tree_blobs, worktree_blobs, worktree_changes
 from .universe import owning_scope
 
 
@@ -48,6 +48,13 @@ def record(root: Path, paths, within=()) -> dict[str, str]:
         return {}
     held = _held(root, wanted, tuple(within))
     return {**held, **worktree_blobs(root, _files(root, wanted - held.keys()))}
+
+
+def tree_record(root: Path, tree: str, paths) -> dict[str, str]:
+    """path -> blob id `tree` holds for each of `paths` that is a blob there,
+    read through `gitio.tree_blobs`. Missing paths, trees and submodules are
+    left out. Raises GitError."""
+    return tree_blobs(root, tree, sorted(set(paths)))
 
 
 def _held(root: Path, wanted: set, spec: tuple) -> dict[str, str]:

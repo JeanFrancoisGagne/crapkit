@@ -2777,11 +2777,55 @@ step-coverage: 1 changed file(s), 1 function(s) touched (advisory, writes no run
   calc/report.py:36  band_of( score , curve )  ccn 5  cov 0%  crap 30.0  add-tests; changed lines no test ran: 38,39,40,41,42,43,44,45,46
 ```
 
-The artifact lands in the lent worktree, never in this checkout's `.crapkit/cov/`, and the
-answer is printed and kept nowhere. No run enters the store, no lane log, stamp or marks
-file is written, and `verify` never compares with it: only a lane's own run can be a
-baseline. HEAD, the index and the working tree are left as they were, and so they are
-when the run is stopped partway; the template's process tree stops with it.
+The artifact lands in the lent worktree, never in this checkout's `.crapkit/cov/`. No run
+enters the store, no lane log, stamp or marks file is written, and `verify` never compares
+with it: only a lane's own run can be a baseline. HEAD, the index and the working tree are
+left as they were, and so they are when the run is stopped partway; the template's process
+tree stops with it.
+
+### Delivery rule and `--last`
+
+`crapkit step-coverage` keeps one answer per step at `.crapkit/step-coverage/answer.json`,
+written whole through a temporary file and `os.replace` under an exclusive lock, and never
+created in a repository without a `[crapkit.step_coverage]` template. The record names the
+snapshot `tree` id, `requested_at`, the request `deadline`, and the git blob id of each file
+the step changed, read from the snapshot tree itself rather than re-hashed from disk later.
+
+`crapkit step-coverage --last` (and `--last --json`) prints the last recorded answer and its
+delivery state without starting any test runner, exiting `0` even in a repository without a
+template:
+
+- `fresh`: within the deadline, and every recorded file still holds the measured blob id on
+  disk (edits to files the step did not change, or a commit that keeps the same bytes, stay
+  `fresh`).
+- `moved`: at least one recorded file now holds other bytes or was deleted, naming each
+  moved path.
+- `unknown`: git failed while checking disk, carrying git's error message; never read as
+  `fresh`.
+- `expired`: the request deadline passed (either the measurement was killed at its deadline
+  and recorded as `no answer: deadline N s passed`, or the deadline elapsed since
+  `requested_at`).
+- `none`: no answer file exists, or the file on disk is corrupt, empty, UTF-16, non-UTF-8
+  or a foreign version (read through repotext's JSON rule: a UTF-8 BOM reads normally, and
+  any malformed or foreign file reads as `none` with one warning naming the file).
+
+Asking `crapkit step-coverage` again for the tree of a `fresh` answer returns that answer
+marked `reused` (`"reused": true` in JSON) without starting a runner.
+
+Each request has one deadline, set by `--deadline SECONDS`. Without `--deadline`, the
+deadline is the largest `timeout_seconds` among the owning lanes that set one, else `300` s
+(matching `mutate`'s default in the same pool), with no new configuration key. A measurement
+that runs past its deadline is killed with its whole process tree and recorded as
+`no answer: deadline N s passed`.
+
+When two `step-coverage` requests overlap on different trees, the answer for the newer tree
+wins: if the older request finishes last, it leaves `answer.json` holding the newer answer,
+prints `dropped: a newer step was measured`, and exits `0`.
+
+Restored-mtime limit: checking whether recorded files moved goes through the content record's
+git-index fast path, so a same-size edit whose previous modification time was restored
+(`cp -p`, `tar -x`, `rsync -t`) keeps the index's blob id on Windows and under
+`core.trustctime=false`, the same named limit as lane freshness.
 
 A row says `no test loads this file` when no test imported the file at all, so none of
 its lines ran. The changed lines no test ran follow when the report lists the file anyway,

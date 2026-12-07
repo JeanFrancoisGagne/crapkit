@@ -99,6 +99,20 @@ def _assert_step_answer(box, repo: Path) -> None:
     assert (row["path"], row["ccn"], row["cov"], row["loaded"]) == ("calc/grade.py", 3, 0.0, True)
 
 
+def _assert_last_moved(box, repo: Path) -> None:
+    fresh = json.loads(box.run(["crapkit", "step-coverage", "--last", "--json"], cwd=repo, expect=0).stdout)
+    assert (fresh["schema"], fresh["status"], fresh["exit"], fresh["delivery"]) == (2, "ok", 0, "fresh")
+    assert fresh["moved_files"] == [] and fresh["git_error"] is None and fresh["reused"] is False
+
+    grade = repo / "calc" / "grade.py"
+    grade.write_text(grade.read_text(encoding="utf-8") + "\n# moved after measurement\n",
+                     encoding="utf-8", newline="\n")
+    moved = json.loads(box.run(["crapkit", "step-coverage", "--last", "--json"], cwd=repo, expect=0).stdout)
+    assert (moved["schema"], moved["status"], moved["exit"], moved["delivery"]) == (2, "ok", 0, "moved")
+    assert moved["moved_files"] == ["calc/grade.py"]
+    assert moved["git_error"] is None and moved["reused"] is False
+
+
 def _fresh_py(box, templates, candidate) -> None:
     install = installers.pip_extra(box, "3.12")
     assert candidate.version in install.run(box, box.root, "--version").stdout
@@ -108,6 +122,7 @@ def _fresh_py(box, templates, candidate) -> None:
     _write_step_template(repo)
     _apply_step_edit(repo)
     _assert_step_answer(box, repo)
+    _assert_last_moved(box, repo)
 
 
 def _doctor_warnings(box, repo: Path) -> list[str]:

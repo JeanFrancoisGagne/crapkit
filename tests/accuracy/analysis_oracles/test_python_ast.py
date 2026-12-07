@@ -264,7 +264,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # added 34, and the sync with 090/integration met at 4,906.
 # Rejecting non-finite record-field floats and promoting cross-run field kind
 # changes to JSON (crit-r0-fields / criterion-09) added 3, for 4,909.
-SRC_DEFS = 4948
+SRC_DEFS = 4981
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -1770,13 +1770,18 @@ names rather than a spelling that joins to nothing.
 
 ## `step-coverage --json`
 
-Advisory per-step coverage for the working tree against HEAD: the snapshot ids, each scope's
-template run, one item per function a changed line touches, unread files and `writes_run: false`.
-No MCP tool returns this payload.
+Advisory per-step coverage for the working tree against HEAD: the snapshot ids, delivery
+metadata (`requested_at`, `deadline`, `delivery`, `moved_files`, `git_error`, `reused`),
+each scope's template run, one item per function a changed line touches, unread files and
+`writes_run: false`. `crapkit step-coverage --last --json` prints the same payload for the
+last recorded answer at `.crapkit/step-coverage/answer.json` without running any test. No
+MCP tool returns either payload.
 
 ```json
 {
   "commit": "b7505574bf30429f55d0ff540c974a400efddbe3",
+  "deadline": 300,
+  "delivery": "fresh",
   "exit": 0,
   "functions": [
     {
@@ -1791,7 +1796,11 @@ No MCP tool returns this payload.
       "uncovered_changed_lines": [7, 10, 11, 12, 13, 14]
     }
   ],
+  "git_error": null,
+  "moved_files": [],
   "parent": "7d3c8e5207600c12307119cb006a526b8e16e039",
+  "requested_at": "2026-12-07T08:00:00.000000Z",
+  "reused": false,
   "schema": 2,
   "scopes": [
     {
@@ -1810,13 +1819,31 @@ No MCP tool returns this payload.
 
 | Key | Meaning |
 |---|---|
-| `tree` | Git tree sha of the working-tree snapshot measured. |
-| `commit` | Git commit sha of the unreferenced snapshot written on top of `parent`. |
-| `parent` | HEAD commit sha the step diff was taken against. |
+| `tree` | Git tree sha of the working-tree snapshot measured; `""` when `delivery` is `"none"`. |
+| `commit` | Git commit sha of the unreferenced snapshot written on top of `parent`; `""` when `delivery` is `"none"`. |
+| `parent` | HEAD commit sha the step diff was taken against; `""` when `delivery` is `"none"`. |
+| `requested_at` | UTC ISO 8601 timestamp when the measurement was requested; `""` when `delivery` is `"none"`. |
+| `deadline` | Request deadline in seconds (`--deadline`, else largest owning lane `timeout_seconds`, else `300`); `0` when `delivery` is `"none"`. |
+| `delivery` | Delivery state: `"fresh"`, `"moved"` (recorded files hold other bytes on disk), `"unknown"` (git failed checking disk), `"expired"` (deadline passed), `"none"` (no recorded answer), or `"dropped"` (an overlapping newer step finished first). `--last --json` emits only the first five states. |
+| `moved_files` | Recorded step files whose bytes on disk now differ from the measured tree; `[]` unless `delivery` is `"moved"`. |
+| `git_error` | Git's error message when `delivery` is `"unknown"`; `null` otherwise. |
+| `reused` | `true` when a fresh recorded answer for the same tree was returned without starting a runner; always `false` on `--last --json`. |
 | `scopes` | Each scope whose `[crapkit.step_coverage]` template ran, in scope order. Each item carries `scope`, `lane` (the first visible lane claiming the scope), `runner_exit` and `seconds`. |
 | `functions` | One item per function a changed line touches, ordered by `path` then `line`. Each item carries `path`, `function` (long name), `line`, `ccn`, `crap`, `cov` (always a number, never `null`; `0.0` when `loaded` is `false`), `uncovered_changed_lines`, `loaded` (`false` when no test loaded the file) and `remedy`. |
 | `unread_files` | Changed files in a measured scope that no reader could read. Each item carries `path`, `reason` and `dirty` (always `true`: a step's files are uncommitted edits). |
 | `writes_run` | Always `false`: `step-coverage` is advisory and writes no run. |
+
+### `step-coverage --last --json`
+
+Prints the same schema 2 payload as `step-coverage --json` for the last recorded answer at
+`.crapkit/step-coverage/answer.json` without starting a runner, always exiting `0` (`status: "ok"`).
+Carries `tree`, `commit`, `parent`, `requested_at`, `deadline`, `delivery` (`"fresh"`, `"moved"`,
+`"unknown"`, `"expired"`, or `"none"`), `moved_files`, `git_error`, `reused` (always `false`),
+`scopes` (`scope`, `lane`, `runner_exit`, `seconds`), `functions` (`path`, `function`, `line`,
+`ccn`, `crap`, `cov`, `uncovered_changed_lines`, `loaded`, `remedy`), `unread_files` (`path`,
+`reason`, `dirty`), and `writes_run` (`false`). When `delivery` is `"none"`, `tree`, `commit`,
+`parent` and `requested_at` are `""`, `deadline` is `0`, `git_error` is `null`, and `moved_files`,
+`scopes`, `functions` and `unread_files` are `[]`.
 
 Exit 1 (a scope's runner exited nonzero) is `step-coverage`'s verdict exit: `--json` prints
 `status: "fail"` and `exit: 1` with the rows the artifact holds (if written), while stderr
