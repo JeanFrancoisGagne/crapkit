@@ -883,20 +883,17 @@ def _judge_artifact_scope(lane: Lane, coverage: dict, scope_paths: dict | None,
     print(f"crapkit: {_unmeasured_message(lane, coverage, declared, meant)}", file=sys.stderr)
 
 
-def _results_summary(root: Path, lane: Lane) -> tuple[set[str], dict, str]:
-    """The lane junit's failing ids and counts, or a ToolError saying why the
-    report cannot be read. The message names the report and not the lane: one
-    caller, two paths out of it, and each supplies the lane itself. The re-raise
-    reaches the runner, which prefixes the lane name; `_warn_unreadable_results`
-    names the lane in its own sentence."""
+def _results_summary(root: Path, lane: Lane) -> tuple[set[str], dict, list[list[str]], str]:
+    """The lane junit's failing ids, counts, skipped [id, message] pairs and
+    digest, or a ToolError saying why the report cannot be read."""
     from .junitparse import suite_summary
 
     results_path = root / lane.results_artifact
     if not results_path.is_file():
         raise ToolError(f"results_artifact {lane.results_artifact} is missing")
     raw = results_path.read_bytes()
-    failed, counts = suite_summary(raw)
-    return failed, counts, hashlib.sha256(raw).hexdigest()
+    failed, counts, skipped_ids = suite_summary(raw, include_skipped=True)
+    return failed, counts, skipped_ids, hashlib.sha256(raw).hexdigest()
 
 
 def _warn_unreadable_results(lane: Lane, reason: ToolError) -> None:
@@ -910,24 +907,18 @@ _NO_RESULTS = {
     "failures": None,
     "tests_total": None,
     "tests_skipped": None,
+    "skipped_ids": None,
     "results_artifact_sha256": None,
 }
 
 
 def _results_provenance(root: Path, lane: Lane, *, reuse_artifact: bool = False) -> dict:
-    """Counts and failures from the lane's junit, or all four keys as None when
-    the lane declares no results_artifact or reuse read an unreadable report.
-
-    A run refuses an unreadable declared report: a missing results file would
-    make the no-NEW-failures check pass vacuously, and a report with no
-    testcases is a suite that stopped before it measured anything. On
-    `--reuse-artifacts`, warning instead lands the lane on the no-counts path
-    with null values rather than omitted keys.
-    """
+    """Counts, failures and skipped ids from the lane's junit, or all five keys
+    as None when no results_artifact is declared or reuse read an unreadable report."""
     if not lane.results_artifact:
         return dict(_NO_RESULTS)
     try:
-        failed, counts, digest = _results_summary(root, lane)
+        failed, counts, skipped_ids, digest = _results_summary(root, lane)
     except ToolError as reason:
         if not reuse_artifact:
             raise
@@ -935,6 +926,7 @@ def _results_provenance(root: Path, lane: Lane, *, reuse_artifact: bool = False)
         return dict(_NO_RESULTS)
     return {"failures": sorted(failed),
             "tests_total": counts["tests"], "tests_skipped": counts["skipped"],
+            "skipped_ids": skipped_ids,
             "results_artifact_sha256": digest}
 
 

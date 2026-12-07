@@ -688,11 +688,16 @@ def _lane_result_fields(prov: dict) -> dict:
     }
 
 
+def _public_provenance(prov: dict) -> dict:
+    return {key: value for key, value in prov.items() if key != "skipped_ids"}
+
+
 def _lane_entries(run: _ScoredRun) -> dict:
     """coverage --json's `lanes`: each succeeded lane's provenance beside the
-    fields of its line verdict."""
+    fields of its line verdict, omitting store-only `skipped_ids`."""
     return {
-        name: {**prov, **_lane_result_fields(prov), **run.freshness[name].fields()}
+        name: {**_public_provenance(prov), **_lane_result_fields(prov),
+               **run.freshness[name].fields()}
         for name, prov in run.provenance.items()
     }
 

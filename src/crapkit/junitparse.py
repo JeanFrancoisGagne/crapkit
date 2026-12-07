@@ -46,17 +46,46 @@ def _root(report: str | bytes) -> ET.Element:
         raise ToolError(f"unparseable junit report: {exc}") from exc
 
 
-def _walk(root: ET.Element) -> tuple[set[str], dict]:
-    """One pass over the testcases: failed ids and the totals, together."""
-    failed = set()
+_SKIP_MESSAGE_MAX = 200
+
+
+def _first_line(text: str) -> str:
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped[:_SKIP_MESSAGE_MAX]
+    return ""
+
+
+def _skip_message(elem: ET.Element) -> str:
+    """A skip's reason: first non-empty line of message or body, plain text,
+    cut at 200 characters, or empty when neither says why."""
+    attr = (elem.get("message") or "").strip()
+    raw = attr if attr else (elem.text or "")
+    return _first_line(strip_junit_escapes(raw))
+
+
+def _record_skip(skipped_by_id: dict[str, str], case: ET.Element, skip: ET.Element) -> None:
+    cid = _case_id(case)
+    if not skipped_by_id.get(cid):
+        skipped_by_id[cid] = _skip_message(skip)
+
+
+def _walk(root: ET.Element) -> tuple[set[str], dict, list[list[str]]]:
+    """One pass over the testcases: failed ids, totals and skipped [id, message] pairs."""
+    failed: set[str] = set()
+    skipped_by_id: dict[str, str] = {}
     tests = skipped = 0
     for case in root.iter("testcase"):
         tests += 1
-        if case.find("skipped") is not None:
+        skip = case.find("skipped")
+        if skip is not None:
             skipped += 1
+            _record_skip(skipped_by_id, case, skip)
         if _is_failure(case):
             failed.add(_case_id(case))
-    return failed, {"tests": tests, "skipped": skipped}
+    skipped_ids = [[cid, msg] for cid, msg in sorted(skipped_by_id.items())]
+    return failed, {"tests": tests, "skipped": skipped}, skipped_ids
 
 
 def _error_text(elem: ET.Element) -> str:
@@ -106,13 +135,9 @@ def _refuse_unfinished(root: ET.Element) -> None:
     _refuse_partial(root)
 
 
-def suite_summary(report: str | bytes) -> tuple[set[str], dict]:
-    """(failed ids, {tests, skipped}) from ONE DOM and ONE walk.
-
-    A lane needs both, and the two helpers below each parsed the same text, so
-    every lane built and threw away a second DOM of a report that runs to 5 MB.
-    Measured on a 2.8 MiB, 20,603-testcase report: 0.053s for the pair, 0.024s
-    here.
+def suite_summary(report: str | bytes, *, include_skipped: bool = False) -> tuple:
+    """(failed ids, {tests, skipped}), or with `include_skipped=True` a third
+    item of sorted [id, message] pairs, from ONE DOM and ONE walk.
 
     Refuses a report the runner did not finish, the way it refuses one with no
     testcases at all: both describe a suite that never ran, and a caller reading
@@ -120,10 +145,10 @@ def suite_summary(report: str | bytes) -> tuple[set[str], dict]:
     """
     root = _root(report)
     _refuse_unfinished(root)
-    failed, counts = _walk(root)
+    failed, counts, skipped_ids = _walk(root)
     if counts["tests"] == 0:
         raise ToolError("junit report contains zero testcases - the suite crashed before collecting, not a pass")
-    return failed, counts
+    return (failed, counts, skipped_ids) if include_skipped else (failed, counts)
 
 
 def suite_counts(report: str | bytes) -> dict:
