@@ -13,6 +13,7 @@
    "refresh": "crapkit coverage --reuse-unchanged",
    "refresh_writes_run": true,
    "scoped_tests": "crapkit test-scoped src/py/grades.py",
+   "step_coverage": null,
    "verify": "crapkit verify"
   },
   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",
@@ -201,6 +202,7 @@
    "refresh": "crapkit coverage --reuse-unchanged",
    "refresh_writes_run": true,
    "scoped_tests": "crapkit test-scoped src/py/grades.py",
+   "step_coverage": null,
    "verify": "crapkit verify"
   },
   "commit": "0a91addbb643134e333a0d5d3d36bbca8d3283c0",

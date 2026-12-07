@@ -192,6 +192,9 @@ _ADDED = (
     AgentField("brief --json", "scored.criterion", ("string", "null"), _CRITERION_DESCRIPTION),
     AgentField("brief --json", "fields", ("object",), _RECORD_FIELDS_DESCRIPTION),
     AgentField("brief --json", "unmeasured", ("boolean",), _UNMEASURED),
+    AgentField("brief --json", "commands.step_coverage", ("string", "null"),
+               "since 0.9.0: the crapkit step-coverage call for this literal file, or null when "
+               "the scope declares no [crapkit.step_coverage] template"),
     *(AgentField(payload, "scored_changes", ("integer", "null"), _SCORED_CHANGES)
       for payload in ("worklist --json", "next-item", "brief --json")),
     *(AgentField(payload, "commands.refresh", ("string",), _REFRESH)
@@ -399,7 +402,8 @@ ADDED = (
     *_copied("brief --json", ("shallow", "scored_changes"), "brief --batch"),
     *_copied("worklist --json", ("commands.refresh",), "brief --batch"),
     *_copied("brief --json",
-             ("shallow", "scored_changes", "unmeasured", "scored.criterion", "fields"),
+             ("shallow", "scored_changes", "unmeasured", "scored.criterion", "fields",
+              "commands.step_coverage"),
              "brief --batch", "packets[]."),
     *_copied("rescore --gate --json", ("functions[].criterion", "functions[].unmeasured"),
              "rescore --json"),
@@ -1024,6 +1028,7 @@ _BRIEF = {
                 "type": "string",
                 "description": ("present only when scoped_tests is null: names the scope "
                 "missing a template")},
+            "step_coverage": schema_of("brief --json", "commands.step_coverage"),
             "verify": {
                 "type": "string",
                 "description": "the crapkit verify call: the only authoritative verdict"},
@@ -2061,6 +2066,65 @@ _BRIEF_BATCH = {
                          for key in ("shallow", "scored_changes", "unmeasured")}}}}}
 
 
+_STEP_COVERAGE = {
+    "tree": {"type": "string",
+             "description": "git tree sha of the working-tree snapshot measured"},
+    "commit": {"type": "string",
+               "description": "git commit sha of the unreferenced snapshot written on top of parent"},
+    "parent": {"type": "string",
+               "description": "HEAD commit sha the step diff was taken against"},
+    "scopes": {
+        "type": "array",
+        "description": "each scope whose [crapkit.step_coverage] template ran, in scope order",
+        "items": {
+            "type": "object",
+            "description": "one scope's template run",
+            "properties": {
+                "scope": {"type": "string", "description": "scope name"},
+                "lane": {"type": "string",
+                         "description": "first visible lane claiming the scope, whose launch spec and format were used"},
+                "runner_exit": {"type": "integer",
+                                "description": "template process exit code; any nonzero exit makes the command exit 1 with status fail"},
+                "seconds": {"type": "number",
+                            "description": "wall seconds the template ran"}}}},
+    "functions": {
+        "type": "array",
+        "description": "one item per function a changed line touches, ordered by path then line",
+        "items": {
+            "type": "object",
+            "description": "one touched function scored from the step's artifact",
+            "properties": {
+                "path": _FINDING_PATH,
+                "function": {"type": "string", "description": "the function's long name"},
+                "line": {"type": "integer", "description": "1-based start line of the function"},
+                "ccn": {"type": "integer", "description": "cyclomatic complexity in the step snapshot"},
+                "crap": {"type": "number", "description": _CRAP_DESCRIPTION},
+                "cov": {"type": "number",
+                        "description": ("measured coverage ratio in [0, 1]; 0.0 when no test loaded "
+                                        "the file (never null: every measured scope has a visible lane)")},
+                "uncovered_changed_lines": {
+                    "type": "array",
+                    "description": "changed lines inside the function's span that the artifact lists missing",
+                    "items": {"type": "integer", "description": "1-based line number"}},
+                "loaded": {"type": "boolean",
+                           "description": "false when the artifact ran no line in this file (no test loaded it)"},
+                "remedy": _REMEDY}}},
+    "unread_files": {
+        "type": "array",
+        "description": "changed files in a measured scope that no reader could read",
+        "items": {
+            "type": "object",
+            "description": "one changed file no reader could read",
+            "properties": {
+                "path": {"type": "string", "description": _UNREAD_PATH},
+                "reason": {"type": "string", "description": _UNREAD_REASON},
+                "dirty": {"type": "boolean",
+                          "description": "always true: a step's files are uncommitted edits"}}}},
+    "writes_run": {"type": "boolean",
+                   "description": "always false: step-coverage is advisory and writes no run"},
+}
+
+
 # Every agent JSON payload by the command that prints it. Each inherits the
 # schema 2 envelope (schema, status, exit) here, so a payload declared later
 # carries those rows with no edit.
@@ -2088,6 +2152,7 @@ _RAW_PAYLOADS: dict[str, dict] = {
     "doctor --json": _DOCTOR,
     "clean --json": _CLEAN,
     "mutate --json": _MUTATE,
+    "step-coverage --json": _STEP_COVERAGE,
     VERSION: _VERSION,
     ERROR_OBJECT: _ERROR,
 }

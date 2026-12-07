@@ -222,14 +222,17 @@ def _file_command(command: str, path: str, flags=()) -> str:
     return console_command(arguments)
 
 
-def commands(path: str, scoped: bool, note: str = "") -> dict:
-    """The four commands a session runs next, with the paths already filled in.
+def commands(path: str, scoped: bool, note: str = "", step: bool = False) -> dict:
+    """The commands a session runs next, with the paths already filled in.
 
+    `step_coverage` is populated only when the owning scope declares a
+    `[crapkit.step_coverage]` template, else None with no note key.
     `refresh_writes_run` says refresh creates a coverage run. The other commands
     can also write artifacts, caches or verification records.
     """
     out = {"gate": _file_command("rescore", path, ["--gate"]),
            "scoped_tests": _file_command("test-scoped", path) if scoped else None,
+           "step_coverage": _file_command("step-coverage", path) if step else None,
            "verify": _spelled("verify"),
            "refresh": _spelled(REFRESH),
            "refresh_writes_run": True}

@@ -209,10 +209,48 @@ def test_the_packet_carries_the_commands_to_run_next(repo: Path):
     assert out["commands"] == {
         "gate": "crapkit rescore core/alpha.py --gate",
         "scoped_tests": 'crapkit test-scoped core/alpha.py',
+        "step_coverage": None,
         "verify": "crapkit verify",
         "refresh": "crapkit coverage --reuse-unchanged",
         "refresh_writes_run": True,
     }
+
+
+def test_step_coverage_command_follows_each_scopes_template_in_brief_batch_and_mcp(repo: Path):
+    """Two scopes: core has a [crapkit.step_coverage] template and extra does not.
+    brief --json, brief --batch and MCP get_function_brief each follow the packet's
+    own scope, with no step_coverage_note key."""
+    assert brief(repo, "core/alpha.py", "alpha")["commands"]["step_coverage"] is None
+    assert "step_coverage_note" not in brief(repo, "core/alpha.py", "alpha")["commands"]
+
+    toml = repo / "crapkit.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8") + '\n[crapkit.step_coverage]\ncore = "python make_cov.py"\n',
+        encoding="utf-8", newline="\n",
+    )
+
+    core_brief = brief(repo, "core/alpha.py", "alpha")
+    extra_brief = brief(repo, "extra/gamma.py", "gamma")
+    assert core_brief["commands"]["step_coverage"] == "crapkit step-coverage core/alpha.py"
+    assert extra_brief["commands"]["step_coverage"] is None
+    assert "step_coverage_note" not in extra_brief["commands"]
+
+    batched = json.loads(run_cli(repo, "brief", "--batch", "3", "--json").stdout)
+    by_path = {p["path"]: p["commands"]["step_coverage"] for p in batched["packets"]}
+    assert by_path == {
+        "core/alpha.py": "crapkit step-coverage core/alpha.py",
+        "extra/gamma.py": None,
+        "core/beta.py": "crapkit step-coverage core/beta.py",
+    }
+
+    mcp_core, mcp_extra = _mcp(
+        repo,
+        ("get_function_brief", {"path": "core/alpha.py", "name": "alpha"}),
+        ("get_function_brief", {"path": "extra/gamma.py", "name": "gamma"}),
+    )
+    assert mcp_core["commands"]["step_coverage"] == "crapkit step-coverage core/alpha.py"
+    assert mcp_extra["commands"]["step_coverage"] is None
+    assert "step_coverage_note" not in mcp_extra["commands"]
 
 
 def test_an_unconfigured_scope_gets_a_null_test_command_and_a_reason(repo: Path):

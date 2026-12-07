@@ -299,3 +299,26 @@ def test_undoing_the_step_empties_the_answer(tmp_path):
     result = driver.run("step-coverage")
 
     assert (result.code, result.stdout.strip()) == (0, "step-coverage: nothing changed since HEAD")
+
+
+@pytest.mark.process
+def test_the_seed_step_golden_matches_this_packets_expected_values(stepped):
+    """The seed-step golden carries the same ccn, cov, crap and loaded values as
+    this packet's oracle checks, with no new calculation."""
+    from accuracy.kit import goldens
+
+    golden_path = goldens.SEED_GOLDENS / "step-coverage.json"
+    assert golden_path.is_file(), f"missing {golden_path}"
+    payload = json.loads(golden_path.read_text(encoding="utf-8"))
+    top, _, _, reports, changed = stepped
+    expected = _expected(top, reports, changed)
+
+    got = {
+        _name(row["function"]): (row["ccn"], f"{row['cov']:.0%}", f"{row['crap']:.1f}", row["loaded"])
+        for row in payload["functions"]
+    }
+    want = {
+        key.split(":")[1]: (row["ccn"], row["cov"], row["crap"], row["loaded"])
+        for key, row in expected.items()
+    }
+    assert got == want

@@ -53,8 +53,8 @@ def _gate_exits() -> frozenset[int]:
 
 
 def _exit_one() -> frozenset[int]:
-    """The two hand-written exit-1 verdict rows: `doctor` FAIL findings and
-    `ratchet report --enforce` breached debt policy (README, Exit 1 means one of three things)."""
+    """The exit-1 verdict rows: `doctor` FAIL findings, `ratchet report --enforce`
+    breached debt policy, and `step-coverage` when a scope's runner exits nonzero."""
     return frozenset({1})
 
 
@@ -74,7 +74,7 @@ _VERDICT_EXITS: dict[str, tuple[tuple[str, ...], Callable[[], frozenset[int]]]] 
     "inventory": _NO_ROW, "mutate": _NO_ROW, "next-item": _NO_ROW, "overrides": _NO_ROW,
     "ratchet": (("report", "--enforce"), _exit_one),
     "rescore": (("--gate",), _gate_exits),
-    "runs": _NO_ROW, "trend": _NO_ROW,
+    "runs": _NO_ROW, "step-coverage": ((), _exit_one), "trend": _NO_ROW,
     "verify": ((), _verify_exits),
     "worklist": _NO_ROW,
 }
