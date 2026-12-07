@@ -1849,7 +1849,7 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 
 | Key | Type | Meaning |
 |---|---|---|
-| `event` | string | Step event kind: `"start"`, `"end"` or `"stop"`. `"start"` carries the session notice in `notice` (or `null` when no config exists or `session_notice = false`); `"stop"` answers `"silent"`. |
+| `event` | string | Step event kind: `"start"`, `"end"` or `"stop"`. `"start"` carries the session notice in `notice` (or `null` when no config exists or `session_notice = false`); `"stop"` judges the dirty claimed files from `git status` (sorted, capped at 25) through `gate.judge` over last-run coverage or ccn bounds and returns `"advice"` on breaches or marked rises, `"unjudged"` on unread or claimed non-UTF-8 files, or `"silent"` when clean, pardoned, carried, or `stop_check = false`. |
 | `notice` | string or null | Present on `"start"` events: the short session notice (`crapkit.step.session_notice`, within 600 bytes) built from `crapkit.toml` alone, or `null` when absent or `session_notice = false`. Omitted on `"end"` and `"stop"`. |
 | `session` | string or null | Session identifier passed with `--session`, or `null` when omitted. |
 | `step` | integer or null | 1-based ordinal of this step in the session (persisted under `.crapkit/steps/<session>.json`, last 20 steps kept); `null` when no usable session id (`[A-Za-z0-9_-]{1,128}`) was given or no config root was judged. |
@@ -1991,7 +1991,7 @@ not `false`, `claude-hook --protocol 2` answers exit 0 with one line of JSON on 
 empty stderr) built from `crapkit.toml` alone (within 600 bytes, no store open, no git spawn):
 
 ```json
-{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "crapkit: CRAP combines cyclomatic complexity and uncovered risk (coverage cannot save ccn over Ceiling).\nCeilings: default 6.\nMake failing tests pass first. Advisories follow edits."}}
+{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "crapkit: CRAP combines cyclomatic complexity and uncovered risk (coverage cannot save ccn over Ceiling).\nCeilings: default 6.\nMake failing tests pass first. Advisories follow edits. One gate check runs at stop."}}
 ```
 
 When `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json` carries a different plain release than the
@@ -2000,6 +2000,29 @@ When `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json` carries a different plain 
 `cwd`, with `session_notice = false`, under protocol 1, or for any other importing harness's
 start payload (Cursor's `sessionStart`, VS Code's or Copilot CLI's start payload), `claude-hook`
 exits 0 with empty stdout and empty stderr.
+
+### Stop
+
+Under protocol 2, Claude Code's synchronous `Stop` hook sends one JSON payload on stdin
+(`hook_event_name`: `"Stop"`, `cwd`, `session_id`, `stop_hook_active`). When `stop_hook_active`
+is not `true`, `stop_check` is not `false`, and this session has not already blocked once
+(recorded as `"stop_blocked": true` in `.crapkit/steps/<session_id>.json`), `claude-hook
+--protocol 2` runs `step.run` with `kind="stop"` over the dirty claimed files from `git status`
+(sorted, capped at 25, judged through `gate.judge` over the last run's coverage via
+`SnapshotStore.read_only` or the ccn-only bound, with no test suite or coverage run and no
+store migration). When the gate refuses the dirty tree (a breach, a marked rise, an unread
+file, or a claimed non-UTF-8 name), it answers exit 0 with one line of JSON on stdout and empty
+stderr:
+
+```json
+{"decision": "block", "reason": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 529 bytes (0 left out, cap 2000)"}
+```
+
+When the tree is clean, every breach is pardoned or carried, `stop_hook_active` is `true`,
+the session already blocked once, `stop_check = false`, under protocol 1, or for any other
+importing harness's stop payload (Cursor's `stop`, VS Code's `Stop` with `timestamp`, or
+Copilot CLI's `Stop` with `timestamp` and `reason`), `claude-hook` exits 0 with empty stdout
+and empty stderr.
 
 Protocol-1 stderr text (kept for one minor release), captured from a real run on a file whose
 `route` reached ccn 7 under a ceiling of 6:

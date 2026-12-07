@@ -30,7 +30,7 @@ from pathlib import Path
 
 DEFAULT = "hooks/hooks.json"
 BLOCKING = ("block", "deny")
-PLUGIN_EVENTS = ("PostToolUse", "SessionStart")
+PLUGIN_EVENTS = ("PostToolUse", "SessionStart", "Stop")
 
 
 @dataclass(frozen=True)
@@ -130,8 +130,8 @@ def problems(profile, spawned: list[str], exit_code: int) -> list[str]:
 def payload(repo: Path, relative: str = "", tool: str = "Edit", profile=None, *,
             command: str = "cat > calc/grade.py <<'EOF'\nEOF",
             session_id: str = "deploy-cell", event: str = "PostToolUse",
-            source: str = "startup") -> dict:
-    """A hook event for an edit, Bash call, or SessionStart in repo,
+            source: str = "startup", stop_hook_active: bool = False) -> dict:
+    """A hook event for an edit, Bash call, SessionStart or Stop in repo,
     as the profile's harness sends it; Claude Code's shape when it has no
     dialect of its own."""
     if event == "SessionStart":
@@ -139,6 +139,13 @@ def payload(repo: Path, relative: str = "", tool: str = "Edit", profile=None, *,
                 "cwd": str(repo), "hook_event_name": "SessionStart", "source": source}
         if profile is not None and profile.key in SESSION_START_DIALECTS:
             return SESSION_START_DIALECTS[profile.key](repo, session_id)
+        return base
+    if event == "Stop":
+        base = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"),
+                "cwd": str(repo), "hook_event_name": "Stop",
+                "stop_hook_active": stop_hook_active}
+        if profile is not None and profile.key in STOP_DIALECTS:
+            return STOP_DIALECTS[profile.key](repo, session_id, stop_hook_active)
         return base
     if tool in ("Bash", "Shell"):
         body = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
@@ -198,6 +205,32 @@ SESSION_START_DIALECTS = {
         "session_id": session_id,
         "transcript_path": str(repo / ".transcript.jsonl"),
         "cwd": str(repo),
+    },
+}
+
+STOP_DIALECTS = {
+    "copilot-cli": lambda repo, session_id, _active: {
+        "hook_event_name": "Stop",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "cwd": str(repo),
+        "reason": "complete",
+    },
+    "cursor": lambda repo, session_id, _active: {
+        "hook_event_name": "stop",
+        "conversation_id": session_id,
+        "cursor_version": "2026.09.23-86fc751",
+        "workspace_roots": [str(repo)],
+        "cwd": str(repo),
+        "status": "completed",
+        "loop_count": 0,
+    },
+    "vscode-copilot": lambda repo, session_id, active: {
+        "hook_event_name": "Stop",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "session_id": session_id,
+        "transcript_path": str(repo / ".transcript.jsonl"),
+        "cwd": str(repo),
+        "stop_hook_active": active,
     },
 }
 

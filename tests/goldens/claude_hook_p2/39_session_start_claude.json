@@ -20,7 +20,7 @@
     "stdout": {
       "hookSpecificOutput": {
         "hookEventName": "SessionStart",
-        "additionalContext": "crapkit: CRAP combines cyclomatic complexity and uncovered risk (coverage cannot save ccn over Ceiling).\nCeilings: default 6.\nMake failing tests pass first. Advisories follow edits."
+        "additionalContext": "crapkit: CRAP combines cyclomatic complexity and uncovered risk (coverage cannot save ccn over Ceiling).\nCeilings: default 6.\nMake failing tests pass first. Advisories follow edits. One gate check runs at stop."
       }
     }
   }

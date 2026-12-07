@@ -167,6 +167,7 @@
 - The Claude Code plugin registers Bash: a shell write in any scored language gets the step packet. A repo with no crapkit.toml at or above the session's directory pays a few stats and no git.
 - A Bash event finds its config from the session's directory only (ADR 0005). A repo whose only crapkit.toml sits below that directory gets no Bash advisory, including from a hand-registered protocol-1 hook.
 - A session notice at SessionStart and in the MCP server's instructions: CRAP, this repo's ceilings and notes, tests first, within 600 bytes. `session_notice = false` turns it off.
+- A stop check: Claude Code's Stop runs the gate once over the dirty tree and blocks the stop at most once per session when `rescore --gate` would refuse it. `stop_check = false` turns it off.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->

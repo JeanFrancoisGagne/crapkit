@@ -327,6 +327,7 @@ class Config(NamedTuple):
     ccn_goal: int | None = None
     coverage_goal: float | None = None
     session_notice: bool = True
+    stop_check: bool = True
 
 
 def load_config_text(text: str, *, root: str | os.PathLike | None = None) -> Config:
@@ -624,6 +625,7 @@ def _build_config(raw: dict, root: str | os.PathLike | None = None) -> Config:
         ccn_goal=main.get("ccn_goal"),
         coverage_goal=_optional_float(main.get("coverage_goal")),
         session_notice=main.get("session_notice", True),
+        stop_check=main.get("stop_check", True),
     )
     _validate_thresholds(config)
     return config

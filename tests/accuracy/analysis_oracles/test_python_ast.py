@@ -275,7 +275,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # moving Bash/pathless tree walk into step._walk_tree (protocol-2-step-07)
 # added 5, for 5,038, and adding the session notice across step, claude_hook
 # and mcp_server added 16, for 5,054.
-SRC_DEFS = 5054
+SRC_DEFS = 5079
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

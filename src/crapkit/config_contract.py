@@ -167,7 +167,13 @@ _SCHEMA = {'$schema': 'http://json-schema.org/draft-07/schema#',
                                                               'description': 'emit the short session notice '
                                                                              'at SessionStart and in MCP '
                                                                              'server instructions (default '
-                                                                             'true; set false to turn off)'}}},
+                                                                             'true; set false to turn off)'},
+                                           'stop_check': {'type': 'boolean',
+                                                          'description': 'run the gate over the dirty tree '
+                                                                         'at Claude Code Stop and block at '
+                                                                         'most once per session on a refusal '
+                                                                         '(default true; set false to turn '
+                                                                         'off)'}}},
                 'scope': {'type': 'array',
                           'minItems': 1,
                           'items': {'type': 'object',

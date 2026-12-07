@@ -3,8 +3,10 @@
 The crapkit plugin ships three skills (`crapkit`, `crapkit-recover`, `crapkit-onboard`), the
 read-side MCP server (`crapkit mcp`), the advisory `PostToolUse` hook on `Edit`, `Write` and
 `Bash` that hands the bounded step packet to the model as context on exit 0 whenever an edit
-or shell write pushes a function over its ceiling, and a synchronous `SessionStart` hook that
-delivers a short session notice (within 600 bytes) before the first edit.
+or shell write pushes a function over its ceiling, a synchronous `SessionStart` hook that
+delivers a short session notice (within 600 bytes) before the first edit, and a synchronous
+`Stop` hook that runs the gate over the dirty tree and blocks a Claude Code stop at most once
+per session when `rescore --gate` would refuse it.
 
 ## Install
 
@@ -28,13 +30,15 @@ crapkit doctor --plugin-root
 ## Hooks
 
 `hooks/hooks.json` registers shell-form handlers so every harness that loads the plugin runs
-each command as written. `PostToolUse` is async so no edit waits on it; `SessionStart` is
-synchronous so the notice lands before the first edit. Both carry a 20-second timeout.
+each command as written. `PostToolUse` is async so no edit waits on it; `SessionStart` and
+`Stop` are synchronous so the notice lands before the first edit and `Stop` can block once.
+Every handler carries a 20-second timeout.
 
 | Event | Matcher | Command | Timeout | Mode |
 |---|---|---|---|---|
 | `PostToolUse` | `Edit\|Write\|Bash` | `crapkit claude-hook --protocol 2` | 20 s | async |
 | `SessionStart` |  | `crapkit claude-hook --protocol 2` | 20 s | sync |
+| `Stop` |  | `crapkit claude-hook --protocol 2` | 20 s | sync |
 
 One `PostToolUse` handler covers `Edit`, `Write` and `Bash`: keeping a single handler avoids doubling spawns
 in VS Code, which drops matchers and runs every plugin hook on every tool call. On a `Bash`
@@ -51,6 +55,14 @@ version-skew line when `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json` disagree
 `crapkit` on `PATH`. Set `session_notice = false` under `[crapkit]` to turn it off. Importing
 harnesses' start payloads (`sessionStart` in Cursor, and VS Code's and Copilot CLI's start
 payloads) exit 0 with empty stdout.
+
+On Claude Code's `Stop`, protocol 2 checks the dirty claimed files from `git status` (sorted,
+capped at 25) through `gate.judge` the way `rescore --gate` does (read-only store overlay or
+ccn-only bound, with no test suite or coverage run). On a refusal it exits 0 with
+`{"decision": "block", "reason": "<step packet>"}` at most once per session and records the
+block in `.crapkit/steps/<session_id>.json`. A second `Stop`, `stop_hook_active: true`,
+`stop_check = false` under `[crapkit]`, protocol 1, and every importing harness's stop payload
+(Cursor's `stop`, VS Code's and Copilot CLI's `Stop`) exit 0 with empty stdout.
 
 ## Checking an install with `crapkit doctor --plugin-root`
 

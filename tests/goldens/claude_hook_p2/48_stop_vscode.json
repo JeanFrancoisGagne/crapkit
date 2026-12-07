@@ -1,0 +1,22 @@
+{
+  "case": "stop_vscode",
+  "why": "VS Code loads the plugin hooks.json and sends timestamp on Stop; claude-hook exits 0 with empty stdout on a breaching tree so VS Code is never blocked.",
+  "fixture": "measured_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "timestamp": "2026-09-25T17:00:51.656Z",
+    "hook_event_name": "Stop",
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.transcript.jsonl",
+    "cwd": "{REPO}",
+    "stop_hook_active": false
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

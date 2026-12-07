@@ -100,7 +100,7 @@ def test_session_notice_on_40_long_notes_caps_at_600_bytes_and_names_cut_and_bri
     assert any(str(n) in notice for n in range(30, 41)), notice
 
 
-def test_session_notice_carries_crap_in_words_ceilings_tests_first_advisories_and_no_stop_line():
+def test_session_notice_carries_crap_in_words_ceilings_tests_first_advisories_and_stop_line():
     cfg = load_config_text(TOML_TWO_SCOPES)
 
     notice = step.session_notice(cfg)
@@ -113,13 +113,12 @@ def test_session_notice_carries_crap_in_words_ceilings_tests_first_advisories_an
     assert "advisor" in low and "edit" in low
     assert "Keep helpers under ceiling 6." in notice
     assert "Legacy module ratchets down from 10." in notice
-    assert "at stop" not in low
+    assert "at stop" in low
 
 
 def test_session_notice_includes_stop_line_only_when_stop_check_is_on():
-    base = load_config_text(TOML_BASE)
-    with_stop = SimpleNamespace(ceilings=base.ceilings, notes=(), scope_notes={}, stop_check=True)
-    without_stop = SimpleNamespace(ceilings=base.ceilings, notes=(), scope_notes={}, stop_check=False)
+    with_stop = load_config_text(TOML_BASE)
+    without_stop = load_config_text(TOML_BASE.replace("target = 6", "target = 6\nstop_check = false"))
 
     on_text = step.session_notice(with_stop)
     off_text = step.session_notice(without_stop)

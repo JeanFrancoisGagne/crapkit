@@ -26,6 +26,18 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "crapkit claude-hook --protocol 2",
+            "timeout": 20,
+            "statusMessage": "crapkit stop check"
+          }
+        ]
+      }
     ]
   }
 }

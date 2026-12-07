@@ -87,6 +87,30 @@ def session_start_problems(box, repo, profile, fired: list, *, session_id: str =
     return found
 
 
+def quiet_stop(profile, step) -> list[str]:
+    """An importing harness's Stop spawn must exit 0 silently without printing or blocking."""
+    if profile.key == "claude-code":
+        parsed = json.loads(step.stdout or "{}")
+        if step.exit == 0 and step.stderr == "" and parsed.get("decision") == "block":
+            return []
+        return [f"{profile.name} Stop failed or did not block: exit {step.exit}, stdout {step.stdout[:80]!r}"]
+    if step.exit == 0 and step.stdout == "" and step.stderr == "":
+        return []
+    return [f"{profile.name} Stop spawn spoke or failed: exit {step.exit}, "
+            f"stdout {step.stdout[:80]!r}, stderr {step.stderr[:80]!r}"]
+
+
+def stop_problems(box, repo, profile, fired: list, *, session_id: str = "deploy-cell-stop") -> list[str]:
+    payload = json.dumps(hooks_rules.payload(repo, tool="", profile=profile,
+                                             event="Stop", session_id=session_id))
+    found = []
+    for argv in dict.fromkeys(tuple(hooks_rules.argv(profile, handler)) for handler in fired):
+        step = box.run(list(argv), cwd=repo, input=payload, note=f"{profile.name} Stop hook spawn")
+        found.extend(hooks_rules.problems(profile, list(argv), step.exit))
+        found.extend(quiet_stop(profile, step))
+    return found
+
+
 def record_hooks_evidence(record_property, profile) -> None:
     inferred = profile.inferred([f"hooks.{name}" for name in profile.hooks])
     record_property("evidence_inferred", ",".join(inferred) or "none")
@@ -135,3 +159,9 @@ def test_lin_hooks_sim(profile_key, box, templates, candidate, record_property):
     record_property("hook_spawns_per_session_start", str(len(start_fired)))
 
     assert session_start_problems(box, repo, profile, start_fired) == []
+
+    stop_fired = hooks_rules.fired(profile, plugin, tool="", path="", event="Stop")
+    box.transcript.note(f"{profile.name} fires {len(stop_fired)} handler(s) on Stop")
+    record_property("hook_spawns_per_stop", str(len(stop_fired)))
+
+    assert stop_problems(box, repo, profile, stop_fired) == []

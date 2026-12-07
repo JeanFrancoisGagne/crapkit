@@ -301,6 +301,32 @@ class StepState:
         """Whether `raw` matches the sha256 last recorded for `rel` in this session."""
         return self.load()["files"].get(rel) == _sha256(raw)
 
+    def stop_blocked(self) -> bool:
+        """Whether this session has already blocked a Stop hook once."""
+        return bool(self.load().get("stop_blocked", False))
+
+    def record_stop_block(self) -> None:
+        """Persist `stop_blocked: true` so a second Stop in this session goes through."""
+        doc = self.load()
+        doc["stop_blocked"] = True
+        self.save(doc)
+
+
+def stop_already_blocked(cwd: Path, session: Any) -> bool:
+    """Whether `session` under the active config root at or above `cwd` already blocked Stop."""
+    usable = valid_session(session)
+    root = _walk_root(cwd) if usable is not None else None
+    return root is not None and StepState(root, usable).stop_blocked()
+
+
+def record_stop_block(result: StepResult, session: Any) -> None:
+    """Record a Stop block in step state for each judged root in `result`."""
+    usable = valid_session(session)
+    if usable is None:
+        return
+    for step_root in result.roots:
+        StepState(Path(step_root.root), usable).record_stop_block()
+
 
 def _sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
@@ -333,12 +359,17 @@ def _parse_state(raw: bytes, session: str) -> dict[str, Any]:
         return _empty_state(session)
     if not _valid_state_doc(doc):
         return _empty_state(session)
-    return {"version": STATE_VERSION, "session": session,
-            "files": dict(doc["files"]), "steps": list(doc["steps"])}
+    out = {"version": STATE_VERSION, "session": session,
+           "files": dict(doc["files"]), "steps": list(doc["steps"])}
+    if doc.get("stop_blocked") is True:
+        out["stop_blocked"] = True
+    return out
 
 
 def _valid_state_doc(doc: Any) -> bool:
     if not isinstance(doc, dict) or doc.get("version") != STATE_VERSION:
+        return False
+    if not isinstance(doc.get("stop_blocked", False), bool):
         return False
     return _valid_files_map(doc.get("files")) and _valid_steps_list(doc.get("steps"))
 
@@ -465,8 +496,15 @@ def run(event: StepEvent) -> StepResult:
     if event.kind == "start":
         return StepResult(event="start", session=event.session, outcome="silent",
                           roots=(), step=None, notice=_start_notice(event.cwd))
+    if event.kind == "stop":
+        return _run_stop(event)
     if event.kind != "end":
         return StepResult(event=event.kind, session=event.session, outcome="silent", roots=(), step=None)
+    return _run_end(event)
+
+
+def _run_end(event: StepEvent) -> StepResult:
+    """Judge an `end` step event over explicit paths or the working-tree walk."""
     usable = valid_session(event.session)
     paths, omitted = _resolve_event_paths(event, usable)
     if not paths:
@@ -478,6 +516,243 @@ def run(event: StepEvent) -> StepResult:
                       outcome=_outcome(roots), roots=roots, step=_max_step(judged),
                       coverage_source=cov_source, store=store_reason, cap_bytes=CAP_BYTES,
                       omitted_files=omitted)
+
+
+def _run_stop(event: StepEvent) -> StepResult:
+    """Judge the dirty tree under the active config root the way `rescore --gate` does."""
+    root = _walk_root(event.cwd)
+    if root is None:
+        return StepResult(event="stop", session=event.session, outcome="silent")
+    cfg = _config(root)
+    if not cfg.stop_check:
+        return StepResult(event="stop", session=event.session, outcome="silent")
+    kept, omitted = _stop_dirty_files(root, cfg)
+    if not kept:
+        return StepResult(event="stop", session=event.session, outcome="silent")
+    step_root, cov_source, store_reason = _judge_stop_root(root, cfg, kept)
+    return StepResult(event="stop", session=event.session, outcome=_outcome((step_root,)),
+                      roots=(step_root,), step=None, coverage_source=cov_source,
+                      store=store_reason, cap_bytes=CAP_BYTES, omitted_files=omitted)
+
+
+def _stop_dirty_files(root: Path, cfg) -> tuple[tuple[str, ...], int]:
+    """Claimed dirty files from `gitio.status_names`, sorted and capped at `MAX_COMMAND_FILES`."""
+    from .errors import GitError
+    from .gitio import status_names
+    from .universe import claiming_scope
+
+    try:
+        dirty = status_names(root)
+    except GitError:
+        return (), 0
+    matched = [rel for rel in dirty if (root / rel).exists() and claiming_scope(rel, cfg) is not None]
+    return tuple(matched[:MAX_COMMAND_FILES]), max(0, len(matched) - MAX_COMMAND_FILES)
+
+
+def _read_stop_entry(root: Path, cfg, rel: str):
+    """Classify one dirty claimed path as a finished `StepFile` or an analyzed tuple."""
+    from .universe import claimed_unreadable, claiming_scope
+
+    claimed = claimed_unreadable([rel], cfg)
+    if claimed:
+        return _refused_name(cfg, *claimed[0]), None
+    scope = claiming_scope(rel, cfg)
+    ceiling = cfg.ceiling_of(scope)
+    records, _, ranges = _read(root, rel)
+    if isinstance(ranges, _Unknown):
+        return StepFile(path=rel, scope=scope, ceiling=ceiling, state="unread", reason=ranges.reason), None
+    reason = getattr(records, "reason", None)
+    if reason is not None:
+        return StepFile(path=rel, scope=scope, ceiling=ceiling, state="unread", reason=reason), None
+    return None, (rel, scope, ceiling, records, ranges)
+
+
+def _partition_stop_entries(
+    root: Path, cfg, rels: tuple[str, ...],
+) -> tuple[dict[str, StepFile], list[tuple[str, str, int, list, Any]]]:
+    """Split dirty claimed paths into early-finished `StepFile`s and analyzed entries."""
+    early: dict[str, StepFile] = {}
+    analyzed: list[tuple[str, str, int, list, Any]] = []
+    for rel in rels:
+        done, item = _read_stop_entry(root, cfg, rel)
+        if done is not None:
+            early[rel] = done
+        else:
+            analyzed.append(item)
+    return early, analyzed
+
+
+def _ordered_files(rels: tuple[str, ...], by_rel: dict[str, StepFile]) -> tuple[StepFile, ...]:
+    return tuple(by_rel[rel] for rel in rels if rel in by_rel)
+
+
+def _judge_stop_root(root: Path, cfg, rels: tuple[str, ...]) -> tuple[StepRoot, str, str | None]:
+    """Judge dirty files under `root` over last-run coverage (read-only) or ccn bounds."""
+    early, analyzed = _partition_stop_entries(root, cfg, rels)
+    if not analyzed:
+        return StepRoot(root=root.as_posix(), files=_ordered_files(rels, early), functions=()), "none", None
+    judged_files, functions, cov_source, store_reason = _judge_stop_analyzed(root, cfg, analyzed)
+    files = _ordered_files(rels, {**early, **judged_files})
+    return StepRoot(root=root.as_posix(), files=files, functions=functions), cov_source, store_reason
+
+
+def _judge_stop_analyzed(
+    root: Path, cfg, analyzed: list[tuple[str, str, int, list, Any]],
+) -> tuple[dict[str, StepFile], tuple[StepFunction, ...], str, str | None]:
+    """Open the snapshot store read-only once and judge `analyzed` against it or ccn bounds."""
+    from .store import SnapshotStore, StoreUnavailable, default_baseline
+
+    try:
+        store = SnapshotStore.read_only(root / ".crapkit" / "crap.sqlite")
+    except StoreUnavailable as exc:
+        files, fns = _judge_stop_ccn_only(root, cfg, analyzed)
+        return files, fns, "none", exc.reason
+    with closing(store):
+        latest = default_baseline(store)
+        if latest is None:
+            files, fns = _judge_stop_ccn_only(root, cfg, analyzed)
+            return files, fns, "none", None
+        files, fns = _judge_stop_with_store(store, latest, root, cfg, analyzed)
+    return files, fns, "last_run", None
+
+
+def _judge_stop_ccn_only(
+    root: Path, cfg, analyzed: list[tuple[str, str, int, list, Any]],
+) -> tuple[dict[str, StepFile], tuple[StepFunction, ...]]:
+    """Judge analyzed dirty files using the ccn-only bound when no trusted run exists."""
+    from .gate import judge
+    from .invariants import check_advisory
+
+    files: dict[str, StepFile] = {}
+    functions: list[StepFunction] = []
+    for rel, scope, ceiling, records, ranges in analyzed:
+        change = _change(cfg, scope, rel, records, ranges)
+        result = judge([change], cfg.ceiling_of,
+                       lambda r=rel, recs=records: _marks_for(root / cfg.ratchet_file, r, recs),
+                       _base_ccn(root, ranges))
+        check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of)
+        step_file, found = _file_outcome(rel, scope, ceiling, result)
+        files[rel] = step_file
+        functions.extend(found)
+    return files, tuple(functions)
+
+
+def _stop_overlay(store, latest: dict, cfg, inv_rows: list, baseline: list,
+                  lane_scopes: set[str], names: dict[tuple[str, str], str]) -> tuple[list, set]:
+    """Overlay stale coverage onto `inv_rows`, temporarily renaming keys in `names`."""
+    from .score import overlay_stale_coverage
+
+    renamed = [r._replace(long_name=names.get((r.path, r.long_name), r.long_name)) for r in inv_rows]
+    unjoined: set = set()
+    joined = overlay_stale_coverage(
+        renamed, baseline, lane_scopes=lane_scopes, target=cfg.target,
+        scope_targets=cfg.scope_targets, cc_only_scopes=cfg.coverage_optional_scopes,
+        baseline_run_id=latest["id"], unjoined=unjoined,
+    )
+    back = {(path, old): new for (path, new), old in names.items()}
+    restored = [r._replace(long_name=back.get((r.path, r.long_name), r.long_name)) for r in joined]
+    restored_unjoined = {r._replace(long_name=back.get((r.path, r.long_name), r.long_name)) for r in unjoined}
+    return restored, restored_unjoined
+
+
+def _stop_gate_change(rel: str, rows: list, ranges):
+    """Build one `gate.ChangedFile` using `rescore --gate`'s `CrapBound(ccn, crap)`."""
+    from .gate import WHOLE, ChangedFile, CrapBound, Function
+
+    spans = WHOLE if ranges is None else ranges
+    fns = tuple(
+        Function(r.long_name, r.start, r.end, CrapBound(r.ccn, r.crap), r.scope, r.occurrence, r)
+        for r in rows
+    )
+    return ChangedFile(rel, spans, fns)
+
+
+def _stale_carried_names(result, unjoined: set) -> dict[tuple[str, str], str]:
+    """Carried breaches whose new name missed the baseline, mapped to their old long name."""
+    from .keys import split_ordinal
+
+    return {
+        (b.path, b.function.long_name): split_ordinal(b.carried_from)[0]
+        for b in (*result.unproven, *result.marked_rise)
+        if b.carried_from is not None and b.function.record in unjoined
+    }
+
+
+def _stop_breach_to_fn(rel: str, finding: str, breach, unjoined: set) -> StepFunction:
+    """Convert one `gate.Breach` from a store-backed stop judgement into a `StepFunction`."""
+    from .score import unjoined as unjoined_flag
+
+    row = breach.function.record
+    known = row not in unjoined and not unjoined_flag(row.flag)
+    return StepFunction(
+        path=rel,
+        line=row.start,
+        handle=breach.key_name,
+        ccn=row.ccn,
+        finding=finding,
+        mark=breach.mark,
+        base_ccn=None,
+        carried_from=breach.carried_from,
+        mark_ambiguity=breach.mark_ambiguity if finding == "over_ceiling" else None,
+        crap=row.crap if known else None,
+        cov=row.cov if known else None,
+        crap_bounds=None if known else _step_bounds(breach.function.bound),
+    )
+
+
+def _collect_stop_functions(rel: str, result, unjoined: set) -> list[StepFunction]:
+    """Collect store-backed stop findings; `unproven` maps to `marked_rise` like `rescore --gate`."""
+    mapping = (("over_ceiling", "over_ceiling"), ("marked_rise", "marked_rise"),
+               ("unproven", "marked_rise"), ("carried", "carried"))
+    rows: list[StepFunction] = []
+    for attr, finding in mapping:
+        breaches = sorted(getattr(result, attr), key=_breach_order)
+        rows.extend(_stop_breach_to_fn(rel, finding, breach, unjoined) for breach in breaches)
+    return rows
+
+
+def _judge_stop_file_with_store(
+    store, latest: dict, root: Path, cfg, item: tuple[str, str, int, list, Any],
+    inv_rows: list, baseline: list, lane_scopes: set[str],
+    rows: list, unjoined: set,
+) -> tuple[StepFile, list[StepFunction]]:
+    """Judge one analyzed file against the overlaid baseline, retrying once for carried coverage."""
+    from .gate import judge
+    from .invariants import check_advisory
+
+    rel, scope, ceiling, records, ranges = item
+    marks_fn = lambda: _marks_for(root / cfg.ratchet_file, rel, records)
+    file_rows = [r for r in rows if r.path == rel]
+    result = judge([_stop_gate_change(rel, file_rows, ranges)], cfg.ceiling_of, marks_fn)
+    stale = _stale_carried_names(result, unjoined)
+    if stale:
+        rows, unjoined = _stop_overlay(store, latest, cfg, inv_rows, baseline, lane_scopes, stale)
+        file_rows = [r for r in rows if r.path == rel]
+        result = judge([_stop_gate_change(rel, file_rows, ranges)], cfg.ceiling_of, marks_fn)
+    check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of)
+    step_file = StepFile(path=rel, scope=scope, ceiling=ceiling, state="judged", reason=None)
+    return step_file, _collect_stop_functions(rel, result, unjoined)
+
+
+def _judge_stop_with_store(
+    store, latest: dict, root: Path, cfg, analyzed: list[tuple[str, str, int, list, Any]],
+) -> tuple[dict[str, StepFile], tuple[StepFunction, ...]]:
+    """Judge analyzed dirty files over `latest`'s coverage, matching `rescore --gate`."""
+    records_by_file = {rel: (scope, list(records)) for rel, scope, _, records, _ in analyzed}
+    paths = sorted(records_by_file)
+    inv_rows, _ = _inventory_and_handles(paths, records_by_file)
+    baseline = _baseline_rows(store, latest["id"], paths)
+    lane_scopes = _lane_scopes(latest)
+    rows, unjoined = _stop_overlay(store, latest, cfg, inv_rows, baseline, lane_scopes, {})
+    files: dict[str, StepFile] = {}
+    functions: list[StepFunction] = []
+    for item in analyzed:
+        step_file, found = _judge_stop_file_with_store(
+            store, latest, root, cfg, item, inv_rows, baseline, lane_scopes, rows, unjoined,
+        )
+        files[item[0]] = step_file
+        functions.extend(found)
+    return files, tuple(functions)
 
 
 def _resolve_event_paths(event: StepEvent, session: str | None) -> tuple[tuple[str, ...], int]:
@@ -681,6 +956,14 @@ def _judged_paths(files: tuple[StepFile, ...]) -> tuple[str, ...]:
     return tuple(item.path for item in files if item.state == "judged")
 
 
+def _state_doc(session: str, files: dict[str, str], steps: list[dict[str, Any]],
+               prev: dict[str, Any]) -> dict[str, Any]:
+    doc = {"version": STATE_VERSION, "session": session, "files": files, "steps": steps}
+    if prev.get("stop_blocked") is True:
+        doc["stop_blocked"] = True
+    return doc
+
+
 def _apply_session(root: Path, session: str | None, files: tuple[StepFile, ...],
                    functions: list[StepFunction], live: dict[str, dict[str, tuple[int, int]]],
                    digests: dict[str, str]) -> tuple[tuple[StepFunction, ...], int | None]:
@@ -692,8 +975,7 @@ def _apply_session(root: Path, session: str | None, files: tuple[StepFile, ...],
     doc = state.load()
     merged_files = {**doc["files"], **digests}
     if not judged_paths:
-        state.save({"version": STATE_VERSION, "session": session,
-                    "files": merged_files, "steps": doc["steps"]})
+        state.save(_state_doc(session, merged_files, doc["steps"], doc))
         return tuple(functions), None
     return _advance_session(state, doc, merged_files, judged_paths, functions, live)
 
@@ -709,8 +991,7 @@ def _advance_session(state: StepState, doc: dict[str, Any], merged_files: dict[s
     recovered = _back_under_rows(judged_paths, prev_by_path, annotated, live)
     entry = {"step": next_step, "paths": list(judged_paths), "functions": _state_rows(annotated)}
     kept = [*prev_steps, entry][-MAX_STEPS:]
-    state.save({"version": STATE_VERSION, "session": state.session,
-                "files": merged_files, "steps": kept})
+    state.save(_state_doc(state.session, merged_files, kept, doc))
     return tuple([*annotated, *recovered]), next_step
 
 

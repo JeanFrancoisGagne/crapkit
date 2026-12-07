@@ -266,9 +266,11 @@ claude plugin install crapkit@crapkit
 `--sparse` checks out the two small directories the plugin ships from, where a clone of
 the whole repository can outrun Claude Code's 120-second clone timeout.
 
-It carries three skills, the read-side MCP server, and one advisory PostToolUse hook that
-names functions an edit pushed over their ceiling. The hook never blocks; the commit gate
-stays the only enforcement point. Cursor imports the plugin Claude Code installed in the
+It carries three skills, the read-side MCP server, an advisory PostToolUse hook that names
+functions an edit pushed over their ceiling, a synchronous SessionStart notice, and a
+synchronous Stop check that runs the gate over the dirty tree and blocks a Claude Code stop
+at most once per session on a refusal (`stop_check = false` turns it off). The commit gate
+remains the commit-time enforcement point. Cursor imports the plugin Claude Code installed in the
 same home. GitHub Copilot CLI installs it with `copilot plugin marketplace add
 JeanFrancoisGagne/crapkit` and `copilot plugin install crapkit@crapkit`, and VS Code loads
 it once you add it as an agent plugin ([harnesses](harnesses.md#vs-code-with-github-copilot)).
@@ -309,7 +311,7 @@ Every other agent takes the MCP server from its own config file, and
 
 | Harness | What it gets |
 |---|---|
-| Claude Code | the plugin: three skills, the MCP server, the `SessionStart` notice and the advisory hook (`Edit`, `Write` and `Bash`) |
+| Claude Code | the plugin: three skills, the MCP server, the `SessionStart` notice, the advisory `PostToolUse` hook (`Edit`, `Write` and `Bash`), and the once-per-session `Stop` check (`stop_check = false` turns it off) |
 | Codex | the plugin: three skills and the MCP server (with the session notice in MCP `initialize` instructions), or `crapkit init --skills` into `.agents/skills` (or `crapkit init --skills "$CODEX_HOME/skills"`) |
 | Continue | `crapkit mcp` from [its config](harnesses.md#continue) (session notice in `initialize` instructions), and the skills with `crapkit init --skills .continue/skills` (or `.claude/skills` or `~/.continue/skills`) |
 | Zed | `crapkit mcp` from [its config](harnesses.md#zed) (session notice in `initialize` instructions), and the skills with `crapkit init --skills ~/.agents/skills` |
@@ -353,10 +355,11 @@ Without `--path`, `crapkit step` walks up from the working directory for `crapki
 starts no git process when none sits above it, and otherwise judges every dirty scored-language
 file under its own nearest config (sorted, 25 at most, naming the count of any omitted files).
 
-`crapkit step` is advisory, never blocks, and writes nothing to the repository or snapshot
-store. Exit 0 means crapkit answered (advice, unjudged or silent); exit 2 is a usage error,
-and exit 3 means `crapkit.toml` could not be read (printing the schema 2 error envelope
-under `--json`).
+`crapkit step` prints the verdict on exit 0 without enforcing a block itself, and writes no
+run to the repository or snapshot store. Pass `--event stop --json` to get the same dirty-tree
+gate verdict that Claude Code's `Stop` check uses. Exit 0 means crapkit answered (advice,
+unjudged or silent); exit 2 is a usage error, and exit 3 means `crapkit.toml` could not be read
+(printing the schema 2 error envelope under `--json`).
 
 Parse stdout as one JSON object carrying `schema`, `status`, `exit`, `event`, `session`,
 `outcome` and `roots`:

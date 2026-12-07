@@ -345,16 +345,33 @@ so `rescore --gate` passes it, and CRAP 42 at 0% coverage still fails verify.
 Findings tagged `[dirty]` come from uncommitted edits and untracked files, and the
 summary line splits them. In a shared checkout, dirty findings may not be yours.
 
-## The advisory hook
+<a id="the-advisory-hook"></a>
+## What the hooks tell you
 
-With the Claude Code plugin installed, `crapkit claude-hook --protocol 2` runs after every
-edit you make and delivers the bounded step packet (`crapkit step`'s renderer, within 2,000
-bytes) to the model as context on exit 0 via one JSON object on stdout carrying top-level
-`additionalContext` and `hookSpecificOutput.additionalContext` (`hookEventName`:
-`"PostToolUse"`). Every harness that loads the plugin (Claude Code, Cursor, Copilot CLI and
-VS Code) receives that same exit-0 JSON object, and silence is exit 0 with empty stdout; no
-protocol-2 answer exits 2. Unjudged edits, unread refusals and the rename sentence for a
-non-UTF-8 claimed name ride in `additionalContext` too.
+With the Claude Code plugin installed, `crapkit claude-hook --protocol 2` runs on three
+events: `SessionStart` (synchronous, delivering the short session notice), `PostToolUse`
+(async, after every `Edit`, `Write` or `Bash` call, delivering the bounded step packet within
+2,000 bytes as added context on exit 0 via one JSON object on stdout carrying top-level
+`additionalContext` and `hookSpecificOutput.additionalContext`), and `Stop` (synchronous,
+checking the dirty tree before a Claude Code turn ends). Every harness that loads the plugin
+(Claude Code, Cursor, Copilot CLI and VS Code) receives that same exit-0 JSON object on
+`PostToolUse`, and silence is exit 0 with empty stdout; no protocol-2 answer exits 2. Unjudged
+edits, unread refusals and the rename sentence for a non-UTF-8 claimed name ride in
+`additionalContext` too.
+
+On Claude Code's `Stop`, protocol 2 reads the dirty claimed files from `git status` (sorted,
+capped at 25, naming the count of any omitted files) and judges them through `gate.judge` the
+way `crapkit rescore --gate` does: fresh ccn over the last run's coverage read through
+`SnapshotStore.read_only`, or the ccn-only bound when no store or run exists (never migrating
+the store, and running no test suite or coverage). When the gate refuses the dirty tree (an
+over-ceiling breach, a marked rise, an unread file, or a claimed non-UTF-8 name), `Stop`
+answers exit 0 with `{"decision": "block", "reason": "<step packet>"}` at most once per
+session and records the block in `.crapkit/steps/<session_id>.json`. A second `Stop` in the
+same session, any payload with `stop_hook_active: true`, any repo with `stop_check = false`
+under `[crapkit]`, and every other importing harness's stop payload (Cursor's `stop`, VS Code's
+and Copilot CLI's `Stop`) exit 0 with empty stdout. Other hosts can run
+`crapkit step --event stop --json` to get the same verdict (`outcome` `"advice"` on breaches
+or marked rises, `"unjudged"` on unread or non-UTF-8 files, `"silent"` when clean or disabled).
 
 Protocol 1 (`--protocol 1`, kept for one minor release for hand-registered hooks) writes
 three lines to stderr with exit 2 in Claude Code (and the same lines as added context on exit

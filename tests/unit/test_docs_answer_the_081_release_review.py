@@ -328,6 +328,7 @@ def test_adding_a_language_edits_no_hook_file_and_the_contributor_guide_says_so(
     assert handlers == [
         ("PostToolUse", "Edit|Write|Bash", "crapkit claude-hook --protocol 2"),
         ("SessionStart", None, "crapkit claude-hook --protocol 2"),
+        ("Stop", None, "crapkit claude-hook --protocol 2"),
     ]
     assert [s for s in suffixes if s in raw.lower()] == []
     assert _suffixes() == suffixes

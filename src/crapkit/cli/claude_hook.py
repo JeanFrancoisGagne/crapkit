@@ -1,13 +1,16 @@
-"""Protocols 1 and 2: translate a Claude Code (or sibling harness) PostToolUse
-payload into a `StepEvent`, call `step.run`, and print the advisory answer.
+"""Protocols 1 and 2: translate a Claude Code (or sibling harness) hook payload
+into a `StepEvent`, call `step.run`, and deliver the answer.
 
-Protocol 2 prints the bounded step packet as two-key `additionalContext` JSON
-on exit 0 for every harness; protocol 1 keeps 0.8.1's text (stderr on exit 2
-for Claude Code) for one minor release. The hook never blocks and never says it
-did. Module scope stays stdlib-only so unmeasured edits pay nothing until a
-path reaches judging, and the catch-all turns any failure into exit 0 and
-silence. The snapshot store is opened read-only and never migrated; the hook
-writes bounded step state under `.crapkit/steps/` and nothing else.
+Protocol 2 delivers PostToolUse advisories as two-key `additionalContext` JSON on
+exit 0 for every harness, delivers Claude Code's SessionStart notice on exit 0,
+and on Claude Code's Stop blocks at most once per session (`decision: "block"`)
+when the gate refuses the dirty tree (`stop_hook_active: true` and `stop_check =
+false` stay silent). Protocol 1 keeps 0.8.1's PostToolUse text (stderr on exit 2
+for Claude Code) for one minor release and stays silent on Stop. Module scope
+stays stdlib-only so unmeasured events pay nothing until judging, and the
+catch-all turns any failure into exit 0 and silence. The snapshot store is opened
+read-only and never migrated; the hook writes bounded step state under
+`.crapkit/steps/` and nothing else.
 """
 from __future__ import annotations
 
@@ -29,6 +32,10 @@ _EVENTS = ("PostToolUse", "postToolUse")
 # answers the session notice.
 _CLAUDE_SESSION_SOURCES = frozenset({"startup", "resume", "clear", "compact"})
 _IMPORTER_START_KEYS = frozenset({"timestamp", "initialPrompt", "conversation_id"})
+# Only Claude Code's own Stop payload gets a block; VS Code and Copilot CLI
+# send `timestamp` (and Copilot CLI sends `reason`), while Cursor spells `stop`
+# in lowercase and sends `conversation_id`, `status` and `loop_count`.
+_IMPORTER_STOP_KEYS = frozenset({"timestamp", "conversation_id", "reason", "status", "loop_count"})
 
 # Where an Edit or Write names its file: Claude Code and Cursor, then Copilot CLI.
 _PATH_KEYS = ("file_path", "path")
@@ -76,15 +83,52 @@ def cmd_claude_hook(args) -> int:
 
 
 def _advise(args, stream) -> int:
-    """Translate a PostToolUse or SessionStart payload into a step event and deliver."""
+    """Translate a PostToolUse, SessionStart or Stop payload into a step event and deliver."""
     payload = _payload(stream)
     if args.protocol not in PROTOCOLS:
         return 0
     if args.protocol == "2":
-        if _is_claude_session_start(payload):
-            return _deliver_session_start(_session_start_text(payload))
-        return _deliver_context(_step_packet(payload))
+        return _advise_protocol_2(payload)
     return _deliver(payload, _advisory(payload))
+
+
+def _advise_protocol_2(payload: dict) -> int:
+    """Route protocol 2 events: SessionStart notice, Claude Code Stop check, or PostToolUse packet."""
+    if _is_claude_session_start(payload):
+        return _deliver_session_start(_session_start_text(payload))
+    if _is_claude_stop(payload):
+        return _deliver_stop(_stop_reason(payload))
+    return _deliver_context(_step_packet(payload))
+
+
+def _is_claude_stop(payload: dict) -> bool:
+    """Whether `payload` is Claude Code's own Stop event, not an importer's."""
+    return payload.get("hook_event_name") == "Stop" and not _IMPORTER_STOP_KEYS.intersection(payload)
+
+
+def _stop_reason(payload: dict) -> str:
+    """Stop block packet text for Claude Code, at most once per session, or '' when silent."""
+    if payload.get("stop_hook_active") is True:
+        return ""
+    from .. import step
+
+    cwd = _event_cwd(payload)
+    session = step.valid_session(payload.get("session_id"))
+    if session is not None and step.stop_already_blocked(cwd, session):
+        return ""
+    result = step.run(step.StepEvent(kind="stop", cwd=cwd, session=session))
+    reason = step.render_text(result)
+    if reason and session is not None:
+        step.record_stop_block(result, session)
+    return reason
+
+
+def _deliver_stop(reason: str) -> int:
+    """Print `reason` as Claude Code's Stop block JSON on exit 0, or stay silent."""
+    if not reason:
+        return 0
+    print(json.dumps({"decision": "block", "reason": reason}))
+    return 0
 
 
 def _is_claude_session_start(payload: dict) -> bool:
