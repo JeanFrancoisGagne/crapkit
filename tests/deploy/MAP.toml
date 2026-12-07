@@ -671,10 +671,10 @@ lin-step-coverage-py-fresh = { packet = "m6-step-coverage-06", cadence = "nightl
 lin-step-coverage-py-upgrade = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
 win-step-coverage-py-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 win-step-coverage-py-upgrade = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
-lin-step-coverage-jest-fresh = { packet = "unowned", cadence = "nightly", os = "linux", image = "core" }
-lin-step-coverage-vitest-fresh = { packet = "unowned", cadence = "nightly", os = "linux", image = "core" }
-win-step-coverage-jest-fresh = { packet = "unowned", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
-win-step-coverage-vitest-fresh = { packet = "unowned", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+lin-step-coverage-jest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
+lin-step-coverage-vitest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
+win-step-coverage-jest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-step-coverage-vitest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
 # protocol-2-step-03a, -06, -07, -11 and -12
 lin-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
 lin-step-neutral-upgrade = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }

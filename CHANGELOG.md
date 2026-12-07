@@ -155,6 +155,7 @@
 - `brief --json`, `brief --batch` and `get_function_brief` carry `commands.step_coverage`, the per-step coverage command, when the scope has a template; null otherwise (accuracy change C238).
 - `crapkit step-coverage --last` prints the last answer and whether the files it measured still hold those bytes; an answer past its deadline or for a tree you left is marked, never shown as current.
 - verify names the tests behind a rise in a lane's skip count, with their skip reasons (accuracy change C240).
+- `crapkit step-coverage` works for vitest and jest scopes: the pooled worktree sees your node_modules through a link that is removed after each step.
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
