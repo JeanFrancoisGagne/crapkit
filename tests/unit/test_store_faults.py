@@ -212,3 +212,88 @@ def test_a_read_only_mount_stops_the_grant_as_a_read_only_store(marked, capsys, 
     cause = "is read only (unable to open database file)"
     assert err.splitlines()[-1] == f"crapkit: the store {STORE} {cause}: {STORE_FIX.format(fix=WRITABLE)}"
     assert_no_part_granted(marked, before)
+
+
+@ROOT_WRITES
+def test_save_cache_on_a_read_only_file_raises_tool_error(tmp_path, read_only):
+    from crapkit.analyze import save_cache
+
+    cache_path = tmp_path / ".crapkit" / "cache.json"
+    cache_path.parent.mkdir()
+    cache_path.write_text('{"entries": {}, "fp": "old"}', encoding="utf-8")
+    read_only(cache_path)
+
+    with pytest.raises(ToolError) as caught:
+        save_cache(cache_path, {"fp": "new", "entries": {}})
+
+    assert (caught.value.exit_code, caught.value.kind) == (5, "tool")
+    assert cache_path.as_posix() in str(caught.value)
+    assert "writable" in str(caught.value)
+
+
+def test_save_cache_on_a_read_only_mount_raises_tool_error(tmp_path, monkeypatch):
+    from crapkit.analyze import save_cache
+
+    cache_path = tmp_path / ".crapkit" / "cache.json"
+    made = Path.mkdir
+
+    def refuse(self, *args, **kwargs):
+        if self.name == ".crapkit":
+            raise OSError(errno.EROFS, "Read-only file system", str(self))
+        return made(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", refuse)
+    with pytest.raises(ToolError) as caught:
+        save_cache(cache_path, {"fp": "new", "entries": {}})
+
+    assert (caught.value.exit_code, caught.value.kind) == (5, "tool")
+    assert cache_path.as_posix() in str(caught.value)
+
+
+@ROOT_WRITES
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory mode 0555 refuses file creation")
+def test_snapshot_commit_on_a_read_only_state_dir_raises_tool_error(repo):
+    from crapkit.gitio import snapshot_commit
+
+    state_dir = repo / ".crapkit"
+    state_dir.mkdir(exist_ok=True)
+    state_dir.chmod(0o555)
+    try:
+        with pytest.raises(ToolError) as caught:
+            snapshot_commit(repo)
+    finally:
+        state_dir.chmod(0o755)
+
+    assert (caught.value.exit_code, caught.value.kind) == (5, "tool")
+    assert ".crapkit/snapshot-" in str(caught.value)
+    assert "writable" in str(caught.value)
+
+
+def test_snapshot_private_index_and_seed_translate_os_errors_to_tool_error(repo, monkeypatch):
+    import shutil
+    from crapkit import gitio
+
+    made = Path.mkdir
+
+    def refuse_mkdir(self, *args, **kwargs):
+        if self.name == ".crapkit":
+            raise OSError(errno.EROFS, "Read-only file system", str(self))
+        return made(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", refuse_mkdir)
+    with pytest.raises(ToolError) as caught:
+        gitio.snapshot_commit(repo)
+    assert (caught.value.exit_code, caught.value.kind) == (5, "tool")
+    assert ".crapkit" in str(caught.value)
+
+    monkeypatch.setattr(Path, "mkdir", made)
+    (repo / ".crapkit").mkdir(exist_ok=True)
+
+    def refuse_copy(src, dst, *args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied", str(dst))
+
+    monkeypatch.setattr(shutil, "copy2", refuse_copy)
+    with pytest.raises(ToolError) as caught:
+        gitio.snapshot_commit(repo)
+    assert (caught.value.exit_code, caught.value.kind) == (5, "tool")
+    assert ".crapkit/snapshot-" in str(caught.value)

@@ -1301,10 +1301,16 @@ def save_cache(path: Path, cache: dict, *, prior: dict | None = None) -> None:
     """
     if cache == prior:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        _write_entries(fh, cache["entries"])
-        fh.write(f", {json.dumps('fp')}: {json.dumps(cache['fp'])}}}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8", newline="") as fh:
+            _write_entries(fh, cache["entries"])
+            fh.write(f", {json.dumps('fp')}: {json.dumps(cache['fp'])}}}")
+    except OSError as exc:
+        raise ToolError(
+            f"cannot write cache {path.as_posix()} ({exc.strerror or exc}): "
+            "make the cache and its folder writable"
+        ) from exc
 
 
 def _write_entries(fh, entries: dict) -> None:

@@ -1877,14 +1877,23 @@ def _snapshot_tree(root: Path) -> str:
         _snapshot_git(root, pinned, "add", "-A", "--", ":(top)", _STATE_EXCLUDE)
         return _snapshot_git(root, pinned, "write-tree")
     finally:
-        index.unlink(missing_ok=True)
+        try:
+            index.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _private_index(root: Path) -> Path:
     """A fresh index path under the config root's state directory, absolute
     because git reads GIT_INDEX_FILE after moving to the checkout's top."""
     folder = Path(os.path.abspath(root / _STATE_DIR))
-    folder.mkdir(exist_ok=True)
+    try:
+        folder.mkdir(exist_ok=True)
+    except OSError as exc:
+        raise ToolError(
+            f"cannot create snapshot index directory {folder.as_posix()} ({exc.strerror or exc}): "
+            "make .crapkit and its folder writable"
+        ) from exc
     return folder / f"snapshot-{os.getpid()}-{os.urandom(8).hex()}.index"
 
 
@@ -1896,7 +1905,13 @@ def _seed_index(root: Path, index: Path) -> None:
     the add starts from an empty one, which still stages every file."""
     real = root / _git(root, "rev-parse", "--git-path", "index").strip()
     if real.is_file():
-        shutil.copy2(real, index)
+        try:
+            shutil.copy2(real, index)
+        except OSError as exc:
+            raise ToolError(
+                f"cannot write snapshot index {index.as_posix()} ({exc.strerror or exc}): "
+                "make .crapkit and its folder writable"
+            ) from exc
 
 
 def _snapshot_git(root: Path, pinned: tuple[tuple[str, str], ...], *args: str) -> str:

@@ -150,3 +150,69 @@ def test_a_read_only_store_leaves_the_readers_answering(read_only, argv):
 
     assert proc.returncode == READERS_EXIT[argv], proc.stdout + proc.stderr
     assert "Traceback" not in proc.stderr, proc.stderr
+
+
+@pytest.fixture()
+def read_only_tree(measured: Path):
+    """A measured repo with `[crapkit.step_coverage]` configured, its analysis
+    cache invalidated so commands rewrite it, and every file and folder chmod
+    a-w on POSIX (restored at teardown)."""
+    cfg_path = measured / "crapkit.toml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8")
+        + '\n[crapkit.step_coverage]\nsrc = "python make_cov.py"\n',
+        encoding="utf-8",
+    )
+    git_commit_all(measured, "step-coverage template")
+    (measured / ".crapkit" / "cache.json").write_text('{"entries": {}, "fp": "stale"}', encoding="utf-8")
+    paths = [measured, *measured.rglob("*")]
+    modes = {p: stat.S_IMODE(p.stat().st_mode) for p in paths}
+    for p in reversed(paths):
+        p.chmod(modes[p] & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+    try:
+        yield measured
+    finally:
+        for p in paths:
+            p.chmod(modes[p])
+
+
+@ROOT_WRITES
+@pytest.mark.skipif(os.name == "nt", reason="POSIX chmod -R a-w read-only tree check")
+@pytest.mark.parametrize("argv", [
+    pytest.param(("inventory",), id="inventory"),
+    pytest.param(("coverage", "--reuse-artifacts"), id="coverage"),
+    pytest.param(("verify",), id="verify"),
+    pytest.param(("rescore", "src/app.ts", "--gate"), id="rescore-gate"),
+    pytest.param(("rescore", "src/app.ts", "--coverage", "coverage/coverage-final.json", "--gate"),
+                 id="rescore-coverage-gate"),
+    pytest.param(("step-coverage", "--json"), id="step-coverage-json"),
+])
+def test_a_read_only_tree_never_prints_a_traceback(read_only_tree, argv):
+    proc = run_cli(read_only_tree, *argv)
+
+    assert "Traceback" not in proc.stderr, proc.stderr
+    assert "Traceback" not in proc.stdout, proc.stdout
+    if argv == ("step-coverage", "--json"):
+        payload = json.loads(proc.stdout)
+        assert (proc.returncode, payload["exit"], payload["status"]) == (5, 5, "error"), proc.stdout
+        assert payload["error"]["kind"] in {"tool", "git"}, payload
+    elif argv[0] in {"inventory", "coverage", "verify"}:
+        assert proc.returncode == 5, proc.stdout + proc.stderr
+        assert any(line.startswith("crapkit:") for line in proc.stderr.splitlines()), proc.stderr
+    else:
+        assert proc.returncode in {0, 5}, proc.stdout + proc.stderr
+
+
+@ROOT_WRITES
+def test_a_read_only_cache_file_stops_inventory_at_exit_5_with_no_traceback(measured):
+    cache = measured / ".crapkit" / "cache.json"
+    cache.write_text('{"entries": {}, "fp": "stale"}', encoding="utf-8")
+    cache.chmod(stat.S_IREAD)
+    try:
+        proc = run_cli(measured, "inventory")
+    finally:
+        cache.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+    assert proc.returncode == 5, proc.stdout + proc.stderr
+    assert "Traceback" not in proc.stderr, proc.stderr
+    assert ".crapkit/cache.json" in proc.stderr, proc.stderr

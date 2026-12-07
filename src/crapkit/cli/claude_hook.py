@@ -192,13 +192,13 @@ def _deliver_session_start(text: str) -> int:
 
 def _run_step(payload: dict):
     """Translate an edit or shell PostToolUse payload into a `StepEvent` and call `step.run`."""
-    from .. import step
-
     edited = _edited_files(payload)
     if edited:
         paths = _measured(payload, edited)
         if not paths:
             return None
+        from .. import step
+
         return step.run(step.StepEvent(
             kind="end",
             cwd=_event_cwd(payload),
@@ -207,6 +207,8 @@ def _run_step(payload: dict):
         ))
     if not _command_event(payload):
         return None
+    from .. import step
+
     return step.run(step.StepEvent(
         kind="end",
         cwd=_event_cwd(payload),
@@ -224,10 +226,12 @@ def _advisory(payload: dict) -> list[str]:
 
 def _step_packet(payload: dict) -> str:
     """Protocol-2 bounded step packet text for this event, or empty string when silent."""
+    result = _run_step(payload)
+    if result is None:
+        return ""
     from .. import step
 
-    result = _run_step(payload)
-    return "" if result is None else step.render_text(result)
+    return step.render_text(result)
 
 
 def _event_cwd(payload: dict) -> Path:
