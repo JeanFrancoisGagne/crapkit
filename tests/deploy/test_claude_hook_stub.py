@@ -93,10 +93,24 @@ EXPECTED = {"edit": advisory("calc/grade.py"), "write-new": advisory("calc/big.p
             "bash-python": advisory("calc/big.py"), "bash-typescript": advisory("calc/big.ts")}
 
 
+def _hook_event(start: dict) -> str:
+    """The `hook_event_name` from the shim's captured stdin, or '' when absent."""
+    line = start.get("first_line")
+    if not line:
+        return ""
+    try:
+        return str(json.loads(line).get("hook_event_name", ""))
+    except ValueError:
+        return ""
+
+
 def hook_launches(box) -> list[dict]:
-    """Hook processes the shim saw start, in start order: every launch that is not
-    the MCP server or a version probe (a below-floor Claude Code spawns a bare `crapkit`)."""
-    return [start for start in shim.starts(box) if start["argv"][1:] not in (["mcp"], ["--version"])]
+    """PostToolUse hook processes the shim saw start, in start order: every
+    launch that is not the MCP server, a version probe, SessionStart or Stop
+    (a below-floor Claude Code spawns a bare `crapkit`)."""
+    return [start for start in shim.starts(box)
+            if start["argv"][1:] not in (["mcp"], ["--version"])
+            and _hook_event(start) not in ("SessionStart", "Stop")]
 
 
 def _text(content) -> str:
@@ -140,6 +154,7 @@ class Model:
         self.shimmed = (box.root / "shim-bin").is_dir()
         self.sync = writes[-1]["tool_use"]["name"] in SYNC_TOOLS
         self.misses: list[str] = []
+        self.done_turn: int | None = None
         self.begin(0)
 
     def begin(self, turn: int) -> None:
@@ -175,8 +190,10 @@ class Model:
     def carries(self, body: dict) -> bool:
         return self.marker in json.dumps(body.get("messages", []))
 
-    def reads(self, body: dict, step: int) -> dict:
+    def reads(self, body: dict, step: int, turn: int) -> dict:
         if self.carries(body) or step >= len(self.writes) + READS:
+            if self.done_turn is None:
+                self.done_turn = turn
             return {"text": "done"}
         return {"tool_use": {"name": "Read", "input": {"file_path": str(self.repo / "calc" / "grade.py")}}}
 
@@ -188,12 +205,13 @@ class Model:
             step = 0
         if step < len(self.writes):
             return self.writes[step]
-        return self.reads(body, step)
+        return self.reads(body, step, turn)
 
 
 def session(box, repo: Path, writes: list[dict], marker: str, claude: str = "claude") -> tuple[list[dict], list[str]]:
-    """One `claude -p` run against the stub; every request body it sent, and
-    why each write that went again did."""
+    """One `claude -p` run against the stub; every request body up to the
+    model's first closing text turn (before any Stop hook runs), and why each
+    write that went again did."""
     model = Model(box, repo, writes, marker)
     # Every wait the script can spend: an async hook's bound on each of the RETRIES + 1 attempts, plus one
     # for the session, so a retry runs inside the claude run instead of racing the run's own bound.
@@ -201,7 +219,9 @@ def session(box, repo: Path, writes: list[dict], marker: str, claude: str = "cla
     with stub_anthropic.serve(model) as stub:
         box.run([claude, "-p", "make the change", "--permission-mode", "bypassPermissions"], cwd=repo, expect=0,
                 env=stub_anthropic.claude_env(stub.url), bound=bound)
-    return stub.bodies(), model.misses
+    bodies = stub.bodies()
+    cut = len(bodies) if model.done_turn is None else model.done_turn + 1
+    return bodies[:cut], model.misses
 
 
 def advisories(bodies: list[dict], marker: str) -> int:
@@ -291,11 +311,17 @@ def test_bash_entry_from_0_7_6_fires_after_upgrade(box, candidate, templates):
     mirror = install_old_plugin(box, "0.7.6", box.root)
     repo = measured_repo(box, templates)
     add_bash_entry(box, bash_entry(base=old_page(box, mirror, "0.7.6")))
-    upgrade_both(box, mirror, candidate, repo)
+    # After the plugin updates to Edit|Write|Bash, doctor flags the leftover
+    # hand-written Bash entry in settings.json as a duplicate (exit 1).
+    _, steps = upgrade_both(box, mirror, candidate, repo, expect=None)
+    assert [step.exit for step in steps[:-1]] == [0] * (len(steps) - 1)
+    assert steps[-1].exit == 1 and "duplicate" in steps[-1].stdout and "Bash" in steps[-1].stdout, steps[-1].stdout
     box.prepend_path(shim.install(box, box.which("crapkit")))
     result = run_case(box, repo, write_turns(repo)["bash-python"], EXPECTED["bash-python"])
+    launched = [launch["argv"][1:] for launch in hook_launches(box)]
 
-    assert result["advisories"] == 1, result
+    assert ["claude-hook", "--protocol", "1"] in launched, launched
+    assert 1 <= result["advisories"] <= 2, result
 
 
 # --- the scripted model, without Claude Code -----------------------------------------

@@ -302,8 +302,10 @@ def _recorded_handler() -> dict:
     """The handler schema, held in one file outside the manifest it describes.
 
     Claude Code ignores a field it does not recognise instead of refusing it, so
-    a misspelled `asyncRewake` ships a hook that runs, never rewakes, and says
-    nothing about it. The golden is what the spelling is pinned against.
+    a misspelled `async` ships a sync hook silently, and `asyncRewake: true`
+    puts Claude Code in exit-2 wake mode and silently drops exit-0
+    `additionalContext` JSON. The golden is what the handler fields are pinned
+    against.
     """
     golden = json.loads(HANDLER_GOLDEN.read_text(encoding="utf-8"))
     assert golden["source"] in ("design-doc", "live-capture"), \
@@ -313,12 +315,14 @@ def _recorded_handler() -> dict:
 
 def test_the_recorded_schema_spells_both_async_fields_the_way_the_harness_reads_them():
     """Sync handlers run strictly serially, so a snake_case guess here is a
-    3.6 s pause on a 19-edit batch, and a hook that never rewakes is a breach
-    written to a stream nobody reads. Both failures are silent."""
+    3.6 s pause on a 19-edit batch; `asyncRewake: true` puts Claude Code in
+    exit-2 wake mode and silently drops exit-0 `additionalContext` JSON, so
+    protocol 2 sets `async: true` alone without `asyncRewake`."""
     handler = _recorded_handler()
 
-    assert {k for k in handler if "async" in k.lower()} == {"async", "asyncRewake"}
-    assert (handler["async"], handler["asyncRewake"]) == (True, True)
+    assert {k for k in handler if "async" in k.lower()} == {"async"}
+    assert handler["async"] is True
+    assert "asyncRewake" not in handler
 
 
 def test_hooks_json_is_the_recorded_handler_once_on_edit_write_and_bash():
@@ -443,7 +447,9 @@ def test_every_handler_stays_async_bare_exe_and_bounded(event: str, is_async: bo
     assert handler["command"] == "crapkit claude-hook --protocol 2"
     assert handler["timeout"] == 20
     assert bool(handler.get("async", False)) is is_async
-    assert bool(handler.get("asyncRewake", False)) is is_async
+    # `asyncRewake: true` puts Claude Code in exit-2 wake mode and silently drops
+    # exit-0 `additionalContext` JSON, so protocol 2 must never set it.
+    assert "asyncRewake" not in handler
     assert not {"args", "if"} & set(handler)
 
 

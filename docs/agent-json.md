@@ -2339,7 +2339,7 @@ terminal call never scans the tree:
       {
         "matcher": "Edit|Write|Bash",
         "hooks": [
-          {"type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20, "statusMessage": "crapkit advisory", "async": true, "asyncRewake": true}
+          {"type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20, "statusMessage": "crapkit advisory", "async": true}
         ]
       }
     ]
