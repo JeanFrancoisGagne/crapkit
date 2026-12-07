@@ -501,7 +501,7 @@ $ crapkit brief app/parse_csv.py parse_row --json
   "target": 6,
   "uncovered_lines": [6, 8, 12, 14],
   "unmeasured": false,
-  "versions": {"analysis_version": {"languages": {"python": 14}, "readers": {"coveragepy": 1}}, "crapkit": "<version>", "lizard": "1.24.0", "python": "3.11.2"}
+  "versions": {"analysis_version": {"languages": {"python": 14}, "readers": {"coveragepy": 2}}, "crapkit": "<version>", "lizard": "1.24.0", "python": "3.11.2"}
 }
 ```
 
@@ -966,7 +966,7 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
   "run_id": 2,
   "schema": 2,
   "status": "fail",
-  "tool_versions": {"analysis_version": "16", "crapkit": "<version>", "lizard": "1.24.0"},
+  "tool_versions": {"analysis_version": "17", "crapkit": "<version>", "lizard": "1.24.0"},
   "unmarked_over_target": 1,
   "unreadable_names": [],
   "untracked_in_scope": []
@@ -1339,7 +1339,7 @@ $ crapkit doctor --json
 
 ```json
 {
-  "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 15, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 15, "typescript": 15, "vue": 13, "zig": 13}, "readers": {"cobertura": 1, "coveragepy": 1, "coverprofile": 1, "istanbul": 1, "jacoco": 1, "lcov": 1}},
+  "analysis_version": {"languages": {"cpp": 13, "csharp": 13, "go": 13, "java": 13, "javascript": 15, "kotlin": 13, "lua": 13, "objectivec": 13, "php": 13, "powershell": 13, "python": 14, "ruby": 13, "rust": 13, "scala": 13, "shell": 13, "swift": 13, "tsx": 15, "typescript": 15, "vue": 13, "zig": 13}, "readers": {"cobertura": 2, "coveragepy": 2, "coverprofile": 2, "istanbul": 2, "jacoco": 2, "lcov": 2}},
   "exit": 0,
   "lanes": [
     {

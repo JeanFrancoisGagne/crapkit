@@ -157,7 +157,7 @@ def test_verify_refuses_the_flip_naming_the_scope_its_lane_and_its_scoped_seed(r
     code, out, err = cli(repo, capsys, "verify")
 
     assert code == 3, (out, err)
-    assert "1 scope(s): cmd (coverage cc-only to coverprofile=1)" in err, err
+    assert "1 scope(s): cmd (coverage cc-only to coverprofile=2)" in err, err
     assert "cmd was cc-only and is now measured by its coverprofile lane(s)" in err
     assert "ratchet seed --scope cmd`" in err
     assert "Classify" not in out + err and "Mul" not in out + err

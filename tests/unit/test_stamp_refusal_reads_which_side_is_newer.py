@@ -151,7 +151,7 @@ def test_marks_a_newer_lizard_stamped_clear_with_the_reseed_verify_names(repo, c
     assert refused == 3, err
     seed = "`crapkit ratchet seed`"
     assert (f"ratchet marks were recorded under [{stamped}] in {MARKS}, and the rules have moved since "
-            f"in 1 scope(s): src (lizard {_one_patch_up(lizard.version)} to {lizard.version}) - CRAP scores are not "
+            f"in 1 scope(s): src (lizard {_one_patch_up(lizard.version)} to {lizard.version}; istanbul reader 1 to 2) - CRAP scores are not "
             f"comparable across metric versions; {coverage_then_seed(seed=seed)}") in err, err
     assert "newer lizard" not in err, err
     assert doctor[0] == 0 and doctor[1]["problems"] == [], doctor

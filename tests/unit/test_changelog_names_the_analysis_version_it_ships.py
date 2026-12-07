@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_the_first_analysis_version_named_is_the_running_one():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    named = re.search(r"analysis version (\d+)", text, re.I)
+    latest = text.split("\n## ", 2)[1] if "\n## " in text else text
+    named = [int(n) for n in re.findall(r"analysis version (\d+)", latest, re.I)]
 
     assert named, "the CHANGELOG names no analysis version"
-    assert int(named.group(1)) == ANALYSIS_VERSION
+    assert max(named) == ANALYSIS_VERSION

@@ -127,7 +127,7 @@ def test_uncommenting_the_stanza_flips_the_scope_and_the_scoped_seed_raises_its_
 
     code, out, err = cli(repo, capsys, "verify")
     assert code == 3, (out, err)
-    assert "rust (coverage cc-only to lcov=1)" in err and "ratchet seed --scope rust`" in err, err
+    assert "rust (coverage cc-only to lcov=2)" in err and "ratchet seed --scope rust`" in err, err
     code, out, err = cli(repo, capsys, "coverage")
     assert code == 0, (out, err)
     assert "9 functions scored" in out and "cc-only" not in out.split("\n")[0], out

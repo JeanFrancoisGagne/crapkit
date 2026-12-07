@@ -23,8 +23,8 @@ def test_a_scope_a_reader_measures_records_its_mode_at_its_number(fmt):
 
     now = running([scope("core", language)], [lane("core", fmt, "core")])
 
-    assert now.scopes["core"] == ScopeStamp({language: 13}, {fmt: 1})
-    assert coverage_format.READER_VERSIONS[fmt] == coverage_format.FIRST_READER_VERSION
+    assert now.scopes["core"] == ScopeStamp({language: 13}, {fmt: 2})
+    assert coverage_format.READER_VERSIONS[fmt] == 2
 
 
 @pytest.mark.parametrize("fmt", sorted(READERS))
@@ -34,7 +34,8 @@ def test_raising_a_readers_number_moves_only_the_scopes_it_measures(fmt, monkeyp
     lanes = [lane("core", fmt, "core"), lane("api", "coveragepy", "api")]
     before = running(scopes, lanes)
 
-    monkeypatch.setitem(coverage_format.READER_VERSIONS, fmt, 2)
+    monkeypatch.setitem(coverage_format.READER_VERSIONS, fmt,
+                        coverage_format.READER_VERSIONS[fmt] + 1)
     after = running(scopes, lanes)
 
     conflict = stamp_conflict(before, after, frozenset({"core", "api"}))
@@ -46,7 +47,7 @@ def test_a_python_only_repo_s_stamp_does_not_move_with_the_lcov_reader():
     scopes, lanes = [scope("api", "python")], [lane("api", "coveragepy", "api")]
 
     assert running(scopes, lanes).scopes["api"] == ScopeStamp(
-        {"python": ANALYSIS_VERSIONS["python"]}, {"coveragepy": 1})
+        {"python": ANALYSIS_VERSIONS["python"]}, {"coveragepy": 2})
 
 
 def test_a_js_scope_moving_from_istanbul_to_lcov_gets_a_coverage_conflict_naming_it():
@@ -114,6 +115,7 @@ def test_a_python_only_repo_s_stamp_does_not_move_with_the_coverprofile_reader(m
     scopes, lanes = [scope("api", "python")], [lane("api", "coveragepy", "api")]
     before = running(scopes, lanes)
 
-    monkeypatch.setitem(coverage_format.READER_VERSIONS, "coverprofile", 2)
+    monkeypatch.setitem(coverage_format.READER_VERSIONS, "coverprofile",
+                        coverage_format.READER_VERSIONS["coverprofile"] + 1)
 
     assert running(scopes, lanes) == before

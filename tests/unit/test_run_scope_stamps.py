@@ -44,8 +44,8 @@ TOML = ("[crapkit]\ntarget = 6\nanalysis_workers = 1\n\n"
         + _lane("py", "coveragepy", ["api"]) + _lane("ui", "istanbul", ["web"]))
 
 # The three scopes' stamps, written out: no value here is read from crapkit.
-RECORDED = {"api": {"analysis": {"python": 14}, "coverage": {"coveragepy": 1}},
-            "web": {"analysis": {"typescript": 15}, "coverage": {"istanbul": 1}},
+RECORDED = {"api": {"analysis": {"python": 14}, "coverage": {"coveragepy": 2}},
+            "web": {"analysis": {"typescript": 15}, "coverage": {"istanbul": 2}},
             "tools": {"analysis": {"go": 13}, "coverage": "cc-only"}}
 
 
@@ -106,8 +106,8 @@ def test_a_coverage_run_records_each_scope_s_numbers_and_coverage_mode(repo, cap
     assert versions["analysis_versions"] == ANALYSIS_VERSIONS
     assert set(versions["analysis_versions"].values()) == {13, 14, 15}
     assert versions["reader_versions"] == READER_VERSIONS == {
-        "coveragepy": 1, "istanbul": 1, "lcov": 1, "cobertura": 1, "jacoco": 1, "coverprofile": 1}
-    assert versions["analysis_version"] == "16"
+        "coveragepy": 2, "istanbul": 2, "lcov": 2, "cobertura": 2, "jacoco": 2, "coverprofile": 2}
+    assert versions["analysis_version"] == "17"
 
 
 def test_running_stamp_is_the_stamp_a_coverage_run_on_the_config_records(repo, capsys):
@@ -179,7 +179,7 @@ def test_a_scope_two_parsers_measure_records_both_sorted_and_one_no_lane_measure
 
     scopes = running_stamp(cfg).scopes
     assert scopes["app"] == ScopeStamp({"python": 14, "typescript": 15},
-                                       {"coveragepy": 1, "istanbul": 1})
+                                       {"coveragepy": 2, "istanbul": 2})
     assert list(scopes["app"].coverage) == ["coveragepy", "istanbul"]
     assert scopes["shims"] == ScopeStamp({"shell": 13}, "no-lane")
 
@@ -189,7 +189,7 @@ def test_a_lane_that_measures_two_scopes_puts_its_parser_in_both():
                [_lane_of("py", "coveragepy", "a", "b", "c")])
 
     scopes = running_stamp(cfg).scopes
-    assert scopes["a"].coverage == scopes["b"].coverage == {"coveragepy": 1}
+    assert scopes["a"].coverage == scopes["b"].coverage == {"coveragepy": 2}
     # coverage_optional wins over a lane that lists the scope: it is scored cc-only.
     assert scopes["c"].coverage == "cc-only"
 
