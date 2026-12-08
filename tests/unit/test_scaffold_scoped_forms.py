@@ -15,7 +15,7 @@ from crapkit.scaffold import (LaneSpec, NpmPackage, detect_lanes, npm_package,
 from crapkit.universe import is_test_file, scopes_with_tests
 
 PY = {"pkg": ("python",)}
-PY_LANES = detect_lanes(frozenset({"pyproject.toml"}), "")
+PY_LANES = detect_lanes(frozenset({"pyproject.toml"}), None)
 LAYOUT = ["pkg/x.py", "pkg/y.py", "tests/test_x.py", "pyproject.toml"]
 SELF_TESTED = ["pkg/x.py", "pkg/test_x.py", "pyproject.toml"]
 
@@ -129,7 +129,7 @@ def test_a_scope_holding_its_own_tests_keeps_files():
 
 
 def test_the_whole_suite_form_carries_the_lanes_launcher():
-    lanes = detect_lanes(frozenset({"pyproject.toml"}), "", interpreter="uv run python")
+    lanes = detect_lanes(frozenset({"pyproject.toml"}), None, interpreter="uv run python")
 
     text = starter_toml(PY, lanes, tracked=LAYOUT)
 
@@ -158,7 +158,7 @@ def test_every_form_loads_back_once_uncommented():
 # --- the js form is keyed by the runner ----------------------------------------
 
 def test_a_jest_root_gets_jests_related_tests_mode():
-    package = _package(scripts={"test": "jest"}, devDependencies={"jest": "^29.0.0"})
+    package = {"": _package(scripts={"test": "jest"}, devDependencies={"jest": "^29.0.0"})}
 
     text = starter_toml({"src": ("typescript",)}, detect_lanes(frozenset(), package),
                         package_json=package)
@@ -168,7 +168,7 @@ def test_a_jest_root_gets_jests_related_tests_mode():
 
 
 def test_a_vitest_root_gets_vitests_related_tests_mode():
-    package = _package(devDependencies={"vitest": "^2.0.0"})
+    package = {"": _package(devDependencies={"vitest": "^2.0.0"})}
 
     text = starter_toml({"src": ("typescript",)}, detect_lanes(frozenset(), package),
                         package_json=package)
@@ -177,7 +177,7 @@ def test_a_vitest_root_gets_vitests_related_tests_mode():
 
 
 def test_a_root_naming_no_single_runner_gets_the_placeholder():
-    both = _package(devDependencies={"vitest": "^2.0.0", "jest": "^29.0.0"})
+    both = {"": _package(devDependencies={"vitest": "^2.0.0", "jest": "^29.0.0"})}
 
     assert _entry(starter_toml({"src": ("typescript",)}), "src") == \
         '# src = "<your test command> {files}"'
@@ -233,8 +233,8 @@ def test_runner_workspaces_lists_every_workspace_naming_one_runner():
                 "docs": _package(devDependencies={"typescript": "^5.0.0"})}
 
     assert runner_workspaces(packages) == [("api", "jest"), ("web", "vitest")]
-    assert runner_workspaces(_package(devDependencies={"jest": "^29.0.0"})) == [], \
-        "a bare string is the root, which is no workspace"
+    assert runner_workspaces({"": _package(devDependencies={"jest": "^29.0.0"})}) == [], \
+        "the root package is no workspace"
 
 
 def test_the_detected_lane_still_decides_which_python_entries_are_live():

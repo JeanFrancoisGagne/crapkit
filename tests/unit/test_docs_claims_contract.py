@@ -110,7 +110,7 @@ def _py_lanes():
 
 
 def _js_lanes():
-    return detect_lanes(frozenset(), TS_PACKAGE)
+    return detect_lanes(frozenset(), {"": TS_PACKAGE})
 
 
 def test_the_precommit_rev_the_readme_prints_resolves_as_a_commit():
@@ -1287,7 +1287,7 @@ def test_the_polyglot_workflow_prints_the_doctor_verdict_init_leaves():
     from crapkit.config import load_config_text
     from crapkit.doctor import scoped_test_gaps
 
-    lanes = live_lanes(detect_lanes(frozenset({"pyproject.toml"}), TS_PACKAGE), POLYGLOT_SCOPES)
+    lanes = live_lanes(detect_lanes(frozenset({"pyproject.toml"}), {"": TS_PACKAGE}), POLYGLOT_SCOPES)
     cfg = load_config_text(starter_toml(POLYGLOT_SCOPES, lanes))
     findings = _doctor_uncovered(cfg) + list(scoped_test_gaps(cfg.lanes, cfg.scoped_tests))
     printed = _printed_under(_handbook_pre("3 · Day one on a polyglot repo"), "crapkit doctor")

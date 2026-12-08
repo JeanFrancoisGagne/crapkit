@@ -84,7 +84,7 @@ def test_every_language_a_detectable_lane_measures_is_a_live_lane_language():
     can claim but this set calls cc-only would get both a lane and the key that
     says it needs none."""
     lanes = detect_lanes(frozenset({"pyproject.toml"}),
-                         npm_package({"scripts": {"test": "vitest run"}}))
+                         {"": npm_package({"scripts": {"test": "vitest run"}})})
     measured = {lang for lane in lanes for lang in lane.languages}
 
     assert measured <= LIVE_LANE_LANGUAGES
@@ -185,7 +185,7 @@ def test_a_deno_scope_gets_the_deno_stanza_and_it_loads():
 
 
 def test_a_live_vitest_lane_over_the_scope_leaves_no_bun_or_deno_stanza():
-    lanes = detect_lanes(frozenset(), npm_package({"devDependencies": {"vitest": "5"}}))
+    lanes = detect_lanes(frozenset(), {"": npm_package({"devDependencies": {"vitest": "5"}})})
 
     for marker in ("bun.lock", "deno.json"):
         text = starter_toml(TS_SCOPES, lanes, markers=frozenset({marker}))
