@@ -12,6 +12,7 @@ from __future__ import annotations
 import codecs
 import json
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -24,7 +25,7 @@ import pytest
 from crapkit import lane_freshness, lane_sources, step_coverage
 from crapkit.cli import main
 from crapkit.config import load_config_text
-from crapkit.errors import ConfigError, GitError
+from crapkit.errors import ConfigError, GitError, ToolError
 from hang_guard import CHILD_HOLD, HANG_SECONDS, wait_until
 
 PY = Path(sys.executable).as_posix()
@@ -129,6 +130,8 @@ def _answer_file(root: Path) -> Path:
 
 
 def _running(pid: int) -> bool:
+    """Whether pid still runs. Zombies count as gone on Linux; macOS falls
+    back to os.kill(pid, 0) where no /proc exists."""
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
@@ -142,8 +145,20 @@ def _running(pid: int) -> bool:
             return kernel.WaitForSingleObject(wintypes.HANDLE(handle), 0) == 0x102
         finally:
             kernel.CloseHandle(wintypes.HANDLE(handle))
-    out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
-    return bool(out.strip()) and not out.strip().startswith("Z")
+    if not Path("/proc/self").is_dir():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    try:
+        record = (Path("/proc") / str(pid) / "stat").read_bytes()
+        fields = record.rsplit(b")", 1)[1].split()
+    except (OSError, IndexError):
+        return False
+    return bool(fields) and fields[0] not in (b"Z", b"X")
 
 
 # --- Delivery table: one test per state through last_answer -------------------
@@ -632,9 +647,107 @@ def test_write_atomic_removes_temp_file_on_replace_error(tmp_path, monkeypatch):
         raise OSError("replace failed")
 
     monkeypatch.setattr(os, "replace", fail_replace)
-    with pytest.raises(OSError, match="replace failed"):
+    with pytest.raises(ToolError, match="replace failed") as exc_info:
         step_coverage._write_atomic(target, {"version": 1})
+    assert "answer.json" in str(exc_info.value)
     assert list(target.parent.glob("*.tmp")) == []
+
+
+_POSIX_DIR_MODES = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="POSIX directory permissions refuse writes only for non-root users",
+)
+_NON_ROOT = pytest.mark.skipif(
+    os.name != "nt" and os.geteuid() == 0,
+    reason="root bypasses file read-only modes on POSIX",
+)
+
+
+def _assert_tool_error_cli(root: Path, capsys, *, expected_name: str) -> None:
+    code = main(["step-coverage", "--repo", str(root)])
+    captured = capsys.readouterr()
+    assert code == 5
+    assert expected_name in captured.err
+    assert "Traceback" not in captured.err
+    assert "Traceback" not in captured.out
+
+    json_code = main(["step-coverage", "--json", "--repo", str(root)])
+    json_captured = capsys.readouterr()
+    assert json_code == 5
+    assert "Traceback" not in json_captured.err
+    doc = json.loads(json_captured.out)
+    assert doc["schema"] == 2
+    assert doc["status"] == "error"
+    assert doc["exit"] == 5
+    assert doc["error"]["kind"] == "tool"
+    assert expected_name in doc["error"]["message"]
+
+
+@_POSIX_DIR_MODES
+def test_readonly_step_coverage_dir_exits_5_plain_and_json(tmp_path, capsys):
+    root = _repo(tmp_path / "ro-dir")
+    _append(root, "pkg/calc.py", GRADE)
+    step_dir = _answer_file(root).parent
+    step_dir.mkdir(parents=True, exist_ok=True)
+    step_dir.chmod(0o555)
+    try:
+        _assert_tool_error_cli(root, capsys, expected_name="answer.lock")
+    finally:
+        step_dir.chmod(0o755)
+
+
+@_NON_ROOT
+def test_readonly_answer_lock_exits_5_plain_and_json(tmp_path, capsys):
+    root = _repo(tmp_path / "ro-lock")
+    _append(root, "pkg/calc.py", GRADE)
+    lock = _answer_file(root).with_suffix(".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_bytes(b"")
+    lock.chmod(stat.S_IREAD)
+    try:
+        _assert_tool_error_cli(root, capsys, expected_name="answer.lock")
+    finally:
+        lock.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+@_POSIX_DIR_MODES
+def test_readonly_step_coverage_dir_with_writable_lock_exits_5_plain_and_json(tmp_path, capsys):
+    root = _repo(tmp_path / "ro-dir-write-atomic")
+    _append(root, "pkg/calc.py", GRADE)
+    lock = _answer_file(root).with_suffix(".lock")
+    step_dir = lock.parent
+    step_dir.mkdir(parents=True, exist_ok=True)
+    lock.write_bytes(b"")
+    lock.chmod(0o644)
+    step_dir.chmod(0o555)
+    try:
+        _assert_tool_error_cli(root, capsys, expected_name="answer.json")
+    finally:
+        step_dir.chmod(0o755)
+
+
+def test_answer_lock_does_not_retry_lock_open_error(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from crapkit.locks import LockOpenError
+
+    root = tmp_path / "lock-open-fail"
+    calls = {"attempts": 0, "sleeps": 0}
+
+    @contextmanager
+    def cant_open(*_args, **_kwargs):
+        calls["attempts"] += 1
+        raise LockOpenError("cannot open step-coverage answer lock")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(step_coverage, "exclusive_lock", cant_open)
+    monkeypatch.setattr(step_coverage, "_LOCK_WAIT", 60.0)
+    monkeypatch.setattr(step_coverage.time, "sleep", lambda _s: calls.__setitem__("sleeps", calls["sleeps"] + 1))
+
+    with pytest.raises(ToolError, match="cannot open step-coverage answer lock"):
+        with step_coverage._answer_lock(root):
+            pass
+
+    assert calls == {"attempts": 1, "sleeps": 0}
 
 
 def test_corrupt_recorded_and_deadline_fields_read_as_none(tmp_path, capsys):

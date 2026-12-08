@@ -4,7 +4,8 @@ Fresh: pip venv, demo fixture (`py-pytest`), the `[crapkit.step_coverage]` templ
 read from docs/configuration.md through docsnip, and the answer read as schema 2 JSON.
 
 Upgrade: N-1 installed and adopted, then upgraded to the candidate offline. With no
-template, doctor warnings stay unchanged and `step-coverage --json` exits 3 naming
+template, doctor emits at most the expected analysis-version upgrade warning (no
+step-coverage warning) and `step-coverage --json` exits 3 naming
 `[crapkit.step_coverage]`; after writing the template, the answer reads as in the
 fresh cell.
 
@@ -130,6 +131,35 @@ def _doctor_warnings(box, repo: Path) -> list[str]:
     return [w for w in json.loads(res.stdout)["warnings"] if "crapkit launchers" not in w]
 
 
+def _recorded_py_analysis(repo: Path) -> int:
+    text = (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
+    first = text.splitlines()[0]
+    if "crapkit-analysis=" in first:
+        return state.analysis_of(first)
+    match = re.search(r"^#scope\t[^\t]+\tanalysis\b[^;\n]*\bpython=(\d+)", text, re.MULTILINE)
+    assert match is not None, text
+    return int(match.group(1))
+
+
+def _is_stamp_upgrade_warning(warning: str, old_analysis: int, new_analysis: int) -> bool:
+    refusal = f"python {state.stamp_refusal(old_analysis, new_analysis)}"
+    return "ratchet marks were recorded under [" in warning and refusal in warning
+
+
+def _assert_upgrade_doctor_warnings(
+    box, repo: Path, candidate, before_warnings: list[str], old_analysis: int
+) -> None:
+    after_warnings = _doctor_warnings(box, repo)
+    new_analysis = state.analysis_version(candidate, "python")
+    if old_analysis == new_analysis:
+        assert after_warnings == before_warnings
+        return
+    stamp_warnings = [w for w in after_warnings if _is_stamp_upgrade_warning(w, old_analysis, new_analysis)]
+    other_warnings = [w for w in after_warnings if w not in stamp_warnings]
+    assert len(stamp_warnings) == 1, after_warnings
+    assert other_warnings == before_warnings
+
+
 def _upgrade_py(box, templates, candidate, record_property) -> None:
     n1 = wheels.n_minus_1()
     record_property("n_minus_1", n1)
@@ -144,9 +174,10 @@ def _upgrade_py(box, templates, candidate, record_property) -> None:
     box.run(["crapkit", "ratchet", "seed"], cwd=repo, expect=0)
     profiles.commit(box, repo, "adopt crapkit under n-1")
     before_warnings = _doctor_warnings(box, repo)
+    old_analysis = _recorded_py_analysis(repo)
 
     state.upgrade_to(box, repo, candidate, state.upgrade_line(PIP))
-    assert _doctor_warnings(box, repo) == before_warnings
+    _assert_upgrade_doctor_warnings(box, repo, candidate, before_warnings, old_analysis)
 
     brief_no_tmpl = json.loads(
         box.run(["crapkit", "brief", "calc/grade.py", "grade", "--json"], cwd=repo, expect=0).stdout

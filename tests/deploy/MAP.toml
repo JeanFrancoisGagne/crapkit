@@ -696,12 +696,12 @@ lin-up-provider-claude-agent-sdk-py = { packet = "mission-9-06", cadence = "nigh
 # m6-step-coverage-06; -08 moves the JS cells into m6-step-coverage-06 once that module exists
 lin-step-coverage-py-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
 lin-step-coverage-py-upgrade = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
-win-step-coverage-py-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
-win-step-coverage-py-upgrade = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-step-coverage-py-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows" }
+win-step-coverage-py-upgrade = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows" }
 lin-step-coverage-jest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
 lin-step-coverage-vitest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "linux", image = "core" }
-win-step-coverage-jest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
-win-step-coverage-vitest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows", blocked = "windows-nightly-packet-unscheduled" }
+win-step-coverage-jest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows" }
+win-step-coverage-vitest-fresh = { packet = "m6-step-coverage-06", cadence = "nightly", os = "windows" }
 # protocol-2-step-03a, -06, -07, -11 and -12
 lin-step-neutral-fresh = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
 lin-step-neutral-upgrade = { packet = "protocol-2-step-03a", cadence = "push", os = "linux", image = "core" }
@@ -1622,7 +1622,6 @@ gha-act-schema2-findings-comment = { packet = "schema-2-15", cadence = "nightly"
 
 [gaps]
 host-cells-unwritten = "no packet writes lin-host-up-docker-0.7.6, lin-devcontainer, lin-codex-cloud-sim or lin-podman yet; weekly-host names only the last two, and a run whose cells do not exist collects nothing, so pytest exits 5"
-windows-nightly-packet-unscheduled = "nightly-windows-a and -b run one --packet each and name no 0.9.0 packet yet, since a run naming a packet whose module the tree lacks collects nothing and pytest exits 5; the ticket that adds one of these Windows cells' @cell adds its packet's run to nightly-windows-a or -b and drops the cell's `blocked` in the same change, and the last one deletes this gap"
 windows-linux-containers = "the windows-2025 runner's Docker runs Windows containers only, so no CI job can build the Linux product image docs-docker-user serves; its Windows half runs on a Windows machine with Docker Desktop"
 
 # --- deploy.yml's work ------------------------------------------------------------
@@ -1767,7 +1766,8 @@ runs = ["--native --os windows --cadence {cadence} --packet deploy-channels -n 4
         "--native --os windows --cadence {cadence} --packet mission-3 -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet m1-readers-05 -n 4 {prebuilt}",
         "--native --os windows --cadence {cadence} --packet release-bytes-07 -n 4 {prebuilt}",
-        "--native --os windows --cadence {cadence} --packet mission-2-14 -n 4 {prebuilt}"]
+        "--native --os windows --cadence {cadence} --packet mission-2-14 -n 4 {prebuilt}",
+        "--native --os windows --cadence {cadence} --packet m6-step-coverage-06 -n 4 {prebuilt}"]
 timeout = 60
 measured = 0
 
