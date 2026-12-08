@@ -15,6 +15,7 @@ import json
 import math
 import os
 import posixpath
+import stat
 import sys
 import time
 from collections import Counter
@@ -303,10 +304,11 @@ def _read_stored(root: Path, *, warn: bool) -> _Stored | None:
     path = _answer_path(root)
     label = _ANSWER_REL.as_posix()
     try:
-        if not path.is_file():
+        # Use path.stat() directly: Python 3.14 Path.is_file() swallows PermissionError.
+        if not stat.S_ISREG(path.stat().st_mode):
             return None
         return _decode_stored(repo_json(path, label))
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as exc:
         raise ToolError(f"cannot read step-coverage answer {path}: {exc}") from exc
