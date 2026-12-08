@@ -20,10 +20,10 @@ from pathlib import Path
 
 import pytest
 
-from crapkit.cli import main
+from crapkit.cli import admin, main
 from crapkit.config import Lane
 from crapkit.coverage_py import COVERAGE_FLOOR
-from crapkit.doctor import Finding, subprocess_coverage_gaps
+from crapkit.doctor import Finding, SUBPROCESS_PATCH_FLOOR, subprocess_coverage_gaps
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 PYTEST = "python -m pytest tests --cov=pkg --cov-report=json:.crapkit/cov/py.json"
@@ -43,6 +43,15 @@ def _warn(test: str, how: str, config: str = "pyproject.toml",
         f"lane {name!r}: {test} starts a Python subprocess ({how}), and {config} holds no coverage "
         "patch naming subprocess, so pytest-cov 7 and later measure the parent alone and a function "
         f"only the child runs scores 0%; add `{key}` to {config} and install `{COVERAGE_FLOOR}`"))
+
+
+def _warn_old(test: str, how: str, version: str, config: str = "pyproject.toml",
+              key: str = '[tool.coverage.run] patch = ["subprocess"]', name: str = "py") -> Finding:
+    return Finding("WARN", (
+        f"lane {name!r}: {test} starts a Python subprocess ({how}), and {config} sets a coverage "
+        f"patch naming subprocess, but installed coverage {version} is older than "
+        f"{SUBPROCESS_PATCH_FLOOR} and ignores it, so a function only the child runs scores 0%; "
+        f"keep `{key}` in {config} and install `{COVERAGE_FLOOR}`"))
 
 
 class _Files:
@@ -68,9 +77,11 @@ def _repo(test: str | bytes = SYS_EXECUTABLE, **extra: str | bytes) -> dict[str,
             "tests/test_cli.py": test, **extra}
 
 
-def _gaps(files: dict, lanes=None, scope_paths=SCOPES, tracked=None) -> tuple[tuple[Finding, ...], _Files]:
+def _gaps(files: dict, lanes=None, scope_paths=SCOPES, tracked=None,
+          coverage_version=None) -> tuple[tuple[Finding, ...], _Files]:
     read = _Files(files)
-    found = subprocess_coverage_gaps(lanes or (_lane(),), scope_paths, sorted(tracked or files), read)
+    found = subprocess_coverage_gaps(lanes or (_lane(),), scope_paths, sorted(tracked or files), read,
+                                     coverage_version=coverage_version)
     return found, read
 
 
@@ -224,6 +235,83 @@ def test_a_tracked_test_file_the_reader_cannot_open_is_passed_over():
     found, _read = _gaps(files, tracked=[*files, "tests/test_gone.py"])
 
     assert found == ()
+
+
+@pytest.mark.parametrize("version", ["7.9.0", "7.10.0", "7.10.5"])
+def test_patched_settings_still_warn_when_installed_coverage_predates_7_10_6(version):
+    found, _read = _gaps(_repo(**{"pyproject.toml": PYPROJECT + TOML_KEY}),
+                         coverage_version=lambda lane: version)
+
+    assert found == (_warn_old("tests/test_cli.py", "sys.executable -m", version),)
+    (finding,) = found
+    assert SUBPROCESS_PATCH_FLOOR in finding.text
+    assert f"`{COVERAGE_FLOOR}`" in finding.text
+    assert finding.text.isascii() and "\n" not in finding.text
+
+
+@pytest.mark.parametrize("version", ["7.10.6", "7.13.1", "7.16.1", "unknown", None])
+def test_patched_settings_at_or_past_7_10_6_stay_silent_and_open_no_test_file(version):
+    found, read = _gaps(_repo(**{"pyproject.toml": PYPROJECT + TOML_KEY}),
+                        coverage_version=lambda lane: version)
+
+    assert found == ()
+    assert set(read.reads) <= set(SETTINGS)
+
+
+def test_old_installed_coverage_stays_silent_when_no_test_spawns_a_python_child():
+    found, _read = _gaps(_repo(NO_CHILD, **{"pyproject.toml": PYPROJECT + TOML_KEY}),
+                         coverage_version=lambda lane: "7.9.0")
+
+    assert found == ()
+
+
+def test_unpatched_settings_skip_coverage_version_lookup_and_keep_the_missing_patch_warn():
+    called = []
+    found, _read = _gaps(_repo(), coverage_version=lambda lane: called.append(lane) or "7.9.0")
+
+    assert found == (_warn("tests/test_cli.py", "sys.executable -m"),)
+    assert called == []
+
+
+def test_doctor_warns_when_patch_is_set_but_lanes_coverage_predates_7_10_6(py_repo, monkeypatch, capsys):
+    with (py_repo / "pyproject.toml").open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(TOML_KEY)
+    monkeypatch.setattr(admin, "_runner_report",
+                        lambda word, spec: (str(py_repo / "py"), "8.3.3", "7.1.0", "7.9.0"))
+
+    code = main(["doctor", "--json", "--repo", str(py_repo)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert _warn_old("tests/test_cli.py", "sys.executable -m", "7.9.0").text in report["warnings"]
+    assert report["problems"] == []
+
+
+def test_doctor_is_silent_once_patch_is_set_and_coverage_meets_7_10_6(py_repo, monkeypatch, capsys):
+    with (py_repo / "pyproject.toml").open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(TOML_KEY)
+    monkeypatch.setattr(admin, "_runner_report",
+                        lambda word, spec: (str(py_repo / "py"), "8.3.3", "7.1.0", "7.10.6"))
+
+    code = main(["doctor", "--json", "--repo", str(py_repo)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert [w for w in report["warnings"] if "starts a Python subprocess" in w] == []
+
+
+def test_doctor_probes_coverage_directly_for_coverage_run_lane_without_pytest_cov(
+        py_repo, monkeypatch, capsys):
+    with (py_repo / "pyproject.toml").open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(TOML_KEY)
+    monkeypatch.setattr(admin, "_runner_report", lambda word, spec: None)
+    monkeypatch.setattr(admin, "_coverage_only_version", lambda word, spec: "7.10.5")
+
+    code = main(["doctor", "--json", "--repo", str(py_repo)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert _warn_old("tests/test_cli.py", "sys.executable -m", "7.10.5").text in report["warnings"]
 
 
 # --- doctor itself: the plain line, --json and a file gone from the worktree ----------

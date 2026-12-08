@@ -25,9 +25,9 @@ from ..doctor import Finding
 from ..errors import ConfigError, CrapkitError, GitError, ToolError
 from ..gitio import _common_dir, _git, _git_dir, ls_files
 from ..invocation import _self, quoted_path, shell_arg
-from ..lane_command import (LaunchSpec, expand_launchers, first_word, install_python, launch_spec,
-                            lint, pytest_head, pytest_python, python_token, refuse_lint,
-                            shell_segments)
+from ..lane_command import (LaunchSpec, command_steps, expand_launchers, first_word, install_python,
+                            is_python, launch_spec, lint, pytest_head, pytest_python, python_token,
+                            refuse_lint, shell_segments)
 from ..named import first_few
 from ..programs import find, search_path
 from ..repopath import typed_path
@@ -2349,13 +2349,81 @@ def _doctor_findings(root: Path, cfg, raw: dict, files: list[str],
             + _doctor_unread(root, cfg, named))
 
 
+_COVERAGE_VERSION_MARKER = "CRAPKIT_COVERAGE_VERSION "
+_COVERAGE_VERSION_PROBE = (
+    '-c "import coverage; '
+    f"print('{_COVERAGE_VERSION_MARKER}' + coverage.__version__)\""
+)
+
+
+def _coverage_version_line(report: str) -> str | None:
+    line = next((line[len(_COVERAGE_VERSION_MARKER):].strip() for line in report.splitlines()
+                 if line.startswith(_COVERAGE_VERSION_MARKER)), "")
+    return line or None
+
+
+@lru_cache(maxsize=None)
+def _coverage_only_version(word: str, spec: LaunchSpec) -> str | None:
+    """coverage.py's version from `word` without importing pytest_cov, for a
+    `python -m coverage` lane that never runs pytest-cov."""
+    from tempfile import TemporaryFile
+    from ..procs import run_bounded
+    from ..repotext import lenient
+
+    try:
+        with TemporaryFile() as output:
+            code = run_bounded(f"{_shell_quote(word)} {_COVERAGE_VERSION_PROBE}",
+                               _PROBE_TIMEOUT_SECONDS, stream=output,
+                               **spec.popen_kwargs({"PYTHONIOENCODING": "utf-8"}))
+            output.seek(0)
+            report = lenient(output.read())
+    except OSError:
+        return None
+    return _coverage_version_line(report) if code == 0 else None
+
+
+def _is_coverage_step(step) -> bool:
+    return bool(step.words) and is_python(step.words[0]) and "coverage" in step.words[1:]
+
+
+def _coverage_python(command: str) -> str | None:
+    """The python heading the pytest or coverage step of `command`, or None."""
+    word = pytest_python(command)
+    if word is not None:
+        return word
+    return next((step.words[0] for step in command_steps(command).steps if _is_coverage_step(step)), None)
+
+
+def _probed_coverage_version(word: str, spec: LaunchSpec, command: str) -> str | None:
+    if pytest_python(command) is not None:
+        report = _runner_report(word, spec)
+        if report is not None:
+            return report[3]
+        if "--cov" in command:
+            return None
+    return _coverage_only_version(word, spec)
+
+
+def _lane_coverage_version(root: Path, lane) -> str | None:
+    """Installed coverage.py version for a python-headed lane, reusing
+    `_runner_report`'s cache when pytest runs and probing coverage directly
+    only for lanes without `--cov`."""
+    word = _coverage_python(lane.command)
+    spec = launch_spec(root, lane) if word is not None else None
+    if spec is None or not _is_dir(spec.cwd):
+        return None
+    return _probed_coverage_version(word, spec, lane.command)
+
+
 def _doctor_subprocess_coverage(root: Path, cfg, files: list[str]) -> list[Finding]:
     """A coverage.py lane whose tests start a Python child coverage cannot see
     (WARN). The lane's coverage settings are read first, and the tracked test
-    files only when those name no subprocess patch."""
+    files only when those name no subprocess patch or installed coverage
+    predates 7.10.6."""
     from ..doctor import subprocess_coverage_gaps
 
-    return list(subprocess_coverage_gaps(cfg.lanes, cfg.scope_paths, files, partial(_bytes_or_none, root)))
+    return list(subprocess_coverage_gaps(cfg.lanes, cfg.scope_paths, files, partial(_bytes_or_none, root),
+                                         coverage_version=partial(_lane_coverage_version, root)))
 
 
 def _bytes_or_none(root: Path, path: str) -> bytes | None:

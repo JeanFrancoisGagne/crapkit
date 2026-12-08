@@ -521,6 +521,9 @@ def build_parser() -> argparse.ArgumentParser:
                           "scope ceiling: the pre-commit hook's ccn-only policy (CRAP, as "
                           "verify judges it, under --coverage) on the hook's own selection, "
                           "minus functions at or under their ratchet mark")
+    rsc.add_argument("--base", metavar="REF", default=None,
+                     help="with --gate, judge functions changed since merge-base(REF, HEAD) "
+                          "instead of since HEAD")
     rsc.set_defaults(func=_Handler("scoring", "cmd_rescore"))
 
     scr = sub.add_parser(

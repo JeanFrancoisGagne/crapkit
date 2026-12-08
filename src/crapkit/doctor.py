@@ -1608,10 +1608,19 @@ _EXECUTABLE_M = re.compile(r"sys\.executable[\s,'\")}+]*-m\b")
 _MODULE_M = re.compile(r"(?<![\w-])-m(?:\s+|['\"]\s*,\s*['\"])([A-Za-z_]\w*)")
 _NO_SCRIPTS = re.compile(r"(?!)")
 
+SUBPROCESS_PATCH_FLOOR = "7.10.6"
+_SUBPROCESS_PATCH_TUPLE = (7, 10, 6)
+
 _SUBPROCESS_COVERAGE = (
     "lane {name!r}: {test} starts a Python subprocess ({how}), and {settings} holds no coverage "
     "patch naming subprocess, so pytest-cov 7 and later measure the parent alone and a function "
     "only the child runs scores 0%; add `{key}` to {settings} and install `{floor}`"
+)
+_SUBPROCESS_COVERAGE_OLD = (
+    "lane {name!r}: {test} starts a Python subprocess ({how}), and {settings} sets a coverage "
+    "patch naming subprocess, but installed coverage {version} is older than {patch_floor} and "
+    "ignores it, so a function only the child runs scores 0%; keep `{key}` in {settings} and "
+    "install `{floor}`"
 )
 
 
@@ -1623,40 +1632,71 @@ class _Settings(NamedTuple):
     patched: bool
 
 
+def _below_subprocess_floor(version: str | None) -> bool:
+    """Whether `version` parses as a release older than SUBPROCESS_PATCH_FLOOR."""
+    found = _release(version) if version else None
+    return found is not None and found < _SUBPROCESS_PATCH_TUPLE
+
+
 def subprocess_coverage_gaps(lanes, scope_paths: dict[str, tuple[str, ...]], tracked: list[str],
-                             read: Callable[[str], bytes | None]) -> tuple[Finding, ...]:
+                             read: Callable[[str], bytes | None],
+                             coverage_version: Callable[[object], str | None] | None = None
+                             ) -> tuple[Finding, ...]:
     """One WARN per coveragepy lane whose coverage settings name no subprocess
-    patch while a tracked test .py file under its cwd runs `sys.executable -m`,
-    `-m` a package its scopes score, or a [project.scripts] name. `read` gives
-    a repo-relative file's bytes, None when it cannot open it. Each file is
-    read once, decoded leniently, and only settings files and test files are."""
+    patch (or whose installed coverage predates 7.10.6) while a tracked test
+    .py file under its cwd runs `sys.executable -m`, `-m` a package its scopes
+    score, or a [project.scripts] name. `read` gives a repo-relative file's
+    bytes, None when it cannot open it. Each file is read once, decoded
+    leniently, and only settings files and test files are."""
     from . import coverage_py
 
     texts = cache(lambda path: _decoded(read(path)))
     return tuple(finding for lane in lanes if lane_format(lane) is coverage_py
-                 for finding in _subprocess_gap(lane, scope_paths, tracked, texts))
+                 for finding in _subprocess_gap(lane, scope_paths, tracked, texts, coverage_version))
 
 
 def _decoded(data: bytes | None) -> str | None:
     return None if data is None else lenient(data)
 
 
-def _subprocess_gap(lane, scope_paths, tracked: list[str], texts) -> tuple[Finding, ...]:
-    from .coverage_py import COVERAGE_FLOOR
+def _patched_version(lane, settings: _Settings, coverage_version) -> str | None:
+    """The lane's installed coverage version, asked only when its settings
+    already name a subprocess patch."""
+    if not settings.patched or coverage_version is None:
+        return None
+    return coverage_version(lane)
 
+
+def _subprocess_gap(lane, scope_paths, tracked: list[str], texts,
+                    coverage_version: Callable[[object], str | None] | None = None
+                    ) -> tuple[Finding, ...]:
     settings = _coverage_settings(lane, texts)
-    if settings.patched:
+    version = _patched_version(lane, settings, coverage_version)
+    if settings.patched and not _below_subprocess_floor(version):
         return ()
+    hit = _first_subprocess_hit(lane, scope_paths, tracked, texts)
+    if hit is None:
+        return ()
+    return (_subprocess_finding(lane.name, hit, settings, version),)
+
+
+def _first_subprocess_hit(lane, scope_paths, tracked: list[str], texts) -> tuple[str, str] | None:
     cwd = _lane_dir(lane)
     names = _scored_names(tracked, _lane_roots(lane, scope_paths))
     scripts = _console_scripts(texts(_join(cwd, "pyproject.toml")))
-    hit = next(((path, how) for path in _test_sources(tracked, cwd)
-                if (how := _start_in(texts(path), names, scripts))), None)
-    if hit is None:
-        return ()
-    return (Finding("WARN", _SUBPROCESS_COVERAGE.format(
-        name=lane.name, test=hit[0], how=hit[1], settings=settings.path,
-        key=_PATCH_KEY[settings.toml], floor=COVERAGE_FLOOR)),)
+    return next(((path, how) for path in _test_sources(tracked, cwd)
+                 if (how := _start_in(texts(path), names, scripts))), None)
+
+
+def _subprocess_finding(name: str, hit: tuple[str, str], settings: _Settings,
+                        version: str | None) -> Finding:
+    from .coverage_py import COVERAGE_FLOOR
+
+    template = _SUBPROCESS_COVERAGE_OLD if settings.patched else _SUBPROCESS_COVERAGE
+    return Finding("WARN", template.format(
+        name=name, test=hit[0], how=hit[1], settings=settings.path,
+        key=_PATCH_KEY[settings.toml], floor=COVERAGE_FLOOR,
+        version=version or "", patch_floor=SUBPROCESS_PATCH_FLOOR))
 
 
 def _lane_dir(lane) -> str:
