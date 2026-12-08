@@ -706,6 +706,100 @@ list is the whole licence, not a rule about values: after any other flag, a path
 a source suffix is read as a filter and refused. Attach it
 (`--coverage.customProviderModule=./tools/prov.ts`) and it passes.
 
+### A monorepo whose vitest lives in a workspace
+
+In a monorepo where the root `package.json` chains the workspaces and vitest lives inside a
+workspace package, the root `test` script names no runner on its own. Root `package.json`:
+
+```json
+{
+  "name": "mono",
+  "private": true,
+  "workspaces": ["web"],
+  "scripts": {
+    "test": "npm test --workspaces"
+  }
+}
+```
+
+`web/package.json` declares `vitest` and `@vitest/coverage-v8`:
+
+```json
+{
+  "name": "@mono/web",
+  "private": true,
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^5.0.0",
+    "@vitest/coverage-v8": "^5.0.0"
+  }
+}
+```
+
+Running `crapkit init` at the repo root inspects the tracked workspace `package.json` files
+and writes a scope and a lane for `web`:
+
+```
+$ crapkit init
+wrote crapkit.toml with 1 scope(s): web
+detected 1 lane(s) from this repo's own files: js-web - next: run `crapkit coverage`
+added to .gitignore: .crapkit/
+added to .gitattributes: crapkit-reasons.tsv merge=union
+```
+
+In `crapkit.toml`, `init` binds the lane to `cwd = "web"`, points both vitest report paths
+back up to the root `.crapkit/cov/js-web/` directory with `../`, and passes
+`--coverage.reportOnFailure` so a failing test still produces `coverage-final.json`:
+
+```toml
+[[lane]]
+name = "js-web"
+command = "npm run test -- --coverage --coverage.reportsDirectory=../.crapkit/cov/js-web --coverage.reportOnFailure --reporter=default --reporter=junit --outputFile=../.crapkit/cov/js-web/junit.xml"
+artifact = ".crapkit/cov/js-web/coverage-final.json"
+results_artifact = ".crapkit/cov/js-web/junit.xml"
+parser = "istanbul"
+cwd = "web"
+scopes = ["web"]
+```
+
+Notice the two path bases: `command` runs inside `cwd` (`web/`), so
+`--coverage.reportsDirectory` and `--outputFile` climb one level with `../.crapkit/cov/js-web`
+(`../../` for a workspace two levels down such as `packages/web`), while `artifact` and
+`results_artifact` stay repo-relative (`.crapkit/cov/js-web/...`). `init` also writes
+`web = "npm run test -w web"` under `[crapkit.scoped_tests]`.
+
+With dependencies installed (`npm install` at the root), `crapkit doctor` resolves vitest and
+`@vitest/coverage-v8` from the hoisted `node_modules` and reads `web/package.json`'s `test`
+script:
+
+```
+$ crapkit doctor
+resources: up to 24 analysis worker(s) per pool, 24 shared slot(s); lane log limit 16777216 bytes per file
+ok   config keys all recognized
+ok   scope 'web': 1 file
+ok   every tracked source file belongs to a scope
+ok   1 lane(s) declared
+ok   lane 'js-web': runs vitest (named in package.json script "test")
+ok   lizard 1.24.0
+doctor: no problems found
+```
+
+On the first `crapkit coverage` run (here with one passing test and one failing test in
+`web/src/price.test.ts`), vitest exits 1, `--coverage.reportOnFailure` still writes
+`.crapkit/cov/js-web/coverage-final.json` and `.crapkit/cov/js-web/junit.xml`, and crapkit
+scores the workspace:
+
+```
+$ crapkit coverage
+run 1 @ d962a99727a: 2 functions scored: 2 measured, 0 over ceiling 6, CRAP load 5.59, grade A+
+-> next: crapkit worklist
+```
+
+For multi-workspace repos, non-runner workspaces, lockfile-specific install commands, and
+parallel workspace tuning, see [JS workspaces](#js-workspaces).
+
 ---
 
 ## jest
