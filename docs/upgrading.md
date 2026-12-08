@@ -634,6 +634,18 @@ together (exact for coverage.py and istanbul; per-line maximum for readers that 
 branch arcs), instead of the better single lane's record alone, so its CRAP can fall.
 Every coverage reader in `READER_VERSIONS` moves to 2 and `ANALYSIS_VERSION` moves to 17.
 The 0.9.0 reseed covers it; no second migration step is needed.
+
+### The restored-mtime limit stays
+
+0.9.0 measured what reading every file costs and kept the stat check, with no fix version.
+A same-size edit whose old modification time was put back (`cp -p`, `tar -x`, `rsync -t`
+or `touch -r`) can still pass unseen. The limit reaches the analysis cache and `watch`,
+plus every git-backed reader that trusts git's index stat cache on Windows and under
+`core.trustctime=false`: lane reuse and freshness, verify's changed files and its split of
+committed and dirty findings, `rescore --gate`, the commit hook's note that a staged file
+differs from the working tree, and the files `mutate` copies into its workers. `touch` the
+files after restoring them (or run `crapkit coverage` without reuse) so every reader
+compares their content.
 <!-- /0.9.0:hash-cost -->
 
 ## 0.8.0 to 0.8.1, in order
@@ -1316,8 +1328,8 @@ change time is the creation time, and under `core.trustctime=false`. On Linux an
 git's default stat check also compares the change time, which no copy puts back, so git
 sees the edit once the change time moves a second past the one it recorded; the
 analysis cache and `watch` still miss it there. `touch` the files after restoring them
-that way, and every reader compares their content. 0.9.0 measures what hashing every
-file costs before it changes this.
+that way, and every reader compares their content. 0.9.0 measured what reading every
+file costs and kept the stat check; see [The restored-mtime limit stays](#the-restored-mtime-limit-stays).
 
 **claude-hook writes one directory.** Its `Bash` fallback records the bytes each
 advisory judged under `.git/crapkit/claude-hook/<session_id>/`, one directory per
