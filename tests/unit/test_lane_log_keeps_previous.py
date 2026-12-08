@@ -120,3 +120,56 @@ def test_a_failure_names_the_previous_runs_log_once_one_exists(tmp_path, monkeyp
 
     assert f"log: {log}" in first and "previous run's log" not in first
     assert f"log: {log}; previous run's log: {log.with_name('lane-py.previous.log')}" in second
+
+
+
+def test_command_log_refuses_negative_max_bytes_and_wraps_unlimited_open_oserror(tmp_path, monkeypatch):
+    from pathlib import Path
+    from crapkit.logs import command_log
+
+    with pytest.raises(ValueError, match="nonnegative"):
+        with command_log(tmp_path / "bad.log", max_bytes=-1):
+            pass
+
+    target = tmp_path / "cannot-open.log"
+    real_open = Path.open
+
+    def fail_open(self, *args, **kwargs):
+        if self == target:
+            raise OSError("disk full")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_open)
+    with pytest.raises(ToolError, match="cannot open log"):
+        with command_log(target, max_bytes=0):
+            pass
+
+
+def test_command_log_close_wraps_sink_oserror_and_preserves_prior_error(tmp_path):
+    from crapkit.logs import _CommandLog
+
+    class FailingCloseSink:
+        def write(self, chunk):
+            return len(chunk)
+
+        def flush(self):
+            pass
+
+        def close(self):
+            raise OSError("close failed")
+
+    # 1. sink.close() OSError becomes ToolError when no prior error exists
+    log1 = _CommandLog(tmp_path / "close1.log", 128, False)
+    log1.sink.close()
+    log1.sink = FailingCloseSink()
+    with pytest.raises(ToolError, match="cannot close log"):
+        log1.close()
+
+    # 2. Existing self.error wins over sink.close() OSError
+    log2 = _CommandLog(tmp_path / "close2.log", 128, False)
+    log2.sink.close()
+    log2.sink = FailingCloseSink()
+    prior = ToolError("earlier write failure")
+    log2.error = prior
+    with pytest.raises(ToolError, match="earlier write failure"):
+        log2.close()
