@@ -298,14 +298,19 @@ def _decode_stored(doc: dict) -> _Stored:
 def _read_stored(root: Path, *, warn: bool) -> _Stored | None:
     """Read `.crapkit/step-coverage/answer.json` through repotext's JSON rule.
     Missing, corrupt, UTF-16 or foreign-version files return None (with one
-    stderr warning naming the file when `warn` is True)."""
+    stderr warning naming the file when `warn` is True). Unreadable paths raise
+    ToolError."""
     path = _answer_path(root)
-    if not path.is_file():
-        return None
     label = _ANSWER_REL.as_posix()
     try:
+        if not path.is_file():
+            return None
         return _decode_stored(repo_json(path, label))
-    except (ConfigError, KeyError, TypeError, ValueError, OSError) as exc:
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ToolError(f"cannot read step-coverage answer {path}: {exc}") from exc
+    except (ConfigError, KeyError, TypeError, ValueError) as exc:
         if warn:
             print(f"crapkit: ignoring {label}: {exc}", file=sys.stderr)
         return None
@@ -498,6 +503,11 @@ _LIVE_CHECKOUT = ("lane {lane!r}'s artifact names {n} file(s) in the live checko
                   "the tests loaded the live checkout, not the step's snapshot, so no number "
                   "here is the step's; keep the [crapkit.{table}] command cwd-relative, since "
                   "an editable install of this checkout imports the live code")
+_CMD_LINE_LIMIT = ("the [crapkit.{table}] template for scope {scope!r} expands to {length} "
+                   "characters for {count} changed file(s), exceeding Windows cmd.exe's "
+                   "{limit}-character command-line limit (cmd.exe would drop {{files}} and run "
+                   "with no file arguments); run on a narrower edit batch or use a "
+                   "[crapkit.{table}] template without inline {{files}}")
 
 
 class _Lent(NamedTuple):
@@ -563,18 +573,46 @@ def _failed_tail(proc, lane, lent: _Lent) -> tuple[str, ...]:
     return (note, *tail)
 
 
+def _windows_expanded_length(command: str, additions: dict[str, str], cwd, env) -> int:
+    """Character length cmd.exe sees once variables in `env` and `additions`
+    substitute into `command`."""
+    from .procs import _BANG, _cmd_names, _expand
+
+    names = {**_cmd_names(cwd, env), **{key.upper(): value for key, value in additions.items()}}
+    return len(_expand(command, names, "!" if _BANG in additions else "%"))
+
+
+def _check_windows_command_line(scope: str, command: str, additions: dict[str, str],
+                                cwd, env, file_count: int, *,
+                                windows: bool | None = None) -> None:
+    """Refuse a Windows template whose expanded line reaches `procs.CMD_LINE`,
+    since cmd.exe silently drops an overflowing `%VAR%` and runs with 0 args."""
+    from . import procs
+
+    if not (procs.os.name == "nt" if windows is None else windows):
+        return
+    expanded = _windows_expanded_length(command, additions, cwd, env)
+    if expanded >= procs.CMD_LINE:
+        raise ToolError(_CMD_LINE_LIMIT.format(
+            table=TABLE, scope=scope, length=expanded, count=file_count, limit=procs.CMD_LINE,
+        ))
+
+
 def _run_template(scope: str, lane, template: str, files: list[str], lent: _Lent) -> ScopeRun:
     import subprocess
     from .lane_command import launch_spec
     from .procs import prepare_template, run_owned
 
     spec = launch_spec(lent.root, lane)
-    command, additions = prepare_template(template, {"files": _cwd_files(files, lane.cwd)})
+    cwd_files = _cwd_files(files, lane.cwd)
+    command, additions = prepare_template(template, {"files": cwd_files})
+    env = spec.child_env(additions)
+    _check_windows_command_line(scope, command, additions, spec.cwd, env, len(cwd_files))
     remaining = lent.end - time.monotonic()
     if remaining <= 0:
         raise subprocess.TimeoutExpired(command, 0)
     started = time.monotonic()
-    proc = run_owned(command, timeout=remaining, cwd=spec.cwd, env=spec.child_env(additions),
+    proc = run_owned(command, timeout=remaining, cwd=spec.cwd, env=env,
                      owner=lent.owner, capture_output=True)
     return ScopeRun(scope, lane.name, proc.returncode, time.monotonic() - started,
                     _failed_tail(proc, lane, lent))
