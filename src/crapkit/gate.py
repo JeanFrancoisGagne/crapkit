@@ -56,7 +56,8 @@ class CrapBound(NamedTuple):
 class Function(NamedTuple):
     """One function of a changed file. `record` is the caller's own row for it,
     handed back on its finding; `occurrence` orders functions that start on
-    one line (keys.position)."""
+    one line (keys.position). `unmeasured` is True when no coverage measurement
+    stands behind `record.cov` (e.g. an unjoined rescore row)."""
     long_name: str
     start: int
     end: int
@@ -64,6 +65,7 @@ class Function(NamedTuple):
     scope: str = ""
     occurrence: int = 0
     record: Any = None
+    unmeasured: bool = False
 
 
 class Unread(NamedTuple):
@@ -109,6 +111,22 @@ class Breach(NamedTuple):
     mark_ambiguity: str | None = None
 
 
+class CcnLimitBreach(NamedTuple):
+    """A touched function whose ccn exceeds its scope's `ccn_max` limit."""
+    path: str
+    key_name: str
+    function: Function
+    ccn_max: int
+
+
+class CoverageLimitBreach(NamedTuple):
+    """A touched measured function whose coverage % falls below `coverage_min`."""
+    path: str
+    key_name: str
+    function: Function
+    coverage_min: float
+
+
 class GateResult(NamedTuple):
     """The findings, each kind in the order the change listed its files and
     functions, and how many functions the change touched (`judged`).
@@ -123,12 +141,16 @@ class GateResult(NamedTuple):
     judged: int = 0
     unproven_rise: tuple[Breach, ...] = ()
     carried: tuple[Breach, ...] = ()
+    ccn_limit: tuple[CcnLimitBreach, ...] = ()
+    coverage_limit: tuple[CoverageLimitBreach, ...] = ()
 
 
 # The base fetch `judge` takes: the (path, key name) of each unproven function,
 # answered with each one's ccn at the diff base, or None where the base holds
 # no function under that key.
 BaseCcn = Callable[[tuple[tuple[str, str], ...]], Mapping[tuple[str, str], int | None]]
+CcnMax = Callable[[str], int | None]
+CoverageMin = Callable[[str], float | None]
 
 
 class Marks(MarkIndex):
@@ -152,16 +174,15 @@ def touches(function, spans: Sequence[tuple[int, int]]) -> bool:
 def judge(changes: Iterable[ChangedFile], ceilings: Callable[[str], int],
           marks: Callable[[], Any], base_ccn: BaseCcn | None = None,
           allow_carry: bool | Callable[[], bool] = True,
-          *, carry: bool = True) -> GateResult:
+          *, carry: bool = True,
+          ccn_max: CcnMax | None = None,
+          coverage_min: CoverageMin | None = None) -> GateResult:
     """The findings on a change. `ceilings` gives a scope's ceiling; `marks`
     returns the keys.MarkIndex (or `Marks`) the pardon reads, called at most
     once and only when a judged function is over its ceiling, and each breach's
-    mark is the one `keys.resolve` names over its file's keys. `carry` False,
-    `allow_carry` False (or a callable returning False), or a `Marks` with
-    `carry=False`, for a marks file whose key identity is unproved, reads each
-    breach under its own key only. `base_ccn` answers the
-    unproven functions' ccn at the diff base, called at most once and only when
-    one is unproven; with none, every unproven function stays `unproven`."""
+    mark is the one `keys.resolve` names over its file's keys. `ccn_max` and
+    `coverage_min` give optional per-scope complexity and coverage limits; marks
+    pardon CRAP ceiling breaches only, never those limits."""
     changes = tuple(changes)
     refused = tuple(change.content for change in changes if isinstance(change.content, UnreadableName))
     if refused:
@@ -169,7 +190,9 @@ def judge(changes: Iterable[ChangedFile], ceilings: Callable[[str], int],
     files = [change for change in changes if not isinstance(change.content, Unread)]
     breaches, judged, held = _breaches(files, ceilings)
     found = _rises(_pardons(breaches, held, marks, allow_carry, carry), base_ccn)
-    return GateResult(unread=_unread(changes), judged=judged, **found)
+    ccn_hits, cov_hits = _limit_breaches(files, ccn_max, coverage_min)
+    return GateResult(unread=_unread(changes), judged=judged,
+                      ccn_limit=ccn_hits, coverage_limit=cov_hits, **found)
 
 
 def _unread(changes: tuple[ChangedFile, ...]) -> tuple[Unread, ...]:
@@ -180,6 +203,14 @@ def _unread(changes: tuple[ChangedFile, ...]) -> tuple[Unread, ...]:
 Key = tuple[str, str]
 
 
+_NO_COVERAGE_FLAGS = frozenset(("cc-only", "excluded", "no-lane"))
+
+
+def _touched(change: ChangedFile) -> list[Function]:
+    """Functions of `change` whose lines overlap its changed spans."""
+    return [function for function in change.content if touches(function, change.spans)]
+
+
 def _breaches(files: list[ChangedFile],
               ceilings: Callable[[str], int]) -> tuple[list[Breach], int, dict[str, frozenset[Key]]]:
     """Every touched function over its ceiling, how many were touched, and the
@@ -188,13 +219,72 @@ def _breaches(files: list[ChangedFile],
 
     found, judged, held = [], 0, {}
     for change in files:
-        touched = [function for function in change.content if touches(function, change.spans)]
+        touched = _touched(change)
         judged += len(touched)
         over = [function for function in touched
                 if over_ceiling(function.bound.low, ceilings(function.scope))]
         keyed, held[change.path] = _keyed(change, over, ceilings)
         found += keyed
     return found, judged, held
+
+
+def _ccn_exceeded(function: Function, ccn_max: CcnMax | None) -> int | None:
+    """The scope's `ccn_max` when `function` exceeds it, else None."""
+    limit = None if ccn_max is None else ccn_max(function.scope)
+    ccn = getattr(function.record, "ccn", None)
+    return limit if limit is not None and ccn is not None and ccn > limit else None
+
+
+def _measured_cov(function: Function) -> float | None:
+    """Measured coverage fraction for `function`, or None when unmeasured or cc-only."""
+    if function.unmeasured or getattr(function.record, "flag", None) in _NO_COVERAGE_FLAGS:
+        return None
+    return getattr(function.record, "cov", None)
+
+
+def _coverage_short(function: Function,
+                    coverage_min: CoverageMin | None) -> float | None:
+    """The scope's `coverage_min` when a measured `function` falls below it, else None."""
+    cov = _measured_cov(function)
+    limit = None if coverage_min is None or cov is None else coverage_min(function.scope)
+    return limit if limit is not None and cov * 100.0 + 1e-9 < limit else None
+
+
+def _keyed_limits(change: ChangedFile, items: list[tuple[Function, Any]], make) -> list:
+    """Key each limit breach over all of the file's functions; empty for none."""
+    if not items:
+        return []
+    names = key_names([_located(change.path, fn) for fn in change.content])
+    return [make(change.path, key_of(names, _located(change.path, fn))[1], fn, limit)
+            for fn, limit in items]
+
+
+def _file_ccn_limits(change: ChangedFile, touched: list[Function],
+                     ccn_max: CcnMax | None) -> list[CcnLimitBreach]:
+    """`ccn_max` breaches in one changed file."""
+    over = [(fn, lim) for fn in touched if (lim := _ccn_exceeded(fn, ccn_max)) is not None]
+    return _keyed_limits(change, over, CcnLimitBreach)
+
+
+def _file_cov_limits(change: ChangedFile, touched: list[Function],
+                     coverage_min: CoverageMin | None) -> list[CoverageLimitBreach]:
+    """`coverage_min` breaches in one changed file."""
+    under = [(fn, lim) for fn in touched if (lim := _coverage_short(fn, coverage_min)) is not None]
+    return _keyed_limits(change, under, CoverageLimitBreach)
+
+
+def _limit_breaches(files: list[ChangedFile],
+                    ccn_max: CcnMax | None,
+                    coverage_min: CoverageMin | None,
+                    ) -> tuple[tuple[CcnLimitBreach, ...], tuple[CoverageLimitBreach, ...]]:
+    """Touched functions exceeding `ccn_max` or falling below `coverage_min`."""
+    ccn_hits: list[CcnLimitBreach] = []
+    cov_hits: list[CoverageLimitBreach] = []
+    for change in files:
+        touched = _touched(change)
+        ccn_hits += _file_ccn_limits(change, touched, ccn_max)
+        cov_hits += _file_cov_limits(change, touched, coverage_min)
+    return tuple(ccn_hits), tuple(cov_hits)
 
 
 class _Located(NamedTuple):

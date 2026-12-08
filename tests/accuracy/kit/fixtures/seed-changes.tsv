@@ -27,3 +27,5 @@ K25	2026-12-06	none					doctor --json reports 131072 store bytes (up 12288 bytes
 K26	2026-12-07	none					doctor --json reports reader versions at 2 (cobertura, coveragepy, coverprofile, istanbul, jacoco, lcov) after multi-lane coverage union; no seed score moved		
 K27	2026-12-07	none					add step-coverage.json seed golden over the seed-step overlay; no existing seed golden moved		
 K28	2026-12-07	none					step-coverage --json adds delivery fields (requested_at, deadline, delivery, moved_files, git_error, reused); no score or existing seed golden moved		
+K29	2026-12-05	none					the SARIF rules add crapkit/ccn-limit and crapkit/coverage-limit after crapkit/gate in exit order; no seed score or result moved		
+K30	2026-12-07	feature	threshold steering fields				add tier, tier_reason, coverage_pct, threshold limits/goals, and coverage_goal_met to coverage, trend, worklist, and next-item goldens; no seed score moved		

@@ -20,8 +20,8 @@ import uuid
 EVENTS = ("start", "end", "stop")
 OUTCOMES = ("silent", "advice", "unjudged")
 FILE_STATES = ("judged", "unread", "unreadable_name", "skipped")
-FINDINGS = ("over_ceiling", "marked_rise", "unproven_rise", "carried", "back_under")
-_GATE_FINDINGS = ("over_ceiling", "marked_rise", "unproven_rise", "carried")
+FINDINGS = ("over_ceiling", "ccn_limit", "marked_rise", "unproven_rise", "carried", "back_under")
+_GATE_FINDINGS = ("over_ceiling", "ccn_limit", "marked_rise", "unproven_rise", "carried")
 HISTORY_STATUSES = ("new", "changed", "same", "back_under")
 COVERAGE_SOURCES = ("step", "last_run", "none")
 STEP_ANSWER_STATES = ("fresh", "moved", "unknown", "expired", "none")
@@ -41,7 +41,7 @@ _SESSION_MAX = 128
 
 _SEQUENCING_MARKERS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD")
 _BREACH_KINDS = ("over_ceiling", "pardoned", "marked_rise", "unproven", "unproven_rise", "carried")
-_ADVISORY_FINDINGS = frozenset({"over_ceiling", "marked_rise", "unproven_rise"})
+_ADVISORY_FINDINGS = frozenset({"over_ceiling", "ccn_limit", "marked_rise", "unproven_rise"})
 _UNREADABLE_NAME_REASON = (
     "git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; "
     "rename it to a UTF-8 name"
@@ -128,6 +128,7 @@ class StepFunction:
     crap_bounds: StepBounds | None = None
     uncovered_changed_lines: tuple[int, ...] | None = None
     loaded: bool | None = None
+    ccn_max: int | None = None
 
 
 @dataclass(frozen=True)
@@ -212,6 +213,8 @@ def _function_dict(item: StepFunction) -> dict[str, Any]:
         doc["uncovered_changed_lines"] = list(item.uncovered_changed_lines)
     if item.loaded is not None:
         doc["loaded"] = item.loaded
+    if item.ccn_max is not None:
+        doc["ccn_max"] = item.ccn_max
     return doc
 
 
@@ -678,8 +681,9 @@ def _judge_stop_ccn_only(
         change = _change(cfg, scope, rel, records, ranges, step_rows)
         result = judge([change], cfg.ceiling_of,
                        lambda r=rel, recs=records: _marks_for(root / cfg.ratchet_file, r, recs),
-                       _base_ccn(root, ranges))
-        check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of)
+                       _base_ccn(root, ranges), ccn_max=cfg.ccn_max_of)
+        check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of,
+                       ccn_limits=_records_of(result, ("ccn_limit",)), ccn_max_of=cfg.ccn_max_of)
         step_file, found = _file_outcome(rel, scope, ceiling, result, step_rows)
         files[rel] = step_file
         functions.extend(found)
@@ -749,13 +753,14 @@ def _stop_breach_to_fn(
         handle=breach.key_name,
         ccn=row.ccn,
         finding=finding,
-        mark=breach.mark,
+        mark=getattr(breach, "mark", None),
         base_ccn=None,
-        carried_from=breach.carried_from,
-        mark_ambiguity=breach.mark_ambiguity if finding == "over_ceiling" else None,
+        carried_from=getattr(breach, "carried_from", None),
+        mark_ambiguity=getattr(breach, "mark_ambiguity", None) if finding == "over_ceiling" else None,
         crap=crap,
         cov=cov,
         crap_bounds=bounds,
+        ccn_max=getattr(breach, "ccn_max", None),
     )
     return _maybe_apply_step(fn, step_rows, rel, row)
 
@@ -764,8 +769,9 @@ def _collect_stop_functions(
     rel: str, result, unjoined: set, step_rows: dict | None = None,
 ) -> list[StepFunction]:
     """Collect store-backed stop findings; `unproven` maps to `marked_rise` like `rescore --gate`."""
-    mapping = (("over_ceiling", "over_ceiling"), ("marked_rise", "marked_rise"),
-               ("unproven", "marked_rise"), ("carried", "carried"))
+    mapping = (("over_ceiling", "over_ceiling"), ("ccn_limit", "ccn_limit"),
+               ("marked_rise", "marked_rise"), ("unproven", "marked_rise"),
+               ("carried", "carried"))
     rows: list[StepFunction] = []
     for attr, finding in mapping:
         breaches = sorted(getattr(result, attr), key=_breach_order)
@@ -785,14 +791,17 @@ def _judge_stop_file_with_store(
     rel, scope, ceiling, records, ranges = item
     marks_fn = lambda: _marks_for(root / cfg.ratchet_file, rel, records)
     file_rows = [r for r in rows if r.path == rel]
-    result = judge([_stop_gate_change(rel, file_rows, ranges)], cfg.ceiling_of, marks_fn)
+    result = judge([_stop_gate_change(rel, file_rows, ranges)], cfg.ceiling_of, marks_fn,
+                   ccn_max=cfg.ccn_max_of)
     stale = _stale_carried_names(result, unjoined)
     if stale:
         rows, unjoined = _stop_overlay(store, latest, cfg, inv_rows, baseline, lane_scopes, stale)
         rows, unjoined = _apply_stop_step_rows(rows, unjoined, step_rows)
         file_rows = [r for r in rows if r.path == rel]
-        result = judge([_stop_gate_change(rel, file_rows, ranges)], cfg.ceiling_of, marks_fn)
-    check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of)
+        result = judge([_stop_gate_change(rel, file_rows, ranges)], cfg.ceiling_of, marks_fn,
+                       ccn_max=cfg.ccn_max_of)
+    check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of,
+                   ccn_limits=_records_of(result, ("ccn_limit",)), ccn_max_of=cfg.ccn_max_of)
     step_file = StepFile(path=rel, scope=scope, ceiling=ceiling, state="judged", reason=None)
     used_step = _step_used_in_result(rel, result, step_rows)
     return step_file, _collect_stop_functions(rel, result, unjoined, step_rows), used_step
@@ -1224,8 +1233,9 @@ def _judge_scoped(root: Path, cfg, in_scope: dict, rel: str, step_rows: dict | N
     change = _change(cfg, scope, rel, records, ranges, step_rows)
     result = judge([change], cfg.ceiling_of,
                    lambda: _marks_for(root / cfg.ratchet_file, rel, records),
-                   _base_ccn(root, ranges))
-    check_advisory(_records_of(result, _BREACH_KINDS), ceiling, in_scope, cfg.ceiling_of)
+                   _base_ccn(root, ranges), ccn_max=cfg.ccn_max_of)
+    check_advisory(_records_of(result, _BREACH_KINDS), ceiling, in_scope, cfg.ceiling_of,
+                   ccn_limits=_records_of(result, ("ccn_limit",)), ccn_max_of=cfg.ccn_max_of)
     step_file, found = _file_outcome(rel, scope, ceiling, result, step_rows)
     if step_file.state != "judged":
         return step_file, found, {}, raw, None, False
@@ -1281,6 +1291,7 @@ def _collect_functions(rel: str, result, step_rows: dict | None = None) -> tuple
     promoted, remaining_unproven = _promoted_step_breaches(rel, result, step_rows)
     groups = (
         ("over_ceiling", result.over_ceiling),
+        ("ccn_limit", result.ccn_limit),
         ("marked_rise", (*result.marked_rise, *promoted)),
         ("unproven_rise", remaining_unproven),
         ("carried", result.carried),
@@ -1305,11 +1316,12 @@ def _step_function(rel: str, kind: str, breach, step_rows: dict | None = None) -
         handle=breach.key_name,
         ccn=rec.ccn,
         finding=kind,
-        mark=breach.mark,
-        base_ccn=breach.base_ccn if kind == "unproven_rise" else None,
-        carried_from=breach.carried_from,
-        mark_ambiguity=breach.mark_ambiguity if kind == "over_ceiling" else None,
+        mark=getattr(breach, "mark", None),
+        base_ccn=getattr(breach, "base_ccn", None) if kind == "unproven_rise" else None,
+        carried_from=getattr(breach, "carried_from", None),
+        mark_ambiguity=getattr(breach, "mark_ambiguity", None) if kind == "over_ceiling" else None,
         crap_bounds=_step_bounds(breach.function.bound),
+        ccn_max=getattr(breach, "ccn_max", None),
     )
     return _maybe_apply_step(fn, step_rows, rel, rec)
 
@@ -1845,6 +1857,9 @@ def _packet_head(visible: list[dict[str, Any]], ceilings: dict[str, int]) -> str
     if over:
         ceiling = ceilings.get(over[0]["path"], 0)
         return f"{head_line(len(over), ceiling)}{_place_suffix(over)}"
+    limits = _of_kind(visible, "ccn_limit")
+    if limits:
+        return f"crapkit advisory: {len(limits)} function(s) over ccn_max {limits[0].get('ccn_max', 0)}{_place_suffix(limits)}"
     for kind, phrase in _HEAD_PHRASES:
         items = _of_kind(visible, kind)
         if items:
@@ -1853,6 +1868,8 @@ def _packet_head(visible: list[dict[str, Any]], ceilings: dict[str, int]) -> str
 
 
 def _row_ccn(fn: dict[str, Any]) -> str:
+    if fn.get("ccn_max") is not None:
+        return f"{fn['ccn']} > ccn_max {fn['ccn_max']}"
     if fn.get("finding") != "unproven_rise":
         return str(fn["ccn"])
     before = "new" if fn.get("base_ccn") is None else fn["base_ccn"]

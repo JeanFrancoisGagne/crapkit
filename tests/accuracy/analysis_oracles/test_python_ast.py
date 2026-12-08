@@ -301,7 +301,9 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # Guarding AGENTS.md and skill-file OSErrors and preflighting AGENTS.md
 # writability before writing skills (protocol-2-step-18 repair) added 7,
 # for 5,325.
-SRC_DEFS = 5333
+# Syncing 090/integration (5,333) into 090/thresholds (thresholds-01..04,
+# plus step/claude_hook ccn_limit support) met at 5,404.
+SRC_DEFS = 5404
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):

@@ -281,12 +281,26 @@ def _of_finding(functions: list, finding: str) -> list:
 
 
 def _render_judged(item, functions: list) -> list[str]:
-    """Render unmarked, marked, and warn blocks for one judged file."""
+    """Render unmarked, ccn_max, marked, and warn blocks for one judged file."""
     return [
         *_render_over(item.path, item.ceiling, _of_finding(functions, "over_ceiling")),
+        *_render_ccn_limit(item.path, _of_finding(functions, "ccn_limit")),
         *_render_marked(item.path, _of_finding(functions, "marked_rise"), _PAST_MARK, _render_ccn),
         *_render_marked(item.path, _of_finding(functions, "unproven_rise"), _ROSE, _render_ccn_rise),
     ]
+
+
+def _render_ccn_limit(rel: str, breaches: list) -> list[str]:
+    """Protocol-1 ccn_max breach block, worst ccn first."""
+    if not breaches:
+        return []
+    worst = sorted(breaches, key=lambda fn: (-fn.ccn, fn.line))
+    head = (f"crapkit advisory: {len(worst)} function(s) over ccn_max {worst[0].ccn_max} "
+            f"in {rel} (the edit landed; nothing was blocked)")
+    rows = [f"  ccn {fn.ccn} > ccn_max {fn.ccn_max}  {rel}:{fn.line}  {_bare_name(fn.handle)}"
+            for fn in worst]
+    closing = "the commit gate enforces ccn_max; decompose it before committing"
+    return [head, *rows, closing]
 
 
 def _render_unreadable_name(item) -> list[str]:

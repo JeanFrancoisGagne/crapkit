@@ -28,6 +28,7 @@ session works in does not hold those pages.
 | The gate says a staged marked function rose in ccn and may pass its ratchet mark | The commit went through, but the higher ccn may have taken its CRAP past the mark, and `crapkit verify` judges that with coverage. Add tests that run the new branches, or decompose, before `verify` runs |
 | The gate says a staged function carries the mark recorded for another key | A signature edit renamed the function, and the mark its old key held counts for it: the count line counts it, and a rise names the old key as `(carried from OLD)`. The line names the move: a passing `crapkit verify` re-keys the mark, or run the `crapkit ratchet move --function` command it prints |
 | Where does new code go | `crapkit worklist --top N`, `crapkit coupling`, `crapkit duplication` |
+| Active limits vs steering goals | `gate_rule` in `crapkit brief PATH NAME --json` (`ceiling`, `ccn_max`, `coverage_min`, `crap_goal`, `ccn_goal`, `coverage_goal`) and `tier` / `tier_reason` in `crapkit worklist --json` and `crapkit next-item`. `tier: "limit"` items breach enforceable limits (exit 6 on the gate); `tier: "goal"` items steer optional burn-down and never fail any gate |
 | Which branches need tests | `uncovered_lines` and `est_uncovered_paths` in the packet |
 | Running the owning scope's tests | `commands.scoped_tests`, run verbatim, never retyped |
 | Optional step coverage (advanced) | `commands.step_coverage` (`crapkit step-coverage FILE`), run verbatim when non-null to measure the step before `verify`; off unless the repo wrote `[crapkit.step_coverage]` |
@@ -113,6 +114,12 @@ Read `criterion` beside `cov` on `next-item`, `brief --json`, `get_next_item` an
 function, so 100% there says every line ran, not every path; `criterion: invoked` means it
 measured neither branches nor statements. `criterion: null` beside `flag: measured` means an
 older crapkit stored the run, so run `commands.refresh` to record it.
+
+Read `tier` and `tier_reason` on `crapkit worklist --json` and `crapkit next-item`, and check
+`gate_rule` in `crapkit brief PATH NAME --json` (`ceiling`, `ccn_max`, `coverage_min`,
+`crap_goal`, `ccn_goal`, `coverage_goal`). Items with `tier: "limit"` breach an active limit
+and rank strictly ahead of `tier: "goal"` items. Never confuse a `tier: "goal"` item with a
+gate failure: goals never fail `hook-precommit`, `claude-hook`, `rescore --gate` or `verify`.
 
 ## Decompose: subtract first
 

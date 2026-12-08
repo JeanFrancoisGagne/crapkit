@@ -23,13 +23,16 @@ from accuracy.verdict_model import model_verdict as model
 from crapkit import invocation, sarif, universe, verify
 from crapkit.cli import _shared, verifying
 from crapkit.merge import UNREAD_ADVICE
-from crapkit.verify import (FINDING_KINDS, AddedMark, Carried, ChangedFunction, Crossing, FindingKind,
-                            GateViolation, RatchetRegression, Refusal, Sarif, Suppression,
-                            UncoveredViolation, UnreadableName, Unread, Verdict)
+from crapkit.verify import (FINDING_KINDS, AddedMark, Carried, CcnLimitViolation, ChangedFunction,
+                            CoverageLimitViolation, Crossing, FindingKind, GateViolation,
+                            RatchetRegression, Refusal, Sarif, Suppression, UncoveredViolation,
+                            UnreadableName, Unread, Verdict)
 
 ROOT = Path(__file__).resolve().parents[2]
 
 GATE = GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose")
+CCN_LIM = CcnLimitViolation("src/a.py", "f( x )", 3, 9, 6, 0.5, 84.0, key_name="f( x )")
+COV_LIM = CoverageLimitViolation("src/a.py", "f( x )", 3, 4, 0.5, 90.0, 6.0, key_name="f( x )")
 UNREAD = Unread("src/b.ts", "src/b.ts:12: arrow refused")
 ROSE = RatchetRegression("lib/m.py", "g( y )", 4.0, 9.0)
 FAILURE = "tests/t.py::test_a"
@@ -47,6 +50,8 @@ ADDED = AddedMark("calc/new.py", "fresh( a , b )", "fresh( a , b )", 72.0, False
 KINDS = {
     "unreadable_name": ("claimed_names", NAME, NAME._replace(path="src/d\udce9.py", dirty=True)),
     "gate_violation": ("gate_violations", GATE, GATE._replace(start=30, dirty=True)),
+    "ccn_limit": ("ccn_limit_violations", CCN_LIM, CCN_LIM._replace(start=30, dirty=True)),
+    "coverage_limit": ("coverage_limit_violations", COV_LIM, COV_LIM._replace(start=30, dirty=True)),
     "unread_file": ("unread_files", UNREAD, UNREAD._replace(path="src/c.ts", dirty=True)),
     "ratchet_regression": ("ratchet_regressions", ROSE, ROSE._replace(path="lib/n.py", dirty=True)),
     "crossing": ("crossings", CROSSED, CROSSED._replace(path="pkg/edge.py", dirty=True)),
@@ -86,24 +91,25 @@ def row(kind: str) -> FindingKind:
 # --- the table itself -----------------------------------------------------------
 
 def test_the_table_lists_every_kind_in_exit_order():
-    """3 first, then 6, 7, 8, 9; gate_violation before unread_file, both exit 6;
-    ratchet_regression before crossing, both exit 7; overridden, carried,
-    suppression, added_mark and changed_function fail nothing and come last."""
+    """3 first, then 6, 7, 8, 9; gate_violation, ccn_limit, coverage_limit before
+    unread_file, all exit 6; ratchet_regression before crossing, both exit 7;
+    overridden, carried, suppression, added_mark and changed_function fail nothing
+    and come last."""
     assert [r.kind for r in FINDING_KINDS] == ORDER
-    assert [r.exit for r in FINDING_KINDS] == [3, 6, 6, 7, 7, 8, 9, None, None, None, None, None]
-    assert [r.fails for r in FINDING_KINDS] == [True] * 7 + [False] * 5
+    assert [r.exit for r in FINDING_KINDS] == [3, 6, 6, 6, 6, 7, 7, 8, 9, None, None, None, None, None]
+    assert [r.fails for r in FINDING_KINDS] == [True] * 9 + [False] * 5
     assert [r.field for r in FINDING_KINDS] == [KINDS[k][0] for k in ORDER]
 
 
 def test_each_row_labels_its_findings_items_with_its_rule():
-    """The label the Action's comment prints for each kind's items; the two
-    kinds of exit 6 share the complexity gate's."""
+    """The label the Action's comment prints for each kind's items."""
     assert [r.rule for r in FINDING_KINDS] == [
-        "unreadable name", "complexity gate", "complexity gate", "ratchet regressions",
-        "ceiling crossings", "new test failures", "diff-coverage ceiling", "override",
-        "carried mark", "coverage suppressions", "marks added on this branch", "changed functions"]
-    assert [r.cap for r in FINDING_KINDS] == [None] * 6 + [50] + [None] * 5
-    assert [r.text_cap for r in FINDING_KINDS] == [None] * 9 + [verify.SUPPRESSION_LINES, None,
+        "unreadable name", "complexity gate", "ccn limit", "coverage limit", "complexity gate",
+        "ratchet regressions", "ceiling crossings", "new test failures", "diff-coverage ceiling",
+        "override", "carried mark", "coverage suppressions", "marks added on this branch",
+        "changed functions"]
+    assert [r.cap for r in FINDING_KINDS] == [None] * 8 + [50] + [None] * 5
+    assert [r.text_cap for r in FINDING_KINDS] == [None] * 11 + [verify.SUPPRESSION_LINES, None,
                                                                  verify.CHANGED_LINES]
 
 
@@ -114,9 +120,10 @@ def test_every_row_names_a_verdict_field_and_the_verdict_names_no_kind_twice():
 
 # --- the exit code --------------------------------------------------------------
 
-EXITS = {"unreadable_name": 3, "gate_violation": 6, "unread_file": 6, "ratchet_regression": 7,
-         "crossing": 7, "new_failure": 8, "diff_uncovered": 9, "overridden": 0, "carried": 0,
-         "suppression": 0, "added_mark": 0, "changed_function": 0}
+EXITS = {"unreadable_name": 3, "gate_violation": 6, "ccn_limit": 6, "coverage_limit": 6,
+         "unread_file": 6, "ratchet_regression": 7, "crossing": 7, "new_failure": 8,
+         "diff_uncovered": 9, "overridden": 0, "carried": 0, "suppression": 0,
+         "added_mark": 0, "changed_function": 0}
 
 
 @pytest.mark.parametrize("kind", ORDER)
@@ -159,7 +166,8 @@ REFUSALS = {
 }
 
 
-GRANTED = {"gate_violation": (GATE,), "crossing": (CROSSED,)}
+GRANTED = {"gate_violation": (GATE,), "ccn_limit": (CCN_LIM,), "coverage_limit": (COV_LIM,),
+           "crossing": (CROSSED,)}
 
 
 @pytest.mark.parametrize("kind", ORDER)
@@ -237,6 +245,8 @@ CLAIMED = ("crapkit: src/caf\\xe9.py is in scope 'src', but git names it in byte
 LINES = {
     "unreadable_name": [CLAIMED],
     "gate_violation": ["  GATE  crap     84.0  ccn   9 cov 50%  src/a.py:3  f( x )  -> decompose"],
+    "ccn_limit": ["  CCN LIMIT  ccn   9 > ccn_max 6  src/a.py:3  f( x )"],
+    "coverage_limit": ["  COVERAGE LIMIT  cov 50.0% < coverage_min 90%  src/a.py:3  f( x )"],
     "unread_file": ["  UNREAD  src/b.ts: src/b.ts:12: arrow refused"],
     "ratchet_regression": ["  RATCHET  lib/m.py  g( y ): 4.0 -> 9.0"],
     "crossing": ["  CROSSED crap 4.0 -> 13.3 ccn 4 cov 17% pkg/core.py:3 band( x ) "
@@ -265,6 +275,10 @@ DIRTY_LINES = {
     "gate_violation": [LINES["gate_violation"][0],
                        "  GATE  crap     84.0  ccn   9 cov 50%  src/a.py:30  f( x )  -> decompose"
                        "  [dirty]"],
+    "ccn_limit": [LINES["ccn_limit"][0],
+                  "  CCN LIMIT  ccn   9 > ccn_max 6  src/a.py:30  f( x )  [dirty]"],
+    "coverage_limit": [LINES["coverage_limit"][0],
+                       "  COVERAGE LIMIT  cov 50.0% < coverage_min 90%  src/a.py:30  f( x )  [dirty]"],
     "unread_file": [LINES["unread_file"][0],
                     "  UNREAD  src/c.ts: src/b.ts:12: arrow refused  [dirty]"],
     "ratchet_regression": [LINES["ratchet_regression"][0],
@@ -353,6 +367,10 @@ SARIF = {
                                 "src/caf%E9.py", 1)],
     "gate_violation": [_result("crapkit/gate", "error",
                                "f( x ): CRAP 84.0 (ccn 9, cov 50%) -> decompose", "src/a.py", 3)],
+    "ccn_limit": [_result("crapkit/ccn-limit", "error",
+                          "f( x ): ccn 9 exceeds ccn_max 6", "src/a.py", 3)],
+    "coverage_limit": [_result("crapkit/coverage-limit", "error",
+                               "f( x ): coverage 50.0% below coverage_min 90%", "src/a.py", 3)],
     "unread_file": [_result("crapkit/unread", "error",
                             "no reader could read this file, so the gate judged none of its "
                             "functions: src/b.ts:12: arrow refused", "src/b.ts", 1)],
@@ -479,9 +497,10 @@ def test_the_per_kind_sites_are_gone():
     assert [(m.__name__, n) for m, names in gone.items() for n in names if hasattr(m, n)] == []
 
 
-def test_every_subset_of_the_seven_kinds_settles_ok_only_at_exit_0():
-    for bits in product((0, 1), repeat=7):
-        kinds = [kind for kind, on in zip(ORDER[:7], bits) if on]
+def test_every_subset_of_the_failing_kinds_settles_ok_only_at_exit_0():
+    failing = [k for k in ORDER if row(k).fails]
+    for bits in product((0, 1), repeat=len(failing)):
+        kinds = [kind for kind, on in zip(failing, bits) if on]
         verdict = holding(*kinds)
         assert verdict.ok is (verify.exit_code(verdict) == 0) is (not kinds)
 

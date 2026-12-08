@@ -285,6 +285,9 @@ AGENT_JSON = ROOT / "docs" / "agent-json.md"
 ENTRY = {
     "unreadable_name": UnreadableName("src/caf\udce9.py", "src"),
     "gate_violation": GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose"),
+    "ccn_limit": verify.CcnLimitViolation("src/a.py", "f( x )", 3, 9, 6, 0.5, 84.0, key_name="f( x )"),
+    "coverage_limit": verify.CoverageLimitViolation("src/a.py", "f( x )", 3, 4, 0.5, 90.0, 6.0,
+                                                    key_name="f( x )"),
     "unread_file": Unread("src/b.ts", "src/b.ts:12: arrow refused"),
     "ratchet_regression": RatchetRegression("lib/m.py", "g( y )", 4.0, 9.0),
     "crossing": verify.Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4,

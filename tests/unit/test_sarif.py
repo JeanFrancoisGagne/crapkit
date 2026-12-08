@@ -13,8 +13,8 @@ import pytest
 from crapkit.sarif import github_annotation, over_target_results, sarif_document
 from crapkit.score import ScoredRow
 from crapkit.gate import Unread, UnreadableName
-from crapkit.verify import (FINDING_KINDS, Crossing, GateViolation, RatchetRegression, Verdict,
-                            sarif_results)
+from crapkit.verify import (FINDING_KINDS, CcnLimitViolation, CoverageLimitViolation, Crossing,
+                            GateViolation, RatchetRegression, Verdict, sarif_results)
 
 
 def holding(**fields) -> Verdict:
@@ -129,6 +129,8 @@ def test_every_result_s_rule_id_has_a_descriptor_in_the_document():
     verdict = holding(
         claimed_names=(UnreadableName("src/caf\udce9.py", "src"),),
         gate_violations=[GateViolation("src/a.ts", "f( )", 3, 9, 0.0, 81.0, "decompose")],
+        ccn_limit_violations=(CcnLimitViolation("src/a.ts", "f( )", 3, 9, 6, 1.0, 9.0),),
+        coverage_limit_violations=(CoverageLimitViolation("src/a.ts", "g( )", 5, 2, 0.5, 90.0, 2.5),),
         unread_files=(Unread("src/b.ts", "src/b.ts:12: arrow refused"),),
         ratchet_regressions=[RatchetRegression("lib/m.py", "g( y )", 4.0, 9.0)],
         crossings=[Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4, 1 / 6, 3, "py")])
@@ -178,6 +180,8 @@ def test_the_rules_are_over_target_then_each_finding_kind_s_rule_in_exit_order()
         _rule("crapkit/unreadable-name",
               "a file a scope takes whose name is not UTF-8, so no gate can judge it"),
         _rule("crapkit/gate", "touched function over the complexity gate"),
+        _rule("crapkit/ccn-limit", "touched function over the scope ccn_max limit"),
+        _rule("crapkit/coverage-limit", "touched function below the scope coverage_min limit"),
         _rule("crapkit/unread", "a changed file no reader could read, so the gate judged none of it"),
         _rule("crapkit/ratchet-regression", "a recorded CRAP mark got worse"),
         _rule("crapkit/crossing", "an untouched function's CRAP rose over its ceiling since the baseline"),

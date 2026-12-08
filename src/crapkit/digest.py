@@ -6,6 +6,7 @@ per-function regressions, improvements, and new over-ceiling functions.
 """
 from __future__ import annotations
 
+import math
 from typing import Callable, NamedTuple
 
 from .invariants import check_rollup, check_totals
@@ -14,6 +15,8 @@ from .keys import key_names, key_of
 
 # scope -> the ceiling its rows are judged against
 _CeilingOf = Callable[[str], int]
+_GoalOf = Callable[[str], float | None]
+_NO_COVERAGE_FLAGS = frozenset(("cc-only", "excluded", "no-lane"))
 
 
 class Totals(NamedTuple):
@@ -77,16 +80,58 @@ def scope_totals(rows: list[ScoredRow], *, target: int,
             for scope, srows in sorted(by_scope.items())}
 
 
-def scope_rollup(by_scope: dict[str, Totals]) -> dict[str, dict]:
+def _mean_pct(covs: list[float]) -> float | None:
+    return round(100.0 * math.fsum(covs) / len(covs), 2) if covs else None
+
+
+def scope_coverage_pct(rows: list[ScoredRow]) -> dict[str, float | None]:
+    """Per-scope mean measured coverage percentage (0.0..100.0), or None when unmeasured."""
+    by_scope: dict[str, list[float]] = {}
+    for r in rows:
+        bucket = by_scope.setdefault(r.scope, [])
+        if r.flag not in _NO_COVERAGE_FLAGS and r.cov is not None:
+            bucket.append(r.cov)
+    return {scope: _mean_pct(covs) for scope, covs in sorted(by_scope.items())}
+
+
+def _threshold(thresholds, method: str, scope: str):
+    fn = None if thresholds is None else getattr(thresholds, method, None)
+    return None if fn is None else fn(scope)
+
+
+def _goal_met(cov_pct: float | None, goal: float | None) -> bool | None:
+    if cov_pct is None or goal is None:
+        return None
+    return cov_pct + 1e-9 >= goal
+
+
+def _scope_threshold_fields(scope: str, cov_pct: float | None, thresholds) -> dict:
+    cov_goal = _threshold(thresholds, "coverage_goal_of", scope)
+    return {
+        "coverage_pct": cov_pct,
+        "ccn_max": _threshold(thresholds, "ccn_max_of", scope),
+        "coverage_min": _threshold(thresholds, "coverage_min_of", scope),
+        "crap_goal": _threshold(thresholds, "crap_goal_of", scope),
+        "ccn_goal": _threshold(thresholds, "ccn_goal_of", scope),
+        "coverage_goal": cov_goal,
+        "coverage_goal_met": _goal_met(cov_pct, cov_goal),
+    }
+
+
+def scope_rollup(by_scope: dict[str, Totals], *,
+                 coverage_pct: dict[str, float | None] | None = None,
+                 thresholds=None) -> dict[str, dict]:
     """The per-scope block coverage --json and trend --json both publish.
 
     One shaping in one place: the two commands reach their Totals differently
     (rows in hand vs a GROUP BY), and a second shaping would let the same run
-    read two ways depending on which command asked. Each grade is checked
-    against the README's band table (`invariants.check_rollup`).
+    read two ways depending on which command asked. Each grade and coverage
+    bound is checked (`invariants.check_rollup`).
     """
+    cov_map = coverage_pct or {}
     rollup = {scope: {"functions": t.functions, "over_target": t.over_target,
-                      "crap_load": t.crap_load, "grade": grade(t.over_target, t.functions)}
+                      "crap_load": t.crap_load, "grade": grade(t.over_target, t.functions),
+                      **_scope_threshold_fields(scope, cov_map.get(scope), thresholds)}
               for scope, t in by_scope.items()}
     check_rollup(rollup)
     return rollup
@@ -249,18 +294,36 @@ def _improvement_lines(improvements: list[_Delta], top: int) -> list[str]:
     return [_fn_line(f"improved {delta:.1f}", row) for delta, row in ranked[:top]]
 
 
+def _coverage_goal_lines(cur_coverage: dict[str, float | None],
+                         coverage_goal_of: _GoalOf | None) -> list[str]:
+    if coverage_goal_of is None:
+        return []
+    lines = []
+    for scope, pct in sorted(cur_coverage.items()):
+        goal = coverage_goal_of(scope)
+        met = _goal_met(pct, goal)
+        if met is not None:
+            lines.append(f"scope {scope}: coverage {pct:.1f}% vs coverage_goal {goal:g}% "
+                         f"(coverage_goal_met: {'true' if met else 'false'})")
+    return lines
+
+
 def build_digest(prev: list[ScoredRow], cur: list[ScoredRow], *,
-                 ceiling_of: _CeilingOf, top: int = 5) -> Digest:
+                 ceiling_of: _CeilingOf, top: int = 5,
+                 coverage_goal_of: _GoalOf | None = None,
+                 prev_coverage: dict[str, float | None] | None = None,
+                 cur_coverage: dict[str, float | None] | None = None) -> Digest:
     """`ceiling_of` is `Config.ceiling_of`, the same rule `trend` counts by:
     a row is judged against its own scope's ceiling, so a new function under
     that ceiling is not news even when it sits over the repo's. A function in a
     scope `prev` scored nothing in reads "newly scored", never "new"."""
     t_prev, t_cur = _totals_by(prev, ceiling_of), _totals_by(cur, ceiling_of)
     changed = _changes_between(prev, cur, ceiling_of)
-    if t_prev == t_cur and changed.nothing_moved():
+    if t_prev == t_cur and changed.nothing_moved() and prev_coverage == cur_coverage:
         return Digest(quiet=True, lines=[])
     return Digest(quiet=False, lines=[
         _totals_line(t_prev, t_cur),
+        *_coverage_goal_lines(cur_coverage or {}, coverage_goal_of),
         *_regression_lines(changed.regressions, top),
         *_appeared_lines(changed.appeared, top),
         *_newly_scored_lines(changed.newly_scored, top),

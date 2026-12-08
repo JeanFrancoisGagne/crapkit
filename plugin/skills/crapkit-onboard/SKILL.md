@@ -85,6 +85,19 @@ with `isError: false` and the report in `structuredContent` (non-empty `problems
 a tool error; `isError: true` (`status: "error"`, or the text-only no-config pointer) means
 the check could not run.
 
+### Limits and goals
+
+Optional repo-wide and per-scope thresholds split into hard **limits** (`target`, `ccn_max`,
+`coverage_min`) and non-blocking steering **goals** (`crap_goal`, `ccn_goal`,
+`coverage_goal`): see
+[docs: multi-scope limits and goals](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#multi-scope-limits-and-goals).
+Repo-wide `coverage_min` and `coverage_goal` skip `coverage_optional = true` scopes. After
+the first `crapkit coverage`, inspect active limits and goals in `crapkit worklist --json`
+(`tier` and `tier_reason`) and `crapkit brief PATH NAME --json` (`gate_rule`: `ceiling`,
+`ccn_max`, `coverage_min`, `crap_goal`, `ccn_goal`, `coverage_goal`). Never confuse a
+`tier: "goal"` item with a gate failure: limits fail touched breaches at exit 6 and rank
+first, while goals never fail any gate and only steer burn-down.
+
 Then run [README: quickstart, Python](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-python)
 or [README: quickstart, TypeScript](https://github.com/JeanFrancoisGagne/crapkit/blob/main/README.md#quickstart-typescript)
 for the mechanics, in order.

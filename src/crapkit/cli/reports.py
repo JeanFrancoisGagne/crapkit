@@ -75,9 +75,24 @@ def _digest_store(root: Path) -> SnapshotStore:
     return SnapshotStore(db_path)
 
 
-def cmd_digest(args: argparse.Namespace) -> int:
-    from ..digest import build_digest
+def _has_coverage_goal(cfg) -> bool:
+    return cfg.coverage_goal is not None or any(s.coverage_goal is not None for s in cfg.scopes)
 
+
+def _digest_runs(store: SnapshotStore, prev: dict, cur: dict, cfg):
+    from ..digest import build_digest, scope_coverage_pct
+
+    if not _has_coverage_goal(cfg):
+        return build_digest(store.read_crap(prev["id"]), store.read_crap(cur["id"]),
+                            ceiling_of=cfg.ceiling_of)
+    prev_rows, cur_rows = store.read_scored(prev["id"]), store.read_scored(cur["id"])
+    return build_digest(prev_rows, cur_rows, ceiling_of=cfg.ceiling_of,
+                        coverage_goal_of=cfg.coverage_goal_of,
+                        prev_coverage=scope_coverage_pct(prev_rows),
+                        cur_coverage=scope_coverage_pct(cur_rows))
+
+
+def cmd_digest(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     _lane_lint_pointer(root, cfg)
@@ -86,10 +101,7 @@ def cmd_digest(args: argparse.Namespace) -> int:
     if pair is None:
         return 0
     prev, cur = pair
-    # read_crap, not read_scored: build_digest names four of a ScoredRow's
-    # sixteen fields, and a digest carries two whole runs at once
-    d = build_digest(store.read_crap(prev["id"]), store.read_crap(cur["id"]),
-                     ceiling_of=cfg.ceiling_of)
+    d = _digest_runs(store, prev, cur, cfg)
     if d.quiet:
         return 0  # an unchanged week says nothing
     for line in d.lines:
@@ -99,7 +111,8 @@ def cmd_digest(args: argparse.Namespace) -> int:
     return 0
 
 
-def _scope_rollup_from_agg(scope_agg: dict) -> dict[str, dict]:
+def _scope_rollup_from_agg(scope_agg: dict, coverage_pct: dict | None = None,
+                           cfg=None) -> dict[str, dict]:
     """Per-scope SQL sums shaped the way coverage --json shapes rows in hand.
 
     Both go through totals_from_counts, which is where the rounding rule lives:
@@ -107,17 +120,19 @@ def _scope_rollup_from_agg(scope_agg: dict) -> dict[str, dict]:
     """
     from ..digest import scope_rollup, totals_from_counts
 
-    return scope_rollup({scope: totals_from_counts(*agg) for scope, agg in scope_agg.items()})
+    return scope_rollup({scope: totals_from_counts(*agg) for scope, agg in scope_agg.items()},
+                        coverage_pct=coverage_pct, thresholds=cfg)
 
 
-def _trend_row(run: dict, agg: tuple, scope_agg: dict) -> dict:
+def _trend_row(run: dict, agg: tuple, scope_agg: dict, *,
+               coverage_pct: dict | None = None, cfg=None) -> dict:
     from ..digest import totals_from_counts
 
     t = totals_from_counts(*agg)
     return {"run_id": run["id"], "commit": run["commit"], "created_at": run["created_at"],
             "functions": t.functions, "over_target": t.over_target,
             "crap_load": t.crap_load, "avg": t.avg,
-            "by_scope": _scope_rollup_from_agg(scope_agg)}
+            "by_scope": _scope_rollup_from_agg(scope_agg, coverage_pct, cfg)}
 
 
 def _print_trend(as_json: bool, rows_out: list, target: int) -> None:
@@ -129,13 +144,22 @@ def _print_trend(as_json: bool, rows_out: list, target: int) -> None:
               f"{r['over_target']} over ceiling, load {r['crap_load']}, avg {r['avg']}")
 
 
+def _run_coverage_pct(store: SnapshotStore, run_id: int, scope_agg: dict) -> dict[str, float | None]:
+    from ..digest import scope_coverage_pct
+
+    return scope_coverage_pct(store.read_scored(run_id)) if scope_agg else {}
+
+
 def _trend_payload(cfg, store: SnapshotStore) -> dict:
     """The whole series, shaped once. `trend --json` prints it and `report`
     renders it, so the page and the payload cannot describe the same run
     differently."""
     return {"target": cfg.target,
-            "runs": [_trend_row(*parts) for parts in store.history_totals(
-                target=cfg.target, scope_targets=cfg.scope_targets)]}
+            "runs": [_trend_row(run, agg, scope_agg,
+                                coverage_pct=_run_coverage_pct(store, run["id"], scope_agg),
+                                cfg=cfg)
+                     for run, agg, scope_agg in store.history_totals(
+                         target=cfg.target, scope_targets=cfg.scope_targets)]}
 
 
 def cmd_trend(args: argparse.Namespace) -> int:

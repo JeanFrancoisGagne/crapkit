@@ -1718,6 +1718,21 @@ depends on the command:
 and a ratchet regression together report 6. A run that takes any of them fails, so it
 neither advances the baseline nor tightens the ratchet, exit 9 included.
 
+### Limits vs goals
+
+Optional per-scope and repo-wide thresholds split into two groups:
+
+- **Limits** (`target`, `ccn_max`, `coverage_min`) fail the gate at exit 6 on touched
+  functions that breach them (`coverage_min` requires measured coverage, so
+  `hook-precommit` and `coverage_optional = true` scopes do not enforce it).
+- **Goals** (`crap_goal`, `ccn_goal`, `coverage_goal`) never fail any gate and never
+  turn a passing run red. They steer `worklist`, `next-item`, `brief`, `digest`, and
+  `report`, with `limit` items always ranked ahead of `goal` items in the queue.
+
+See [Multi-scope limits and goals](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/configuration.md#multi-scope-limits-and-goals)
+for a worked configuration and [Limits vs goals](https://github.com/JeanFrancoisGagne/crapkit/blob/main/docs/ratchet.md#limits-vs-goals)
+for gate and override details.
+
 ## Quickstart: Python
 
 A repo with `calc/grade.py`, `tests/test_grade.py`, and a `pyproject.toml`. Commit first;
@@ -1916,7 +1931,7 @@ not empty when the burn-down does. `next-item` is the other view of that run: it
 
 ```
 $ crapkit next-item
-{"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "fae4db93108b4841a00959f9117430679e7250ca", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 14, "ccn_std": 14, "cognitive": 13, "commits": 1, "cov": 0.5, "crap": 38.5, "criterion": "branch", "end": 28, "est_splits": 3, "est_uncovered_paths": 7, "flag": "measured", "function": "classify( score , attempts , late , bonus )", "handle": "classify", "nesting": 3, "nloc": 22, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 7, "target": 6, "uncovered_lines": [9, 11, 15, 17, 19, 24, 25, 26, 27, 28], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 1, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
+{"commands": {"refresh": "crapkit coverage --reuse-unchanged"}, "commit": "fae4db93108b4841a00959f9117430679e7250ca", "empty": false, "exit": 0, "item": {"authors": 1, "ccn": 14, "ccn_std": 14, "cognitive": 13, "commits": 1, "cov": 0.5, "crap": 38.5, "criterion": "branch", "end": 28, "est_splits": 3, "est_uncovered_paths": 7, "flag": "measured", "function": "classify( score , attempts , late , bonus )", "handle": "classify", "nesting": 3, "nloc": 22, "occurrence": 1, "path": "calc/grade.py", "remedy": "decompose", "scope": "calc", "start": 7, "target": 6, "tier": "limit", "tier_reason": "target", "uncovered_lines": [9, 11, 15, 17, 19, 24, 25, 26, 27, 28], "unmeasured": false}, "lanes": {"py": {"changed": [], "fresh": true, "git_error": null, "state": "fresh"}}, "run_id": 1, "schema": 2, "scored_changes": 0, "shallow": false, "skipped_no_lane": 0, "stale": false, "status": "ok"}
 ```
 
 `remedy: "decompose"`, `est_splits: 3` (this needs roughly three pieces to fit under 6),

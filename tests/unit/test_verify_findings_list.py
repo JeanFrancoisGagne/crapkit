@@ -29,12 +29,15 @@ from accuracy.verdict_model import model_verdict as model
 from crapkit import universe, verify
 from crapkit.agent_fields import FIELDS
 from crapkit.cli import main, verifying
-from crapkit.verify import (FINDING_KINDS, Carried, Crossing, GateViolation, RatchetRegression,
-                            UncoveredViolation, UnreadableName, Unread, Verdict)
+from crapkit.verify import (FINDING_KINDS, Carried, CcnLimitViolation, CoverageLimitViolation,
+                            Crossing, GateViolation, RatchetRegression, UncoveredViolation,
+                            UnreadableName, Unread, Verdict)
 
 ROOT = Path(__file__).resolve().parents[2]
 
 GATE = GateViolation("src/a.py", "f( x )", 3, 9, 0.5, 84.0, "decompose", key_name="f( x )")
+CCN_LIM = CcnLimitViolation("src/a.py", "f( x )", 3, 9, 6, 0.5, 84.0, key_name="f( x )")
+COV_LIM = CoverageLimitViolation("src/a.py", "f( x )", 3, 4, 0.5, 90.0, 6.0, key_name="f( x )")
 UNREAD = Unread("src/b.ts", "src/b.ts:12: arrow refused")
 ROSE = RatchetRegression("lib/m.py", "g( y )", 4.0, 9.0)
 FAILURE = "tests/t.py::test_a"
@@ -48,6 +51,8 @@ CROSSED = Crossing("pkg/core.py", "band( x )", "band( x )", 3, 4.0, 13.2593, 4, 
 KINDS = {
     "unreadable_name": ("claimed_names", NAME, NAME._replace(path="src/d\udce9.py", dirty=True)),
     "gate_violation": ("gate_violations", GATE, GATE._replace(start=30, dirty=True)),
+    "ccn_limit": ("ccn_limit_violations", CCN_LIM, CCN_LIM._replace(start=30, dirty=True)),
+    "coverage_limit": ("coverage_limit_violations", COV_LIM, COV_LIM._replace(start=30, dirty=True)),
     "unread_file": ("unread_files", UNREAD, UNREAD._replace(path="src/c.ts", dirty=True)),
     "ratchet_regression": ("ratchet_regressions", ROSE, ROSE._replace(path="lib/n.py", dirty=True)),
     "crossing": ("crossings", CROSSED, CROSSED._replace(path="pkg/edge.py", dirty=True)),
@@ -60,6 +65,7 @@ ORDER = list(KINDS)
 
 COMMON = ("kind", "fails", "exit_code", "overridable", "dirty", "rule")
 RULES = {"unreadable_name": "unreadable name", "gate_violation": "complexity gate",
+         "ccn_limit": "ccn limit", "coverage_limit": "coverage limit",
          "unread_file": "complexity gate", "ratchet_regression": "ratchet regressions",
          "crossing": "ceiling crossings", "new_failure": "new test failures", "diff_uncovered": "diff-coverage ceiling",
          "overridden": "override", "carried": "carried mark"}
@@ -72,6 +78,10 @@ GATE_FIELDS = {"path": "src/a.py", "long_name": "f( x )", "start": 3, "ccn": 9, 
 OWN = {
     "unreadable_name": {"path": "src/caf\\xe9.py", "scope": "src", "reason": SENTENCE},
     "gate_violation": GATE_FIELDS,
+    "ccn_limit": {"path": "src/a.py", "long_name": "f( x )", "start": 3, "ccn": 9, "ccn_max": 6,
+                  "cov": 0.5, "crap": 84.0, "key_name": "f( x )"},
+    "coverage_limit": {"path": "src/a.py", "long_name": "f( x )", "start": 3, "ccn": 4, "cov": 0.5,
+                       "coverage_min": 90.0, "crap": 6.0, "key_name": "f( x )"},
     "unread_file": {"path": "src/b.ts", "reason": "src/b.ts:12: arrow refused"},
     "ratchet_regression": {"path": "lib/m.py", "long_name": "g( y )", "recorded": 4.0, "fresh_crap": 9.0,
                            "carried_from": None},
@@ -167,7 +177,8 @@ def test_an_overridden_violation_fails_nothing_and_names_no_exit():
 def test_only_a_gate_violation_and_a_crossing_are_overridable():
     listed = items(holding(*ORDER))
 
-    assert {item["kind"] for item in listed if item["overridable"]} == {"gate_violation", "crossing"}
+    assert {item["kind"] for item in listed if item["overridable"]} == {
+        "gate_violation", "ccn_limit", "coverage_limit", "crossing"}
 
 
 def test_an_overridden_crossing_lists_the_crossing_s_own_fields():

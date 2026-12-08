@@ -68,8 +68,9 @@ _LOW, _HIGH = 1.0 - _REL, 1.0 + _REL
 # README "Grade and CRAP load": A under 2%, B under 5%, C under 10%, D under 20%.
 _BANDS = ((2, "A"), (5, "B"), (10, "C"), (20, "D"))
 # README "Exit codes": verify reports the first of these that fires.
-_PRECEDENCE = ((6, "gate_violations"), (6, "unread_files"), (7, "ratchet_regressions"),
-               (7, "crossings"),
+_PRECEDENCE = ((6, "gate_violations"), (6, "ccn_limit_violations"),
+               (6, "coverage_limit_violations"), (6, "unread_files"),
+               (7, "ratchet_regressions"), (7, "crossings"),
                (8, "new_failures"), (9, "uncovered_violations"))
 
 COST: dict[str, list[int]] = {}
@@ -366,14 +367,38 @@ def _check_churn(active, dormant, churn) -> None:
               heavy, PRINTED)
 
 
-def _check_risk_order(active) -> None:
+_TIER_RANK = {"limit": 0, "goal": 1, None: 2}
+
+
+def _tier_rank(e) -> int:
+    return _TIER_RANK.get(getattr(e, "tier", None), 2)
+
+
+def _check_risk_pair(above, below) -> None:
+    if not above.risk >= below.risk:
+        _stop("the worklist ranks by risk, highest first",
+              f"{_entry_at(below)} ranks under {_entry_at(above)}", PRINTED)
+
+
+def _check_tiered_order(active) -> None:
     for above, below in zip(active, active[1:]):
-        if not above.risk >= below.risk:
-            _stop("the worklist ranks by risk, highest first",
+        ta, tb = _tier_rank(above), _tier_rank(below)
+        if ta > tb:
+            _stop("hard-limit entries rank before goal entries in the worklist",
                   f"{_entry_at(below)} ranks under {_entry_at(above)}", PRINTED)
+        if ta == tb and ta != 1:
+            _check_risk_pair(above, below)
 
 
-def check_worklist(active, dormant, over: int, churn) -> None:
+def _check_risk_order(active, *, tiered: bool = False) -> None:
+    if tiered:
+        _check_tiered_order(active)
+        return
+    for above, below in zip(active, active[1:]):
+        _check_risk_pair(above, below)
+
+
+def check_worklist(active, dormant, over: int, churn, *, tiered: bool = False) -> None:
     """worklist.build_worklist, before the cap: `over` rows of the run sat over
     their ceiling, and a row over its ceiling is admitted whatever its ccn."""
     began = perf_counter_ns()
@@ -382,7 +407,7 @@ def check_worklist(active, dormant, over: int, churn) -> None:
         _stop("every row over its ceiling is admitted to the worklist",
               f"{over} row(s) over their ceiling, {admitted} admitted", PRINTED)
     _check_churn(active, dormant, churn)
-    _check_risk_order(active)
+    _check_risk_order(active, tiered=tiered)
     _spent("worklist", began)
 
 
@@ -417,11 +442,30 @@ def check_grade(over: int, functions: int, letter: str | None, at: str) -> None:
               f"{at}: grade {letter} for {over} of {functions} over", PRINTED)
 
 
+def _check_scope_pct(scope: str, pct) -> None:
+    if pct is not None and not (0.0 <= pct <= 100.0):
+        _stop("scope coverage_pct must lie in 0..100",
+              f"scope {scope}: coverage_pct {pct!r}", PRINTED)
+
+
+def _check_scope_goal_met(scope: str, block: dict) -> None:
+    if "coverage_goal_met" not in block:
+        return
+    pct, goal = block.get("coverage_pct"), block.get("coverage_goal")
+    expected = None if goal is None or pct is None else (pct + _REL >= goal)
+    if block["coverage_goal_met"] is not expected:
+        _stop("coverage_goal_met matches coverage_pct >= coverage_goal",
+              f"scope {scope}: coverage_pct {pct!r}, coverage_goal {goal!r}, "
+              f"met {block['coverage_goal_met']!r}", PRINTED)
+
+
 def check_rollup(by_scope: dict) -> None:
-    """digest.scope_rollup: each scope's grade against its own counts."""
+    """digest.scope_rollup: each scope's grade and coverage bounds against its counts."""
     began = perf_counter_ns()
     for scope, block in by_scope.items():
         check_grade(block["over_target"], block["functions"], block["grade"], f"scope {scope}")
+        _check_scope_pct(scope, block.get("coverage_pct"))
+        _check_scope_goal_met(scope, block)
     _spent("rollup", began)
 
 
@@ -512,31 +556,64 @@ def _check_over(violations, ceiling_of_path, site: str) -> None:
                   f"{v.path}:{v.long_name} (ccn {v.ccn}, ceiling {ceiling}, {site})", PRINTED)
 
 
-def check_violations(violations, in_scope: dict, ceiling_of) -> None:
+def _limit_lookup(scope_of: dict, limit_of):
+    """Map a file path to its scope's threshold, or None when no lookup was given."""
+    return None if limit_of is None else (lambda path: limit_of(scope_of[path]))
+
+
+def _check_ccn_limits(violations, ccn_max_of_path, site: str) -> None:
+    for v in violations:
+        limit = None if ccn_max_of_path is None else ccn_max_of_path(v.path)
+        if limit is None or not v.ccn > limit:
+            _stop("a ccn_limit violation has ccn over its file's ccn_max",
+                  f"{v.path}:{v.long_name} (ccn {v.ccn}, ccn_max {limit}, {site})", PRINTED)
+
+
+def _check_coverage_limits(violations, coverage_min_of_path, site: str) -> None:
+    for v in violations:
+        limit = None if coverage_min_of_path is None else coverage_min_of_path(v.path)
+        if limit is None or not v.cov * 100.0 + _REL < limit:
+            _stop("a coverage_limit violation has coverage below its file's coverage_min",
+                  f"{v.path}:{v.long_name} (cov {v.cov!r}, coverage_min {limit}, {site})", PRINTED)
+
+
+def check_violations(violations, in_scope: dict, ceiling_of, *,
+                     ccn_limits=(), ccn_max_of=None) -> None:
     """hook's violation list: `in_scope` maps each scope to its files, and
     `ceiling_of(scope)` is the parsed config's ceiling rule."""
     began = perf_counter_ns()
     scope_of = _scopes(in_scope)
     _check_over(violations, lambda path: ceiling_of(scope_of[path]), "hook-precommit")
+    if ccn_limits:
+        _check_ccn_limits(ccn_limits, _limit_lookup(scope_of, ccn_max_of), "hook-precommit")
     _spent("hook", began)
 
 
-def check_advisory(breaches, ceiling: int, in_scope: dict, ceiling_of) -> None:
+def check_advisory(breaches, ceiling: int, in_scope: dict, ceiling_of, *,
+                   ccn_limits=(), ccn_max_of=None) -> None:
     """claude-hook's advisory: one file, the ceiling its head line prints."""
     began = perf_counter_ns()
     scope = next(scope for scope, paths in in_scope.items() if paths)
     if ceiling != ceiling_of(scope):
         _stop("the advisory names its scope's ceiling", f"scope {scope}, ceiling {ceiling}", PRINTED)
     _check_over(breaches, lambda path: ceiling, "claude-hook")
+    if ccn_limits:
+        limit_of_path = None if ccn_max_of is None else (lambda _path: ccn_max_of(scope))
+        _check_ccn_limits(ccn_limits, limit_of_path, "claude-hook")
     _spent("advisory", began)
 
 
-def check_gate(overlay, breaches, ceiling_of) -> None:
-    """rescore --gate: the rescored rows, then the breaches against their scopes' ceilings."""
+def check_gate(overlay, breaches, ceiling_of, *, ccn_limits=(), coverage_limits=(),
+               ccn_max_of=None, coverage_min_of=None) -> None:
+    """rescore --gate: the rescored rows, then the breaches against their scopes' limits."""
     began = perf_counter_ns()
     check_rows(overlay, ceiling_of, kept=PRINTED, site="gate")
     scope_of = {row.path: row.scope for row in overlay}
     _check_over(breaches, lambda path: ceiling_of(scope_of[path]), "rescore --gate")
+    if ccn_limits:
+        _check_ccn_limits(ccn_limits, _limit_lookup(scope_of, ccn_max_of), "rescore --gate")
+    if coverage_limits:
+        _check_coverage_limits(coverage_limits, _limit_lookup(scope_of, coverage_min_of), "rescore --gate")
     _spent("gate", began)
 
 

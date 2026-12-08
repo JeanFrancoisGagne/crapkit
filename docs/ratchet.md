@@ -1800,3 +1800,45 @@ still reserve individual callbacks.
 `occurrence` distinguishes parsed functions. Line-only coverage artifacts still
 cannot distinguish callbacks whose source spans are identical; it does not add
 coverage columns that the artifact did not provide.
+
+---
+
+## Per-scope `ccn_max` and `coverage_min` limits
+
+When `[crapkit]` or a `[[scope]]` sets `ccn_max` or `coverage_min`, the gate
+enforces them alongside the CRAP ceiling (`target`), with exit 6 and
+function-level refusal lines:
+
+- **`ccn_max`**: refuses any touched function whose `ccn` exceeds the scope's
+  `ccn_max` in `hook-precommit`, `rescore --gate`, `verify` (finding kind
+  `ccn_limit`, SARIF rule `crapkit/ccn-limit`) and `claude-hook` (exit 2
+  advisory). Untouched functions are never refused.
+- **`coverage_min`**: refuses any touched measured function whose coverage
+  percentage is below the scope's `coverage_min` in `verify` (finding kind
+  `coverage_limit`, SARIF rule `crapkit/coverage-limit`) and `rescore --gate`
+  (when baseline coverage is present on the row). `hook-precommit` and
+  `claude-hook` have no coverage and do not enforce `coverage_min`; `cc-only`
+  and `excluded` functions are never judged by `coverage_min`.
+
+**Interaction with ratchet marks and overrides.** A ratchet mark pardons CRAP
+ceiling (`target`) breaches only; it does not pardon `ccn_max` or
+`coverage_min`. Both `ccn_limit` and `coverage_limit` are overridable:
+`verify --override REASON` and `CRAPKIT_OVERRIDE_REASON` on `hook-precommit`
+grant them through the same audited path as `gate_violation`. Repos that leave
+both keys unset behave unchanged.
+
+### Limits vs goals
+
+crapkit separates enforceable **limits** from non-blocking steering **goals**:
+
+- **Limits** (`target`, `ccn_max`, `coverage_min`) fail the gate at exit 6 when
+  a touched function breaches them (`hook-precommit` and `claude-hook` enforce
+  `target` and `ccn_max`; `rescore --gate` and `verify` enforce all three where
+  measured coverage exists).
+- **Goals** (`crap_goal`, `ccn_goal`, `coverage_goal`) never fail any gate and
+  never change the exit code of `hook-precommit`, `claude-hook`, `rescore
+  --gate`, or `verify`. Instead, they steer `worklist`, `next-item`, `brief`,
+  `digest`, and `report`: `worklist` and `next-item` tag each item with `tier`
+  (`limit` ranked strictly ahead of `goal`) and `tier_reason`, `brief` shows
+  active limits and goals in `gate_rule` and text output, and `digest` and
+  `report` surface per-scope `coverage_pct` and `coverage_goal_met`.

@@ -934,6 +934,66 @@ globs = ["**/node_modules/**", "**/dist/**", "**/*.generated.ts"]
 max_file_bytes = 400000
 ```
 
+### Multi-scope limits and goals
+
+Combine repo-wide `[crapkit]` defaults with stricter per-scope limits and goals on active
+code, looser limits on legacy code, and a `coverage_optional = true` scope for scripts or
+entry points that no coverage lane measures:
+
+```toml
+[crapkit]
+target = 10
+ccn_max = 12
+coverage_min = 60
+crap_goal = 6
+ccn_goal = 8
+coverage_goal = 80
+
+[[scope]]
+name = "core"
+paths = ["core"]
+languages = ["python"]
+target = 6
+ccn_max = 6
+coverage_min = 80
+crap_goal = 4
+ccn_goal = 4
+coverage_goal = 95
+
+[[scope]]
+name = "legacy"
+paths = ["legacy"]
+languages = ["python"]
+target = 20
+ccn_max = 18
+coverage_min = 40
+crap_goal = 10
+ccn_goal = 10
+coverage_goal = 70
+
+[[scope]]
+name = "tools"
+paths = ["tools"]
+languages = ["python"]
+coverage_optional = true
+
+[[lane]]
+name = "py"
+command = "{python} -m pytest --cov=core --cov=legacy --cov-branch --cov-report=json:.crapkit/cov/py.json --junitxml=.crapkit/cov/py.xml"
+artifact = ".crapkit/cov/py.json"
+results_artifact = ".crapkit/cov/py.xml"
+parser = "coveragepy"
+scopes = ["core", "legacy"]
+```
+
+Repo-wide `coverage_min` and `coverage_goal` automatically skip `coverage_optional = true`
+scopes such as `tools`, because a `cc-only` scope has no coverage lane and no measured
+coverage percentage to compare against. Complexity and CRAP settings (`target`, `ccn_max`,
+`crap_goal`, `ccn_goal`) still apply to `tools` using `crap = ccn`. Setting `coverage_min`
+or `coverage_goal` directly on a `coverage_optional = true` scope is refused at load with
+exit 3, as is any contradictory goal (`crap_goal > target`, `ccn_goal > ccn_max`, or
+`coverage_goal < coverage_min`).
+
 ## Advanced: per-step coverage
 
 `[crapkit.step_coverage]` maps a scope name to one command template that runs

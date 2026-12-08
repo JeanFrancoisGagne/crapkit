@@ -489,6 +489,7 @@ def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
 
     # 3) Score once so unmeasured/dormant briefs, next-item, and rescore print their nulls.
     _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    _print(out, repo, capsys, "trend --json", "trend", "--json")
     _record_fields(out, repo, capsys)
     _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt")
     _print(out, repo, capsys, "next-item", "next-item", "--scope", "opt", "--top", "2")
@@ -500,6 +501,21 @@ def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
         before_step + '\n[crapkit.step_coverage]\nsrc = "python -c pass"\n',
         encoding="utf-8", newline="\n",
     )
+    _print(out, repo, capsys, "brief --json", "brief", "src/app.ts", "knotty", "--json")
+    _print(out, repo, capsys, "brief --batch", "brief", "--batch", "5")
+    toml.write_text(
+        before_step.replace(
+            'name = "src"\n',
+            'name = "src"\nccn_max = 10\ncoverage_min = 50\ncrap_goal = 3\nccn_goal = 3\ncoverage_goal = 90\n',
+            1,
+        ),
+        encoding="utf-8", newline="\n",
+    )
+    _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    _print(out, repo, capsys, "trend --json", "trend", "--json")
+    _print(out, repo, capsys, "worklist --json", "worklist", "--json")
+    _print(out, repo, capsys, "worklist --batches --json", "worklist", "--batches", "2", "--json")
+    _print(out, repo, capsys, "next-item", "next-item", "--top", "2")
     _print(out, repo, capsys, "brief --json", "brief", "src/app.ts", "knotty", "--json")
     _print(out, repo, capsys, "brief --batch", "brief", "--batch", "5")
     toml.write_text(before_step, encoding="utf-8", newline="\n")
