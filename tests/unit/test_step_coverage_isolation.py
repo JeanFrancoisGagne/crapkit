@@ -328,14 +328,14 @@ def test_optional_own_processes_propagates_lock_open_error_and_keeps_contention_
 def test_unreadable_step_coverage_is_file_exits_5_with_schema2_json(tmp_path, capsys, monkeypatch):
     root = _committed(tmp_path / "perm-monkeypatch")
     _step(root)
-    real_is_file = Path.is_file
+    real_stat = Path.stat
 
-    def deny_answer(self: Path) -> bool:
+    def deny_answer(self: Path, *args, **kwargs):
         if self.name == "answer.json" and self.parent.name == "step-coverage":
             raise PermissionError(13, "Permission denied", str(self))
-        return real_is_file(self)
+        return real_stat(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "is_file", deny_answer)
+    monkeypatch.setattr(Path, "stat", deny_answer)
 
     _assert_schema2_tool_error(["step-coverage", "--last", "--json", "--repo", str(root)],
                                capsys, expected_in_msg="answer.json")
