@@ -115,19 +115,18 @@ keeps the full upgrade notes.
 ### Scores that move: analysis versions 14 to 17
 
 - Python reads same-quote nested f-strings (PEP 701), keeping rows and scores for every
-  function that follows (analysis version 14, accuracy change C196).
+  function that follows (analysis version 14) (accuracy change C196).
 - TypeScript, TSX and JavaScript count `??`, `??=` and each `?.` as one decision while
-  ignoring `?` inside regex literals (analysis version 15, accuracy change C211), and
+  ignoring `?` inside regex literals (analysis version 15) (accuracy change C211), and
   close functions on their own braces, keep next-line arrow bodies, list generic function
   declarations, and ignore function/constructor types and conditional-type `?` (analysis
-  version 16, accuracy change C216).
+  version 16) (accuracy change C216).
 - Multi-lane coverage joins statements and branches across every lane measuring a function
   instead of picking only the best single lane (analysis version 17, every coverage reader
-  in `READER_VERSIONS` moves to `2`, accuracy change C235).
+  in `READER_VERSIONS` moves to `2`) (accuracy change C235).
 - Analysis and reader versions are now tracked per language (`analyze.ANALYSIS_VERSIONS`)
   and per coverage reader (`coverage_format.READER_VERSIONS`), stored per run and stamped
-  per scope in `crapkit-ratchet.tsv` (`crapkit ratchet seed --scope NAME`, accuracy
-  changes C84, C86, C89). Marks stamped by lizard 1.24.1+ now WARN in `doctor` and accept
+  per scope in `crapkit-ratchet.tsv` (`crapkit ratchet seed --scope NAME`) (accuracy change C84) (accuracy change C86) (accuracy change C89). Marks stamped by lizard 1.24.1+ now WARN in `doctor` and accept
   one reseed, and moving a scope from cc-only or no-lane to measured points at the flip
   procedure.
   [Detail](docs/releases/0.9.0.md#scores-that-move-analysis-versions-14-to-17)
@@ -135,21 +134,20 @@ keeps the full upgrade notes.
 ### JSON schema 2 and verify findings
 
 - Breaking: every JSON payload moves to `schema: 2` with top-level `status` (`ok`, `fail`
-  or `error`) and `exit`, moving error exit codes to top-level `exit` (accuracy change
-  C206). `crapkit.payload.read_outcome` reads the schema 2 stamp, gains `Outcome.status`,
+  or `error`) and `exit`, moving error exit codes to top-level `exit` (accuracy change C206). `crapkit.payload.read_outcome` reads the schema 2 stamp, gains `Outcome.status`,
   and refuses schema 1 payloads or exit mismatches.
 - Breaking: `verify --json` replaces its eight 0.8.1 per-kind keys with one `findings`
   list (`kind`, `fails`, `exit_code`, `overridable`, `dirty`, `rule`) and a `counts`
   object (`diff_uncovered_count`, `diff_uncovered_max`), including `unreadable_name` at
-  exit 3 and SARIF rule `crapkit/unreadable-name` (accuracy changes C48, C61).
+  exit 3 and SARIF rule `crapkit/unreadable-name` (accuracy change C48) (accuracy change C61).
 - Breaking: `doctor --json` stamps FAIL findings `status: "fail"` (MCP `isError: false`
-  with `structuredContent`, accuracy change C207); empty runs report `grade: null` / `no
-  grade` (C212); unmeasured rows print `cov: null`, `est_uncovered_paths: null` and remedy
-  `run-coverage` (C214); `mutate --json` separates `no_verdict` from `killed` (C218);
-  `stale` reflects scored-file content and agrees with `scored_changes` (C219);
-  `analysis_version` becomes `{languages, readers}` (C221); and `coverage --json` always
+  with `structuredContent`) (accuracy change C207); empty runs report `grade: null` / `no
+  grade` (accuracy change C212); unmeasured rows print `cov: null`, `est_uncovered_paths: null` and remedy
+  `run-coverage` (accuracy change C214); `mutate --json` separates `no_verdict` from `killed` (accuracy change C218);
+  `stale` reflects scored-file content and agrees with `scored_changes` (accuracy change C219);
+  `analysis_version` becomes `{languages, readers}` (accuracy change C221); and `coverage --json` always
   emits nullable lane test counts while `doctor --json` emits nullable `lanes[].seconds`
-  (C223). Plugin skills read `status` first.
+  (accuracy change C223). Plugin skills read `status` first.
   [Detail](docs/releases/0.9.0.md#json-schema-2-and-verify-findings)
 
 ### Six new languages and four new coverage readers
@@ -157,14 +155,12 @@ keeps the full upgrade notes.
 - Six cc-only languages join (`csharp`, `php`, `kotlin`, `ruby`, `lua`, `scala`) with
   crapkit reader corrections for Kotlin expression bodies and property getters, Ruby
   endless methods and `case ... in`, Lua colon methods, and C# switch expressions and
-  property accessors (accuracy changes C156, C158, C160, C162, C164, C166, C168, C170,
-  C177, C209).
+  property accessors (accuracy change C156) (accuracy change C158) (accuracy change C160) (accuracy change C162) (accuracy change C164) (accuracy change C166) (accuracy change C168) (accuracy change C170) (accuracy change C177) (accuracy change C209).
 - C++ headers `.hh`, `.hxx` and `.ipp` score under `cpp` and ESM TypeScript `.mts` and
   `.cts` score under `typescript` by default, and TypeScript arrow bodies with generic
-  calls are now scored (accuracy changes C203, C204, C217).
-- Four new coverage readers land: `lcov` (Rust, C, C++, Swift, Objective-C, C104),
-  `cobertura` (C/C++ gcovr with DTD entity refusal, C106), `jacoco` (Java Gradle/Maven,
-  C107), and `coverprofile` (Go `go test -coverprofile`, C109).
+  calls are now scored (accuracy change C203) (accuracy change C204) (accuracy change C217).
+- Four new coverage readers land: `lcov` (Rust, C, C++, Swift, Objective-C) (accuracy change C104),
+  `cobertura` (C/C++ gcovr with DTD entity refusal) (accuracy change C106), `jacoco` (Java Gradle/Maven) (accuracy change C107), and `coverprofile` (Go `go test -coverprofile`) (accuracy change C109).
 - `crapkit score PATH --coverage FILE --fail-above N` auto-detects all six formats with no
   config and `crapkit score --junit FILE` writes JUnit results. `init` leaves commented
   lanes for detected toolchains, `doctor` notes cc-only scopes a reader can measure, and
@@ -173,13 +169,12 @@ keeps the full upgrade notes.
 
 ### Coverage criterion and record fields
 
-- The snapshot store records `cov_reason` and `cov_floor` (C224), and `coverage --export`
+- The snapshot store records `cov_reason` and `cov_floor` (accuracy change C224), and `coverage --export`
   and `verify --emit-baseline` write an 18th `criterion` column (`branch`, `statement`,
-  `invoked`, or empty; C227). `next-item`, `brief`, `worklist`, `explain`, `rescore`,
-  `check_gate`, all four new readers, and their MCP tools expose `criterion` (C229, C230,
-  C231).
+  `invoked`, or empty) (accuracy change C227). `next-item`, `brief`, `worklist`, `explain`, `rescore`,
+  `check_gate`, all four new readers, and their MCP tools expose `criterion` (accuracy change C229) (accuracy change C230) (accuracy change C231).
 - Extenders can register namespaced per-row record fields via the `crapkit.record_fields`
-  entry-point group, stored in new `field_names` and `row_fields` tables (C232) and
+  entry-point group, stored in new `field_names` and `row_fields` tables (accuracy change C232) and
   surfaced as export tail columns and JSON/MCP `fields` objects.
   [Detail](docs/releases/0.9.0.md#coverage-criterion-and-record-fields)
 
@@ -187,15 +182,14 @@ keeps the full upgrade notes.
 
 - `[crapkit]` and `[[scope]]` gain five optional threshold keys: hard limits `ccn_max` and
   `coverage_min` enforced across hooks, `rescore --gate`, `verify`, SARIF and overrides
-  (C270), plus non-blocking steering goals `crap_goal`, `ccn_goal` and `coverage_goal`
+  (accuracy change C270), plus non-blocking steering goals `crap_goal`, `ccn_goal` and `coverage_goal`
   steering `worklist`, `next-item`, `brief`, `digest`, `report`, JSON and MCP output
-  (C271), with docs, skills and deploy verification cells.
+  (accuracy change C271), with docs, skills and deploy verification cells.
 - Signature edits keep their ratchet mark across `rescore --gate`, `check_gate`, `verify`,
-  `hook-precommit`, `claude-hook`, `brief`, `explain`, `worklist` and MCP (C96, C98,
-  C103). Passing `verify` and `ratchet prune` re-key carried marks automatically, `crapkit
+  `hook-precommit`, `claude-hook`, `brief`, `explain`, `worklist` and MCP (accuracy change C96) (accuracy change C98) (accuracy change C103). Passing `verify` and `ratchet prune` re-key carried marks automatically, `crapkit
   ratchet move --function PATH OLD NEW` re-keys one mark by hand, the merge driver merges
-  per-scope stamps and keeps tightens across re-keys or path moves (C115), and `ratchet
-  report` preserves mark age across re-keys and moves (C120).
+  per-scope stamps and keeps tightens across re-keys or path moves (accuracy change C115), and `ratchet
+  report` preserves mark age across re-keys and moves (accuracy change C120).
 - `ratchet seed` requires `--reason TEXT` for functions added since the reference commit,
   recording reasons in `crapkit-reasons.tsv` kept in step by `ReasonsFile.follow`, and
   `init` adds `crapkit-reasons.tsv merge=union` to `.gitattributes`. The commit hook and
@@ -207,23 +201,22 @@ keeps the full upgrade notes.
 - Security: crapkit starts git, `claude` and `taskkill` from absolute PATH entries only,
   disables cmd.exe current-directory search on launcher probes, and starts Python children,
   git hooks, merge drivers, printed pip lines and the Action install with `-P` or
-  `PYTHONSAFEPATH=1` (C57).
+  `PYTHONSAFEPATH=1` (accuracy change C57).
 - `hook-precommit` refuses marked functions whose staged ccn passed their mark (exit 6),
   warns when ccn rose straddling the mark, audits `CRAPKIT_OVERRIDE_REASON` on marked
   refusals while keeping the mark unchanged, and exits 5 cleanly when `.crapkit/crap.sqlite`
   is read-only or damaged.
 - `verify` fails untouched, unmarked functions that crossed their ceiling since the
-  baseline at exit 7 (`CROSSED`, `crossing`, C125), lists changed functions (`CHANGED`,
-  `changed_function`, C126), coverage suppression comments and omit/exclude config edits
+  baseline at exit 7 (`CROSSED`, `crossing`) (accuracy change C125), lists changed functions (`CHANGED`, `changed_function`) (accuracy change C126), coverage suppression comments and omit/exclude config edits
   (`SUPPRESSION`, `suppression`), marks added on the branch (`MARKED ON THIS BRANCH`,
-  `added_mark`, C131), and test skip-count rises with skip reasons (C261).
+  `added_mark`) (accuracy change C131), and test skip-count rises with skip reasons (accuracy change C261).
 - `rescore FILE --coverage PATH --gate` judges changed functions against a measured
   coverage file before the full lane runs, and `rescore --gate --base REF` gates branch
   commits against `merge-base(REF, HEAD)` (#76).
 - The Action comment reads payloads through `crapkit.payload` with exit codes, reads
   `findings` and `counts`, shows `cov` and `crap` columns, renders `unreadable_name`,
   `overridden`, `crossing`, `suppression`, `added_mark` and `changed_function` entries,
-  and updates the README example (C137).
+  and updates the README example (accuracy change C137).
   [Detail](docs/releases/0.9.0.md#verify-the-commit-gate-and-the-action)
 
 ### Lanes, freshness and per-step coverage
@@ -232,12 +225,12 @@ keeps the full upgrade notes.
   command or `package.json` script (`pytest.exe` and `pytest.cmd` included). A wrapped command gets the hints when the package.json script it runs names the runner (`npm test` running `vitest run`). Lane command problems stop only `coverage` and `verify` (not reads or MCP). The check also reads the runner a package.json script names, three scripts deep. `init` also generates per-workspace JS scopes and lanes, backed by a monorepo vitest walkthrough in `docs/lanes.md` (#56).
 - `[[lane]]` accepts `role = "held_out"` for private suites hidden from bare `coverage`,
   `verify`, agent payloads and `--visible-only` reads. Dirty coverage runs over
-  uncommitted edits to scored files record `dirty` and no longer become baselines (C121).
+  uncommitted edits to scored files record `dirty` and no longer become baselines (accuracy change C121).
 - `--reuse-unchanged` reruns lanes whose last results had a failing test; `coverage`,
   `verify`, `worklist`, `next-item`, `brief` and MCP expose per-lane `fresh`, `changed`,
-  `git_error` and `state` (C141, C147).
+  `git_error` and `state` (accuracy change C141) (accuracy change C147).
 - Optional per-step coverage (`[crapkit.step_coverage]`, `crapkit step-coverage`, `--json`,
-  `--last`, `commands.step_coverage`, C238) runs scope tests in a pooled worktree (with
+  `--last`, `commands.step_coverage`) (accuracy change C238) runs scope tests in a pooled worktree (with
   vitest/jest `node_modules` links). Lanes also create declared artifact directories before
   running, ignore machine sleep time, enforce a 300 s measurement owner timeout, batch long
   Windows argument lists, clean up measurement lock files, keep `lane-<name>.previous.log`,
@@ -253,7 +246,7 @@ keeps the full upgrade notes.
 
 ### doctor and init
 
-- `doctor` reports each lane's runner (`lanes[].toolchain`, C42), FAILs vitest lanes
+- `doctor` reports each lane's runner (`lanes[].toolchain`) (accuracy change C42), FAILs vitest lanes
   without a coverage provider or vitest and jest lanes without jest, WARNs on vitest
   provider major mismatches, WARNs on coverage.py lanes whose tests spawn Python
   subprocesses without `patch = ["subprocess"]` or on `coverage` older than `7.10.6` (#71),
