@@ -303,7 +303,7 @@ def _names(rows: list[tuple]) -> list[tuple]:
 # for 5,325.
 # Syncing 090/integration (5,333) into 090/thresholds (thresholds-01..04,
 # plus step/claude_hook ccn_limit support) met at 5,404.
-SRC_DEFS = 5404
+SRC_DEFS = 5413
 
 
 def test_spans_match_ast(src_corpus, src_inventory, py_shape_inventory):
