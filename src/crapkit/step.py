@@ -566,10 +566,8 @@ def _run_stop(event: StepEvent) -> StepResult:
     kept, omitted = _stop_dirty_files(root, cfg)
     if not kept:
         return StepResult(event="stop", session=event.session, outcome="silent")
-    step_root, cov_source, store_reason = _judge_stop_root(root, cfg, kept)
-    step_root, cov_source, store_reason, step_answer = _overlay_stop_step(
-        root, cfg, step_root, cov_source, store_reason,
-    )
+    step_rows, step_answer = _step_delivery_for(root, cfg)
+    step_root, cov_source, store_reason = _judge_stop_root(root, cfg, kept, step_rows)
     return StepResult(event="stop", session=event.session, outcome=_outcome((step_root,)),
                       roots=(step_root,), step=None, coverage_source=cov_source,
                       store=store_reason, cap_bytes=CAP_BYTES, omitted_files=omitted,
@@ -627,55 +625,66 @@ def _ordered_files(rels: tuple[str, ...], by_rel: dict[str, StepFile]) -> tuple[
     return tuple(by_rel[rel] for rel in rels if rel in by_rel)
 
 
-def _judge_stop_root(root: Path, cfg, rels: tuple[str, ...]) -> tuple[StepRoot, str, str | None]:
-    """Judge dirty files under `root` over last-run coverage (read-only) or ccn bounds."""
+def _judge_stop_root(
+    root: Path, cfg, rels: tuple[str, ...], step_rows: dict | None = None,
+) -> tuple[StepRoot, str, str | None]:
+    """Judge dirty files under `root` over fresh step coverage, last-run coverage, or ccn bounds."""
     early, analyzed = _partition_stop_entries(root, cfg, rels)
     if not analyzed:
         return StepRoot(root=root.as_posix(), files=_ordered_files(rels, early), functions=()), "none", None
-    judged_files, functions, cov_source, store_reason = _judge_stop_analyzed(root, cfg, analyzed)
+    judged_files, functions, cov_source, store_reason = _judge_stop_analyzed(root, cfg, analyzed, step_rows)
     files = _ordered_files(rels, {**early, **judged_files})
     return StepRoot(root=root.as_posix(), files=files, functions=functions), cov_source, store_reason
 
 
+def _stop_cov_outcome(used_step: bool, fallback_source: str,
+                      store_reason: str | None) -> tuple[str, str | None]:
+    return ("step", None) if used_step else (fallback_source, store_reason)
+
+
 def _judge_stop_analyzed(
     root: Path, cfg, analyzed: list[tuple[str, str, int, list, Any]],
+    step_rows: dict | None = None,
 ) -> tuple[dict[str, StepFile], tuple[StepFunction, ...], str, str | None]:
-    """Open the snapshot store read-only once and judge `analyzed` against it or ccn bounds."""
+    """Open the snapshot store read-only once and judge `analyzed` against step, store, or ccn bounds."""
     from .store import SnapshotStore, StoreUnavailable, default_baseline
 
     try:
         store = SnapshotStore.read_only(root / ".crapkit" / "crap.sqlite")
     except StoreUnavailable as exc:
-        files, fns = _judge_stop_ccn_only(root, cfg, analyzed)
-        return files, fns, "none", exc.reason
+        files, fns, used_step = _judge_stop_ccn_only(root, cfg, analyzed, step_rows)
+        return files, fns, *_stop_cov_outcome(used_step, "none", exc.reason)
     with closing(store):
         latest = default_baseline(store)
         if latest is None:
-            files, fns = _judge_stop_ccn_only(root, cfg, analyzed)
-            return files, fns, "none", None
-        files, fns = _judge_stop_with_store(store, latest, root, cfg, analyzed)
-    return files, fns, "last_run", None
+            files, fns, used_step = _judge_stop_ccn_only(root, cfg, analyzed, step_rows)
+            return files, fns, *_stop_cov_outcome(used_step, "none", None)
+        files, fns, used_step = _judge_stop_with_store(store, latest, root, cfg, analyzed, step_rows)
+    return files, fns, *_stop_cov_outcome(used_step, "last_run", None)
 
 
 def _judge_stop_ccn_only(
     root: Path, cfg, analyzed: list[tuple[str, str, int, list, Any]],
-) -> tuple[dict[str, StepFile], tuple[StepFunction, ...]]:
-    """Judge analyzed dirty files using the ccn-only bound when no trusted run exists."""
+    step_rows: dict | None = None,
+) -> tuple[dict[str, StepFile], tuple[StepFunction, ...], bool]:
+    """Judge analyzed dirty files using fresh step coverage or the ccn-only bound when no trusted run exists."""
     from .gate import judge
     from .invariants import check_advisory
 
     files: dict[str, StepFile] = {}
     functions: list[StepFunction] = []
+    used_step = False
     for rel, scope, ceiling, records, ranges in analyzed:
-        change = _change(cfg, scope, rel, records, ranges)
+        change = _change(cfg, scope, rel, records, ranges, step_rows)
         result = judge([change], cfg.ceiling_of,
                        lambda r=rel, recs=records: _marks_for(root / cfg.ratchet_file, r, recs),
                        _base_ccn(root, ranges))
         check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of)
-        step_file, found = _file_outcome(rel, scope, ceiling, result)
+        step_file, found = _file_outcome(rel, scope, ceiling, result, step_rows)
         files[rel] = step_file
         functions.extend(found)
-    return files, tuple(functions)
+        used_step = used_step or _step_used_in_result(rel, result, step_rows)
+    return files, tuple(functions), used_step
 
 
 def _stop_overlay(store, latest: dict, cfg, inv_rows: list, baseline: list,
@@ -719,13 +728,22 @@ def _stale_carried_names(result, unjoined: set) -> dict[tuple[str, str], str]:
     }
 
 
-def _stop_breach_to_fn(rel: str, finding: str, breach, unjoined: set) -> StepFunction:
+def _stop_scores(row, breach, known: bool) -> tuple[float | None, float | None, StepBounds | None]:
+    if known:
+        return row.crap, row.cov, None
+    return None, None, _step_bounds(breach.function.bound)
+
+
+def _stop_breach_to_fn(
+    rel: str, finding: str, breach, unjoined: set, step_rows: dict | None = None,
+) -> StepFunction:
     """Convert one `gate.Breach` from a store-backed stop judgement into a `StepFunction`."""
     from .score import unjoined as unjoined_flag
 
     row = breach.function.record
     known = row not in unjoined and not unjoined_flag(row.flag)
-    return StepFunction(
+    crap, cov, bounds = _stop_scores(row, breach, known)
+    fn = StepFunction(
         path=rel,
         line=row.start,
         handle=breach.key_name,
@@ -735,29 +753,32 @@ def _stop_breach_to_fn(rel: str, finding: str, breach, unjoined: set) -> StepFun
         base_ccn=None,
         carried_from=breach.carried_from,
         mark_ambiguity=breach.mark_ambiguity if finding == "over_ceiling" else None,
-        crap=row.crap if known else None,
-        cov=row.cov if known else None,
-        crap_bounds=None if known else _step_bounds(breach.function.bound),
+        crap=crap,
+        cov=cov,
+        crap_bounds=bounds,
     )
+    return _maybe_apply_step(fn, step_rows, rel, row)
 
 
-def _collect_stop_functions(rel: str, result, unjoined: set) -> list[StepFunction]:
+def _collect_stop_functions(
+    rel: str, result, unjoined: set, step_rows: dict | None = None,
+) -> list[StepFunction]:
     """Collect store-backed stop findings; `unproven` maps to `marked_rise` like `rescore --gate`."""
     mapping = (("over_ceiling", "over_ceiling"), ("marked_rise", "marked_rise"),
                ("unproven", "marked_rise"), ("carried", "carried"))
     rows: list[StepFunction] = []
     for attr, finding in mapping:
         breaches = sorted(getattr(result, attr), key=_breach_order)
-        rows.extend(_stop_breach_to_fn(rel, finding, breach, unjoined) for breach in breaches)
+        rows.extend(_stop_breach_to_fn(rel, finding, breach, unjoined, step_rows) for breach in breaches)
     return rows
 
 
 def _judge_stop_file_with_store(
     store, latest: dict, root: Path, cfg, item: tuple[str, str, int, list, Any],
     inv_rows: list, baseline: list, lane_scopes: set[str],
-    rows: list, unjoined: set,
-) -> tuple[StepFile, list[StepFunction]]:
-    """Judge one analyzed file against the overlaid baseline, retrying once for carried coverage."""
+    rows: list, unjoined: set, step_rows: dict | None = None,
+) -> tuple[StepFile, list[StepFunction], bool]:
+    """Judge one analyzed file against fresh step or last-run coverage, retrying once for carried coverage."""
     from .gate import judge
     from .invariants import check_advisory
 
@@ -768,32 +789,38 @@ def _judge_stop_file_with_store(
     stale = _stale_carried_names(result, unjoined)
     if stale:
         rows, unjoined = _stop_overlay(store, latest, cfg, inv_rows, baseline, lane_scopes, stale)
+        rows, unjoined = _apply_stop_step_rows(rows, unjoined, step_rows)
         file_rows = [r for r in rows if r.path == rel]
         result = judge([_stop_gate_change(rel, file_rows, ranges)], cfg.ceiling_of, marks_fn)
     check_advisory(_records_of(result, _BREACH_KINDS), ceiling, {scope: [rel]}, cfg.ceiling_of)
     step_file = StepFile(path=rel, scope=scope, ceiling=ceiling, state="judged", reason=None)
-    return step_file, _collect_stop_functions(rel, result, unjoined)
+    used_step = _step_used_in_result(rel, result, step_rows)
+    return step_file, _collect_stop_functions(rel, result, unjoined, step_rows), used_step
 
 
 def _judge_stop_with_store(
     store, latest: dict, root: Path, cfg, analyzed: list[tuple[str, str, int, list, Any]],
-) -> tuple[dict[str, StepFile], tuple[StepFunction, ...]]:
-    """Judge analyzed dirty files over `latest`'s coverage, matching `rescore --gate`."""
+    step_rows: dict | None = None,
+) -> tuple[dict[str, StepFile], tuple[StepFunction, ...], bool]:
+    """Judge analyzed dirty files over fresh step coverage or `latest`'s coverage, matching `rescore --gate`."""
     records_by_file = {rel: (scope, list(records)) for rel, scope, _, records, _ in analyzed}
     paths = sorted(records_by_file)
     inv_rows, _ = _inventory_and_handles(paths, records_by_file)
     baseline = _baseline_rows(store, latest["id"], paths)
     lane_scopes = _lane_scopes(latest)
     rows, unjoined = _stop_overlay(store, latest, cfg, inv_rows, baseline, lane_scopes, {})
+    rows, unjoined = _apply_stop_step_rows(rows, unjoined, step_rows)
     files: dict[str, StepFile] = {}
     functions: list[StepFunction] = []
+    used_step = False
     for item in analyzed:
-        step_file, found = _judge_stop_file_with_store(
-            store, latest, root, cfg, item, inv_rows, baseline, lane_scopes, rows, unjoined,
+        step_file, found, file_used = _judge_stop_file_with_store(
+            store, latest, root, cfg, item, inv_rows, baseline, lane_scopes, rows, unjoined, step_rows,
         )
         files[item[0]] = step_file
         functions.extend(found)
-    return files, tuple(functions)
+        used_step = used_step or file_used
+    return files, tuple(functions), used_step
 
 
 def _resolve_event_paths(event: StepEvent, session: str | None) -> tuple[tuple[str, ...], int]:
@@ -993,31 +1020,46 @@ def _config(root: Path):
     return load_config_text(repo_text(root / "crapkit.toml", "crapkit.toml"), root=root)
 
 
-def _judge_root(root: Path, rels: tuple[str, ...], session: str | None) -> tuple[
-    StepRoot, int | None, str, str | None, StepAnswerState | None,
+def _collect_root_entries(
+    root: Path, cfg, rels: tuple[str, ...], step_rows: dict,
+) -> tuple[
+    tuple[StepFile, ...], list[StepFunction], dict[str, dict[str, tuple[int, int, StepBounds]]],
+    dict[str, str], dict[str, tuple[str, list]], bool,
 ]:
-    """Judge every path under one config root, applying session history and step or last-run coverage."""
-    cfg = _config(root)
     files: list[StepFile] = []
     functions: list[StepFunction] = []
     live: dict[str, dict[str, tuple[int, int, StepBounds]]] = {}
     digests: dict[str, str] = {}
     records_by_file: dict[str, tuple[str, list]] = {}
+    used_flags: list[bool] = []
     for rel in rels:
-        step_file, found, live_map, raw, scope_recs = _judge_file_with_state(root, cfg, rel)
+        step_file, found, live_map, raw, scope_recs, used_step = _judge_file_with_state(root, cfg, rel, step_rows)
         files.append(step_file)
         functions.extend(found)
+        used_flags.append(used_step)
         if step_file.state == "judged":
             live[rel] = live_map
             if scope_recs is not None:
                 records_by_file[rel] = scope_recs
         if raw is not None:
             digests[rel] = _sha256(raw)
-    final_fns, step_num = _apply_session(root, session, tuple(files), functions, live, digests)
-    enriched, cov_source, store_reason, step_answer = _overlay_coverage(
-        root, cfg, final_fns, records_by_file,
+    return tuple(files), functions, live, digests, records_by_file, any(used_flags)
+
+
+def _judge_root(root: Path, rels: tuple[str, ...], session: str | None) -> tuple[
+    StepRoot, int | None, str, str | None, StepAnswerState | None,
+]:
+    """Judge every path under one config root, applying fresh step coverage, session history and last-run coverage."""
+    cfg = _config(root)
+    step_rows, step_answer = _step_delivery_for(root, cfg)
+    files, functions, live, digests, records_by_file, used_step = _collect_root_entries(
+        root, cfg, rels, step_rows,
     )
-    step_root = StepRoot(root=root.as_posix(), files=tuple(files), functions=enriched)
+    final_fns, step_num = _apply_session(root, session, files, functions, live, digests)
+    enriched, cov_source, store_reason = _finalize_end_coverage(
+        root, cfg, final_fns, records_by_file, step_rows, used_step,
+    )
+    step_root = StepRoot(root=root.as_posix(), files=files, functions=enriched)
     return step_root, step_num, cov_source, store_reason, step_answer
 
 
@@ -1130,26 +1172,26 @@ def _state_rows(functions: list[StepFunction]) -> list[dict[str, Any]]:
 
 def _judge_file(root: Path, cfg, rel: str) -> tuple[StepFile, tuple[StepFunction, ...]]:
     """Judge one file under `root` through the gate module."""
-    step_file, found, _, _, _ = _judge_file_with_state(root, cfg, rel)
+    step_file, found, _, _, _, _ = _judge_file_with_state(root, cfg, rel)
     return step_file, found
 
 
-def _judge_file_with_state(root: Path, cfg, rel: str) -> tuple[
+def _judge_file_with_state(root: Path, cfg, rel: str, step_rows: dict | None = None) -> tuple[
     StepFile, tuple[StepFunction, ...], dict[str, tuple[int, int, StepBounds]],
-    bytes | None, tuple[str, list] | None,
+    bytes | None, tuple[str, list] | None, bool,
 ]:
-    """Judge one file under `root`, returning live bounds, raw bytes and scope records."""
+    """Judge one file under `root`, returning live bounds, raw bytes, scope records and step-row use."""
     from .universe import assign_files, claimed_unreadable
 
     claimed = claimed_unreadable([rel], cfg)
     if claimed:
-        return _refused_name(cfg, *claimed[0]), (), {}, None, None
+        return _refused_name(cfg, *claimed[0]), (), {}, None, None, False
     if not (root / rel).exists():
-        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="deleted"), (), {}, None, None
+        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="deleted"), (), {}, None, None, False
     in_scope = assign_files([rel], cfg)
     if not any(in_scope.values()):
-        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="unscoped"), (), {}, None, None
-    return _judge_scoped(root, cfg, in_scope, rel)
+        return StepFile(path=rel, scope=None, ceiling=None, state="skipped", reason="unscoped"), (), {}, None, None, False
+    return _judge_scoped(root, cfg, in_scope, rel, step_rows)
 
 
 def _refused_name(cfg, path: str, scope: str) -> StepFile:
@@ -1166,9 +1208,9 @@ def _refused_name(cfg, path: str, scope: str) -> StepFile:
                     reason=_UNREADABLE_NAME_REASON)
 
 
-def _judge_scoped(root: Path, cfg, in_scope: dict, rel: str) -> tuple[
+def _judge_scoped(root: Path, cfg, in_scope: dict, rel: str, step_rows: dict | None = None) -> tuple[
     StepFile, tuple[StepFunction, ...], dict[str, tuple[int, int, StepBounds]],
-    bytes | None, tuple[str, list] | None,
+    bytes | None, tuple[str, list] | None, bool,
 ]:
     """Read diff, source and marks for one in-scope file and judge it with `gate.judge`."""
     from .gate import judge
@@ -1178,16 +1220,17 @@ def _judge_scoped(root: Path, cfg, in_scope: dict, rel: str) -> tuple[
     ceiling = cfg.ceiling_of(scope)
     records, raw, ranges = _read(root, rel)
     if isinstance(ranges, _Unknown):
-        return StepFile(path=rel, scope=scope, ceiling=ceiling, state="unread", reason=ranges.reason), (), {}, None, None
-    change = _change(cfg, scope, rel, records, ranges)
+        return StepFile(path=rel, scope=scope, ceiling=ceiling, state="unread", reason=ranges.reason), (), {}, None, None, False
+    change = _change(cfg, scope, rel, records, ranges, step_rows)
     result = judge([change], cfg.ceiling_of,
                    lambda: _marks_for(root / cfg.ratchet_file, rel, records),
                    _base_ccn(root, ranges))
     check_advisory(_records_of(result, _BREACH_KINDS), ceiling, in_scope, cfg.ceiling_of)
-    step_file, found = _file_outcome(rel, scope, ceiling, result)
+    step_file, found = _file_outcome(rel, scope, ceiling, result, step_rows)
     if step_file.state != "judged":
-        return step_file, found, {}, raw, None
-    return step_file, found, _live_map(records, change.content), raw, (scope, list(records))
+        return step_file, found, {}, raw, None, False
+    used_step = _step_used_in_result(rel, result, step_rows)
+    return step_file, found, _live_map(records, change.content), raw, (scope, list(records)), used_step
 
 
 def _step_bounds(bound) -> StepBounds:
@@ -1208,21 +1251,44 @@ def _live_map(records, gate_fns) -> dict[str, tuple[int, int, StepBounds]]:
 
 
 def _file_outcome(rel: str, scope: str, ceiling: int,
-                  result) -> tuple[StepFile, tuple[StepFunction, ...]]:
+                  result, step_rows: dict | None = None) -> tuple[StepFile, tuple[StepFunction, ...]]:
     """Map one `gate.GateResult` to its `StepFile` and ordered `StepFunction` rows."""
     if result.unread:
         return (StepFile(path=rel, scope=scope, ceiling=ceiling, state="unread",
                          reason=result.unread[0].reason), ())
     return (StepFile(path=rel, scope=scope, ceiling=ceiling, state="judged", reason=None),
-            _collect_functions(rel, result))
+            _collect_functions(rel, result, step_rows))
 
 
-def _collect_functions(rel: str, result) -> tuple[StepFunction, ...]:
+def _partition_step_breaches(rel: str, breaches, step_rows: dict) -> tuple[list, list]:
+    hit, miss = [], []
+    for breach in breaches:
+        (hit if _step_row(step_rows, rel, breach.function.record) is not None else miss).append(breach)
+    return hit, miss
+
+
+def _promoted_step_breaches(rel: str, result, step_rows: dict | None) -> tuple[list, list]:
+    """Split unproven/unproven_rise into step-measured marked rises and remaining unproven rises."""
+    if not step_rows:
+        return [], list(result.unproven_rise)
+    promoted, _ = _partition_step_breaches(rel, (*result.unproven, *result.unproven_rise), step_rows)
+    _, remaining = _partition_step_breaches(rel, result.unproven_rise, step_rows)
+    return promoted, remaining
+
+
+def _collect_functions(rel: str, result, step_rows: dict | None = None) -> tuple[StepFunction, ...]:
     """Ordered function findings: over_ceiling, marked_rise, unproven_rise, then carried."""
+    promoted, remaining_unproven = _promoted_step_breaches(rel, result, step_rows)
+    groups = (
+        ("over_ceiling", result.over_ceiling),
+        ("marked_rise", (*result.marked_rise, *promoted)),
+        ("unproven_rise", remaining_unproven),
+        ("carried", result.carried),
+    )
     rows: list[StepFunction] = []
-    for kind in _GATE_FINDINGS:
-        breaches = sorted(getattr(result, kind), key=_breach_order)
-        rows.extend(_step_function(rel, kind, breach) for breach in breaches)
+    for kind, items in groups:
+        breaches = sorted(items, key=_breach_order)
+        rows.extend(_step_function(rel, kind, breach, step_rows) for breach in breaches)
     return tuple(rows)
 
 
@@ -1231,9 +1297,9 @@ def _breach_order(breach) -> tuple[int, int, str]:
     return (-rec.ccn, rec.start, breach.key_name)
 
 
-def _step_function(rel: str, kind: str, breach) -> StepFunction:
+def _step_function(rel: str, kind: str, breach, step_rows: dict | None = None) -> StepFunction:
     rec = breach.function.record
-    return StepFunction(
+    fn = StepFunction(
         path=rel,
         line=rec.start,
         handle=breach.key_name,
@@ -1245,6 +1311,7 @@ def _step_function(rel: str, kind: str, breach) -> StepFunction:
         mark_ambiguity=breach.mark_ambiguity if kind == "over_ceiling" else None,
         crap_bounds=_step_bounds(breach.function.bound),
     )
+    return _maybe_apply_step(fn, step_rows, rel, rec)
 
 
 def _records_of(result, kinds: tuple[str, ...]) -> list:
@@ -1363,16 +1430,35 @@ def _empty_diff(root: Path, rel: str):
         return _Unknown(f"git ls-files -- {rel}: {_git_said(exc, root)}")
 
 
-def _change(cfg, scope: str, rel: str, records, ranges):
-    """Build one `gate.ChangedFile` with the hook's CrapBound."""
-    from .gate import WHOLE, ChangedFile, Unread
+def _gate_fns_with_step(records: list, scope: str, cfg, rel: str, step_rows: dict | None):
+    """Build gate functions, substituting fresh step-coverage CRAP bounds when present."""
+    from .gate import CrapBound, Function
     from .hook import gate_functions
+
+    fns = gate_functions(records, scope, cfg)
+    if not step_rows:
+        return fns
+    out = []
+    for fn in fns:
+        hit = _step_row(step_rows, rel, fn.record)
+        if hit is None:
+            out.append(fn)
+        else:
+            out.append(Function(fn.long_name, fn.start, fn.end,
+                                CrapBound(fn.record.ccn, hit.crap),
+                                fn.scope, fn.occurrence, fn.record))
+    return tuple(out)
+
+
+def _change(cfg, scope: str, rel: str, records, ranges, step_rows: dict | None = None):
+    """Build one `gate.ChangedFile` with fresh step coverage or the hook's CrapBound."""
+    from .gate import WHOLE, ChangedFile, Unread
 
     spans = WHOLE if ranges is None else ranges
     reason = getattr(records, "reason", None)
     if reason is not None:
         return ChangedFile(rel, spans, Unread(rel, reason))
-    return ChangedFile(rel, spans, gate_functions(records, scope, cfg))
+    return ChangedFile(rel, spans, _gate_fns_with_step(records, scope, cfg, rel, step_rows))
 
 
 def _base_ccn(root: Path, ranges):
@@ -1545,12 +1631,34 @@ def _step_commands(has_template: bool) -> dict[str, str] | None:
     return {"step_coverage": f"{_invocation_cmd()} step-coverage"} if has_template else None
 
 
-def _match_step_rows(functions: tuple[StepFunction, ...], rows) -> list[Any]:
-    """Pair each `StepFunction` with its matching fresh `StepRow` by `(path, line, name)`, or None."""
+def _read_step_delivery(root: Path):
+    """Read mission-6's recorded answer lazily so repos without templates never import it."""
+    from . import step_coverage
+
+    delivery = step_coverage.last_answer(root)
+    return delivery, StepAnswerState(delivery.state, delivery.moved_files, delivery.git_error)
+
+
+def _step_delivery_for(root: Path, cfg) -> tuple[dict[tuple[str, int, str], Any], StepAnswerState | None]:
+    """Read fresh step-coverage rows indexed by `(path, line, name)`, or empty map + state."""
+    if not cfg.step_coverage:
+        return {}, None
+    delivery, state = _read_step_delivery(root)
+    if delivery.state == "fresh" and delivery.answer is not None:
+        return {(row.path, row.line, row.function): row for row in delivery.answer.rows}, state
+    return {}, state
+
+
+def _step_row(step_rows: dict[tuple[str, int, str], Any] | None, rel: str, rec) -> Any:
+    return step_rows.get((rel, rec.start, rec.long_name)) if step_rows else None
+
+
+def _fn_step_row(step_rows: dict[tuple[str, int, str], Any], fn: StepFunction) -> Any:
+    if not step_rows:
+        return None
     from .keys import split_ordinal
 
-    by_key = {(row.path, row.line, row.function): row for row in rows}
-    return [by_key.get((fn.path, fn.line, split_ordinal(fn.handle)[0])) for fn in functions]
+    return step_rows.get((fn.path, fn.line, split_ordinal(fn.handle)[0]))
 
 
 def _apply_step_row(fn: StepFunction, row) -> StepFunction:
@@ -1564,82 +1672,78 @@ def _apply_step_row(fn: StepFunction, row) -> StepFunction:
     )
 
 
-def _fallback_unmatched(
-    root: Path, cfg, functions: tuple[StepFunction, ...], hits: list[Any],
+def _maybe_apply_step(fn: StepFunction, step_rows: dict | None, rel: str, rec) -> StepFunction:
+    hit = _step_row(step_rows, rel, rec)
+    return fn if hit is None else _apply_step_row(fn, hit)
+
+
+def _step_used_in_result(rel: str, result, step_rows: dict | None) -> bool:
+    if not step_rows:
+        return False
+    for kind in _BREACH_KINDS:
+        for breach in getattr(result, kind):
+            if _step_row(step_rows, rel, breach.function.record) is not None:
+                return True
+    return False
+
+
+def _apply_stop_step_rows(rows: list, unjoined: set, step_rows: dict | None) -> tuple[list, set]:
+    """Replace last-run coverage with fresh step-coverage rows before `gate.judge` runs."""
+    if not step_rows:
+        return rows, unjoined
+    out = []
+    kept_unjoined = set(unjoined)
+    for row in rows:
+        hit = _step_row(step_rows, row.path, row)
+        if hit is None:
+            out.append(row)
+        else:
+            kept_unjoined.discard(row)
+            out.append(row._replace(cov=hit.cov, crap=hit.crap, flag="measured"))
+    return out, kept_unjoined
+
+
+def _enrich_with_step_rows(functions: tuple[StepFunction, ...], step_rows: dict) -> tuple[StepFunction, ...]:
+    if not step_rows:
+        return functions
+    out = []
+    for fn in functions:
+        hit = _fn_step_row(step_rows, fn) if fn.loaded is None else None
+        out.append(fn if hit is None else _apply_step_row(fn, hit))
+    return tuple(out)
+
+
+def _last_run_map(
+    root: Path, cfg, unmatched: tuple[StepFunction, ...],
     records_by_file: dict[str, tuple[str, list]],
 ) -> dict[tuple[str, str], StepFunction]:
-    unmatched = tuple(fn for fn, hit in zip(functions, hits) if hit is None)
-    if not unmatched:
-        return {}
     overlaid, _, _ = _overlay_last_run(root, cfg, unmatched, records_by_file)
     return {(fn.path, fn.handle): fn for fn in overlaid}
 
 
-def _overlay_fresh_step(
-    root: Path, cfg, functions: tuple[StepFunction, ...],
-    records_by_file: dict[str, tuple[str, list]], rows,
-) -> tuple[tuple[StepFunction, ...], str, str | None]:
-    """Overlay a fresh step answer onto matching functions; fall back to last run otherwise."""
-    if not functions:
-        return functions, "none", None
-    hits = _match_step_rows(functions, rows)
-    if not any(hit is not None for hit in hits):
-        return _overlay_last_run(root, cfg, functions, records_by_file)
-    fallback = _fallback_unmatched(root, cfg, functions, hits, records_by_file)
-    merged = tuple(
-        _apply_step_row(fn, hit) if hit is not None else fallback[(fn.path, fn.handle)]
-        for fn, hit in zip(functions, hits)
-    )
-    return merged, "step", None
-
-
-def _read_step_delivery(root: Path):
-    """Read mission-6's recorded answer lazily so repos without templates never import it."""
-    from . import step_coverage
-
-    delivery = step_coverage.last_answer(root)
-    return delivery, StepAnswerState(delivery.state, delivery.moved_files, delivery.git_error)
-
-
-def _overlay_coverage(
+def _merge_step_and_last_run(
     root: Path, cfg, functions: tuple[StepFunction, ...],
     records_by_file: dict[str, tuple[str, list]],
-) -> tuple[tuple[StepFunction, ...], str, str | None, StepAnswerState | None]:
-    """Overlay fresh step coverage when `[crapkit.step_coverage]` is configured, else last run."""
-    if not cfg.step_coverage:
-        enriched, cov_source, store_reason = _overlay_last_run(root, cfg, functions, records_by_file)
-        return enriched, cov_source, store_reason, None
-    delivery, state = _read_step_delivery(root)
-    if delivery.state == "fresh" and delivery.answer is not None:
-        enriched, cov_source, store_reason = _overlay_fresh_step(
-            root, cfg, functions, records_by_file, delivery.answer.rows,
-        )
-        return enriched, cov_source, store_reason, state
-    enriched, cov_source, store_reason = _overlay_last_run(root, cfg, functions, records_by_file)
-    return enriched, cov_source, store_reason, state
+) -> tuple[StepFunction, ...]:
+    unmatched = tuple(fn for fn in functions if fn.loaded is None)
+    if not unmatched:
+        return functions
+    by_key = _last_run_map(root, cfg, unmatched, records_by_file)
+    return tuple(fn if fn.loaded is not None else by_key[(fn.path, fn.handle)] for fn in functions)
 
 
-def _apply_step_rows_or_keep(functions: tuple[StepFunction, ...], rows) -> tuple[tuple[StepFunction, ...], bool]:
-    hits = _match_step_rows(functions, rows)
-    if not any(hit is not None for hit in hits):
-        return functions, False
-    updated = tuple(_apply_step_row(fn, hit) if hit is not None else fn for fn, hit in zip(functions, hits))
-    return updated, True
-
-
-def _overlay_stop_step(
-    root: Path, cfg, step_root: StepRoot, cov_source: str, store_reason: str | None,
-) -> tuple[StepRoot, str, str | None, StepAnswerState | None]:
-    """Overlay fresh step coverage onto stop findings when `[crapkit.step_coverage]` is set."""
-    if not cfg.step_coverage:
-        return step_root, cov_source, store_reason, None
-    delivery, state = _read_step_delivery(root)
-    if delivery.state != "fresh" or delivery.answer is None or not step_root.functions:
-        return step_root, cov_source, store_reason, state
-    updated, matched = _apply_step_rows_or_keep(step_root.functions, delivery.answer.rows)
-    if not matched:
-        return step_root, cov_source, store_reason, state
-    return replace(step_root, functions=updated), "step", None, state
+def _finalize_end_coverage(
+    root: Path, cfg, functions: tuple[StepFunction, ...],
+    records_by_file: dict[str, tuple[str, list]],
+    step_rows: dict, used_step: bool,
+) -> tuple[tuple[StepFunction, ...], str, str | None]:
+    """Apply step rows to session-added rows and overlay last-run coverage on any remainder."""
+    if not functions:
+        return functions, ("step" if used_step else "none"), None
+    enriched = _enrich_with_step_rows(functions, step_rows)
+    if not any(fn.loaded is not None for fn in enriched):
+        return _overlay_last_run(root, cfg, enriched, records_by_file)
+    return _merge_step_and_last_run(root, cfg, enriched, records_by_file), "step", None
 
 
 # --- pure step packet renderer ------------------------------------------------

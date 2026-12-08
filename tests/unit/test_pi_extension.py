@@ -410,6 +410,49 @@ def test_pi_extension_matches_render_text_on_step_coverage_edge_cases(monkeypatc
         assert res["sent"][0]["message"]["content"] == expected
 
 
+def test_pi_extension_matches_render_text_when_omitted_files_is_positive(monkeypatch):
+    monkeypatch.setattr(invocation, "_self", lambda: "crapkit")
+    advice_omitted = {
+        "schema": 2, "status": "ok", "exit": 0, "event": "end", "session": "s-omit-adv",
+        "step": 1, "outcome": "advice", "coverage_source": "none", "store": None, "cap_bytes": 2000,
+        "omitted_files": 5,
+        "roots": [{
+            "root": "/home/user/repo",
+            "files": [{"path": "calc/grade.py", "scope": "calc", "ceiling": 6, "state": "judged", "reason": None}],
+            "functions": [{
+                "path": "calc/grade.py", "line": 1, "handle": "sprawl( n )", "ccn": 8,
+                "crap": None, "cov": None, "crap_bounds": {"low": 8.0, "high": 72.0}, "finding": "over_ceiling",
+                "mark": None, "base_ccn": None, "carried_from": None, "mark_ambiguity": None,
+                "history": {"status": "new", "was": None},
+            }],
+        }],
+    }
+    unjudged_omitted = {
+        "schema": 2, "status": "ok", "exit": 0, "event": "end", "session": "s-omit-unj",
+        "step": None, "outcome": "unjudged", "coverage_source": "none", "store": None, "cap_bytes": 2000,
+        "omitted_files": 7,
+        "roots": [{
+            "root": "/home/user/repo",
+            "files": [{"path": "calc/bad.py", "scope": "calc", "ceiling": 6, "state": "unread",
+                       "reason": "syntax error at line 1"}],
+            "functions": [],
+        }],
+    }
+    for doc in (advice_omitted, unjudged_omitted):
+        expected = step.render_text(doc)
+        assert f"files: {doc['omitted_files']} more changed file(s) not judged (cap 25)" in expected
+        res = _run_extension({
+            "cwd": "/home/user/repo",
+            "sessionId": doc["session"],
+            "execResponses": [{"stdout": json.dumps(doc), "stderr": "", "code": 0, "killed": False}],
+            "actions": [
+                {"kind": "emit", "type": "turn_end", "event": {"type": "turn_end", "turnIndex": 0, "toolResults": []}},
+            ],
+        })
+        assert len(res["sent"]) == 1
+        assert res["sent"][0]["message"]["content"] == expected
+
+
 # --- Grep contract: every step result field read is in agent_fields ----------
 
 
