@@ -1639,7 +1639,10 @@ def _read_step_delivery(root: Path):
     return delivery, StepAnswerState(delivery.state, delivery.moved_files, delivery.git_error)
 
 
-def _step_delivery_for(root: Path, cfg) -> tuple[dict[tuple[str, int, str], Any], StepAnswerState | None]:
+_StepRows = dict[tuple[str, int, str], Any]
+
+
+def _step_delivery_for(root: Path, cfg) -> tuple[_StepRows, StepAnswerState | None]:
     """Read fresh step-coverage rows indexed by `(path, line, name)`, or empty map + state."""
     if not cfg.step_coverage:
         return {}, None
@@ -1649,11 +1652,11 @@ def _step_delivery_for(root: Path, cfg) -> tuple[dict[tuple[str, int, str], Any]
     return {}, state
 
 
-def _step_row(step_rows: dict[tuple[str, int, str], Any] | None, rel: str, rec) -> Any:
+def _step_row(step_rows: _StepRows | None, rel: str, rec) -> Any:
     return step_rows.get((rel, rec.start, rec.long_name)) if step_rows else None
 
 
-def _fn_step_row(step_rows: dict[tuple[str, int, str], Any], fn: StepFunction) -> Any:
+def _fn_step_row(step_rows: _StepRows, fn: StepFunction) -> Any:
     if not step_rows:
         return None
     from .keys import split_ordinal
