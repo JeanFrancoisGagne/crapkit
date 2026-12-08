@@ -355,6 +355,26 @@ def test_criterion_commits_bump_no_analysis_version_and_unraised_passes(tmp_path
 
 # --- change control -------------------------------------------------------------------------
 
+def _valid_worklist_change(got_id: str, changes: dict[str, dict]) -> bool:
+    """worklist.json stays at K24 or a later non-criterion feature row that moved no score."""
+    if got_id == "K24":
+        return True
+    order = list(changes)
+    if got_id not in changes or "K24" not in changes or order.index(got_id) <= order.index("K24"):
+        return False
+    row = changes[got_id]
+    reason = row["reason"].lower()
+    return (
+        row["kind"] == "feature"
+        and row["calcs"] != "coverage criterion"
+        and "criterion" not in reason
+        and not row["analysis_version"]
+        and not row["lizard_version"]
+        and "worklist" in reason
+        and ("no score moved" in reason or "no seed score moved" in reason)
+    )
+
+
 def seed_change_control_problems(
     changes: dict[str, dict],
     lock: dict[str, tuple[str, str]],
@@ -382,13 +402,16 @@ def seed_change_control_problems(
 
     expected_links = {
         "tests/accuracy/kit/fixtures/seed-goldens/scored.tsv": "K23",
-        "tests/accuracy/kit/fixtures/seed-goldens/worklist.json": "K24",
         "tests/accuracy/kit/fixtures/seed-goldens/next-item.json": "K15",
     }
     for rel, want_id in expected_links.items():
         got_id = lock.get(rel, ("", ""))[1]
         if got_id != want_id:
             problems.append(f"{rel}: lock change {got_id!r} != {want_id!r}")
+    wl_rel = "tests/accuracy/kit/fixtures/seed-goldens/worklist.json"
+    wl_id = lock.get(wl_rel, ("", ""))[1]
+    if not _valid_worklist_change(wl_id, changes):
+        problems.append(f"{wl_rel}: lock change {wl_id!r} is neither 'K24' nor a later non-criterion no-score feature")
     if next_item.get("empty") is not True:
         problems.append("seed-goldens/next-item.json must hold empty: true (no criterion-06 seed change)")
     c229 = main_changes.get("C229")
@@ -415,6 +438,15 @@ def test_seed_change_control_records_criterion_rows_and_lock_matches():
     }
     problems = seed_change_control_problems(extra, lock, lock_errors, next_item, main_changes)
     assert any("K99" in p for p in problems)
+
+    # Planted unrecorded or pre-K24 lock change on worklist.json must fail.
+    wl_rel = "tests/accuracy/kit/fixtures/seed-goldens/worklist.json"
+    bad_lock = dict(lock)
+    bad_lock[wl_rel] = (lock[wl_rel][0], "K999")
+    assert any("K999" in p for p in seed_change_control_problems(changes, bad_lock, lock_errors, next_item, main_changes))
+    old_lock = dict(lock)
+    old_lock[wl_rel] = (lock[wl_rel][0], "K15")
+    assert any("K15" in p for p in seed_change_control_problems(changes, old_lock, lock_errors, next_item, main_changes))
 
 
 def test_criterion_moves_no_score_reaches_no_crapkit_module():

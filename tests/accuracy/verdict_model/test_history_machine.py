@@ -151,25 +151,31 @@ def failed_tests(world: vw.World) -> frozenset:
 class Verdict:
     gate: frozenset
     ratchet: frozenset
+    crossing: frozenset
     new_failures: frozenset
 
     @property
     def exit(self) -> int:
         found = {name for name, value in (("gate", self.gate), ("ratchet", self.ratchet),
+                                          ("crossing", self.crossing),
                                           ("failures", self.new_failures)) if value}
         return model.exit_code(frozenset(found))
 
 
 def expected_verdict(world, base: Measured, tree: vw.World, marks: dict,
-                     forgive: bool = True) -> Verdict:
+                     forgive: bool = True, over_before: frozenset = frozenset()) -> Verdict:
     """The verdict against `base`. The diff that decides what was touched runs
     from `tree`, the world committed at the baseline's commit: a baseline run
     that measured uncommitted edits stores HEAD, and git can only diff from a
     commit (README, What the verdict line covers: verify measures the diff from
-    the baseline's commit)."""
+    the baseline's commit). Untouched, unmarked functions that cross the
+    ceiling from `base.world` are crossings unless an earlier trusted run on
+    HEAD or `base`'s commit (`over_before`) already measured them over ceiling."""
     fresh = scores(world)
+    touched = changed(tree, world)
     base_failed = base.failures if forgive else frozenset()
-    return Verdict(_gated(fresh, changed(tree, world), marks), _regressed(fresh, marks),
+    return Verdict(_gated(fresh, touched, marks), _regressed(fresh, marks),
+                   _crossings(fresh, scores(base.world), touched, marks, over_before),
                    failed_tests(world) - base_failed)
 
 
@@ -181,6 +187,19 @@ def _gated(fresh: dict, touched: set, marks: dict) -> frozenset:
 
 def _regressed(fresh: dict, marks: dict) -> frozenset:
     return frozenset(key for key, crap in fresh.items() if model.regression(crap, marks.get(key)))
+
+
+def _crossings(fresh: dict, base_scores: dict, touched: set, marks: dict,
+               over_before: frozenset) -> frozenset:
+    return frozenset(
+        key for key, crap in fresh.items()
+        if key in base_scores
+        and key not in marks
+        and key not in touched
+        and key not in over_before
+        and model.mark_value(base_scores[key]) <= vw.TARGET
+        and crap > vw.TARGET
+    )
 
 
 # The list verify --json printed each kind under before 0.9.0 listed every
@@ -195,7 +214,7 @@ def findings_of(payload: dict, kind: str) -> list:
     new_failure as its test id. A crapkit before 0.9.0 printed the kind's own
     list instead, holding the same entries: that list."""
     if "findings" not in payload:
-        return payload[LISTED_BEFORE_FINDINGS[kind]]
+        return payload.get(LISTED_BEFORE_FINDINGS.get(kind, ""), [])
     items = [item for item in payload["findings"] if item["kind"] == kind]
     return [item["test"] for item in items] if kind == "new_failure" else items
 
@@ -203,7 +222,9 @@ def findings_of(payload: dict, kind: str) -> list:
 def json_verdict(payload: dict) -> Verdict:
     gate = {(v["path"], v["key_name"] or v["long_name"]) for v in findings_of(payload, "gate_violation")}
     ratchet = {(r["path"], r["long_name"]) for r in findings_of(payload, "ratchet_regression")}
-    return Verdict(frozenset(gate), frozenset(ratchet), frozenset(findings_of(payload, "new_failure")))
+    crossing = {(c["path"], c["key_name"] or c["long_name"]) for c in findings_of(payload, "crossing")}
+    return Verdict(frozenset(gate), frozenset(ratchet), frozenset(crossing),
+                   frozenset(findings_of(payload, "new_failure")))
 
 
 def digest_pair(history: list[Measured]) -> set[int]:
@@ -440,12 +461,25 @@ class History(RuleBasedStateMachine):
             strategies.count_runs(REFUSED[expected])
         return expected is not None
 
+    def _over_before(self, base: Measured) -> frozenset:
+        """Keys any earlier trusted run of HEAD or `base`'s commit measured
+        over the ceiling, which `verify` damps as bouncing scores."""
+        commits = {self.sc.head(), base.run.commit}
+        return frozenset(
+            key
+            for m in self.history
+            if model.trusted(m.run) and m.run.commit in commits and m.world is not None
+            for key, crap in scores(m.world).items()
+            if crap > vw.TARGET
+        )
+
     def verify(self):
         before, base = self._marks(), self._baseline()
         result = self.sc.run("verify", "--json")
         if self._refused(result):
             return
-        expected = expected_verdict(self.sc.world, base, self._tree(base), before)
+        expected = expected_verdict(self.sc.world, base, self._tree(base), before,
+                                    over_before=self._over_before(base))
         payload = result.json()
         assert (result.code, payload["baseline_run"]) == (expected.exit, base.id), payload
         assert json_verdict(payload) == expected
@@ -472,18 +506,19 @@ class History(RuleBasedStateMachine):
         base = self._baseline()
         if not self._verdict_possible():
             return None
-        return expected_verdict(self.sc.world, base, self._tree(base), self._marks())
+        return expected_verdict(self.sc.world, base, self._tree(base), self._marks(),
+                                over_before=self._over_before(base))
 
     def override(self):
         expected = self._expected_now()
-        if expected is None or not expected.gate:
+        if expected is None or not (expected.gate or expected.crossing):
             return self.verify()
         result = self.sc.run("verify", "--override", "accepted by the machine", "--json")
         granted = not (expected.ratchet or expected.new_failures)
         assert result.code == _override_exit(expected, granted), result.stdout + result.stderr
         measured = self._append(_verify_kind(granted), self.sc.world, self._lanes())
         if granted:
-            self._grant(measured, expected.gate)
+            self._grant(measured, expected.gate | expected.crossing)
 
     def _grant(self, measured: Measured, violations) -> None:
         fresh = scores(measured.world)
@@ -643,6 +678,7 @@ class History(RuleBasedStateMachine):
         assert emitted.json()["baseline_run"] == base.id
         shutil.rmtree(copy.root / ".crapkit")
         result = copy.run("verify", "--baseline-tsv", "b.tsv", "--json")
+        # The clone has no store, so no earlier trusted run damps crossings.
         expected = expected_verdict(self.sc.world, base, self._tree(base), self._marks())
         got = json_verdict(result.json())
         assert (result.code, got) == (expected.exit, expected)
@@ -990,6 +1026,38 @@ def test_seed_refuses_new_function_without_reason_then_accepts_with_reason(repo_
     machine.agrees_with_the_model()
     assert ("src/app.py", "a3( x )") in machine.marks
     assert "accepted by the machine" in (machine.sc.root / "crapkit-reasons.tsv").read_text(encoding="utf-8")
+
+
+@pytest.mark.process
+def test_untouched_crossing_and_damping_follow_the_model(repo_templates, tmp_path):
+    """Coverage loss on an untouched, unmarked function fires a crossing (exit 7),
+    is grantable via --override, and is damped once an earlier trusted run on the
+    same commit measured that function over its ceiling."""
+    machine = History(tmp_path, repo_templates)
+    machine.measured()
+    for _ in range(9):
+        machine.step(("none",), "verify")
+    # Drop b1 coverage (4 -> 0) without editing lib/util.py: crossing at exit 7.
+    machine.step(("edit", "lib", 0, 2, 0), "verify")
+    machine.agrees_with_the_model()
+    assert machine.history[-1].run.ok is False
+
+    # A trusted coverage run on the same commit records b1 over ceiling, so
+    # once b1 returns under ceiling and drops again, the crossing is damped.
+    machine.step(("none",), "coverage")
+    machine.step(("edit", "lib", 0, 2, 4), "verify")
+    machine.agrees_with_the_model()
+    assert machine.history[-1].run.ok is True
+    machine.step(("edit", "lib", 0, 2, 0), "verify")
+    machine.agrees_with_the_model()
+    assert machine.history[-1].run.ok is True
+
+    # On a fresh commit with no prior over-ceiling run, override grants the crossing.
+    machine.step(("edit", "lib", 0, 2, 4), "inventory")
+    machine.step(("commit",), "coverage")
+    machine.step(("edit", "lib", 0, 2, 0), "override")
+    machine.agrees_with_the_model()
+    assert ("lib/util.py", "b1( x )") in machine.marks
 
 
 @pytest.mark.nightly
