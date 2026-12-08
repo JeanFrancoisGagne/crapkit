@@ -1,0 +1,8 @@
+{
+  "name": "demo-mixed",
+  "private": true,
+  "workspaces": ["web", "api"],
+  "scripts": {
+    "test": "npm test --workspaces"
+  }
+}

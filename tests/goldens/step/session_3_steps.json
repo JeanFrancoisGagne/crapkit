@@ -1,0 +1,174 @@
+{
+  "case": "session_3_steps",
+  "why": "3-step session on the demo fixture: step 1 new breach (ccn 12), step 2 changed (ccn 8, was 12 at step 1), step 3 back under ceiling (ccn 4, was 8 at step 2).",
+  "fixture": "demo_fixture",
+  "session": "S",
+  "path": "calc/grade.py",
+  "steps": [
+    {
+      "label": "step_1_new_breach",
+      "branches": 11,
+      "expect": {
+        "cap_bytes": 2000,
+        "coverage_source": "none",
+        "event": "end",
+        "exit": 0,
+        "outcome": "advice",
+        "roots": [
+          {
+            "files": [
+              {
+                "ceiling": 6,
+                "path": "calc/grade.py",
+                "reason": null,
+                "scope": "calc",
+                "state": "judged"
+              }
+            ],
+            "functions": [
+              {
+                "base_ccn": null,
+                "carried_from": null,
+                "ccn": 12,
+                "cov": null,
+                "crap": null,
+                "crap_bounds": {
+                  "high": 156.0,
+                  "low": 12.0
+                },
+                "finding": "over_ceiling",
+                "handle": "sprawl( n )",
+                "history": {
+                  "status": "new",
+                  "was": null
+                },
+                "line": 22,
+                "mark": null,
+                "mark_ambiguity": null,
+                "path": "calc/grade.py"
+              }
+            ],
+            "root": "{REPO}"
+          }
+        ],
+        "schema": 2,
+        "session": "S",
+        "status": "ok",
+        "step": 1,
+        "store": "missing"
+      }
+    },
+    {
+      "label": "step_2_changed",
+      "branches": 7,
+      "expect": {
+        "cap_bytes": 2000,
+        "coverage_source": "none",
+        "event": "end",
+        "exit": 0,
+        "outcome": "advice",
+        "roots": [
+          {
+            "files": [
+              {
+                "ceiling": 6,
+                "path": "calc/grade.py",
+                "reason": null,
+                "scope": "calc",
+                "state": "judged"
+              }
+            ],
+            "functions": [
+              {
+                "base_ccn": null,
+                "carried_from": null,
+                "ccn": 8,
+                "cov": null,
+                "crap": null,
+                "crap_bounds": {
+                  "high": 72.0,
+                  "low": 8.0
+                },
+                "finding": "over_ceiling",
+                "handle": "sprawl( n )",
+                "history": {
+                  "status": "changed",
+                  "was": {
+                    "ccn": 12,
+                    "step": 1
+                  }
+                },
+                "line": 22,
+                "mark": null,
+                "mark_ambiguity": null,
+                "path": "calc/grade.py"
+              }
+            ],
+            "root": "{REPO}"
+          }
+        ],
+        "schema": 2,
+        "session": "S",
+        "status": "ok",
+        "step": 2,
+        "store": "missing"
+      }
+    },
+    {
+      "label": "step_3_back_under",
+      "branches": 3,
+      "expect": {
+        "cap_bytes": 2000,
+        "coverage_source": "none",
+        "event": "end",
+        "exit": 0,
+        "outcome": "advice",
+        "roots": [
+          {
+            "files": [
+              {
+                "ceiling": 6,
+                "path": "calc/grade.py",
+                "reason": null,
+                "scope": "calc",
+                "state": "judged"
+              }
+            ],
+            "functions": [
+              {
+                "base_ccn": null,
+                "carried_from": null,
+                "ccn": 4,
+                "cov": null,
+                "crap": null,
+                "crap_bounds": {
+                  "high": 20.0,
+                  "low": 4.0
+                },
+                "finding": "back_under",
+                "handle": "sprawl( n )",
+                "history": {
+                  "status": "back_under",
+                  "was": {
+                    "ccn": 8,
+                    "step": 2
+                  }
+                },
+                "line": 22,
+                "mark": null,
+                "mark_ambiguity": null,
+                "path": "calc/grade.py"
+              }
+            ],
+            "root": "{REPO}"
+          }
+        ],
+        "schema": 2,
+        "session": "S",
+        "status": "ok",
+        "step": 3,
+        "store": "missing"
+      }
+    }
+  ]
+}

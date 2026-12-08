@@ -1,0 +1,27 @@
+{
+  "case": "stop_claimed_non_utf8",
+  "why": "Claude Code Stop on a dirty claimed non-UTF-8 file blocks with the rename sentence.",
+  "fixture": "claimed_non_utf8_name",
+  "needs": "any_byte_names",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "decision": "block",
+      "reason": "crapkit advisory: src/caf\\xe9.py could not be judged: git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; rename it to a UTF-8 name\npacket: 200 bytes (0 left out, cap 2000)"
+    }
+  }
+}

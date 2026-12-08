@@ -1,0 +1,23 @@
+{
+  "case": "walk_config_only_below_cwd",
+  "why": "ADR 0005 limit: config only below cwd (web/crapkit.toml, cwd at git top) draws no Bash advisory.",
+  "fixture": "walk_config_only_below_cwd",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": []
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "outcome": "silent",
+    "roots": [],
+    "session": "sess-1",
+    "step": null,
+    "store": null,
+    "schema": 2,
+    "status": "ok",
+    "exit": 0
+  }
+}

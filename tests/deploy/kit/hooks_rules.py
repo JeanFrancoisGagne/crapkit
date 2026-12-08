@@ -1,8 +1,8 @@
 """What a harness does with the plugin's hooks/hooks.json, per its profile's [hooks].
 
-The plugin ships one PostToolUse handler, `crapkit claude-hook --protocol 1`
-in shell form, on Edit and Write; claude-hook itself skips a file no lane
-measures. Releases up to 0.8.0 shipped 50 exec-form handlers instead: `crapkit`
+The plugin ships one PostToolUse handler, `crapkit claude-hook --protocol 2`
+in shell form, on Edit, Write and Bash; claude-hook and step screen file types
+and walk up from cwd on shell events. Releases up to 0.8.0 shipped 50 exec-form handlers instead: `crapkit`
 in `command`, the rest in `args`, and an `if` pattern per file type. A harness
 that drops `args` from one of those runs a bare `crapkit`, which prints its
 usage and exits 2; a harness that drops `if` runs every handler on every
@@ -30,6 +30,7 @@ from pathlib import Path
 
 DEFAULT = "hooks/hooks.json"
 BLOCKING = ("block", "deny")
+PLUGIN_EVENTS = ("PostToolUse", "SessionStart", "Stop")
 
 
 @dataclass(frozen=True)
@@ -126,15 +127,39 @@ def problems(profile, spawned: list[str], exit_code: int) -> list[str]:
     return found
 
 
-def payload(repo: Path, relative: str, tool: str = "Edit", profile=None) -> dict:
-    """A PostToolUse event for an edit of repo/relative, as the profile's
-    harness sends it; Claude Code's shape when it has no dialect of its own."""
+def payload(repo: Path, relative: str = "", tool: str = "Edit", profile=None, *,
+            command: str = "cat > calc/grade.py <<'EOF'\nEOF",
+            session_id: str = "deploy-cell", event: str = "PostToolUse",
+            source: str = "startup", stop_hook_active: bool = False) -> dict:
+    """A hook event for an edit, Bash call, SessionStart or Stop in repo,
+    as the profile's harness sends it; Claude Code's shape when it has no
+    dialect of its own."""
+    if event == "SessionStart":
+        base = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"),
+                "cwd": str(repo), "hook_event_name": "SessionStart", "source": source}
+        if profile is not None and profile.key in SESSION_START_DIALECTS:
+            return SESSION_START_DIALECTS[profile.key](repo, session_id)
+        return base
+    if event == "Stop":
+        base = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"),
+                "cwd": str(repo), "hook_event_name": "Stop",
+                "stop_hook_active": stop_hook_active}
+        if profile is not None and profile.key in STOP_DIALECTS:
+            return STOP_DIALECTS[profile.key](repo, session_id, stop_hook_active)
+        return base
+    if tool in ("Bash", "Shell"):
+        body = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
+                "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                "tool_input": {"command": command},
+                "tool_response": {"stdout": "", "stderr": "", "interrupted": False}}
+        return ({**body, **BASH_DIALECTS[profile.key](command)}
+                if profile is not None and profile.key in BASH_DIALECTS else body)
     path = str(repo / relative)
-    event = {"session_id": "deploy-cell", "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
-             "hook_event_name": "PostToolUse", "tool_name": tool,
-             "tool_input": {"file_path": path, "old_string": "", "new_string": ""},
-             "tool_response": {"filePath": path, "success": True}}
-    return {**event, **DIALECTS[profile.key](path)} if profile is not None and profile.key in DIALECTS else event
+    body = {"session_id": session_id, "transcript_path": str(repo / ".transcript.jsonl"), "cwd": str(repo),
+            "hook_event_name": "PostToolUse", "tool_name": tool,
+            "tool_input": {"file_path": path, "old_string": "", "new_string": ""},
+            "tool_response": {"filePath": path, "success": True}}
+    return {**body, **DIALECTS[profile.key](path)} if profile is not None and profile.key in DIALECTS else body
 
 
 # Where a harness's PostToolUse event differs from Claude Code's, read off the
@@ -149,19 +174,92 @@ DIALECTS = {
                                     "tool_input": {"filePath": path, "oldString": "", "newString": ""}},
 }
 
+BASH_DIALECTS = {
+    "copilot-cli": lambda command: {"tool_name": "Bash", "tool_input": {"command": command},
+                                    "tool_result": {"result_type": "success"}},
+    "cursor": lambda command: {"hook_event_name": "postToolUse", "tool_name": "Shell",
+                               "tool_input": {"command": command}},
+    "vscode-copilot": lambda command: {"tool_name": "run_in_terminal",
+                                       "tool_input": {"command": command, "explanation": "shell",
+                                                      "isBackground": False}},
+}
+
+SESSION_START_DIALECTS = {
+    "copilot-cli": lambda repo, session_id: {
+        "hook_event_name": "SessionStart",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "cwd": str(repo),
+        "source": "new",
+        "initialPrompt": "",
+    },
+    "cursor": lambda repo, session_id: {
+        "hook_event_name": "sessionStart",
+        "conversation_id": session_id,
+        "cursor_version": "2026.09.23-86fc751",
+        "workspace_roots": [str(repo)],
+        "cwd": str(repo),
+    },
+    "vscode-copilot": lambda repo, session_id: {
+        "hook_event_name": "SessionStart",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "session_id": session_id,
+        "transcript_path": str(repo / ".transcript.jsonl"),
+        "cwd": str(repo),
+    },
+}
+
+STOP_DIALECTS = {
+    "copilot-cli": lambda repo, session_id, _active: {
+        "hook_event_name": "Stop",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "cwd": str(repo),
+        "reason": "complete",
+    },
+    "cursor": lambda repo, session_id, _active: {
+        "hook_event_name": "stop",
+        "conversation_id": session_id,
+        "cursor_version": "2026.09.23-86fc751",
+        "workspace_roots": [str(repo)],
+        "cwd": str(repo),
+        "status": "completed",
+        "loop_count": 0,
+    },
+    "vscode-copilot": lambda repo, session_id, active: {
+        "hook_event_name": "Stop",
+        "timestamp": "2026-09-25T17:00:51.656Z",
+        "session_id": session_id,
+        "transcript_path": str(repo / ".transcript.jsonl"),
+        "cwd": str(repo),
+        "stop_hook_active": active,
+    },
+}
+
 
 def heard(profile, step) -> bool:
     """Whether the advisory went out where the harness hands text to its model.
     A harness with a dialect of its own reads it as JSON on exit 0: Cursor
     denies on exit 2, VS Code blocks, and Copilot CLI 1.0.88 shows exit 2's
     stderr to the user alone (a stub-model session heard only a top-level
-    additionalContext). Claude Code reads exit 2's stderr. True where exit 2 is
-    ignored and no dialect is known, since that harness reads neither."""
+    additionalContext). Claude Code reads hookSpecificOutput.additionalContext
+    on exit 0 (protocol 2) or exit 2's stderr (protocol 1). True where exit 2
+    is ignored and no dialect is known, since that harness reads neither."""
     if profile.key in DIALECTS:
         return step.exit == 0 and "crapkit advisory" in _json_text(step.stdout)
-    return profile.hooks["exit2"] != "feedback" or (step.exit == 2 and "crapkit advisory" in step.stderr)
+    if profile.hooks["exit2"] != "feedback":
+        return True
+    if step.exit == 0 and "crapkit advisory" in _hook_specific_context(step.stdout):
+        return True
+    return step.exit == 2 and "crapkit advisory" in step.stderr
 
 
 def _json_text(stdout: str) -> str:
     """stdout read as the one JSON object a harness parses; a line that is not JSON raises."""
     return json.dumps(json.loads(stdout or "{}"))
+
+
+def _hook_specific_context(stdout: str) -> str:
+    """Claude Code's nested hookSpecificOutput.additionalContext from stdout JSON, or ''."""
+    parsed = json.loads(stdout or "{}")
+    nested = parsed.get("hookSpecificOutput") if isinstance(parsed, dict) else None
+    text = nested.get("additionalContext", "") if isinstance(nested, dict) else ""
+    return text if isinstance(text, str) else ""

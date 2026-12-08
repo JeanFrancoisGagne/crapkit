@@ -1,0 +1,24 @@
+{
+  "case": "session_start_cursor",
+  "why": "Cursor imports the plugin hooks.json and spells session start as camelCase sessionStart; claude-hook exits 0 with empty stdout so Cursor never reads an error or unexpected block.",
+  "fixture": "measured_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "conversation_id": "5b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+    "generation_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+    "hook_event_name": "sessionStart",
+    "cursor_version": "2026.09.23-86fc751",
+    "workspace_roots": [
+      "{REPO}"
+    ],
+    "cwd": "{REPO}"
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

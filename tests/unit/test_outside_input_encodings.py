@@ -59,7 +59,8 @@ def _init(tmp_path: Path, files: dict[bytes, bytes], capsys) -> tuple[Path, int,
 def _js_lane_dirs(root: Path) -> list[str]:
     """The cwd of each js lane init wrote live, "" for the root."""
     lanes = tomllib.loads((root / "crapkit.toml").read_text(encoding="utf-8")).get("lane", [])
-    return [lane.get("cwd", "") for lane in lanes if lane["name"] == "js"]
+    return [lane.get("cwd", "") for lane in lanes
+            if lane["name"] == "js" or lane["name"].startswith("js-")]
 
 
 # --- package.json init can read ---------------------------------------------------
@@ -315,7 +316,7 @@ def _plugin(root: Path, version: str) -> Path:
     (root / ".claude-plugin" / "plugin.json").write_text(
         json.dumps({"name": "crapkit", "version": version}), encoding="utf-8")
     (root / "hooks").mkdir()
-    handler = {"type": "command", "command": "crapkit", "args": ["claude-hook", "--protocol", "1"]}
+    handler = {"type": "command", "command": "crapkit", "args": ["claude-hook", "--protocol", "2"]}
     (root / "hooks" / "hooks.json").write_text(
         json.dumps({"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [handler]}]}}), encoding="utf-8")
     return root

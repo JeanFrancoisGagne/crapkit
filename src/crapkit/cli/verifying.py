@@ -6,7 +6,6 @@ question at different moments: does this change hold?"""
 from __future__ import annotations
 
 import argparse
-import sqlite3
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -18,7 +17,7 @@ from ..invocation import _self
 from ..lane_command import refuse_lint
 from ..named import first_few
 from ..repopath import typed_path
-from ..store import SnapshotStore
+from ..store import SnapshotStore, StoreFault
 from ..universe import owning_scope, route_to_templates
 from ._shared import (_analysis_tools, _command_root, _emit_findings,
                       _load_ratchet_or_die, _load_repo_config, _print_json,
@@ -1261,10 +1260,13 @@ def _added_marks(root: Path, base_commit: str, ratchet_file: str, judged: _Judge
         return ()
 
 
-def _lane_verdicts(freshness) -> dict:
+def _lane_verdicts(freshness,
+                   newly_skipped: dict[str, list[list[str]] | None] | None = None) -> dict:
     """verify --json's `lanes`: each visible lane the run ran or reused, by
-    name, to the fields of the line verdict its reuse warning read."""
-    return {name: line.fields() for name, line in freshness.items()}
+    name, to its line verdict and any newly skipped tests."""
+    skips = newly_skipped or {}
+    return {name: {**line.fields(), "newly_skipped": skips.get(name)}
+            for name, line in freshness.items()}
 
 
 def _refuse_failed_lanes(run) -> None:
@@ -1346,7 +1348,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     verdict = _damped(store, cfg, verdict, (commit, baseline["commit"]))
     verdict = _maybe_flake_retry(root, cfg, provenance, verdict)
     unjudged = _warn_baseline_gaps(found, baseline, provenance, verdict.new_failures)
-    _warn_suite_shrink(baseline, provenance, behind)
+    newly_skipped = _warn_suite_shrink(baseline, provenance, behind)
     _warn_unseen_failures(lanes, provenance)
     # diff_uncovered walks the changed ranges, so an empty diff is [] whatever
     # the artifacts say — and reading every lane's artifact to spell that [] is
@@ -1379,7 +1381,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                    {**_verify_result(verdict, run_id, baseline, commit, ranges,
                                      uncovered, cfg.diff_uncovered_max, len(unmarked), dirty),
                     **_receipt(tool_versions, saved, judged, changes),
-                    "lanes": _lane_verdicts(run.freshness),
+                    "lanes": _lane_verdicts(run.freshness, newly_skipped),
                     "lanes_without_results": lane_results.without_results(provenance),
                     "lanes_without_baseline_results": unjudged,
                     "unreadable_names": _unreadable_json(run.corpus.unreadable),
@@ -1427,42 +1429,38 @@ def _maybe_flake_retry(root: Path, cfg, provenance: dict, verdict):
     return settle_flake_retry(verdict, survivors)
 
 
-def _warn_suite_shrink(baseline: dict, provenance: dict, behind=tuple) -> None:
-    """Suite decay passes a pass/fail check silently; say it out loud.
+_SKIP_DELTA_SHOW = 10
 
-    A lane the baseline counted no tests for is compared with the newest run
-    `behind` it that counted them, and the line names that run. A trusted run
-    with no count (its junit was gone under `--reuse-artifacts`, or the lane
-    declared no `results_artifact` then) once left the next verify comparing
-    nothing, so a suite that fell from 20 tests to 2 passed without a word.
-    """
+
+def _warn_suite_shrink(baseline: dict, provenance: dict,
+                       behind=tuple) -> dict[str, list[list[str]] | None]:
+    """Suite decay passes a pass/fail check silently; say it out loud.
+    Returns {lane: newly_skipped} for verify --json's `lanes` entries."""
+    newly_by_lane: dict[str, list[list[str]] | None] = {}
     for name, prov in provenance.items():
         source = lane_results.counted_record(baseline, behind, name)
-        for line in _suite_size_lines(name, source, baseline, prov):
-            print(f"warning: {line}", file=sys.stderr)
+        lines, newly = _suite_size_report(name, source, baseline, prov)
+        newly_by_lane[name] = newly
+        for line in lines:
+            print(line, file=sys.stderr)
+    return newly_by_lane
 
 
-def _suite_size_lines(name: str, source: dict | None, baseline: dict, prov: dict) -> list[str]:
-    """How the suite's size moved since the run that last counted it, or why
-    that cannot be said.
-
-    No run counted the lane: nothing to compare. This run wrote no junit (the
-    lane declares no `results_artifact` at the commit under test, or
-    `--reuse-artifacts` read one it could not check; a declared file missing
-    after a real run is a lane failure and never reaches here): one line naming
-    the gap. Reading that absent count as zero once turned every such run into
-    a KeyError after the lane had run.
-    """
+def _suite_size_report(name: str, source: dict | None, baseline: dict,
+                       prov: dict) -> tuple[list[str], list[list[str]] | None]:
+    """Suite-size stderr lines (prefixed) and newly_skipped for verify --json."""
     if source is None:
-        return []
+        return [], None
     then, now = lane_results.results_of(source, name), lane_results.read_results(prov)
     noun, note = _count_source(source, baseline)
     if now.tests is None:
-        return [f"lane {name!r} wrote no test counts this run (no results_artifact was parsed), "
-                f"so {noun}'s {then.tests} tests cannot be compared{note}"]
-    lines = (_fewer_tests_line(name, then.tests, now.tests),
-             _more_skips_line(name, then.skipped, now.skipped))
-    return [f"{line} than {noun}{note}" for line in lines if line]
+        return [f"warning: lane {name!r} wrote no test counts this run (no results_artifact "
+                f"was parsed), so {noun}'s {then.tests} tests cannot be compared{note}"], None
+    newly = _newly_skipped_for(then, now)
+    fewer = _fewer_tests_line(name, then.tests, now.tests)
+    lines = [f"warning: {fewer} than {noun}{note}"] if fewer else []
+    lines.extend(_more_skips_lines(name, then, now, noun, note, newly))
+    return lines, newly
 
 
 def _count_source(source: dict, baseline: dict) -> tuple[str, str]:
@@ -1480,10 +1478,62 @@ def _fewer_tests_line(name: str, base_n: int, fresh_n: int) -> str | None:
     return None
 
 
+def _skips_rose(base_n: int | None, fresh_n: int | None) -> bool:
+    return base_n is not None and fresh_n is not None and fresh_n > base_n
+
+
 def _more_skips_line(name: str, base_n: int | None, fresh_n: int | None) -> str | None:
-    if base_n is not None and fresh_n is not None and fresh_n > base_n:
-        return f"lane {name!r} skips {fresh_n - base_n} more tests"
+    if _skips_rose(base_n, fresh_n):
+        return f"lane {name!r} skips {fresh_n - base_n} more tests"  # type: ignore[operator]
     return None
+
+
+def _baseline_skip_ids(then: lane_results.LaneResults) -> frozenset[str] | None:
+    if then.skipped_ids is not None:
+        return frozenset(cid for cid, _ in then.skipped_ids)
+    return frozenset() if then.skipped == 0 else None
+
+
+def _diff_skips(base_ids: frozenset[str],
+                fresh: tuple[tuple[str, str], ...]) -> list[list[str]] | None:
+    found = [[cid, msg] for cid, msg in fresh if cid not in base_ids]
+    return found or None
+
+
+def _newly_skipped_for(then: lane_results.LaneResults,
+                       now: lane_results.LaneResults) -> list[list[str]] | None:
+    """Newly skipped [id, message] pairs in id order when skips rose and both
+    sides name their skips (or the baseline skipped 0); None otherwise."""
+    if not _skips_rose(then.skipped, now.skipped) or now.skipped_ids is None:
+        return None
+    base_ids = _baseline_skip_ids(then)
+    return None if base_ids is None else _diff_skips(base_ids, now.skipped_ids)
+
+
+def _skip_suffix(newly: list[list[str]]) -> str:
+    if len(newly) > _SKIP_DELTA_SHOW:
+        return f"; newly skipped (first {_SKIP_DELTA_SHOW}):"
+    return "; newly skipped:"
+
+
+def _skip_detail_lines(newly: list[list[str]]) -> list[str]:
+    lines = [f"  {cid}: {msg}" if msg else f"  {cid}" for cid, msg in newly[:_SKIP_DELTA_SHOW]]
+    if len(newly) > _SKIP_DELTA_SHOW:
+        lines.append(f"  and {len(newly) - _SKIP_DELTA_SHOW} more")
+    return lines
+
+
+def _more_skips_lines(name: str, then: lane_results.LaneResults, now: lane_results.LaneResults,
+                      noun: str, note: str, newly: list[list[str]] | None) -> list[str]:
+    head = _more_skips_line(name, then.skipped, now.skipped)
+    if head is None:
+        return []
+    base = f"warning: {head} than {noun}{note}"
+    if newly:
+        return [base + _skip_suffix(newly), *_skip_detail_lines(newly)]
+    if now.skipped_ids is not None and _baseline_skip_ids(then) is None:
+        return [f"{base}; the baseline holds no names"]
+    return [base]
 
 
 def cmd_test_scoped(args: argparse.Namespace) -> int:
@@ -1567,34 +1617,30 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
 
     _require_override_alert(reason, cfg)
     db_path = root / ".crapkit" / "crap.sqlite"
+    # A root that takes no .crapkit folder (read only, or a read-only mount's
+    # EROFS) leaves SQLite to refuse the store's open, a read-only store too.
+    with suppress(OSError):
+        db_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        # A root that takes no .crapkit folder leaves SQLite to refuse the
-        # store's open (CANTOPEN), so it reads as a read-only store too.
-        with suppress(PermissionError):
-            db_path.parent.mkdir(parents=True, exist_ok=True)
         store = SnapshotStore(db_path)
         saved = RatchetFile.read(root / cfg.ratchet_file)
         sidecar = ReasonsFile.read(reasons_path(saved.path))
         key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, records, store)
         run_id = store.write_run(commit=head_commit(root), tool_versions={}, rows=[],
                                  lanes={"_hook_override": {"staged": True}}, kind="hook")
-        # Each mark is the high end of the CRAP bound the gate judged the function on.
-        gate = [GateViolation(v.path, v.long_name, v.start, v.ccn, 0.0, v.high, "decompose", False, v.key_name)
-                for v in violations]
-        record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
-                        alert_command=cfg.alert_command, violations=gate, reason=reason,
-                        raise_marks=False, key_version=key_version, identity_rows=records,
-                        ratchet_input=saved, metric=running_stamp(cfg))
-    except sqlite3.DatabaseError as exc:
+    except StoreFault as fault:
         # The store opens and takes the hook run before the alert fires, so a
         # store a read-only tree holds, or one cut short, stops the grant before
-        # any of its three parts. The module's own misuse errors carry no SQLite
-        # code and pass through.
-        fault = _STORE_FAULTS.get(getattr(exc, "sqlite_errorcode", 0) & 0xFF)
-        if fault is None:
-            raise
-        raise ToolError(_STORE_FAULT.format(store=db_path.relative_to(root).as_posix(), cause=exc,
-                                            state=fault[0], fix=fault[1])) from exc
+        # any of its three parts.
+        raise ToolError(_STORE_FAULT.format(store=db_path.relative_to(root).as_posix(), cause=fault.cause,
+                                            state=fault.state, fix=fault.fix)) from fault
+    # Each mark is the high end of the CRAP bound the gate judged the function on.
+    gate = [GateViolation(v.path, v.long_name, v.start, v.ccn, 0.0, v.high, "decompose", False, v.key_name)
+            for v in violations]
+    record_override(store=store, run_id=run_id, root=root, ratchet_file=cfg.ratchet_file,
+                    alert_command=cfg.alert_command, violations=gate, reason=reason,
+                    raise_marks=False, key_version=key_version, identity_rows=records,
+                    ratchet_input=saved, metric=running_stamp(cfg))
     _stage_if_written(root, cfg.ratchet_file, saved)
     _stage_if_written(root, reasons_path(Path(cfg.ratchet_file)).as_posix(), sidecar)
     print(f"crapkit: override granted with full audit ({reason}).")
@@ -1602,15 +1648,8 @@ def _grant_env_override(root: Path, cfg, violations, reason: str, records=()) ->
     _print_clear_the_reason()
 
 
-# SQLite's primary result codes for a store the hook grant cannot write, and
-# for one whose bytes hold no whole database: the state each names, and its fix.
-_STORE_FAULTS = {
-    **dict.fromkeys((sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM, sqlite3.SQLITE_CANTOPEN),
-                    ("read only", "make the store and its folder writable")),
-    **dict.fromkeys((sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB),
-                    ("damaged", "restore it from a backup, or move it aside so the next run starts a new one")),
-}
-_STORE_FAULT = ("the store {store} is {state} ({cause}): the override records its audit there, "
+# The grant's clause on the store's fault: the store names nothing granted.
+_STORE_FAULT =("the store {store} is {state} ({cause}): the override records its audit there, "
                 "so nothing was granted; {fix}, then commit again")
 
 

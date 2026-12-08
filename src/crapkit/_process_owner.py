@@ -22,7 +22,7 @@ import threading
 import time
 
 from .errors import ToolError
-from .locks import exclusive_lock
+from .locks import LockOpenError, exclusive_lock
 from .programs import require
 
 _OWN_GROUP = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -196,7 +196,10 @@ class _GuardianOwner(ProcessOwner):
             raise self._stopped("before confirming ownership")
         result = json.loads(line)
         if not result.get("ok"):
-            raise ToolError(result.get("error", "measurement owner refused the operation"))
+            message = result.get("error", "measurement owner refused the operation")
+            if result.get("kind") == "lock_open":
+                raise LockOpenError(message)
+            raise ToolError(message)
         return result
 
     def _send(self, request):
@@ -495,6 +498,8 @@ def _resources(paths, label, optional, remove_on_release):
             for path in paths:
                 stack.enter_context(exclusive_lock(Path(path), label=label,
                                                    remove_on_release=path in removable))
+        except LockOpenError:
+            raise
         except ToolError:
             if not optional:
                 raise
@@ -509,6 +514,8 @@ def main(options: dict) -> None:
         with ancestor_leases(), _resources(**options) as held:
             _reply({"ok": True, "held": held})
             _serve()
+    except LockOpenError as error:
+        _reply({"error": str(error), "kind": "lock_open"})
     except (OSError, ToolError) as error:
         _reply({"error": str(error)})
 

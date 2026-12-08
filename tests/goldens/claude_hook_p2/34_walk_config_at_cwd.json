@@ -1,0 +1,39 @@
+{
+  "case": "walk_config_at_cwd",
+  "why": "TS heredoc: config at the session cwd advises on a ccn-7 TypeScript heredoc write.",
+  "fixture": "walk_config_at_cwd",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "permission_mode": "acceptEdits",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat > src/a.ts <<'EOF'\nexport function classify(n: number): number { ... }\nEOF",
+      "description": "Write ccn-7 TypeScript function via heredoc"
+    },
+    "tool_response": {
+      "stdout": "",
+      "stderr": "",
+      "interrupted": false
+    }
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in src/a.ts\n  ccn 7  crap 7.0..56.0  src/a.ts:1  classify ( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 522 bytes (0 left out, cap 2000)",
+      "hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in src/a.ts\n  ccn 7  crap 7.0..56.0  src/a.ts:1  classify ( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 522 bytes (0 left out, cap 2000)"
+      }
+    }
+  },
+  "step_golden_txt": "34_walk_config_at_cwd.txt"
+}

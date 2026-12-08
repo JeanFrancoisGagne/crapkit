@@ -1209,14 +1209,19 @@ def _without_repo() -> list[str]:
                   and "--repo" not in {opt for act in sub._actions for opt in act.option_strings})
 
 
-def test_the_root_section_names_the_one_subcommand_without_repo():
-    """The section said "every subcommand that reads a repo takes it". One does
-    not: `claude-hook` has no --repo and reads a repo anyway, walking up from
-    the edited file to find crapkit.toml."""
+def test_the_root_section_names_the_subcommands_without_repo():
+    """The section said "every subcommand that reads a repo takes it". The host
+    hook adapters (`claude-hook`, `codex-hook`) take no --repo and walk up from
+    the edited file or session cwd to find crapkit.toml."""
     section = _section(_doc("docs/lanes.md"), "## A crapkit root below the repo top")
+    subcommands_intro = _section(_doc("README.md"), "## Subcommands").split("\n```", 1)[0]
 
-    assert _without_repo() == ["claude-hook"], "the exception the section names moved"
-    assert "claude-hook" in section
+    assert _without_repo() == ["claude-hook", "codex-hook"], (
+        "the exceptions the section names moved"
+    )
+    for name in ("claude-hook", "codex-hook"):
+        assert name in section
+        assert name in subcommands_intro
     assert "every subcommand that reads a repo takes it" not in section
 
 
@@ -1433,3 +1438,52 @@ def test_the_agent_json_page_prints_the_worklist_warnings_the_queue_writes(monke
 
     for line in changed + unread + unrecorded:
         assert f"\n{line}\n" in _doc("docs/agent-json.md"), line
+
+
+# --- advanced per-step coverage docs -----------------------------------------
+
+@pytest.mark.parametrize("page", ("README.md", "docs/adoption.md"))
+def test_advanced_step_coverage_section_states_opt_in_policy_and_links(page):
+    """Both README and docs/adoption.md present per-step coverage as an advanced,
+    opt-in mode with no planned default flip, no baseline write, the pilot result
+    and links to configuration.md and lanes.md."""
+    section = _section(_doc(page), "## Advanced: per-step coverage")
+    low = " ".join(section.lower().split())
+
+    assert "[crapkit.step_coverage]" in section
+    assert "no default flip" in low
+    assert "writes no run" in low and "baseline" in low
+    assert "pilot" in low and "uncovered-lines" in low
+    assert "configuration.md#advanced-per-step-coverage" in section
+    assert "lanes.md#a-step-run-is-never-a-baseline" in section
+
+
+def test_agents_md_steps_3_and_5_name_step_coverage_and_keep_without_template_rule():
+    agents = _doc("AGENTS.md")
+    step3 = _section(agents, "## 3. Gate the edit")
+    step5 = _section(agents, "## 5. Verify")
+
+    assert "Exit 0 is not a verify." in step3
+    assert "crapkit step-coverage" in step3
+    assert "[crapkit.step_coverage]" in step3
+    assert "crapkit step-coverage" in step5
+    assert "[crapkit.step_coverage]" in step5
+    assert "bucket( counts , low , high , invert , label )" in step5
+
+
+def test_handbook_phase_2_and_skill_mark_step_coverage_optional_advanced():
+    handbook = _doc("docs/handbook.html")
+    phase2 = handbook[handbook.index("phase 2"):handbook.index("phase 3")]
+    assert "step-coverage" in phase2 and "advanced" in phase2.lower()
+    assert phase2.index("gate") < phase2.index("step-coverage") < phase2.index("scoped tests")
+
+    skill = _doc("plugin/skills/crapkit/SKILL.md")
+    low = " ".join(skill.lower().split())
+    assert "step-coverage" in low or "commands.step_coverage" in low
+    assert "advanced" in low and "[crapkit.step_coverage]" in skill
+
+
+def test_readme_60_second_start_does_not_mention_step_coverage():
+    start = _section(_doc("README.md"), "## The 60-second start").lower()
+    assert "step-coverage" not in start and "step_coverage" not in start
+

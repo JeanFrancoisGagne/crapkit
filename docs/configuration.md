@@ -25,7 +25,7 @@ Four tables hold them: `[crapkit]`, `[[scope]]`, `[[lane]]`, `[exclude]`.
 ```
 $ crapkit doctor
 resources: up to 8 analysis worker(s) per pool, 8 shared slot(s); lane log limit 16777216 bytes per file
-FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, ccn_goal, ccn_max, churn_window_months, coverage_goal, coverage_min, crap_goal, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, step_coverage, target, tighten_max_jump, worklist_floor, worklist_top
+FAIL unknown key crapkit.churn_windo_months - crapkit ignores it (typo?); [crapkit] accepts these keys: alert_command, analysis_worker_budget, analysis_workers, ccn_goal, ccn_max, churn_window_months, coverage_goal, coverage_min, crap_goal, debt_max_age_months, diff_uncovered_max, log_max_bytes, max_parallel_lanes, mutation_command, mutation_timeout_seconds, mutation_workers, notes, ratchet_file, repayment_min_per_30d, scoped_tests, session_notice, step_coverage, stop_check, target, tighten_max_jump, worklist_floor, worklist_top
 doctor: 1 problem(s)
 ```
 
@@ -224,6 +224,8 @@ says how.
 | `crap_goal` | number >= 1 | absent | Repo-wide steering CRAP goal per function; never fails any gate, off when absent. Must not exceed `target` for any scope. A `[[scope]]` may override it. |
 | `ccn_goal` | int >= 1 | absent | Repo-wide steering cyclomatic complexity goal per function; never fails any gate, off when absent. Must not exceed `ccn_max` when `ccn_max` is set. A `[[scope]]` may override it. |
 | `coverage_goal` | number 0..100 | absent | Repo-wide steering coverage percentage goal per scope (`0` to `100`); never fails any gate, off when absent. Ignored for `coverage_optional = true` scopes. Must not be below `coverage_min` when `coverage_min` is set. A `[[scope]]` may override it. |
+| `session_notice` | bool | `true` | Emit the short session notice (within 600 bytes, read from `crapkit.toml` alone) at Claude Code `SessionStart` and in `crapkit mcp` `initialize` instructions: CRAP in words, each scope's ceiling, capped repo/scope notes, tests first, advisories follow edits, and (while `stop_check` is on) that one gate check runs at stop. Set `session_notice = false` to turn it off. |
+| `stop_check` | bool | `true` | Run the gate over the dirty tree (up to 25 claimed files from `git status`, read-only store overlay or ccn-only bound) on Claude Code `Stop` and block at most once per session on a refusal. Set `stop_check = false` to turn it off and drop the stop line from the session notice. |
 
 `test_retention_days` and `test_retention_count` are deprecated and ignored. Only
 crapkit's own development runner writes test evidence, so retention moved to it:

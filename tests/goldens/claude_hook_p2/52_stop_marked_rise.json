@@ -1,0 +1,26 @@
+{
+  "case": "stop_marked_rise",
+  "why": "Claude Code Stop on a dirty marked rise blocks naming the mark.",
+  "fixture": "marked_past_mark",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.claude/transcript.jsonl",
+    "cwd": "{REPO}",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "decision": "block",
+      "reason": "crapkit advisory: 1 marked function(s) rose past their ratchet mark in calc/grade.py\n  ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  mark 7.0000  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 563 bytes (0 left out, cap 2000)"
+    }
+  }
+}

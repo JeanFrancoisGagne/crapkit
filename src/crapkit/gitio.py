@@ -19,7 +19,7 @@ from typing import NamedTuple
 
 from .diffparse import changed_ranges, rendered_ranges, text_line_ranges, utf16_line_spans
 from .errors import GitError, ToolError
-from .gitpaths import nul_paths, readable, split_record
+from .gitpaths import StatusRecord, nul_paths, porcelain_records, readable, split_record
 from .programs import require
 from .repotext import escaped, lenient, lenient_lines, utf16_marked
 
@@ -128,12 +128,23 @@ def _git_unflagged(root: Path, *args: str) -> str:
     return _run(root, args, args)
 
 
+def _start_failure(error: FileNotFoundError, argv) -> GitError:
+    """What a git start that raised FileNotFoundError says. Windows raises it
+    with winerror 206 for a command line past 32,767 characters, which is no
+    missing git: that one names the paths it carried after `--`."""
+    if getattr(error, "winerror", None) != 206:
+        return GitError("git executable not found")
+    paths = argv[argv.index("--") + 1:] if "--" in argv else ()
+    return GitError(f"git command line too long: {len(paths)} paths")
+
+
 # Every git process here starts the file programs.require finds on PATH's
 # absolute entries, never a `git.exe` the working directory holds, which Windows
 # searches first for a bare name. subprocess takes it as `executable`, so argv[0]
 # stays `git`; run_owned takes it as argv[0], since its POSIX launcher execs
 # argv[0] itself. No git on any absolute entry raises FileNotFoundError, which
-# each start names `git executable not found`, as it named a missing bare `git`.
+# each start names `git executable not found`, as it named a missing bare `git`
+# (_start_failure).
 def _spawn(root: Path, argv: tuple[str, ...], *, binary: bool = False,
            pinned: tuple[tuple[str, str], ...] = ()) -> subprocess.CompletedProcess:
     """One git process run to completion, whatever it exits with.
@@ -149,7 +160,7 @@ def _spawn(root: Path, argv: tuple[str, ...], *, binary: bool = False,
         res = subprocess.run(["git", *argv], executable=require("git"), cwd=root,
                              env=_environment(*pinned), capture_output=True)
     except FileNotFoundError as exc:
-        raise GitError("git executable not found") from exc
+        raise _start_failure(exc, argv) from exc
     if binary:
         return res
     return subprocess.CompletedProcess(res.args, res.returncode,
@@ -252,7 +263,7 @@ def _git_lines(root: Path, *args: str) -> Iterator[str]:
         proc = subprocess.Popen(["git", *_RELATIVE, *args], executable=require("git"), cwd=root,
                                 env=_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError as exc:
-        raise GitError("git executable not found") from exc
+        raise _start_failure(exc, args) from exc
     with proc:
         yield from lenient_lines(proc.stdout)
         stderr = lenient(proc.stderr.read())
@@ -443,6 +454,22 @@ def status_records(out: str, prefix: str) -> list[tuple[str, str]]:
     return [(record[:2], record[cut:]) for record in out.split("\0") if record]
 
 
+def status_entries(root: Path) -> list[StatusRecord]:
+    """Each changed or untracked file in the checkout around `root`: its two
+    status letters and its path from the worktree top, whatever directory
+    `root` is. -uall names each file of a new directory, and a rename or copy
+    is one record naming the new path (gitpaths.porcelain_records). A failed
+    read raises GitError rather than answering an empty list."""
+    return porcelain_records(_git_bytes(root, "--no-optional-locks", "status", "--porcelain", "-z", "-uall"))
+
+
+def is_tracked(root: Path, path: str) -> bool:
+    """Whether the index lists `path`, one literal name relative to `root`:
+    `src/[ab]/mod.py` never matches a tracked `src/a/mod.py`. A failed read
+    raises GitError rather than answering False."""
+    return bool(_git_bytes(root, "--literal-pathspecs", "ls-files", "-z", "--", path))
+
+
 def _status(root: Path, paths: tuple[str, ...] = ()) -> list[tuple[str, str]]:
     """The status records under `paths` (the root when none), each path named
     from the root and each name that is not UTF-8 in its surrogateescape
@@ -549,10 +576,40 @@ def index_blobs(root: Path, paths=()) -> dict[str, str]:
     (all when none), from `mode id stage<TAB>path` records: a blob id for a
     file, the checked-out commit for a submodule."""
     blobs = {}
-    for record in _git_paths(root, "--literal-pathspecs", "ls-files", "-s", "-z", "--", *paths):
+    for record in _git_paths(root, "--literal-pathspecs", "ls-files", "-s", "-z", "--", *git_reach(paths)):
         meta, _, path = record.partition("\t")
         blobs[path] = meta.split(" ")[1]
-    return blobs
+    return {path: blobs[path] for path in _reached(blobs, paths)}
+
+
+# Pathspec characters a git read may carry. Windows caps a whole command line
+# at 32,767 characters and refuses a longer one (_start_failure), so a list past
+# this bound reads the whole index and keeps the paths it asked for (_reached).
+_PATHSPEC_CHARS = 16_000
+
+
+def git_reach(paths) -> tuple[str, ...]:
+    """The pathspecs a git read over `paths` takes: the paths themselves while
+    they fit on a command line, none (the whole index) past that."""
+    fits = sum(len(path) + 3 for path in paths) <= _PATHSPEC_CHARS
+    return tuple(paths) if fits else ()
+
+
+def _reached(found, paths) -> list[str]:
+    """The paths among `found`, git's answer over git_reach(paths), that
+    `paths` names: every one when git read the pathspecs itself or none were
+    given, else each one whose path or a directory above it is in `paths`, as a
+    literal pathspec names it."""
+    if git_reach(paths) or not paths:
+        return list(found)
+    asked = {path.rstrip("/") for path in paths}
+    return [path for path in found if _named(path, asked)]
+
+
+def _named(path: str, asked: set[str]) -> bool:
+    """Whether `path` or a directory above it is in `asked`."""
+    parts = path.split("/")
+    return any("/".join(parts[:end]) in asked for end in range(1, len(parts) + 1))
 
 
 def worktree_blobs(root: Path, paths) -> dict[str, str]:
@@ -888,7 +945,7 @@ def _batch_stream(root: Path, requests: bytes) -> bytes:
         res = subprocess.run(["git", "cat-file", "--batch"], executable=require("git"), cwd=root,
                              env=_environment(), input=requests, capture_output=True)
     except FileNotFoundError as exc:
-        raise GitError("git executable not found") from exc
+        raise _start_failure(exc, ("cat-file", "--batch")) from exc
     if res.returncode != 0:
         raise _failure(root, ("cat-file", "--batch"), res.returncode, lenient(res.stderr))
     return res.stdout
@@ -969,7 +1026,7 @@ class _Started:
                 stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except FileNotFoundError as exc:
-            raise GitError("git executable not found") from exc
+            raise _start_failure(exc, args) from exc
 
     @property
     def returncode(self) -> int | None:
@@ -1024,16 +1081,18 @@ def _binary_source_path(record: bytes, extensions: tuple[str, ...]) -> str | Non
 
 
 def _binary_source_paths(root: Path, basis: tuple[str, ...],
-                         paths: tuple[str, ...]) -> tuple[str, ...]:
-    """The source files git summarized as binary. With the stat refresh off,
-    numstat also names a touched file whose bytes did not change; its forced
-    --text patch is empty, so the patch is the same."""
+                         asked: tuple[str, ...]) -> tuple[str, ...]:
+    """The source files under `asked` (all when none) git summarized as binary.
+    With the stat refresh off, numstat also names a touched file whose bytes did
+    not change; its forced --text patch is empty, so the patch is the same."""
     from .universe import LANGUAGE_EXTENSIONS
 
     extensions = tuple(ext for group in LANGUAGE_EXTENSIONS.values() for ext in group)
+    paths = git_reach(asked)
     records = _git_bytes(root, *_PATCH_READ, *basis, "--numstat", "-z",
                          "--no-renames", "--no-ext-diff", "--no-textconv", "--", *paths).split(b"\0")
-    return tuple(path for record in records if (path := _binary_source_path(record, extensions)))
+    found = [path for record in records if (path := _binary_source_path(record, extensions))]
+    return tuple(_reached(found, asked))
 
 
 class SourcePatch:
@@ -1079,7 +1138,8 @@ def _new_sides(root: Path, basis: tuple[str, ...], paths: tuple[str, ...]) -> di
     the working tree. A path that side does not hold, a deletion, has no
     entry."""
     if "--cached" in basis:
-        return staged_blobs(root, _git_paths(root, "--literal-pathspecs", "ls-files", "-z", "--", *paths))
+        listed = _git_paths(root, "--literal-pathspecs", "ls-files", "-z", "--", *git_reach(paths))
+        return staged_blobs(root, _reached(listed, paths))
     if len(basis) == 2:
         ids = tree_blobs(root, basis[1], paths)
         blobs = object_blobs(root, sorted(set(ids.values())))
@@ -1435,7 +1495,7 @@ def _worktree_git(root: Path, *args: str, owner=None) -> str:
         result = run_owned([require("git"), *_RELATIVE, *args], cwd=root, env=_environment(),
                            capture_output=True, owner=owner)
     except FileNotFoundError as error:
-        raise GitError("git executable not found") from error
+        raise _start_failure(error, args) from error
     if result.returncode != 0:
         raise _failure(root, args, result.returncode, result.stderr)
     return result.stdout
@@ -1614,6 +1674,44 @@ def head_from_refs(root: Path) -> str | None:
     return _ref_sha(gitdir, head[len("ref: "):].strip())
 
 
+def head_resolves(root: Path) -> bool:
+    """Whether HEAD names a commit. The refs answer when they can: a commit name
+    (head_from_refs) or a branch with no commit yet (_unborn_branch). Otherwise
+    `rev-parse --verify --quiet HEAD` does, and any exit but 0 is no commit:
+    before the first commit, or where git opens no repository."""
+    if head_from_refs(root):
+        return True
+    if _unborn_branch(root):
+        return False
+    return _spawn(root, ("rev-parse", "--verify", "--quiet", "HEAD"), binary=True).returncode == 0
+
+
+def _unborn_branch(root: Path) -> bool:
+    """Whether HEAD names a branch no loose ref file and no packed-refs line
+    holds. Only a repository that keeps its refs in files can prove it: a
+    reftable one keeps them elsewhere, and a ref file that is there but holds
+    no commit name proves nothing either, nor does a packed-refs it cannot read."""
+    gitdir = _git_dir(root)
+    head = _file_text(gitdir / "HEAD") if gitdir else ""
+    if not head.startswith("ref: "):
+        return False
+    ref, shared = head[len("ref: "):].strip(), _common_dir(gitdir)
+    held = (gitdir / ref, shared / ref, shared / "reftable")
+    return not any(path.exists() for path in held) and not _packed_may_hold(shared / "packed-refs", ref)
+
+
+def _packed_may_hold(path: Path, ref: str) -> bool:
+    """Whether packed-refs may hold `ref`: its bytes name it, or the file is
+    there and cannot be read. Bytes, because one tag name that is not UTF-8
+    makes the whole file fail to decode while the branch's line is still in it."""
+    try:
+        return ref.encode() in path.read_bytes()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 def head_commit(root: Path) -> str:
     fast = head_from_refs(root)
     if fast:
@@ -1779,14 +1877,23 @@ def _snapshot_tree(root: Path) -> str:
         _snapshot_git(root, pinned, "add", "-A", "--", ":(top)", _STATE_EXCLUDE)
         return _snapshot_git(root, pinned, "write-tree")
     finally:
-        index.unlink(missing_ok=True)
+        try:
+            index.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _private_index(root: Path) -> Path:
     """A fresh index path under the config root's state directory, absolute
     because git reads GIT_INDEX_FILE after moving to the checkout's top."""
     folder = Path(os.path.abspath(root / _STATE_DIR))
-    folder.mkdir(exist_ok=True)
+    try:
+        folder.mkdir(exist_ok=True)
+    except OSError as exc:
+        raise ToolError(
+            f"cannot create snapshot index directory {folder.as_posix()} ({exc.strerror or exc}): "
+            "make .crapkit and its folder writable"
+        ) from exc
     return folder / f"snapshot-{os.getpid()}-{os.urandom(8).hex()}.index"
 
 
@@ -1798,7 +1905,13 @@ def _seed_index(root: Path, index: Path) -> None:
     the add starts from an empty one, which still stages every file."""
     real = root / _git(root, "rev-parse", "--git-path", "index").strip()
     if real.is_file():
-        shutil.copy2(real, index)
+        try:
+            shutil.copy2(real, index)
+        except OSError as exc:
+            raise ToolError(
+                f"cannot write snapshot index {index.as_posix()} ({exc.strerror or exc}): "
+                "make .crapkit and its folder writable"
+            ) from exc
 
 
 def _snapshot_git(root: Path, pinned: tuple[tuple[str, str], ...], *args: str) -> str:

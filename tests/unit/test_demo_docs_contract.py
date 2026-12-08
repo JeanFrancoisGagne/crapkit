@@ -38,7 +38,7 @@ def test_the_readme_alt_text_says_what_the_demo_shows():
     line = next(l for l in _page("README.md").splitlines() if "docs/demo.gif" in l)
     alt = line[2:line.index("](")]
 
-    for word in ("worklist", "advisory", "gate", "exit 6"):
+    for word in ("worklist", "packet", "advisory", "gate", "exit 6"):
         assert word in alt, f"the alt text never mentions {word!r}"
 
 

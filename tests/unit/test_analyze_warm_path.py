@@ -233,8 +233,9 @@ def test_a_missing_file_still_raises_when_it_is_handed_to_the_analyzer(tmp_path)
 #
 # One row per way a file changes between two runs, judged by what the second
 # run scores against what the file holds. The last row is the named limit: a
-# same-length rewrite under a restored mtime keeps the stamped hash. What
-# hashing every file would cost to close it is measured in 0.9.0.
+# same-length rewrite under a restored mtime keeps the stamped hash, with no
+# fix version (0.9.0 measured what reading every file costs and kept the stat
+# check).
 
 def _touch(path: Path, settled: int) -> None:
     _settle(path, settled + 1000)

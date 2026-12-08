@@ -180,8 +180,9 @@ def _forget_content(repo: Path) -> None:
 
 
 def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
-    """`--version --json` run from a checkout, then from an installed build, so
-    `commit` and `dirty` print their value once and their null once."""
+    """`--version --json` run from a checkout, an unstamped install, and a
+    stamped release build, so `commit`, `dirty` and `released` each print both
+    a value and null."""
     from crapkit.cli import parser
 
     checkout = where / "checkout"
@@ -191,8 +192,13 @@ def _version_payloads(capsys, monkeypatch, where: Path) -> list[dict]:
     commit_all(checkout, "a build")
     installed = where / "site-packages" / "crapkit"
     installed.mkdir(parents=True)
+    released = where / "release" / "crapkit"
+    released.mkdir(parents=True)
+    (released / parser._BUILD_STAMP).write_text(
+        json.dumps({"commit": "a" * 40, "dirty": False, "release": True,
+                    "released": "2026-12-01"}), encoding="utf-8")
     printed = []
-    for package in (checkout / "src" / "crapkit", installed):
+    for package in (checkout / "src" / "crapkit", installed, released):
         monkeypatch.setattr(parser, "_package_dir", lambda package=package: package)
         code = main(["--version", "--json"])
         doc = json.loads(capsys.readouterr().out)
@@ -544,6 +550,14 @@ def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
         encoding="utf-8",
     )
     _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+    counted_id = str(out["coverage --json"][-1]["run_id"])
+    (repo / "junit.xml").write_text(
+        '<testsuite name="t" tests="2" skipped="1"><testcase classname="t" name="a"/>'
+        '<testcase classname="t" name="b"><skipped message="needs NET"/></testcase></testsuite>',
+        encoding="utf-8",
+    )
+    _print(out, repo, capsys, "verify --json", "verify", "--reuse-artifacts",
+           "--baseline", counted_id, "--json")
 
     # 7) Empty scopes -> coverage --json prints grade: null.
     toml.write_text(
@@ -553,6 +567,58 @@ def _extra_null_payloads(out: dict, repo: Path, capsys) -> None:
         encoding="utf-8", newline="\n",
     )
     _print(out, repo, capsys, "coverage --json", "coverage", "--reuse-artifacts", "--json")
+
+
+def _step_payloads(capsys, tmp_path: Path) -> list[dict]:
+    """`step --json` across silent, advice (over_ceiling, marked_rise,
+    unproven_rise, carried, mark_ambiguity) and unjudged (unread, skipped)
+    states so every declared field and nullable type prints both ways."""
+    from crapkit.cli._shared import _print_json, flush_json
+    from crapkit import step
+
+    r = tmp_path / "step_repo"
+    (r / "calc").mkdir(parents=True)
+    (r / "other").mkdir(parents=True)
+    (r / "crapkit.toml").write_text(
+        '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "calc"\npaths = ["calc"]\nlanguages = ["python"]\n',
+        encoding="utf-8")
+    clean = "def grade(n):\n    return n\n"
+    breach = ("def sprawl(n):\n"
+              + "".join(f"    if n == {i}:\n        n += {i}\n" for i in range(1, 8))
+              + "    return n\n")
+    (r / "calc" / "grade.py").write_text(clean, encoding="utf-8")
+    (r / "other" / "x.py").write_text(clean, encoding="utf-8")
+    git(r, "init", "-q", "-b", "main")
+    commit_all(r, "base")
+    (r / "calc" / "grade.py").write_text(breach, encoding="utf-8")
+    empty = tmp_path / "no_config"
+    empty.mkdir()
+    samples = [
+        run_json(r, capsys, "step", "--event", "start", "--session", "s1", "--json"),
+        run_json(empty, capsys, "step", "--event", "start", "--json"),
+        run_json(r, capsys, "step", "--path", "calc/grade.py", "other/x.py", "--json"),
+    ]
+    # Also exercise marked_rise, unproven_rise, carried, mark_ambiguity and unread/unreadable_name
+    synthetic = step.StepResult(
+        event="end", session=None, outcome="advice",
+        roots=(step.StepRoot(
+            root=r.as_posix(),
+            files=(step.StepFile("calc/grade.py", "calc", 6, "judged", None),
+                   step.StepFile("calc/bad.py", "calc", 6, "unread", "reader refused")),
+            functions=(
+                step.StepFunction("calc/grade.py", 1, "sprawl( n )", 8, "over_ceiling",
+                                  mark=None, base_ccn=None, carried_from=None,
+                                  mark_ambiguity=TWIN_REFUSAL),
+                step.StepFunction("calc/grade.py", 20, "legacy( n )", 8, "unproven_rise",
+                                  mark=10.0, base_ccn=7, carried_from="legacy( m )",
+                                  mark_ambiguity=None),
+            ),
+        ),),
+    )
+    _print_json(synthetic.to_dict())
+    flush_json(0, False)
+    samples.append(json.loads(capsys.readouterr().out))
+    return samples
 
 
 @pytest.fixture()
@@ -582,7 +648,11 @@ def payloads(repo, template_repo, capsys, monkeypatch, tmp_path_factory) -> dict
     _empty_scope(out, repo, capsys)
     _print(out, repo, capsys, "runs prune --json", "runs", "prune", "--json")
     out["mutate --json"] = [_mutate_payload(capsys)]
-    out["step-coverage --json"] = _step_coverage_payloads(capsys, tmp_path_factory.mktemp("step-cov"))
+    out["step-coverage --json"] = _step_coverage_payloads(capsys, monkeypatch,
+                                                          tmp_path_factory.mktemp("step-cov"))
+    out["step-coverage --last --json"] = _step_coverage_last_payloads(
+        capsys, monkeypatch, tmp_path_factory.mktemp("step-last"))
+    out["step --json"] = _step_payloads(capsys, tmp_path_factory.mktemp("step"))
     out[VERSION] = _version_payloads(capsys, monkeypatch, tmp_path_factory.mktemp("version"))
     extra = tmp_path_factory.mktemp("extra-nulls") / "repo"
     shutil.copytree(template_repo, extra)
@@ -656,8 +726,9 @@ def test_both_payloads_print_each_lane_s_line_verdict_under_its_name(payloads):
     keys = {"fresh", "changed", "git_error", "state"}
 
     assert set(coverage["lanes"]) == set(verify["lanes"]) and coverage["lanes"]
-    assert all(keys <= set(lane) and "artifact_sha256" in lane for lane in coverage["lanes"].values())
-    assert all(set(lane) == keys for lane in verify["lanes"].values())
+    assert all(keys <= set(lane) and "artifact_sha256" in lane and "skipped_ids" not in lane
+               for lane in coverage["lanes"].values())
+    assert all(set(lane) == keys | {"newly_skipped"} for lane in verify["lanes"].values())
     assert {"coverage --json lanes.*", "verify --json lanes.*"} <= {
         f"{name} {key}" for name in ("coverage --json", "verify --json") for key in _maps(name)}
 
@@ -667,7 +738,9 @@ def test_the_state_enum_is_every_state_the_verdict_renders():
 
     assert sorted(lane["state"]["enum"]) == sorted(_SAY)
     coverage = PAYLOADS["coverage --json"]["lanes"]["additionalProperties"]["properties"]
-    assert {key: coverage[key] for key in lane} == lane
+    assert {key: coverage[key] for key in _LANE_KEYS} == {key: lane[key] for key in _LANE_KEYS}
+    assert "newly_skipped" in lane and "newly_skipped" not in coverage
+    assert "skipped_ids" not in coverage
     assert [v.fields() for v in _VERDICTS[:1]] == [
         {"fresh": None, "changed": None, "git_error": "fatal: bad object", "state": "git_error"}]
 
@@ -980,6 +1053,8 @@ PRINT_JSON_SITES: dict[tuple[str, str], tuple[str, ...]] = {
     ("src/crapkit/cli/scoring.py", "_print_coverage"): ("coverage --json",),
     ("src/crapkit/cli/scoring.py", "_rescore_json"): ("rescore --json", "rescore --gate --json"),
     ("src/crapkit/cli/step_coverage.py", "cmd_step_coverage"): ("step-coverage --json",),
+    ("src/crapkit/cli/step_coverage.py", "_last"): ("step-coverage --last --json",),
+    ("src/crapkit/cli/stepping.py", "_emit_step"): ("step --json",),
     ("src/crapkit/cli/verifying.py", "_report_verify"): ("verify --json",),
     ("src/crapkit/cli/verifying.py", "_stopped"): ("verify --json",),
 }
@@ -1571,7 +1646,7 @@ def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Pa
     assert {k: unit_gone[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
         "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
     }
-    assert read_results(unit_gone) == (None, None, None, frozenset())
+    assert read_results(unit_gone) == (None, None, None, frozenset(), None)
 
     # 3) Reused junit with zero testcases -> all four keys present and None.
     (repo / "junit.xml").write_bytes(b'<testsuite name="t" tests="0"></testsuite>')
@@ -1580,7 +1655,7 @@ def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Pa
     assert {k: unit_zero[k] for k in ("tests_total", "tests_skipped", "failures", "results_artifact_sha256")} == {
         "tests_total": None, "tests_skipped": None, "failures": None, "results_artifact_sha256": None,
     }
-    assert read_results(unit_zero) == (None, None, None, frozenset())
+    assert read_results(unit_zero) == (None, None, None, frozenset(), None)
 
     # 4) Counted junit (0 skipped, 0 failures) -> numbers match ElementTree, 0 included.
     raw = (b'<testsuite name="t" tests="2">'
@@ -1592,7 +1667,7 @@ def test_coverage_lane_counts_declare_null_and_match_elementtree_oracle(repo: Pa
     assert (unit_counted["tests_total"], unit_counted["tests_skipped"], unit_counted["failures"],
             unit_counted["results_artifact_sha256"]) == (
         et_total, et_skipped, et_failed, hashlib.sha256(raw).hexdigest())
-    assert read_results(unit_counted) == (et_total, et_skipped, frozenset(et_failed), frozenset())
+    assert read_results(unit_counted) == (et_total, et_skipped, frozenset(et_failed), frozenset(), None)
     assert _undeclared("coverage --json", [gone, zero, counted]) == []
     assert _mistyped("coverage --json", [gone, zero, counted]) == []
 
@@ -1637,6 +1712,7 @@ def test_every_declared_nullable_field_prints_null_in_fixtures(payloads):
 
 STEP_GOLDENS = ROOT / "tests" / "goldens" / "step_coverage"
 _SHA_HEX = re.compile(r"^[0-9a-f]{40}$")
+_UTC_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
 _STEP_BAND = (
     "\n\ndef band_of(score, curve):\n"
     "    if curve > 10:\n        curve = 10\n"
@@ -1702,19 +1778,32 @@ def _run_step(repo: Path, capsys, *extra: str) -> tuple[int, dict, str]:
     return code, doc, captured.err
 
 
-def _step_coverage_payloads(capsys, work: Path) -> list[dict]:
+def _step_coverage_payloads(capsys, monkeypatch, work: Path) -> list[dict]:
+    from crapkit import lane_sources
+    from crapkit.errors import GitError
+
     samples: list[dict] = []
     # 1) Empty step (clean working tree)
     empty = _step_repo(work / "empty")
     samples.append(_run_step(empty, capsys)[1])
-    # 2) Loaded + unloaded + unread in one working tree
+    # 2) Loaded + unloaded + unread in one working tree, then reused on same tree
     rich = _step_repo(work / "rich")
     _append_bytes(rich / "pkg" / "calc.py", _STEP_BAND)
     _append_bytes(rich / "drive.py", "pkg.calc.band_of(95, 0)\n")
     (rich / "pkg" / "fresh.py").write_bytes(_STEP_FRESH.encode("utf-8"))
     (rich / "pkg" / "broken.ts").write_bytes(UNREAD_TS)
     samples.append(_run_step(rich, capsys)[1])
-    # 3) Runner exit 1 with rows from artifact
+    samples.append(_run_step(rich, capsys)[1])
+    # 3) Unknown delivery on step-coverage --json (non-null git_error)
+    unknown = _step_repo(work / "unknown")
+    _append_bytes(unknown / "pkg" / "calc.py", _STEP_BAND)
+    with monkeypatch.context() as patch:
+        def fail_moved(root, recorded, listed=(), within=()):
+            raise GitError("fatal: simulated git error")
+
+        patch.setattr(lane_sources, "moved", fail_moved)
+        samples.append(_run_step(unknown, capsys)[1])
+    # 4) Runner exit 1 with rows from artifact
     failed = _step_repo(work / "failed", exit_code=1)
     _append_bytes(failed / "pkg" / "calc.py", _STEP_BAND)
     _append_bytes(failed / "drive.py", "pkg.calc.band_of(95, 0)\n")
@@ -1722,12 +1811,57 @@ def _step_coverage_payloads(capsys, work: Path) -> list[dict]:
     return samples
 
 
+def _step_coverage_last_payloads(capsys, monkeypatch, work: Path) -> list[dict]:
+    from datetime import datetime, timedelta, timezone
+    from crapkit import lane_sources
+    from crapkit.errors import GitError
+
+    samples: list[dict] = []
+    repo_dir = _step_repo(work / "last")
+    # 1) none
+    samples.append(_run_step(repo_dir, capsys, "--last")[1])
+    # 2) fresh
+    _append_bytes(repo_dir / "pkg" / "calc.py", _STEP_BAND)
+    _append_bytes(repo_dir / "drive.py", "pkg.calc.band_of(95, 0)\n")
+    _run_step(repo_dir, capsys)
+    samples.append(_run_step(repo_dir, capsys, "--last")[1])
+    # 3) moved
+    _append_bytes(repo_dir / "pkg" / "calc.py", "\n# moved\n")
+    samples.append(_run_step(repo_dir, capsys, "--last")[1])
+    # 4) unknown (non-null git_error)
+    with monkeypatch.context() as patch:
+        def fail_moved(root, recorded, listed=(), within=()):
+            raise GitError("fatal: simulated git error")
+
+        patch.setattr(lane_sources, "moved", fail_moved)
+        samples.append(_run_step(repo_dir, capsys, "--last")[1])
+    # 5) expired
+    answer_path = repo_dir / ".crapkit" / "step-coverage" / "answer.json"
+    saved = json.loads(answer_path.read_text(encoding="utf-8"))
+    saved["requested_at"] = (datetime.now(timezone.utc) - timedelta(seconds=600)).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ")
+    answer_path.write_text(json.dumps(saved), encoding="utf-8")
+    samples.append(_run_step(repo_dir, capsys, "--last")[1])
+    return samples
+
+
 def _mask_step(doc: dict) -> dict:
     masked = dict(doc)
+    is_none = masked.get("delivery") == "none"
     for key in ("tree", "commit", "parent"):
         if key in masked:
-            assert isinstance(masked[key], str) and _SHA_HEX.match(masked[key]), (key, masked[key])
-            masked[key] = "<sha>"
+            if is_none:
+                assert masked[key] == "", (key, masked[key])
+            else:
+                assert isinstance(masked[key], str) and _SHA_HEX.match(masked[key]), (key, masked[key])
+                masked[key] = "<sha>"
+    if "requested_at" in masked:
+        if is_none:
+            assert masked["requested_at"] == "", masked["requested_at"]
+        else:
+            assert isinstance(masked["requested_at"], str) and _UTC_ISO.match(masked["requested_at"]), (
+                masked["requested_at"])
+            masked["requested_at"] = "<timestamp>"
     if "scopes" in masked:
         scopes = []
         for scope in masked["scopes"]:
@@ -1751,16 +1885,69 @@ def _check_step_golden(name: str, doc: dict) -> None:
 
 def test_step_coverage_declaration_types_cov_non_nullable_and_has_no_mcp_tool():
     assert "step-coverage --json" in PAYLOADS
+    assert "step-coverage --last --json" in PAYLOADS
     assert "step-coverage --json" not in MCP_TOOLS
+    assert "step-coverage --last --json" not in MCP_TOOLS
     cov_field = _declared("step-coverage --json")["functions[].cov"]
     assert cov_field.types == ("number",) and not cov_field.nullable
     sample = {
         "schema": 2, "status": "ok", "exit": 0, "tree": "a" * 40, "commit": "b" * 40,
-        "parent": "c" * 40, "scopes": [], "unread_files": [], "writes_run": False,
+        "parent": "c" * 40, "requested_at": "2026-12-07T08:00:00.000000Z", "deadline": 300,
+        "delivery": "fresh", "moved_files": [], "git_error": None, "reused": False,
+        "scopes": [], "unread_files": [], "writes_run": False,
         "functions": [{"path": "pkg/a.py", "function": "f()", "line": 1, "ccn": 1, "crap": 1.0,
                        "cov": None, "uncovered_changed_lines": [], "loaded": False, "remedy": "ok"}],
     }
     assert _mistyped("step-coverage --json", [sample]) == ["step-coverage --json functions[].cov = None"]
+
+
+def test_step_coverage_last_json_delivery_state_goldens(tmp_path, capsys, monkeypatch):
+    """Exact masked schema-2 goldens for every `--last --json` delivery state:
+    none, fresh, moved, unknown and expired, plus `reused: true` on re-measure."""
+    from datetime import datetime, timedelta, timezone
+    from crapkit import lane_sources
+    from crapkit.errors import GitError
+
+    repo_dir = _step_repo(tmp_path / "states")
+
+    code, none_doc, _ = _run_step(repo_dir, capsys, "--last")
+    assert code == 0
+    assert _mask_step(none_doc) == {
+        "schema": 2, "status": "ok", "exit": 0, "tree": "", "commit": "", "parent": "",
+        "requested_at": "", "deadline": 0, "delivery": "none", "moved_files": [],
+        "git_error": None, "reused": False, "scopes": [], "functions": [],
+        "unread_files": [], "writes_run": False,
+    }
+
+    _append_bytes(repo_dir / "pkg" / "calc.py", _STEP_BAND)
+    _append_bytes(repo_dir / "drive.py", "pkg.calc.band_of(95, 0)\n")
+    _run_step(repo_dir, capsys)
+    _, reused_doc, _ = _run_step(repo_dir, capsys)
+    assert reused_doc["reused"] is True and reused_doc["delivery"] == "fresh"
+
+    expected_base = json.loads((STEP_GOLDENS / "01_demo_ok.json").read_text(encoding="utf-8"))
+    _, fresh_doc, _ = _run_step(repo_dir, capsys, "--last")
+    assert _mask_step(fresh_doc) == expected_base
+
+    _append_bytes(repo_dir / "pkg" / "calc.py", "\n# moved\n")
+    _, moved_doc, _ = _run_step(repo_dir, capsys, "--last")
+    assert _mask_step(moved_doc) == {**expected_base, "delivery": "moved", "moved_files": ["pkg/calc.py"]}
+
+    with monkeypatch.context() as patch:
+        def fail_moved(root, recorded, listed=(), within=()):
+            raise GitError("fatal: bad index")
+
+        patch.setattr(lane_sources, "moved", fail_moved)
+        _, unknown_doc, _ = _run_step(repo_dir, capsys, "--last")
+    assert _mask_step(unknown_doc) == {**expected_base, "delivery": "unknown", "git_error": "fatal: bad index"}
+
+    answer_path = repo_dir / ".crapkit" / "step-coverage" / "answer.json"
+    saved = json.loads(answer_path.read_text(encoding="utf-8"))
+    saved["requested_at"] = (datetime.now(timezone.utc) - timedelta(seconds=600)).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ")
+    answer_path.write_text(json.dumps(saved), encoding="utf-8")
+    _, expired_doc, _ = _run_step(repo_dir, capsys, "--last")
+    assert _mask_step(expired_doc) == {**expected_base, "delivery": "expired"}
 
 
 def test_step_coverage_json_goldens(tmp_path, capsys):

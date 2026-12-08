@@ -200,10 +200,12 @@ UNRELEASED = re.compile(rf"^## (\d+\.\d+\.\d+) {DASH} unreleased$", re.MULTILINE
 CHANGELOG_SECTION = f"the newest `## X.Y.Z {DASH} unreleased` section of {CHANGELOG}"
 DOCS = ("README.md", "CONTEXT.md", "docs/agent-json.md", "docs/accuracy.md")
 GOLDENS = "tests/accuracy/*/goldens/**"
+STEP_GOLDENS = "tests/goldens/step/**"
 LOCKED = (GOLDENS, "tests/accuracy/*/rulings.tsv", "tests/accuracy/*/hand_*.tsv",
           "tests/accuracy/*/probes/**/probes.tsv", "tests/accuracy/*/probes/**/ground_truth.tsv",
           "tests/accuracy/*/equivalence.tsv", "tests/accuracy/*/definitions.tsv",
-          "tests/accuracy/suite_strength/retro/probes/R*.py", "tests/accuracy/*/oracles/**")
+          "tests/accuracy/suite_strength/retro/probes/R*.py", "tests/accuracy/*/oracles/**",
+          STEP_GOLDENS)
 HAND_TABLES = LOCKED[2:7]
 RULINGS = "tests/accuracy/*/rulings.tsv"
 RETRO = "tests/accuracy/*/retro.tsv"
@@ -407,7 +409,8 @@ def _cat_blobs(repo: Path, ids: list[str]) -> dict[str, bytes]:
 
 
 def _preloaded(path: str) -> bool:
-    return path.startswith("tests/accuracy/") or path in (*DOCS, CHANGELOG, ANALYZE)
+    return (path.startswith(("tests/accuracy/", "tests/goldens/step/"))
+            or path in (*DOCS, CHANGELOG, ANALYZE))
 
 
 class GitTree:
@@ -456,7 +459,7 @@ class DirTree:
         self.root = Path(root)
 
     def paths(self) -> list[str]:
-        walked = _walk(self.root, "tests/accuracy")
+        walked = _walk(self.root, "tests/accuracy") + _walk(self.root, "tests/goldens/step")
         named = [name for name in (*DOCS, CHANGELOG, ANALYZE) if (self.root / name).is_file()]
         return sorted({*walked, *named} - {path for path in walked if _bytecode(path)})
 

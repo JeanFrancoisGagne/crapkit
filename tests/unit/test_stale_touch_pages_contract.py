@@ -257,23 +257,24 @@ def _hook():
     return claude_hook
 
 
-def _hook_remembers() -> bool:
-    return hasattr(_hook(), "_Memory")
+def _step_mod():
+    from crapkit import step
+
+    return step
 
 
-HOOK_PAGES = ("README.md", "AGENTS.md", "plugin/skills/crapkit-onboard/SKILL.md",
-              "docs/handbook.html", "docs/releases/0.8.1.md", "docs/upgrading.md")
+STEP_STATE_PAGES = ("README.md", "AGENTS.md", "docs/agent-json.md", "docs/upgrading.md")
 
 
-@pytest.mark.parametrize("page", HOOK_PAGES)
-def test_each_page_names_where_the_hook_keeps_its_session_memory(page):
-    where = ".git/" + "/".join(_hook()._MEMORY_DIR) + "/"
+@pytest.mark.parametrize("page", STEP_STATE_PAGES)
+def test_each_page_names_where_the_hook_keeps_its_step_state(page):
+    where = "/".join(_step_mod().STEP_STATE_DIR) + "/"
 
     assert where in _page(page)
 
 
 def test_the_pages_state_how_long_an_idle_session_is_kept():
-    days = _hook()._MEMORY_DAYS
+    days = _step_mod().STATE_DAYS
 
     assert f"idle for {days} days" in _prose(_page("README.md"))
     assert f"idle for {days} days" in _prose(_release())
@@ -286,19 +287,18 @@ def test_no_page_says_the_hook_writes_nothing():
                if line.startswith("| `claude-hook "))
 
     assert "writes nothing" not in row
-    assert "the one thing it writes is that session's record of judged bytes" in row
+    assert "bounded step state under `.crapkit/steps/`" in row
     assert "writes nothing" not in _page("docs/handbook.html")
-    assert "nothing in your tree was written" in _prose(_page("AGENTS.md"))
+    assert "bounded step state under `.crapkit/steps/`" in _prose(_page("AGENTS.md"))
 
 
 def _unjudged_head(path: str, unread: bool) -> str:
     """The head line of the block the hook prints for an edit it could not
     judge: a file no reader could read, or a change set git could not give."""
-    hook = _hook()
-    if unread:
-        return hook._unread_advisory(path, "the reason")[0]
-    return hook._unjudged_lines(f"git could not report what changed in {path}", "the reason",
-                                hook._GIT_NEXT)[0]
+    from crapkit.step import StepFile
+
+    reason = "the reason" if unread else f"git diff HEAD -- {path}: the reason"
+    return _hook()._render_unread(StepFile(path, None, None, "unread", reason))[0]
 
 
 @pytest.mark.parametrize("unread", [True, False], ids=["unread", "git-failed"])
@@ -322,7 +322,9 @@ def test_the_pages_name_both_unjudged_advisories_as_the_hook_words_them(page):
 def test_the_unread_next_step_agents_gives_is_the_one_the_hook_prints():
     """AGENTS.md tells an agent to fix what the reason names or exclude the
     file; the hook's own closing line says the same two moves."""
-    closing = _hook()._unread_advisory("src/a.ts", "why")[-1]
+    from crapkit.step import StepFile
+
+    closing = _hook()._render_unread(StepFile("src/a.ts", None, None, "unread", "why"))[-1]
 
     assert "[exclude] globs" in closing and "`[exclude] globs`" in _page("AGENTS.md")
 

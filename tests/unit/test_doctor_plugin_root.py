@@ -68,7 +68,7 @@ def _write(path: Path, payload) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def plugin(root: Path, *, version: str = CLI, protocol: str | None = "1",
+def plugin(root: Path, *, version: str = CLI, protocol: str | None = "2",
            manifest: bool = True, name: str = "crapkit") -> Path:
     """A plugin tree shaped like an installed one: a manifest and a hooks file.
 
@@ -79,7 +79,7 @@ def plugin(root: Path, *, version: str = CLI, protocol: str | None = "1",
         _write(root / ".claude-plugin" / "plugin.json", {"name": name, "version": version})
     if protocol is not None:
         _write(root / "hooks" / "hooks.json",
-               {"hooks": {"PostToolUse": [{"matcher": "Edit|Write",
+               {"hooks": {"PostToolUse": [{"matcher": "Edit|Write|Bash",
                                            "hooks": [_handler(protocol)]}]}})
     return root
 
@@ -777,6 +777,22 @@ def test_a_codex_plugin_behind_the_cli_names_codex_s_refresh_and_no_claude_comma
                     "crapkit@crapkit`, and start a new Codex task.")
 
 
+def test_a_codex_plugin_behind_with_protocol_1_omits_claude_protocol_2_note(tmp_path, capsys):
+    """A 0.7.6 Codex cache still carries hooks/hooks.json with `--protocol 1`,
+    but Codex runs `.codex-plugin/plugin.json`'s hooks; doctor must emit only
+    the Codex version-gap line and no `--protocol 2` deprecation note."""
+    import re
+
+    root = plugin(tmp_path / CODEX_CACHE / "0.7.6", version="0.7.6", protocol="1")
+    code, lines, err = check(root, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert "--protocol 2" not in lines[0], lines[0]
+    repairs = re.findall(r"`([^`]+)`", lines[0].split("The plugin is behind; update it", 1)[-1])
+    assert repairs and all(command.startswith("codex ") for command in repairs), repairs
+
+
 def test_the_codex_refresh_adds_the_marketplace_the_way_the_readme_does(tmp_path, capsys):
     """A Codex marketplace added at a release tag stays at it, so `codex plugin
     marketplace upgrade` moves nothing; the refresh adds it again at the CLI's
@@ -850,3 +866,217 @@ def test_the_help_says_what_an_agreeing_check_prints(tmp_path, capsys):
     assert "silent when they agree" not in text
     assert ("exit 0 when they agree, after naming a root it found under PATH rather than the "
             "root PATH named") in text
+
+
+# --- protocol 2, protocol 1 sunset, and duplicate settings entries ------------
+
+def test_protocol_2_plugin_over_protocol_1_only_cli_names_both():
+    (line,) = _lines(protocols=("2",), supported=frozenset({"1"}))
+
+    assert "hook protocol 2" in line and "answers 1" in line, line
+    assert "The CLI is behind" in line, line
+
+
+def test_protocol_1_plugin_over_090_cli_prints_kept_one_release_line(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.chdir(tmp_path)
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="1"), capsys)
+
+    assert (code, err) == (0, "")
+    assert len(lines) == 1, lines
+    assert "protocol 1" in lines[0] and "kept for one minor release" in lines[0], lines[0]
+    assert "--protocol 2" in lines[0], lines[0]
+
+
+def test_protocol_2_plugin_over_090_cli_prints_nothing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.chdir(tmp_path)
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, lines, err) == (0, [], "")
+
+
+def test_hand_registered_overlapping_settings_hook_is_named_as_duplicate(tmp_path, capsys, monkeypatch):
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.chdir(tmp_path)
+    settings = config / "settings.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {"matcher": "Edit", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 1"}]},
+                {"matcher": "NotebookEdit", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+            ]
+        }
+    })
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "Edit" in lines[0], lines[0]
+    assert "NotebookEdit" not in lines[0], lines[0]
+
+
+def test_hand_registered_bash_snippet_from_08x_readme_is_named_as_duplicate(tmp_path, capsys, monkeypatch):
+    """The 0.8.x README's hand-registered Bash snippet now overlaps the shipped
+    plugin's Edit|Write|Bash matcher, so `doctor --plugin-root` flags it."""
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.chdir(tmp_path)
+    settings = config / "settings.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {
+                    "matcher": "Bash",
+                    "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 1", "timeout": 20}],
+                }
+            ]
+        }
+    })
+
+    code, lines, err = check(REPO_PLUGIN, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "(Bash)" in lines[0], lines[0]
+    assert "Edit|Write|Bash" in lines[0], lines[0]
+
+
+def test_hand_registered_project_settings_overlapping_hook_is_named_as_duplicate(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    project = tmp_path / "proj"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    settings = project / ".claude" / "settings.local.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {"matcher": "Write", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+            ]
+        }
+    })
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "Write" in lines[0], lines[0]
+
+
+def test_wildcard_settings_matcher_counts_as_duplicate_and_bad_entries_do_not_crash(
+        tmp_path, capsys, monkeypatch):
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.chdir(tmp_path)
+    settings = config / "settings.json"
+    _write(settings, {
+        "hooks": {
+            "PostToolUse": [
+                {"matcher": "Edit", "hooks": [{"type": "command", "command": '"unterminated'}]},
+                {"matcher": "[unclosed", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+                {"matcher": "*", "hooks": [{"type": "command", "command": "crapkit claude-hook --protocol 2"}]},
+            ]
+        }
+    })
+
+    code, lines, err = check(plugin(tmp_path / "p", protocol="2"), capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert str(settings) in lines[0] and "duplicate" in lines[0] and "(*)" in lines[0], lines[0]
+
+
+def test_non_numeric_supported_protocol_names_both_repairs():
+    (line,) = _lines(protocols=("2",), supported="beta")
+
+    assert "Update whichever is behind" in line, line
+
+
+# --- Codex manifest checks beside the Claude manifest -------------------------
+
+
+def _codex_hooks(command: str = "crapkit codex-hook") -> dict:
+    return {
+        "hooks": {
+            "PostToolUse": [
+                {"matcher": "apply_patch", "hooks": [{"type": "command", "command": command, "timeout": 20}]},
+                {"matcher": "Bash", "hooks": [{"type": "command", "command": command, "timeout": 20}]},
+            ]
+        }
+    }
+
+
+def test_doctor_names_a_codex_manifest_version_gap_even_when_claude_manifest_agrees(tmp_path, capsys):
+    root = plugin(tmp_path / CODEX_CACHE / CLI, version=CLI)
+    _write(root / ".codex-plugin" / "plugin.json",
+           {"name": "crapkit", "version": "0.1.0", "hooks": _codex_hooks()})
+
+    code, lines, err = check(root, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1, lines
+    assert "0.1.0" in lines[0] and CLI in lines[0], lines[0]
+    assert "`codex plugin marketplace remove crapkit`" in lines[0], lines[0]
+
+
+def test_doctor_checks_a_codex_only_plugin_root_and_names_version_or_protocol_gaps(tmp_path, capsys):
+    ok_root = tmp_path / CODEX_CACHE / CLI
+    _write(ok_root / ".codex-plugin" / "plugin.json",
+           {"name": "crapkit", "version": CLI, "hooks": _codex_hooks()})
+
+    assert check(ok_root, capsys) == (0, [], "")
+
+    bad_proto = tmp_path / CODEX_CACHE / "bad-proto"
+    _write(bad_proto / ".codex-plugin" / "plugin.json",
+           {"name": "crapkit", "version": CLI, "hooks": _codex_hooks("crapkit codex-hook --protocol 99")})
+    code, lines, err = check(bad_proto, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1 and "99" in lines[0], lines
+
+    bad_hooks = tmp_path / CODEX_CACHE / "bad-hooks"
+    _write(bad_hooks / ".codex-plugin" / "plugin.json",
+           {"name": "crapkit", "version": CLI, "hooks": "not-an-object"})
+    code, lines, err = check(bad_hooks, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1 and ".codex-plugin/plugin.json" in lines[0], lines
+
+    bad_inner = tmp_path / CODEX_CACHE / "bad-inner"
+    _write(bad_inner / ".codex-plugin" / "plugin.json",
+           {"name": "crapkit", "version": CLI, "hooks": {"hooks": []}})
+    code, lines, err = check(bad_inner, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1 and ".codex-plugin/plugin.json" in lines[0], lines
+
+    no_hooks_key = tmp_path / CODEX_CACHE / "no-hooks-key"
+    _write(no_hooks_key / ".codex-plugin" / "plugin.json", {"name": "crapkit", "version": CLI})
+    assert check(no_hooks_key, capsys) == (0, [], "")
+
+    no_ver = tmp_path / CODEX_CACHE / "no-ver"
+    _write(no_ver / ".codex-plugin" / "plugin.json", {"name": "crapkit", "hooks": _codex_hooks()})
+    code, lines, err = check(no_ver, capsys)
+
+    assert (code, err) == (1, "")
+    assert len(lines) == 1 and ".codex-plugin/plugin.json" in lines[0], lines
+
+
+def test_no_path_finds_a_codex_only_install_under_codex_home(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    root = tmp_path / "codex" / "plugins" / "cache" / "crapkit" / "crapkit" / CLI
+    _write(root / ".codex-plugin" / "plugin.json",
+           {"name": "crapkit", "version": CLI, "hooks": _codex_hooks()})
+
+    code = main(["doctor", "--plugin-root"])
+    out = capsys.readouterr()
+
+    assert (code, out.err) == (0, "")
+    assert out.out.splitlines() == [f"crapkit doctor: checking {root}"], out.out
+
+

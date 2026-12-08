@@ -6,7 +6,8 @@ inherited environment and the crapkit version. A lane that lists them is proved
 by the tree under them at its stamp's commit against the working tree. Both read
 git's index as the answer for a file whose size and modification time it still
 holds, so a same-size edit with its old modification time put back is reused:
-the named limit docs/lanes.md states, until hashing every file is measured.
+the named limit docs/lanes.md states, with no fix version (0.9.0 measured what
+reading every file costs and kept the stat check).
 
 Every row runs the coverage command's own lane runner to write the stamp,
 applies one event from stale_tree.EVENTS or one of the environment and

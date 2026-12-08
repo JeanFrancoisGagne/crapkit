@@ -1,0 +1,15 @@
+{
+  "case": "malformed_stdin",
+  "why": "A truncated write, a harness that pipes nothing, a payload half-flushed. The hook reads one JSON object or it says nothing at all.",
+  "fixture": "measured_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "stdin": "{\"hook_event_name\": \"PostToolUse\", \"tool_input\": {\"file_pa",
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

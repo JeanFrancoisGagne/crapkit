@@ -96,14 +96,14 @@ SPLIT_PY = '''def _marker(fields):
 LAST = '    return "D"\n'
 GRADE_RISE = '    if attempts > 5:\n        return "E"\n'
 GRADE_NOTE = "    # every other score is a D\n"
-# claude-hook's own words, read from the installed candidate, never copied here.
-# The unmarked closing line embeds `invocation._self()`, which spells the
-# launcher differently under `python -c` than under the shim; split around it
-# so the cell checks both halves of the "sign it as new debt" wording.
-SAID = ("import json; from crapkit.cli import claude_hook as hook; "
-        "from crapkit.invocation import _self; "
-        "print(json.dumps({'past': hook._PAST_MARK, 'rose': hook._ROSE, "
-        "'unmarked': hook._advisory_lines('x', [], 6)[-1].split(_self(), 1)}))")
+# step's own protocol-2 words, read from the installed candidate, never copied here.
+# The seed recipe line embeds `invocation._self()`, which spells the launcher
+# differently under `python -c` than under the shim; split around it so the cell
+# checks both halves of the "New debt needs ... ratchet seed --reason TEXT" line.
+SAID = ("import json; from crapkit import step; from crapkit.invocation import _self; "
+        "phrases = dict(step._HEAD_PHRASES); recipe = step._recipe_lines(_self()); "
+        "print(json.dumps({'past': phrases['marked_rise'], 'rose': phrases['unproven_rise'], "
+        "'decompose': recipe[2], 'seed': recipe[3].split(_self(), 1)}))")
 # A Windows PowerShell 5.1 user's capture of the commit; COMMIT is the page's command.
 CAPTURE_PS = '''try { [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437) } catch { }
 $x = COMMIT 2>&1
@@ -373,29 +373,29 @@ def advisory_repo(box, templates) -> Path:
 
 
 def blocks(box, repo: Path) -> dict[str, tuple[list[dict], list[str]]]:
-    """Each case's writes, and the lines its advisory must hold: head, row, closing line."""
+    """Each case's writes, and the lines its protocol-2 advisory must hold: head, row, recipe line."""
     words = json.loads(box.run(["python", "-c", SAID], expect=0).stdout)
     marks = gitsurf.marks(repo)
-    head = "crapkit advisory: 1 marked function(s) {} in {}"
-    past = [head.format(words["past"][0], PARSE), f"{HANDLE}  mark {marks[f'{PARSE}  {HANDLE}']:.4f}",
-            words["past"][1]]
-    rose = [head.format(words["rose"][0], GRADE), f"{GRADE_HANDLE}  mark {marks[f'{GRADE}  {GRADE_HANDLE}']:.4f}",
-            words["rose"][1]]
+    head = "crapkit advisory: 1 {} in {}"
+    past = [head.format(words["past"], PARSE), f"{HANDLE}  mark {marks[f'{PARSE}  {HANDLE}']:.4f}",
+            words["decompose"]]
+    rose = [head.format(words["rose"], GRADE), f"{GRADE_HANDLE}  mark {marks[f'{GRADE}  {GRADE_HANDLE}']:.4f}",
+            words["decompose"]]
     return {"past": (edit_turns(repo / PARSE, SHORT, BANG + SHORT), past),
             "rose": (edit_turns(repo / GRADE, LAST, GRADE_RISE + LAST), rose),
-            "unmarked": (write_turns(repo)["write-new"], [advisory("calc/big.py"), *words["unmarked"]]),
+            "unmarked": (write_turns(repo)["write-new"], [advisory("calc/big.py"), *words["seed"]]),
             "comment": (edit_turns(repo / PARSE, SHORT, NOTE + SHORT), [])}
 
 
-# Each head line claude-hook prints, N-1's too, runs from "crapkit advisory: "
-# to LANDED on one line. The crapkit skill's description, which Claude Code
-# lists in every request, quotes the opening words without LANDED, so a count of
-# the bare prefix would take it as one more advisory, and a wait on it would end
-# a silent case's Reads before an async hook's words reach a request.
-LANDED = "(the edit landed; nothing was blocked)"
+# Each head line claude-hook prints (protocol 1 or 2, N-1 included) begins with
+# "crapkit advisory: <digit> ". The crapkit skill's description, which Claude
+# Code lists in every request, quotes "crapkit advisory: N ..." with a letter
+# rather than a count, so matching a digit ignores the skill list and keeps a
+# silent case reading all five turns.
+SILENT_WAIT = "crapkit advisory: 1 "
 # json.dumps writes every newline and quote inside a string with a backslash,
 # so a match stops at the end of the head's line.
-HEAD = re.compile(r'crapkit advisory: [^"\\]*?' + re.escape(LANDED))
+HEAD = re.compile(r'crapkit advisory: \d+ (?:marked )?function\(s\) [^"\\]+')
 
 
 def advisory_count(messages: list) -> int:
@@ -405,10 +405,11 @@ def advisory_count(messages: list) -> int:
 
 def judged(box, repo: Path, writes: list[dict], lines: list[str]) -> dict:
     """One `claude -p` session against the stub: how many advisories the last
-    request carries, and which expected lines it lacks. A case that expects
-    none waits for LANDED, so the stub reads its five turns for a late block."""
+    pre-Stop request carries, and which expected lines it lacks. A case that
+    expects none waits for SILENT_WAIT, so the stub reads its five turns for a
+    late block."""
     reset(box, repo)
-    bodies, misses = session(box, repo, writes, lines[0] if lines else LANDED)
+    bodies, misses = session(box, repo, writes, lines[0] if lines else SILENT_WAIT)
     messages = bodies[-1].get("messages", [])
     text = json.dumps(messages)
     return {"advisories": advisory_count(messages), "missing": [line for line in lines if line not in text],
@@ -559,11 +560,11 @@ def test_the_advisory_count_takes_the_hook_s_blocks_and_never_the_skill_list(cou
     is a past, warn or unmarked head line and a row as claude-hook prints them;
     the closing lines hold no head and are left out."""
     description = skill_description()
-    blocks = [[f"crapkit advisory: 1 marked function(s) {PAST} in {PARSE} {LANDED}",
+    blocks = [[f"crapkit advisory: 1 marked function(s) {PAST} in {PARSE}",
                f"  ccn 8  {PARSE}:1  {HANDLE}  mark 7.0000"],
-              [f"crapkit advisory: 1 marked function(s) rose in ccn and {ROSE} in {GRADE} {LANDED}",
+              [f"crapkit advisory: 1 marked function(s) rose in ccn and {ROSE} in {GRADE}",
                f"  ccn 9 -> 10  {GRADE}:1  {GRADE_HANDLE}  mark 9.0000"],
-              [f"{advisory('calc/big.py')} {LANDED}", "  ccn 7  calc/big.py:1  big( n )"]]
+              [advisory("calc/big.py"), "  ccn 7  calc/big.py:1  big( n )"]]
 
     assert "crapkit advisory: " in description
     assert advisory_count(last_request(description, blocks[:count])) == count

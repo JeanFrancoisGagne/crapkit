@@ -195,6 +195,24 @@ _ADDED = (
     AgentField("brief --json", "commands.step_coverage", ("string", "null"),
                "since 0.9.0: the crapkit step-coverage call for this literal file, or null when "
                "the scope declares no [crapkit.step_coverage] template"),
+    AgentField("step-coverage --json", "requested_at", ("string",),
+               "UTC timestamp, ISO 8601, when the step measurement was requested; empty string "
+               "when delivery is none"),
+    AgentField("step-coverage --json", "deadline", ("number",),
+               "request deadline in seconds (from --deadline, else largest owning lane "
+               "timeout_seconds, else 300); 0 when delivery is none"),
+    AgentField("step-coverage --json", "delivery", ("string",),
+               "delivery state of this answer: fresh, moved (recorded files changed on disk), "
+               "unknown (git failed checking disk), expired (deadline passed), none (no recorded "
+               "answer), or dropped (an overlapping newer step finished first)"),
+    AgentField("step-coverage --json", "moved_files", ("array",),
+               "recorded step files whose bytes on disk now differ from the measured tree; [] "
+               "unless delivery is moved"),
+    AgentField("step-coverage --json", "git_error", ("string", "null"),
+               "git's error message when delivery is unknown; null otherwise"),
+    AgentField("step-coverage --json", "reused", ("boolean",),
+               "true when a fresh recorded answer for the same tree was returned without starting "
+               "a runner; false on --last and on fresh measurements"),
     *(AgentField(payload, "scored_changes", ("integer", "null"), _SCORED_CHANGES)
       for payload in ("worklist --json", "next-item", "brief --json")),
     *(AgentField(payload, "commands.refresh", ("string",), _REFRESH)
@@ -313,6 +331,10 @@ _ADDED = (
                "true when that checkout holds changes the commit does not (for an installed "
                "wheel, held them when it was built): staged or unstaged edits, or a file git "
                "neither tracks nor ignores; null when commit is null"),
+    AgentField(VERSION, "released", ("string", "null"),
+               "the tagged commit's committer date (YYYY-MM-DD, UTC) when this build is a "
+               "release, read from the build stamp; null for a build that is not a release, "
+               "such as an editable install or a dev wheel"),
     AgentField(VERSION, "analysis_version", ("object",),
                _ANALYSIS_VERSION_FULL["description"]),
     AgentField("doctor --json", "lanes[].refusal", ("string", "null"),
@@ -386,9 +408,15 @@ ADDED = (
     *_ADDED,
     *_lane_verdict_fields("coverage --json"),
     AgentField("verify --json", "lanes", ("object",),
-               "each visible lane the run ran or reused, by name, to its line verdict: the one "
-               "the stderr reuse warning reads"),
+               "each visible lane the run ran or reused, by name, to its line verdict and any "
+               "newly skipped tests"),
     *_lane_verdict_fields("verify --json"),
+    AgentField("verify --json", "lanes.*.newly_skipped", ("array", "null"),
+               "when this lane skipped more tests than its baseline and the baseline holds "
+               "skipped test names, every newly skipped [test_id, message] pair sorted by id "
+               "(each message its first line cut at 200 characters, empty when the report gives "
+               "none); null when skips did not rise, the lane recorded no junit results, or a "
+               "legacy baseline holds no names"),
     *(field for payload in ("worklist --json", "worklist --batches --json", "next-item")
       for field in _ranked_lanes(payload)),
     *_lane_verdict_fields("brief --json", "lane."),
@@ -410,6 +438,9 @@ ADDED = (
              "brief --batch", "packets[]."),
     *_copied("rescore --gate --json", ("functions[].criterion", "functions[].unmeasured"),
              "rescore --json"),
+    *_copied("step-coverage --json",
+             ("requested_at", "deadline", "delivery", "moved_files", "git_error", "reused"),
+             "step-coverage --last --json"),
 )
 
 
@@ -436,6 +467,15 @@ def _lanes_schema(payload: str) -> dict:
     return {**schema_of(payload, "lanes"), "additionalProperties": {
         "type": "object", "description": "one lane's line verdict",
         "properties": _lane_verdict_schema(payload)}}
+
+
+def _verify_lanes_schema() -> dict:
+    """verify --json's `lanes` map: line verdict plus `newly_skipped`."""
+    newly = {**schema_of("verify --json", "lanes.*.newly_skipped"),
+             "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}}
+    return {**schema_of("verify --json", "lanes"), "additionalProperties": {
+        "type": "object", "description": "one lane's line verdict and any newly skipped tests",
+        "properties": {**_lane_verdict_schema("verify --json"), "newly_skipped": newly}}}
 
 
 # The scorer's remedy vocabulary, said once: a structured result carrying a value
@@ -1605,14 +1645,19 @@ _RATCHET_REPORT = {
 _RESCORE_GATE = {
     "baseline_run": {
         "type": "integer",
-        "description": "id of the run whose coverage was reused"},
+        "description": "id of the run whose coverage was reused; absent under --coverage"},
     "baseline_commit": {
         "type": "string",
-        "description": "that run's commit, full sha"},
+        "description": "that run's commit, full sha; absent under --coverage"},
+    "coverage_artifact": {
+        "type": "string",
+        "description": ("the coverage artifact rescore --coverage PATH read, as a path; present "
+        "only under --coverage, in place of baseline_run and baseline_commit")},
     "note": {
         "type": "string",
-        "description": ("fixed reminder that coverage is the baseline run's and complexity "
-        "the working tree's; crapkit verify gives the real verdict")},
+        "description": ("fixed reminder of where coverage came from (the baseline run, or the "
+        "--coverage artifact, whose crap sits at or above verify's) and that complexity is the "
+        "working tree's")},
     "functions": {
         "type": "array",
         "description": "every function in the file, rescored",
@@ -1640,7 +1685,8 @@ _RESCORE_GATE = {
                     "description": "complexity measured fresh from the working tree"},
                 "cov": {
                     "type": ("number", "null"),
-                    "description": "from the baseline run: " + _COV_DESCRIPTION},
+                    "description": ("from the baseline run, or the --coverage artifact: "
+                                    + _COV_DESCRIPTION)},
                 "criterion": _CRITERION_SCHEMA,
                 "flag": {
                     "type": "string",
@@ -1649,14 +1695,15 @@ _RESCORE_GATE = {
                     "enum": _FLAGS},
                 "crap": {
                     "type": "number",
-                    "description": ("score from fresh ccn and baseline cov: "
+                    "description": ("score from fresh ccn and that cov: "
                                     + _CRAP_DESCRIPTION)},
                 "remedy": _REMEDY,
                 "occurrence": _OCCURRENCE,
                 "stale_coverage": {
                     "type": "boolean",
-                    "description": ("always true: complexity is the working tree's, coverage "
-                    "is the baseline run's")},
+                    "description": ("true when the coverage is the baseline run's and the "
+                    "complexity the working tree's; false under --coverage, whose artifact "
+                    "measured this tree")},
                 "unmeasured": schema_of("rescore --gate --json",
                                         "functions[].unmeasured")}}},
     "gate": {
@@ -1677,7 +1724,7 @@ _RESCORE_GATE = {
                 "properties": {},
                 "additionalProperties": {"type": "integer"},
                 "description": ("map of repo-relative path to the CRAP ceiling it was "
-                "judged against")},
+                "judged against: by ccn, or by measured CRAP under --coverage")},
             "breaches": {
                 "type": "array",
                 "description": "the failing functions; empty when ok",
@@ -1700,7 +1747,8 @@ _RESCORE_GATE = {
                             "description": "fresh complexity"},
                         "cov": {
                             "type": ("number", "null"),
-                            "description": "from the baseline run: " + _COV_DESCRIPTION},
+                            "description": ("from the baseline run, or the --coverage "
+                                            "artifact: " + _COV_DESCRIPTION)},
                         "crap": {
                             "type": "number",
                             "description": "score: " + _CRAP_DESCRIPTION},
@@ -2008,7 +2056,7 @@ _VERIFY = {
         "properties": {"dropped": _count("marks whose function is now at or under its ceiling"),
                        "tightened": _count("marks that fell"),
                        "rekeyed": schema_of("verify --json", "ratchet_changes.rekeyed")}},
-    "lanes": _lanes_schema("verify --json"),
+    "lanes": _verify_lanes_schema(),
     "lanes_without_results": _added_strings("verify --json", "lanes_without_results"),
     "lanes_without_baseline_results": _added_strings("verify --json",
                                                      "lanes_without_baseline_results"),
@@ -2034,7 +2082,7 @@ _MUTATE = {
                                "sorted; they grew no mutants")}
 
 _VERSION = {
-    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty")},
+    **{key: schema_of(VERSION, key) for key in ("version", "commit", "dirty", "released")},
     "analysis_version": _ANALYSIS_VERSION_FULL}
 
 _ERROR = {
@@ -2132,13 +2180,22 @@ _BRIEF_BATCH = {
                          for key in ("shallow", "scored_changes", "unmeasured")}}}}}
 
 
+_STEP_DELIVERY_STATES = ("fresh", "moved", "unknown", "expired", "none", "dropped")
+
 _STEP_COVERAGE = {
     "tree": {"type": "string",
-             "description": "git tree sha of the working-tree snapshot measured"},
+             "description": "git tree sha of the working-tree snapshot measured; empty string when delivery is none"},
     "commit": {"type": "string",
-               "description": "git commit sha of the unreferenced snapshot written on top of parent"},
+               "description": "git commit sha of the unreferenced snapshot written on top of parent; empty string when delivery is none"},
     "parent": {"type": "string",
-               "description": "HEAD commit sha the step diff was taken against"},
+               "description": "HEAD commit sha the step diff was taken against; empty string when delivery is none"},
+    "requested_at": schema_of("step-coverage --json", "requested_at"),
+    "deadline": schema_of("step-coverage --json", "deadline"),
+    "delivery": {**schema_of("step-coverage --json", "delivery"), "enum": _STEP_DELIVERY_STATES},
+    "moved_files": {**schema_of("step-coverage --json", "moved_files"),
+                    "items": {"type": "string", "description": "repo-relative path of a moved file"}},
+    "git_error": schema_of("step-coverage --json", "git_error"),
+    "reused": schema_of("step-coverage --json", "reused"),
     "scopes": {
         "type": "array",
         "description": "each scope whose [crapkit.step_coverage] template ran, in scope order",
@@ -2190,6 +2247,183 @@ _STEP_COVERAGE = {
                    "description": "always false: step-coverage is advisory and writes no run"},
 }
 
+_STEP_FILE = {
+    "type": "object",
+    "description": "one path the step considered under this config root",
+    "properties": {
+        "path": {"type": "string",
+                 "description": ("root-relative path of the file, each byte that is not UTF-8 "
+                                 "spelled \\xNN")},
+        "scope": {"type": ("string", "null"),
+                  "description": "the configured scope that claims the file; null when skipped"},
+        "ceiling": {"type": ("integer", "null"),
+                    "description": "the scope's CRAP ceiling; null when skipped"},
+        "state": {"type": "string",
+                  "enum": ("judged", "unread", "unreadable_name", "skipped"),
+                  "description": "judged, unread, unreadable_name or skipped"},
+        "reason": {"type": ("string", "null"),
+                   "description": ("why the file went unjudged or skipped (reader refusal, git "
+                                   "error, rename sentence, unscoped or deleted); null when judged")}}}
+
+_STEP_WAS = {
+    "type": ("object", "null"),
+    "description": ("the ccn and 1-based step ordinal last recorded for this function in the "
+                    "session; null when new"),
+    "properties": {
+        "ccn": {"type": "integer", "description": "cyclomatic complexity last recorded for this function"},
+        "step": {"type": "integer", "description": "1-based step ordinal when that ccn was last recorded"},
+    },
+}
+
+_STEP_HISTORY = {
+    "type": "object",
+    "description": "step-relative history of this function in the session",
+    "properties": {
+        "status": {"type": "string",
+                   "enum": ("new", "changed", "same", "back_under"),
+                   "description": ("new on first appearance, changed when ccn moved, same when ccn "
+                                   "matches the previous step, or back_under once when a previously "
+                                   "over-ceiling function drops back under")},
+        "was": _STEP_WAS,
+    },
+}
+
+_STEP_CRAP_BOUNDS = {
+    "type": ("object", "null"),
+    "description": ("CRAP range from ccn alone (low at 100% coverage, high at 0% coverage) when "
+                    "neither a fresh step-coverage answer nor last-run coverage covers this "
+                    "function; null when crap is known"),
+    "properties": {
+        "low": {"type": "number", "description": "lowest possible CRAP (ccn at 100% coverage)"},
+        "high": {"type": "number",
+                 "description": ("highest possible CRAP (untested CRAP at 0% coverage, or ccn in "
+                                 "a cc-only scope)")},
+    },
+}
+
+_STEP_FUNCTION = {
+    "type": "object",
+    "description": "one changed function the gate reported on a judged file",
+    "properties": {
+        "path": _FINDING_PATH,
+        "line": {"type": "integer", "description": "1-based start line of the function"},
+        "handle": {"type": "string",
+                   "description": "the function's ratchet key name (#N for a twin)"},
+        "ccn": {"type": "integer", "description": "cyclomatic complexity of the function"},
+        "crap": {"type": ("number", "null"),
+                 "description": ("CRAP from a fresh step-coverage answer or computed from fresh "
+                                 "ccn over the last trusted run's coverage; null when neither "
+                                 "covers this function")},
+        "cov": {"type": ("number", "null"),
+                "description": ("coverage (0.0 to 1.0) from a fresh step-coverage answer or the "
+                                "last trusted run; null when neither covers this function")},
+        "crap_bounds": _STEP_CRAP_BOUNDS,
+        "uncovered_changed_lines": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": ("present when coverage_source is step and the fresh step-coverage "
+                            "answer measured this function: 1-based changed line numbers inside "
+                            "the function that no test ran; [] when every changed line ran"),
+        },
+        "loaded": {
+            "type": "boolean",
+            "description": ("present when coverage_source is step and the fresh step-coverage "
+                            "answer measured this function: false when no test loaded its file"),
+        },
+        "ccn_max": {
+            "type": "integer",
+            "description": ("present on a ccn_limit finding: the scope's maximum CCN limit that "
+                            "the function exceeded"),
+        },
+        "finding": {"type": "string",
+                    "enum": ("over_ceiling", "ccn_limit", "marked_rise", "unproven_rise", "carried", "back_under"),
+                    "description": "over_ceiling, ccn_limit, marked_rise, unproven_rise, carried or back_under"},
+        "mark": {"type": ("number", "null"),
+                 "description": "the ratchet mark covering this function; null for over_ceiling"},
+        "base_ccn": {"type": ("integer", "null"),
+                     "description": ("the function's ccn at HEAD for an unproven_rise; null when "
+                                     "new at HEAD or for other findings")},
+        "carried_from": {"type": ("string", "null"),
+                         "description": ("the key a carried mark was recorded under before a "
+                                         "signature edit; null when the mark is under the "
+                                         "function's own key or absent")},
+        "mark_ambiguity": {"type": ("string", "null"), "description": _AMBIGUITY},
+        "history": _STEP_HISTORY}}
+
+_STEP_ANSWER = {
+    "type": "object",
+    "description": ("present when a judged root declares a [crapkit.step_coverage] template: "
+                    "delivery verdict from step_coverage.last_answer; omitted otherwise"),
+    "properties": {
+        "state": {"type": "string",
+                  "enum": ("fresh", "moved", "unknown", "expired", "none"),
+                  "description": ("delivery state of the last recorded step-coverage answer: "
+                                  "fresh, moved, unknown, expired or none")},
+        "moved_files": {"type": "array",
+                        "items": {"type": "string"},
+                        "description": ("present when state is moved: recorded step files whose "
+                                        "bytes on disk differ from the measured tree")},
+        "git_error": {"type": "string",
+                      "description": ("present when state is unknown: git's error message while "
+                                      "checking whether the measured files moved")},
+    },
+}
+
+_STEP_COMMANDS = {
+    "type": "object",
+    "description": ("present when a judged root declares a [crapkit.step_coverage] template: "
+                    "commands the session can run next; omitted otherwise"),
+    "properties": {
+        "step_coverage": {"type": "string",
+                          "description": ("the `crapkit step-coverage` command spelled through "
+                                          "the active invocation (invocation._self)")},
+    },
+}
+
+_STEP = {
+    "event": {"type": "string", "enum": ("start", "end", "stop"),
+              "description": "the step event kind: start, end or stop"},
+    "notice": {"type": ("string", "null"),
+               "description": ("present on start events: short session notice (within 600 bytes) "
+                               "built from crapkit.toml alone, or null when no config exists or "
+                               "session_notice is false; omitted on end and stop")},
+    "session": {"type": ("string", "null"),
+                "description": "session identifier passed with --session; null when omitted"},
+    "step": {"type": ("integer", "null"),
+             "description": ("1-based ordinal of this step in the session; null when no usable "
+                             "session id was given or no config root was judged")},
+    "outcome": {"type": "string", "enum": ("silent", "advice", "unjudged"),
+                "description": ("silent when there is nothing to advise, advice when a changed "
+                                "function needs attention, unjudged when a changed file could not "
+                                "be read or diffed")},
+    "coverage_source": {"type": "string", "enum": ("step", "last_run", "none"),
+                        "description": ("step when coverage came from a fresh [crapkit.step_coverage] "
+                                        "answer, last_run when overlaid from the store's newest "
+                                        "trusted run, or none when neither was available")},
+    "step_answer": _STEP_ANSWER,
+    "commands": _STEP_COMMANDS,
+    "store": {"type": ("string", "null"),
+              "enum": ("missing", "needs-migration", "unreadable", None),
+              "description": ("StoreUnavailable reason (missing, needs-migration or unreadable) "
+                              "when the read-only store open failed; null otherwise")},
+    "cap_bytes": {"type": "integer",
+                  "description": "byte cap (2000) the step packet text renderer enforces"},
+    "omitted_files": {"type": "integer",
+                      "description": ("present when the 25-file tree-walk or stop cap left "
+                                      "additional changed files unjudged: count of those "
+                                      "omitted files; omitted when 0")},
+    "roots": {
+        "type": "array",
+        "description": "each config root whose files this step considered, in path order",
+        "items": {
+            "type": "object",
+            "description": "one config root and its judged files and function findings",
+            "properties": {
+                "root": {"type": "string", "description": "directory holding the crapkit.toml"},
+                "files": {"type": "array", "items": _STEP_FILE,
+                          "description": "files considered under this root"},
+                "functions": {"type": "array", "items": _STEP_FUNCTION,
+                              "description": "changed functions reported under this root"}}}}}
 
 # Every agent JSON payload by the command that prints it. Each inherits the
 # schema 2 envelope (schema, status, exit) here, so a payload declared later
@@ -2218,7 +2452,9 @@ _RAW_PAYLOADS: dict[str, dict] = {
     "doctor --json": _DOCTOR,
     "clean --json": _CLEAN,
     "mutate --json": _MUTATE,
+    "step --json": _STEP,
     "step-coverage --json": _STEP_COVERAGE,
+    "step-coverage --last --json": _STEP_COVERAGE,
     VERSION: _VERSION,
     ERROR_OBJECT: _ERROR,
 }

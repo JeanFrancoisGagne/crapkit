@@ -630,8 +630,7 @@ _SITES = [
     ("cli/verifying.py", "_settle_verify", "check_verdict"),
     ("cli/scoring.py", "_gate_verdict", "check_gate"),
     ("cli/scoring.py", "_coverage_summary", "check_summary"),
-    ("cli/claude_hook.py", "_answer", "_check_advisory"),
-    ("cli/claude_hook.py", "_check_advisory", "check_advisory"),
+    ("step.py", "_judge_scoped", "check_advisory"),
 ]
 
 

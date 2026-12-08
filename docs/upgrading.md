@@ -576,12 +576,40 @@ when the command holding it ends. Earlier versions kept one file there for every
 measured, so the folder grew with each checkout. Files an earlier version left in that folder
 can be deleted while no crapkit command runs. The checkout's `.crapkit/measurement.lock` stays
 ([Command lifetime](resources.md#command-lifetime)).
+
+Nothing an upgraded repository runs changes until it adds `[crapkit.step_coverage]`: `init`,
+`doctor` and `coverage` keep their output, and per-step coverage stays off by default. `brief`
+and `next-item` packets gain `commands.step_coverage`, which stays `null` until the owning scope
+declares a `[crapkit.step_coverage]` template.
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->
+### Step state under `.crapkit/steps/`
+
+`claude-hook` and `crapkit step --session ID` keep bounded per-session state under
+`.crapkit/steps/<session_id>.json` inside each judged config root (the last 20 steps per
+session plus the sha256 of judged files; sessions idle for 7 days are pruned when another
+session writes). To clear step state, delete `.crapkit/steps/`. The hook no longer writes
+under the git directory: any 0.8.1 session-memory directory left under
+`<git dir>/crapkit/claude-hook/` is unused and can be deleted.
+
+Move any hand-registered `crapkit claude-hook` hook in your Claude settings files to
+`--protocol 2` (protocol 1 stays accepted for one minor release, and `crapkit doctor
+--plugin-root` flags hand-registered entries whose matcher overlaps the plugin's
+`Edit|Write` hook). A 0.9.0 plugin running over a 0.8.x CLI stays silent until the CLI is
+upgraded, and `crapkit doctor --plugin-root` names the protocol gap and the upgrade command.
+
+### Stop check on by default
+
+After upgrading the plugin and CLI, Claude Code's synchronous `Stop` hook runs the gate once
+over the dirty tree (up to 25 claimed files, read-only store overlay or ccn-only bound, with
+no test suite or coverage run) and blocks a stop at most once per session when
+`crapkit rescore --gate` would refuse it. To turn the stop check off for a repository, set
+`stop_check = false` under `[crapkit]` in `crapkit.toml` (which also drops the stop line from
+the session notice).
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
@@ -606,6 +634,18 @@ together (exact for coverage.py and istanbul; per-line maximum for readers that 
 branch arcs), instead of the better single lane's record alone, so its CRAP can fall.
 Every coverage reader in `READER_VERSIONS` moves to 2 and `ANALYSIS_VERSION` moves to 17.
 The 0.9.0 reseed covers it; no second migration step is needed.
+
+### The restored-mtime limit stays
+
+0.9.0 measured what reading every file costs and kept the stat check, with no fix version.
+A same-size edit whose old modification time was put back (`cp -p`, `tar -x`, `rsync -t`
+or `touch -r`) can still pass unseen. The limit reaches the analysis cache and `watch`,
+plus every git-backed reader that trusts git's index stat cache on Windows and under
+`core.trustctime=false`: lane reuse and freshness, verify's changed files and its split of
+committed and dirty findings, `rescore --gate`, the commit hook's note that a staged file
+differs from the working tree, and the files `mutate` copies into its workers. `touch` the
+files after restoring them (or run `crapkit coverage` without reuse) so every reader
+compares their content.
 <!-- /0.9.0:hash-cost -->
 
 ## 0.8.0 to 0.8.1, in order
@@ -1288,8 +1328,8 @@ change time is the creation time, and under `core.trustctime=false`. On Linux an
 git's default stat check also compares the change time, which no copy puts back, so git
 sees the edit once the change time moves a second past the one it recorded; the
 analysis cache and `watch` still miss it there. `touch` the files after restoring them
-that way, and every reader compares their content. 0.9.0 measures what hashing every
-file costs before it changes this.
+that way, and every reader compares their content. 0.9.0 measured what reading every
+file costs and kept the stat check; see [The restored-mtime limit stays](#the-restored-mtime-limit-stays).
 
 **claude-hook writes one directory.** Its `Bash` fallback records the bytes each
 advisory judged under `.git/crapkit/claude-hook/<session_id>/`, one directory per

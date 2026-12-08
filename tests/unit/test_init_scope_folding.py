@@ -122,8 +122,8 @@ def test_a_workspace_with_its_own_runner_keeps_its_scope_and_lane(layout):
 
     paths = {scope.name: scope.paths for scope in cfg.scopes}
     assert paths == {"web": ("web",), "python": LAYERS, "typescript": tuple(_names("ui", 13))}
-    js = next(lane for lane in cfg.lanes if lane.name == "js")
-    assert (js.cwd, js.scopes) == ("web", ("web", "typescript"))
+    js = next(lane for lane in cfg.lanes if lane.name == "js-web")
+    assert (js.cwd, js.scopes) == ("web", ("web",))
 
 
 def test_workspaces_that_each_name_a_runner_stay_one_scope_each():

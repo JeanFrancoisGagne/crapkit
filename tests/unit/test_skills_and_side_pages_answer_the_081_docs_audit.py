@@ -151,23 +151,6 @@ def test_the_onboard_skill_puts_the_repo_first_and_the_adoption_pointer_at_its_t
     assert repo.startswith("Read [docs: adoption]")
 
 
-def _indented_blocks(text: str) -> list[str]:
-    return ["\n".join(line[4:] for line in block.splitlines())
-            for block in re.findall(r"(?:^ {4}.*\n)+", text, re.M)]
-
-
-def _readme_bash_entry() -> list:
-    block = next(b for b in re.findall(r"```json\n(.*?)```", _doc("README.md"), re.S) if '"matcher": "Bash"' in b)
-    return json.loads(block)["hooks"]["PostToolUse"]
-
-
-def test_the_bash_hook_block_is_a_whole_settings_object_and_names_its_file():
-    block = next(b for b in _indented_blocks(_doc(ONBOARD)) if '"matcher": "Bash"' in b)
-
-    assert json.loads(block)["hooks"]["PostToolUse"] == _readme_bash_entry()
-    assert "`~/.claude/settings.json`, or to `.claude/settings.json` for one repo" in _prose(ONBOARD)
-
-
 def test_the_onboard_skill_installs_the_plugin_in_copilot_cli_and_names_where_the_hook_runs():
     text = _prose(ONBOARD)
 

@@ -7,12 +7,13 @@ rewrites the bytes it read, or a test run right after an Edit repeated an
 advisory the session had already heard, as exit 2 the model must read again.
 
 Every judgement now records the sha256 of the bytes it read, per session and
-per file, under the repo's git directory. The fallback skips a fresh file
-whose bytes match the record. The window and the 25-file cap stay as they
-were, so content that lands with an old mtime is still never judged: that is
-the documented miss, pinned below so a change to it is a decision.
+per file, in step state under `.crapkit/steps/<session_id>.json`. The fallback
+skips a fresh file whose bytes match the record. The window and the 25-file cap
+stay as they were, so content that lands with an old mtime is still never
+judged: that is the documented miss, pinned below so a change to it is a
+decision.
 
-Each row feeds real PostToolUse payloads through the real ladder, in order.
+Each row feeds real PostToolUse payloads through the real adapter, in order.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ import time
 
 import pytest
 
-from crapkit.cli import claude_hook
+from crapkit import step
 from claude_hook_repo import (BREACH, CLEAN, HEAD_LINE, SESSION, age, bash_event, edit_event,
                               git, hook, measured, write)
 
@@ -184,20 +185,23 @@ def test_a_payload_with_no_usable_session_id_gets_no_memory(session, tmp_path, m
     _later_touch(path)
 
     assert hook(monkeypatch, capsys, bash_event(repo, session=session))[0] == 2
+    assert not (repo / ".crapkit" / "steps").exists()
     assert not (repo / ".git" / "crapkit").exists()
 
 
-def test_the_memory_lives_under_the_git_directory(tmp_path, monkeypatch, capsys):
-    """The working tree stays byte-identical: `git status` sees nothing new."""
+def test_the_step_state_lives_under_crapkit_steps(tmp_path, monkeypatch, capsys):
+    """Step state lives under `.crapkit/steps/<session_id>.json` and nothing
+    writes under `.git/crapkit/`."""
     repo, _ = _bash_wrote_breach(tmp_path, monkeypatch, capsys)
 
-    assert (repo / ".git" / "crapkit" / "claude-hook" / SESSION).is_dir()
-    assert git(repo, "status", "--porcelain", "-uall") == " M calc/grade.py\n"
+    assert (repo / ".crapkit" / "steps" / f"{SESSION}.json").is_file()
+    assert not (repo / ".git" / "crapkit").exists()
+    assert " M calc/grade.py\n" in git(repo, "status", "--porcelain", "-uall")
 
 
-def test_a_linked_worktree_keeps_its_memory_in_its_own_git_directory(tmp_path, monkeypatch,
-                                                                     capsys):
-    """A linked worktree's `.git` is a file naming its git directory."""
+def test_a_linked_worktree_keeps_its_step_state_under_its_own_crapkit_steps(tmp_path, monkeypatch,
+                                                                            capsys):
+    """A linked worktree keeps its step state under its own config root's `.crapkit/steps/`."""
     main = measured(tmp_path)
     wt = tmp_path / "wt"
     git(main, "worktree", "add", "-q", str(wt))
@@ -206,7 +210,8 @@ def test_a_linked_worktree_keeps_its_memory_in_its_own_git_directory(tmp_path, m
     _later_touch(path)
 
     assert hook(monkeypatch, capsys, bash_event(wt, "touch calc/grade.py")) == (0, [])
-    assert (main / ".git" / "worktrees" / "wt" / "crapkit" / "claude-hook" / SESSION).is_dir()
+    assert (wt / ".crapkit" / "steps" / f"{SESSION}.json").is_file()
+    assert not (main / ".git" / "worktrees" / "wt" / "crapkit").exists()
 
 
 def test_a_named_git_failure_is_not_remembered(tmp_path, monkeypatch, capsys):
@@ -227,27 +232,27 @@ def test_a_named_git_failure_is_not_remembered(tmp_path, monkeypatch, capsys):
 
 
 def test_an_idle_session_is_pruned_when_a_new_one_starts(tmp_path, monkeypatch, capsys):
-    """One directory per session would pile up under .git forever. A session
-    idle past _MEMORY_DAYS goes when another starts; a recent one stays."""
+    """One state file per session would pile up under `.crapkit/steps/` forever.
+    A session idle past `step.STATE_DAYS` goes when another writes; a recent one stays."""
     repo = measured(tmp_path)
-    sessions = repo / ".git" / "crapkit" / "claude-hook"
-    idle, recent = sessions / "idle-session", sessions / "recent-session"
-    for directory in (idle, recent):
-        directory.mkdir(parents=True)
-        (directory / "record").write_text("0" * 64, encoding="ascii")
-    past = time.time() - (claude_hook._MEMORY_DAYS + 1) * 86400
+    sessions = repo / ".crapkit" / "steps"
+    sessions.mkdir(parents=True)
+    idle, recent = sessions / "idle-session.json", sessions / "recent-session.json"
+    for state_file in (idle, recent):
+        state_file.write_text('{"version": 1, "session": "s", "files": {}, "steps": []}', encoding="utf-8")
+    past = time.time() - (step.STATE_DAYS + 1) * 86400
     os.utime(idle, (past, past))
     write(repo, "calc/grade.py", CLEAN + "\n\n" + BREACH)
 
     hook(monkeypatch, capsys, bash_event(repo))
 
-    assert sorted(p.name for p in sessions.iterdir()) == sorted(["recent-session", SESSION])
+    assert sorted(p.name for p in sessions.iterdir()) == sorted(["recent-session.json", f"{SESSION}.json"])
 
 
-def test_a_memory_that_cannot_be_written_changes_no_verdict(tmp_path, monkeypatch, capsys):
-    """A read-only or full disk loses the record, never the advisory."""
+def test_a_step_state_that_cannot_be_written_changes_no_verdict(tmp_path, monkeypatch, capsys):
+    """A read-only or blocked `.crapkit` loses the record, never the advisory."""
     repo = measured(tmp_path)
-    (repo / ".git" / "crapkit").write_text("a file where the directory goes", encoding="utf-8")
+    (repo / ".crapkit").write_text("a file where the directory goes", encoding="utf-8")
     path = write(repo, "calc/grade.py", CLEAN + "\n\n" + BREACH)
     assert hook(monkeypatch, capsys, bash_event(repo))[0] == 2
     _later_touch(path)
@@ -255,29 +260,27 @@ def test_a_memory_that_cannot_be_written_changes_no_verdict(tmp_path, monkeypatc
     assert hook(monkeypatch, capsys, bash_event(repo, "touch calc/grade.py"))[0] == 2
 
 
-# --- where the memory is, when the disk will not say --------------------------
+# --- where the state is, when the disk will not say ---------------------------
 
-@pytest.mark.parametrize("content", [b"", b"gitdir:\n", b"not a gitdir line\n", b"\xff\xfe\n"],
-                         ids=["empty", "gitdir-names-nothing", "no-gitdir-line", "not-utf8"])
-def test_a_dot_git_file_that_names_no_directory_turns_the_memory_off(content, tmp_path):
-    """A `.git` file is how a linked worktree or a submodule points at its git
-    directory. One that names none leaves no place for a record, so the memory
-    is off and the hook judges as it did before the memory existed."""
-    (tmp_path / ".git").write_bytes(content)
 
-    assert claude_hook._git_dir(tmp_path / "calc") is None
-    assert claude_hook._Memory(SESSION)._slot(tmp_path / "calc" / "grade.py") is None
+def test_reader_returns_false_outside_any_config_root(tmp_path):
+    """A path with no `crapkit.toml` above it reads as not judged."""
+    path = tmp_path / "calc" / "grade.py"
+    path.parent.mkdir(parents=True)
+    path.write_text("x = 1\n", encoding="utf-8")
+
+    assert step.StepState.reader(SESSION).judged(path) is False
 
 
 def test_a_sessions_directory_that_cannot_be_listed_prunes_nothing(tmp_path):
     """A parallel hook in another session can remove the directory between the
     write and the prune; the prune then has nothing to remove."""
-    assert claude_hook._sessions(tmp_path / "gone") == []
+    assert step._list_dir(tmp_path / "gone") == []
 
 
 def test_a_session_whose_age_cannot_be_read_is_kept(tmp_path):
-    """A directory another prune removed first reads as written now, so this
+    """A file another prune removed first reads as written now, so this
     prune never removes a session it could not date."""
     before = time.time()
 
-    assert claude_hook._last_write(tmp_path / "gone") >= before
+    assert step._mtime_or_now(tmp_path / "gone.json") >= before

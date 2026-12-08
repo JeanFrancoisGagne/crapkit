@@ -15,6 +15,7 @@ lines run verbatim against it.
 """
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 from pathlib import Path
@@ -157,9 +158,13 @@ def test_claude_code_floor_advises_an_edit(box, candidate, templates):
 def test_below_the_args_floor_the_shell_form_hook_advises_an_edit(box, candidate, templates):
     repo = claude_on_floor(box, candidate, templates, BELOW)
     result = run_case(box, repo, write_turns(repo)["write-new"], advisory("calc/big.py"))
-    hooks = [start["argv"][1:] for start in shim.starts(box) if start["argv"][1:] not in (["mcp"], ["--version"])]
+    starts = [start for start in shim.starts(box) if start["argv"][1:] not in (["mcp"], ["--version"])]
+    hooks = [start["argv"][1:] for start in starts]
+    events = {json.loads(start["first_line"]).get("hook_event_name")
+              for start in starts if start.get("first_line")}
 
-    assert hooks == [["claude-hook", "--protocol", "1"]]
+    assert hooks and all(argv == ["claude-hook", "--protocol", "2"] for argv in hooks), hooks
+    assert {"SessionStart", "PostToolUse", "Stop"} <= events, events
     assert result["advisories"] == 1
 
 

@@ -1301,10 +1301,16 @@ def save_cache(path: Path, cache: dict, *, prior: dict | None = None) -> None:
     """
     if cache == prior:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        _write_entries(fh, cache["entries"])
-        fh.write(f", {json.dumps('fp')}: {json.dumps(cache['fp'])}}}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8", newline="") as fh:
+            _write_entries(fh, cache["entries"])
+            fh.write(f", {json.dumps('fp')}: {json.dumps(cache['fp'])}}}")
+    except OSError as exc:
+        raise ToolError(
+            f"cannot write cache {path.as_posix()} ({exc.strerror or exc}): "
+            "make the cache and its folder writable"
+        ) from exc
 
 
 def _write_entries(fh, entries: dict) -> None:
@@ -1414,9 +1420,10 @@ def _hash_paths(root: Path, rel_paths: list[str], stamps: dict) -> tuple[dict[st
     to a same-size target carrying the same mtime, since stat follows the link.
     Any real write moves the mtime, and a write too close to the last one is
     refused a stamp, so the next genuine change corrects it. `watch` has the
-    same limit. Closing it means hashing every file on every run; 0.9.0
-    measures that cost against this index before either changes, and
-    tests/unit/test_analyze_warm_path.py pins both cases as the limit until then.
+    same limit. Closing it means reading every file on every run; 0.9.0
+    measured that cost against this index and kept the stat check, with no fix
+    version, and tests/unit/test_analyze_warm_path.py pins both cases as the
+    named limit.
     """
     now = time.time_ns()
     hashes: dict[str, str] = {}

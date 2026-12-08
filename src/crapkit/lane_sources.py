@@ -19,11 +19,12 @@ unchanged holds the id the index records, so only a file git calls changed,
 one it does not track, and one flagged skip-worktree or assume-unchanged is
 hashed. The trade: git decides "unchanged" from the index's stat cache, so a
 same-size edit whose old modification time was put back (`cp -p`, `tar -x`,
-`rsync -t`) keeps the index's id. That is a named limit until the cost of
-hashing every file is measured. It holds on Windows, where the change time is
-the creation time, and under `core.trustctime=false`. On Linux and macOS git's
-default stat check also compares the change time, which no copy puts back, so
-git sees the edit once the change time moves a second past the one it recorded.
+`rsync -t`) keeps the index's id. That is a named limit with no fix version:
+0.9.0 measured what reading every file costs and kept the stat check. It holds
+on Windows, where the change time is the creation time, and under
+`core.trustctime=false`. On Linux and macOS git's default stat check also
+compares the change time, which no copy puts back, so git sees the edit once
+the change time moves a second past the one it recorded.
 
 `watch` records and compares through `record` too: its first poll records every
 watched file's id, and each later poll asks again only for the files whose
@@ -35,7 +36,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .errors import GitError
-from .gitio import index_blobs, worktree_blobs, worktree_changes
+from .gitio import index_blobs, tree_blobs, worktree_blobs, worktree_changes
 from .universe import owning_scope
 
 
@@ -48,6 +49,13 @@ def record(root: Path, paths, within=()) -> dict[str, str]:
         return {}
     held = _held(root, wanted, tuple(within))
     return {**held, **worktree_blobs(root, _files(root, wanted - held.keys()))}
+
+
+def tree_record(root: Path, tree: str, paths) -> dict[str, str]:
+    """path -> blob id `tree` holds for each of `paths` that is a blob there,
+    read through `gitio.tree_blobs`. Missing paths, trees and submodules are
+    left out. Raises GitError."""
+    return tree_blobs(root, tree, sorted(set(paths)))
 
 
 def _held(root: Path, wanted: set, spec: tuple) -> dict[str, str]:

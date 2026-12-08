@@ -1,8 +1,10 @@
 """`crapkit doctor` checks: does crapkit.toml still describe THIS repo? Pure."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+import ast
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from functools import cache
 import os
 import re
@@ -192,13 +194,12 @@ class Knobs(NamedTuple):
 def suggest_knobs(*, cpus: int, lanes: int, shared: tuple[tuple[str, ...], ...] = ()) -> Knobs:
     """Advisory parallelism for this machine.
 
-    One core stays for the shell watching the run. A lane and a mutation worker
-    each hold a whole test suite in memory, so they get a quarter of the box
-    rather than a core apiece, and there is never a reason to run more lane
-    slots than there are lanes. Lanes that share a coverage.py data file hold
-    the slots at 1: the scheduler does not know which lanes may run together.
+    One core stays for the shell watching the run. Parallel lanes can run up
+    to one per core and never more than the declared lanes; a mutation worker
+    holds a whole suite in memory and gets a quarter of the box. Lanes sharing
+    a coverage.py data file hold the lane slots at 1.
     """
-    slots = 1 if shared else max(1, min(lanes, cpus // 4))
+    slots = 1 if shared else max(1, min(lanes, cpus))
     return Knobs(max_parallel_lanes=slots,
                  analysis_workers=max(1, cpus - 1),
                  mutation_workers=max(1, cpus // 4), shared=shared)
@@ -786,32 +787,139 @@ def _version_gap(where: str, version: str, cli_version: str, cli_where: str,
             + _repair(_behind(version, cli_version), repairs))
 
 
-def _protocol_behind(odd: list[str], supported: str) -> str | None:
-    """"plugin" when every protocol the hooks ask for is older than the one
-    this CLI answers, "cli" when every one is newer, else None."""
-    sides = {_behind(protocol, supported) for protocol in odd}
+def _supported_set(supported: str | Collection[str]) -> frozenset[str]:
+    return frozenset({supported}) if isinstance(supported, str) else frozenset(supported)
+
+
+def _protocol_order(protocol: str) -> tuple[bool, tuple[int, ...], str]:
+    parsed = _plain(protocol)
+    return parsed is None, parsed or (), protocol
+
+
+def _sorted_protocols(protocols: Collection[str]) -> list[str]:
+    return sorted(protocols, key=_protocol_order)
+
+
+def _compare_protocol(protocol: str, low: tuple[int, ...], high: tuple[int, ...]) -> str | None:
+    parsed = _plain(protocol)
+    if parsed is None:
+        return None
+    if parsed < low:
+        return "plugin"
+    return "cli" if parsed > high else None
+
+
+def _supported_bounds(supported: frozenset[str]) -> tuple[tuple[int, ...], tuple[int, ...]] | None:
+    parsed = [v for v in map(_plain, supported) if v is not None]
+    return (min(parsed), max(parsed)) if parsed and len(parsed) == len(supported) else None
+
+
+def _protocol_behind(odd: list[str], supported: frozenset[str]) -> str | None:
+    """"plugin" when every odd protocol is older than all supported protocols,
+    "cli" when every odd one is newer, else None."""
+    bounds = _supported_bounds(supported)
+    if bounds is None:
+        return None
+    sides = {_compare_protocol(protocol, *bounds) for protocol in odd}
     return sides.pop() if len(sides) == 1 else None
 
 
-def _protocol_gap(where: str, protocols: tuple[str, ...] | None, supported: str,
-                  repairs: _Repairs) -> str | None:
-    """One line when the hook asks for a protocol this CLI does not answer,
+def _protocol_gap(where: str, protocols: tuple[str, ...] | None,
+                  supported: str | Collection[str], repairs: _Repairs) -> str | None:
+    """One line when a hook asks for a protocol this CLI does not answer,
     naming the side that is behind and the commands that move it.
 
     A handler naming no `--protocol` at all is not a gap: argparse defaults it,
-    and the default is the supported one. `None` is the other thing entirely, a
-    plugin whose hooks file is missing or unreadable, and its line names how
-    the file comes back.
+    and the default is supported. `None` is a plugin whose hooks file is missing
+    or unreadable, and its line names how the file comes back.
     """
     if protocols is None:
         return (f"crapkit doctor: the plugin at {where} has no readable hooks/hooks.json; "
                 f"{repairs.hooks}, and {repairs.reload} before relying on its advisory hook.")
-    odd = sorted(set(protocols) - {supported})
+    accepted = _supported_set(supported)
+    odd = _sorted_protocols(set(protocols) - accepted)
     if not odd:
         return None
+    answered = ", ".join(_sorted_protocols(accepted))
     return (f"crapkit doctor: the plugin at {where} asks for hook protocol {', '.join(odd)}; "
-            f"this crapkit answers {supported}, so `claude-hook` exits 0 silent on every edit. "
-            + _repair(_protocol_behind(odd, supported), repairs))
+            f"this crapkit answers {answered}, so `claude-hook` exits 0 silent on every edit. "
+            + _repair(_protocol_behind(odd, accepted), repairs))
+
+
+def _deprecated_protocol(where: str, protocols: tuple[str, ...] | None,
+                         supported: str | Collection[str], repairs: _Repairs,
+                         harness: str = "claude") -> str | None:
+    """One note line when a Claude plugin still uses protocol 1 over a CLI that also answers protocol 2.
+
+    Codex runs its own `.codex-plugin/plugin.json` hooks (`codex-hook`), not `claude-hook --protocol 1/2`,
+    so a Codex install carrying `hooks/hooks.json` alongside it must not get a `--protocol 2` deprecation note.
+    """
+    accepted = _supported_set(supported)
+    if harness == "codex" or protocols is None or not ({"1", "2"} <= accepted) or "1" not in protocols:
+        return None
+    return (f"crapkit doctor: note: the plugin at {where} uses hook protocol 1, which is kept "
+            f"for one minor release; move to `--protocol 2` ({repairs.plugin}, and {repairs.reload}).")
+
+
+class HookEntry(NamedTuple):
+    """One registered hook matcher: its event name and matcher pattern."""
+    event: str
+    matcher: str
+
+
+def _wildcard_matcher(matcher: str) -> bool:
+    return matcher in ("", "*", ".*")
+
+
+def _matcher_tokens(matcher: str) -> tuple[str, ...]:
+    return tuple(tok for tok in matcher.split("|") if tok)
+
+
+def _regex_matches_token(pattern: str, token: str) -> bool:
+    try:
+        return re.fullmatch(pattern, token) is not None
+    except re.error:
+        return False
+
+
+def _regex_overlaps(pattern: str, tokens: tuple[str, ...]) -> bool:
+    return any(_regex_matches_token(pattern, tok) for tok in tokens)
+
+
+def _matchers_overlap(left: str, right: str) -> bool:
+    """Whether two Claude Code hook matchers can fire on the same tool."""
+    if _wildcard_matcher(left) or _wildcard_matcher(right):
+        return True
+    left_tokens, right_tokens = _matcher_tokens(left), _matcher_tokens(right)
+    if set(left_tokens) & set(right_tokens):
+        return True
+    return _regex_overlaps(left, right_tokens) or _regex_overlaps(right, left_tokens)
+
+
+def _overlapping_matcher(entry: HookEntry, plugin_entries: tuple[HookEntry, ...]) -> str | None:
+    """First plugin matcher on the same event that `entry` overlaps, or None."""
+    for registered in plugin_entries:
+        if registered.event == entry.event and _matchers_overlap(entry.matcher, registered.matcher):
+            return registered.matcher
+    return None
+
+
+def duplicate_settings_hooks(settings_path: str, entries: tuple[HookEntry, ...],
+                             plugin_entries: tuple[HookEntry, ...]) -> list[str]:
+    """One line per hand-registered `crapkit claude-hook` entry in `settings_path`
+    whose matcher overlaps a matcher the plugin registers."""
+    lines: list[str] = []
+    for entry in entries:
+        overlap = _overlapping_matcher(entry, plugin_entries)
+        if overlap is None:
+            continue
+        shown = entry.matcher or "*"
+        lines.append(
+            f"crapkit doctor: {settings_path} registers a hand-written `crapkit claude-hook` "
+            f"hook on {entry.event} ({shown}), which overlaps the plugin's {overlap} hook as a "
+            f"duplicate; remove the duplicate entry from {settings_path}."
+        )
+    return lines
 
 
 _NOT_A_ROOT = ("crapkit doctor: the plugin at {where} has no .claude-plugin/plugin.json, so it is "
@@ -868,7 +976,8 @@ def stale_copy(*, where: str, version: str | None, source: str, source_version: 
 
 
 def plugin_handshake(*, where: str, version: str | None, cli_version: str, cli_where: str,
-                     protocols: tuple[str, ...] | None, supported: str, harness: str = "claude",
+                     protocols: tuple[str, ...] | None, supported: str | Collection[str],
+                     harness: str = "claude",
                      cli_upgrade: str = "python -P -m pip install --upgrade crapkit",
                      scopes: tuple[InstallScope, ...] = USER_SCOPE,
                      in_place: InPlace | None = None,
@@ -892,8 +1001,28 @@ def plugin_handshake(*, where: str, version: str | None, cli_version: str, cli_w
         return [_no_manifest(install, cli_version, manifest_fault)]
     repairs = _Repairs(_plugin_fix(install, cli_version), _PLUGIN_UPDATE[harness][2], cli_upgrade,
                        _restore(install, cli_version, "hooks/hooks.json"))
-    return [line for line in (_version_gap(where, version, cli_version, cli_where, repairs),
-                              _protocol_gap(where, protocols, supported, repairs)) if line]
+    lines = (_version_gap(where, version, cli_version, cli_where, repairs),
+             _protocol_gap(where, protocols, supported, repairs),
+             _deprecated_protocol(where, protocols, supported, repairs, harness))
+    return [line for line in lines if line]
+
+
+_SESSION_BEHIND = {"plugin": "The plugin is behind", "cli": "The CLI is behind"}
+
+
+def session_version_line(plugin_version: str | None, cli_version: str) -> str | None:
+    """One ASCII line when the plugin and the CLI on PATH are different plain
+    releases, naming both, which side is behind, which CLI judges edits, and
+    `crapkit doctor --plugin-root`. None when they match or either is missing
+    or not a plain release."""
+    if not plugin_version or plugin_version == cli_version:
+        return None
+    behind = _behind(plugin_version, cli_version)
+    if behind is None:
+        return None
+    return (f"crapkit: the plugin is {plugin_version} and the crapkit on PATH is {cli_version}; "
+            f"{cli_version} judges these edits. {_SESSION_BEHIND[behind]}; "
+            "run `crapkit doctor --plugin-root` for the upgrade command.")
 
 
 # --- where a check passes without judging anything ------------------------------
@@ -1130,6 +1259,104 @@ def claude_code_floor_gap(where: str, answer: str) -> str | None:
             "edit. Update Claude Code (`claude update`), then restart its sessions.")
 
 
+# --- a test that replaces the trace function ---------------------------------------
+#
+# coverage.py's default C tracer measures through sys.settrace, and through
+# threading.settrace for each new thread, on CPython before 3.14. A test that
+# installs its own trace function and never hands the old one back leaves the
+# rest of its worker unmeasured, and only coverage's Python tracer warns. On
+# 3.14 coverage measures through sys.monitoring, which settrace does not touch.
+
+# Each call that installs a trace function: the read that saves the old one,
+# and what goes unmeasured when nothing puts it back.
+_REST = "the rest of the worker's tests go unmeasured"
+_TRACE_SETTERS = MappingProxyType({
+    ("sys", "settrace"): ("sys.gettrace()", _REST),
+    ("threading", "settrace"): (
+        "threading.gettrace()", "the threads the rest of the worker's tests start go unmeasured"),
+    ("threading", "settrace_all_threads"): ("sys.gettrace()", _REST),
+})
+# A file that calls either is taken to save the old function and restore it.
+_TRACE_READS = frozenset({("sys", "gettrace"), ("threading", "gettrace")})
+
+_TRACE_REPLACED = (
+    "lane {name!r}: {test}:{line} calls {module}.{function}(), which replaces coverage.py's "
+    "tracer, and the file never calls gettrace() to save it; save {save} before the call and "
+    "pass it back in a `finally` or a fixture's teardown, or {lost} (coverage.py on CPython "
+    "3.14 and later measures through sys.monitoring by default and is not affected)"
+)
+
+
+class _Replacement(NamedTuple):
+    """A test file's first call that installs a trace function."""
+    line: int
+    call: tuple[str, str]
+
+
+def trace_replacements(lanes, tracked: list[str],
+                       read: Callable[[str], str]) -> tuple[Finding, ...]:
+    """One WARN per coveragepy lane and tracked test .py file under its cwd that
+    calls sys.settrace, threading.settrace or threading.settrace_all_threads
+    and never calls sys.gettrace or threading.gettrace. `read` gives a
+    repo-relative file's text. Each file is read once, and only one whose text
+    holds `settrace` is parsed, so a call written in a string is no call."""
+    from . import coverage_py
+
+    replacement = cache(lambda path: _first_replacement(read(path)))
+    return tuple(finding for lane in lanes if lane_format(lane) is coverage_py
+                 for finding in _lane_replacements(lane, tracked, replacement))
+
+
+def _lane_replacements(lane, tracked: list[str], replacement) -> Iterator[Finding]:
+    # config keeps a declared cwd's trailing slash (`./api/` reads as `api/`),
+    # and `_under` would then look for `api//` and match no file.
+    for path in _python_tests(tracked, lane.cwd.rstrip("/") or "."):
+        found = replacement(path)
+        if found:
+            yield _replaced(lane.name, path, found)
+
+
+def _python_tests(tracked: list[str], cwd: str) -> Iterator[str]:
+    return (path for path in tracked
+            if path.endswith(".py") and is_test_file(path) and _under(cwd, path))
+
+
+def _first_replacement(text: str) -> _Replacement | None:
+    """The file's first call that installs a trace function, None when it has
+    none or also calls gettrace."""
+    calls = _calls(text)
+    if any(call in _TRACE_READS for _, call in calls):
+        return None
+    return min((_Replacement(*hit) for hit in calls if hit[1] in _TRACE_SETTERS), default=None)
+
+
+def _calls(text: str) -> list[tuple[int, tuple[str, str] | None]]:
+    """Each call's line and `name.attribute` callee in a file whose text holds
+    `settrace`; none in any other file, or in one that does not parse here."""
+    if "settrace" not in text:
+        return []
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):  # ValueError: a NUL byte before 3.12
+        return []
+    return [(node.lineno, _dotted(node.func)) for node in ast.walk(tree) if isinstance(node, ast.Call)]
+
+
+def _dotted(func: ast.expr) -> tuple[str, str] | None:
+    """(module, function) for a `name.attribute` callee."""
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        return func.value.id, func.attr
+    return None
+
+
+def _replaced(name: str, test: str, found: _Replacement) -> Finding:
+    save, lost = _TRACE_SETTERS[found.call]
+    module, function = found.call
+    return Finding("WARN", _TRACE_REPLACED.format(
+        name=name, test=test, line=found.line, module=module, function=function,
+        save=save, lost=lost))
+
+
 # --- the vitest coverage provider ----------------------------------------------------
 #
 # vitest measures coverage through a separate package, its coverage provider,
@@ -1157,13 +1384,17 @@ class NodeInstall(NamedTuple):
     the nearest node_modules holding it; `lockfile` the lockfile nearest the
     lane, None for none; `package_dir` the repo-relative directory of the
     package.json nearest the lane, "." for the root; `unreadable` each
-    package.json that could not be read, with the reason, its package absent."""
+    package.json that could not be read, with the reason, its package absent;
+    `workspace_name` the workspace package.json's `name` field, if any;
+    `workspace` True when `package_dir` is a workspace under a root package.json."""
     pnp: bool
     node_modules: tuple[str, ...]
     packages: Mapping[str, NpmPackage]
     lockfile: str | None
     package_dir: str
     unreadable: tuple[tuple[str, str], ...] = ()
+    workspace_name: str | None = None
+    workspace: bool = False
 
 
 class PackageManager(NamedTuple):
@@ -1204,9 +1435,17 @@ def peer_key(version) -> str | None:
     return f"0.{minor}" if major == "0" else major
 
 
+_WORKSPACE_ADD = MappingProxyType({
+    "package-lock.json": 'npm i -D "{spec}" -w {dir}',
+    "npm-shrinkwrap.json": 'npm i -D "{spec}" -w {dir}',
+    None: 'npm i -D "{spec}" -w {dir}',
+    "pnpm-lock.yaml": 'pnpm --filter {name} add -D "{spec}"',
+    "yarn.lock": 'yarn workspace {name} add -D "{spec}"',
+})
+
 _NO_PROVIDER = (
     "lane {name!r} runs {runs} and no coverage provider is installed, so `{crapkit} coverage` "
-    'will exit 5 (MISSING DEPENDENCY) - run {add} "{spec}" in {where}, then `{crapkit} doctor`'
+    "will exit 5 (MISSING DEPENDENCY) - run {command}, then `{crapkit} doctor`"
 )
 _NO_RUNNER = (
     "lane {name!r} runs {runner} and no node_modules at or above {lane_dir} holds it, so "
@@ -1223,8 +1462,23 @@ _CHANGES_DIR = (
 _UNREADABLE_PROVIDER = "{path}: {reason}; doctor counts that package as not installed for lane {name!r}"
 _MAJOR_MISMATCH = (
     "lane {name!r}: {provider} {version} is built for vitest {built}, and vitest here is {vitest} "
-    '- run {add} "{provider}@{key}" in {where}'
+    "- run {command}"
 )
+
+
+def _ws_arg(value: str) -> str:
+    return f'"{value}"' if any(ch.isspace() for ch in value) else value
+
+
+def _add_command(install: NodeInstall, spec: str) -> str:
+    """Dev-dependency install command for `spec`: workspace-scoped when
+    `install.workspace` is set under npm, pnpm or yarn, else `add spec in where`."""
+    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
+    template = _WORKSPACE_ADD.get(install.lockfile) if install.workspace else None
+    if template is None:
+        return f'{manager.add} "{spec}" in {install.package_dir}'
+    return template.format(spec=spec, dir=_ws_arg(install.package_dir),
+                           name=_ws_arg(install.workspace_name or install.package_dir))
 
 
 def provider_findings(lane, toolchain: str | None, install: NodeInstall, changes_dir: bool, *,
@@ -1260,16 +1514,15 @@ def _vitest_gaps(install: NodeInstall, words: dict) -> tuple[Finding, ...]:
     """The install-step FAIL when no vitest resolves, the provider FAIL when
     vitest does and no provider does, else a WARN per provider built for
     another vitest major."""
-    manager = PACKAGE_MANAGERS.get(install.lockfile, NO_LOCKFILE)
     vitest = install.packages.get("vitest")
     if vitest is None:
         return (_install_step(install, words),)
-    mismatched = _major_mismatches(install, vitest.version, manager.add, words["name"])
+    mismatched = _major_mismatches(install, vitest.version, words["name"])
     if any(provider in install.packages for provider in VITEST_PROVIDERS):
         return mismatched
     runs, spec = _pinned(vitest.version)
-    return (Finding("FAIL", _NO_PROVIDER.format(runs=runs, add=manager.add, spec=spec,
-                                                where=install.package_dir, **words)),)
+    return (Finding("FAIL", _NO_PROVIDER.format(runs=runs, command=_add_command(install, spec),
+                                                **words)),)
 
 
 def _pinned(version: str | None) -> tuple[str, str]:
@@ -1281,7 +1534,7 @@ def _pinned(version: str | None) -> tuple[str, str]:
     return f"vitest {version.strip()}", f"{VITEST_PROVIDERS[0]}@{key}"
 
 
-def _major_mismatches(install: NodeInstall, vitest: str | None, add: str, name: str) -> tuple[Finding, ...]:
+def _major_mismatches(install: NodeInstall, vitest: str | None, name: str) -> tuple[Finding, ...]:
     """One WARN per installed provider whose peer key is not vitest's: npm let
     it in only past ERESOLVE, or vitest moved and the provider stayed. The
     line installs that provider at vitest's key. A version on either side
@@ -1296,7 +1549,7 @@ def _major_mismatches(install: NodeInstall, vitest: str | None, add: str, name: 
         if built not in (None, key):
             found.append(Finding("WARN", _MAJOR_MISMATCH.format(
                 name=name, provider=provider, version=package.version.strip(), built=built,
-                vitest=vitest.strip(), add=add, key=key, where=install.package_dir)))
+                vitest=vitest.strip(), command=_add_command(install, f"{provider}@{key}"))))
     return tuple(found)
 
 
@@ -1538,3 +1791,21 @@ def _module_start(text: str, names: frozenset[str]) -> str | None:
 def _script_start(text: str, scripts: re.Pattern) -> str | None:
     match = scripts.search(text)
     return f"the console script {match.group(1)}" if match else None
+
+
+RELEASES_URL = "https://github.com/JeanFrancoisGagne/crapkit/releases"
+
+
+def release_age_finding(version: str, released: str | None, today: date) -> Finding | None:
+    """One INFO finding naming this release's date, its age against `today` and
+    the releases page, or None for a build with no valid release date."""
+    if not released:
+        return None
+    try:
+        released_on = date.fromisoformat(released)
+    except ValueError:
+        return None
+    days = max(0, (today - released_on).days)
+    unit = "day" if days == 1 else "days"
+    return Finding("INFO", f"crapkit {version} was released on {released}, {days} {unit} ago; "
+                           f"newer releases: {RELEASES_URL}")

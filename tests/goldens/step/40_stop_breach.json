@@ -1,0 +1,59 @@
+{
+  "case": "stop_breach",
+  "why": "Stop event on a dirty breaching tree returns outcome advice with the over-ceiling function.",
+  "fixture": "measured_breach",
+  "event": {
+    "kind": "stop",
+    "session": "S-stop",
+    "paths": []
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "stop",
+    "exit": 0,
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": null,
+            "scope": "calc",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 8,
+            "cov": null,
+            "crap": null,
+            "crap_bounds": {
+              "high": 72.0,
+              "low": 8.0
+            },
+            "finding": "over_ceiling",
+            "handle": "sprawl( n )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": null,
+            "path": "calc/grade.py"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "S-stop",
+    "status": "ok",
+    "step": null,
+    "store": "missing"
+  }
+}

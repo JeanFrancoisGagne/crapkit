@@ -37,6 +37,8 @@ run_cli = cli_runner(spawn=True)
 
 PY = sys.executable
 GOLDENS = Path(__file__).resolve().parent.parent / "goldens" / "claude_hook"
+GOLDENS_P2 = Path(__file__).resolve().parent.parent / "goldens" / "claude_hook_p2"
+STEP_GOLDENS = Path(__file__).resolve().parent.parent / "goldens" / "step"
 
 # ccn 2, under the ceiling of 6: what the fixture repos commit.
 CLEAN = "def grade(n):\n    if n > 1:\n        return n + 1\n    return n\n"
@@ -267,6 +269,90 @@ def fx_twin_ambiguity(repo: Path) -> None:
     probed(repo, f"{SIGNED}\n\n{SIGNED}")
 
 
+# TypeScript ccn 7 (6 ifs + 1 base): breaches ceiling 6.
+TS_CCN7 = (
+    "export function classify(n: number): number {\n"
+    "  if (n === 1) { return 1; }\n"
+    "  if (n === 2) { return 2; }\n"
+    "  if (n === 3) { return 3; }\n"
+    "  if (n === 4) { return 4; }\n"
+    "  if (n === 5) { return 5; }\n"
+    "  if (n === 6) { return 6; }\n"
+    "  return 0;\n"
+    "}\n"
+)
+# TypeScript ccn 5 (4 ifs + 1 base): breaches ceiling 4 (web), passes ceiling 6.
+TS_CCN5 = (
+    "export function narrow(n: number): number {\n"
+    "  if (n === 1) { return 1; }\n"
+    "  if (n === 2) { return 2; }\n"
+    "  if (n === 3) { return 3; }\n"
+    "  if (n === 4) { return 4; }\n"
+    "  return 0;\n"
+    "}\n"
+)
+TS_TOML = '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "src"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+WEB_TOML_4 = '[crapkit]\ntarget = 4\n\n[[scope]]\nname = "web"\npaths = ["src"]\nlanguages = ["typescript"]\n'
+LIB_TOML_6 = '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "lib"\npaths = ["lib"]\nlanguages = ["python"]\n'
+
+
+def fx_walk_config_at_cwd(repo: Path) -> None:
+    """crapkit.toml at repo root (TypeScript scope) with a ccn-7 heredoc write."""
+    init(repo)
+    write(repo, "crapkit.toml", TS_TOML)
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "src/a.ts", TS_CCN7)
+
+
+def fx_walk_config_above_cwd(repo: Path) -> None:
+    """crapkit.toml at repo root claiming web/; caller stands in web/."""
+    init(repo)
+    write(repo, "crapkit.toml",
+          '[crapkit]\ntarget = 6\n\n[[scope]]\nname = "web"\npaths = ["web"]\nlanguages = ["typescript"]\n')
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "web/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "web/a.ts", TS_CCN7)
+
+
+def fx_walk_config_only_below_cwd(repo: Path) -> None:
+    """web/crapkit.toml only, no root config; Bash at repo top is silent while Edit advises."""
+    init(repo)
+    write(repo, "web/crapkit.toml", TS_TOML)
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "web/src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "web/src/x.ts", TS_CCN7)
+
+
+def fx_walk_root_and_nested_configs(repo: Path) -> None:
+    """Root crapkit.toml (ceiling 6, lib/*.py) and web/crapkit.toml (ceiling 4, src/*.ts)."""
+    init(repo)
+    write(repo, "crapkit.toml", LIB_TOML_6)
+    write(repo, "web/crapkit.toml", WEB_TOML_4)
+    write(repo, ".gitignore", ".crapkit/\n")
+    write(repo, "lib/ok.py", CLEAN)
+    write(repo, "web/src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(repo)
+    write(repo, "lib/b.py", BREACH)
+    write(repo, "web/src/a.ts", TS_CCN5)
+
+
+def fx_walk_linked_worktree(repo: Path) -> None:
+    """Real linked worktree at repo/wt (`.git` is a file) checked out from repo/main."""
+    main_repo = repo / "main"
+    init(main_repo)
+    write(main_repo, "crapkit.toml", TS_TOML)
+    write(main_repo, ".gitignore", ".crapkit/\n")
+    write(main_repo, "src/ok.ts", "export function ok(): number { return 1; }\n")
+    commit(main_repo)
+    wt = repo / "wt"
+    git(main_repo, "worktree", "add", "-q", str(wt))
+    write(wt, "src/a.ts", TS_CCN7)
+
+
 FIXTURES = {
     "carried_mark": fx_carried_mark,
     "carried_rise": fx_carried_rise,
@@ -288,21 +374,29 @@ FIXTURES = {
     "stale_breach": fx_stale_breach,
     "unborn_staged_breach": fx_unborn_staged_breach,
     "claimed_non_utf8_name": fx_claimed_non_utf8_name,
+    "walk_config_at_cwd": fx_walk_config_at_cwd,
+    "walk_config_above_cwd": fx_walk_config_above_cwd,
+    "walk_config_only_below_cwd": fx_walk_config_only_below_cwd,
+    "walk_root_and_nested_configs": fx_walk_root_and_nested_configs,
+    "walk_linked_worktree": fx_walk_linked_worktree,
 }
 # What a golden's `needs` asks of the machine: a name that is not UTF-8 is a
 # file only where the file system stores any byte (not NTFS, not APFS).
 NEEDS = {"any_byte_names": ANY_BYTE_NAMES}
 
 
-def _goldens() -> list[dict]:
-    files = sorted(GOLDENS.glob("*.json"))
-    assert files, f"no protocol goldens under {GOLDENS}"
+def _goldens(directory: Path = GOLDENS) -> list[dict]:
+    files = sorted(directory.glob("*.json"))
+    assert files, f"no protocol goldens under {directory}"
     return [json.loads(p.read_text(encoding="utf-8")) for p in files]
 
 
-CASES = _goldens()
+CASES = _goldens(GOLDENS)
 PARAMS = [pytest.param(g, id=g["case"], marks=[NEEDS[g["needs"]]] if "needs" in g else [])
           for g in CASES]
+CASES_P2 = _goldens(GOLDENS_P2)
+PARAMS_P2 = [pytest.param(g, id=g["case"], marks=[NEEDS[g["needs"]]] if "needs" in g else [])
+             for g in CASES_P2]
 
 
 def _resolved(value, repo: str):
@@ -334,7 +428,8 @@ def _child_overrides() -> dict:
     src = str(Path(crapkit.__file__).resolve().parent.parent)
     inherited = os.environ.get("PYTHONPATH", "")
     return {"PYTHONPATH": os.pathsep.join(p for p in (src, inherited) if p),
-            "CRAPKIT_OVERRIDE_REASON": None}
+            "CRAPKIT_OVERRIDE_REASON": None,
+            "CLAUDE_PLUGIN_ROOT": None}
 
 
 def run_hook(golden: dict, repo: Path, cwd: Path, *, env_extra=None) -> subprocess.CompletedProcess:
@@ -384,39 +479,40 @@ def test_stdout_carries_only_the_json_the_harness_reads(golden: dict, tmp_path):
 
 _PROBE = ("import json, sys\n"
           "from crapkit.cli import main\n"
-          "code = main(['claude-hook', '--protocol', '1'])\n"
+          "code = main(['claude-hook', '--protocol', sys.argv[1]])\n"
           "print(json.dumps({'code': code,\n"
           "                  'store': 'crapkit.store' in sys.modules,\n"
           "                  'lizard': 'lizard' in sys.modules,\n"
           "                  'analyze': 'crapkit.analyze' in sys.modules}))\n")
 
 
-def _probe(repo: Path, rel: str, tmp_path: Path) -> dict:
+def _probe(repo: Path, rel: str, tmp_path: Path, protocol: str = "1") -> dict:
     """One run inside a fresh interpreter, reporting what it ended up holding."""
     payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
                           "cwd": str(repo), "tool_input": {"file_path": str(repo / rel)}})
-    done = subprocess.run([PY, "-c", _PROBE], input=payload, cwd=tmp_path,
+    done = subprocess.run([PY, "-c", _PROBE, protocol], input=payload, cwd=tmp_path,
                           capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=300,
                           env=child_env(_child_overrides()))
     return json.loads(done.stdout.splitlines()[-1])
 
 
-def test_a_no_toml_run_opens_no_store_and_imports_no_analysis_stack(tmp_path):
+@pytest.mark.parametrize("protocol", ["1", "2"])
+def test_a_no_toml_run_opens_no_store_and_imports_no_analysis_stack(tmp_path, protocol):
     """A stat on crapkit.toml is 0.058 ms and it comes before every crapkit
     import there is. Paying 38 ms of lizard for a repo crapkit does not measure
     is the store mistake again, cheaper."""
     repo = tmp_path / "repo"
     fx_no_toml(repo)
 
-    assert _probe(repo, "calc/grade.py", tmp_path) == {
+    assert _probe(repo, "calc/grade.py", tmp_path, protocol) == {
         "code": 0, "store": False, "lizard": False, "analyze": False}
 
 
 def test_importing_the_hook_module_loads_no_gate_and_no_analysis(tmp_path):
-    """The module scope stays stdlib-only: the gate module, the key and scope
-    rules and lizard are imported inside the judging functions, so an edit in
-    a repo crapkit never measures pays for none of them."""
+    """The module scope stays stdlib-only: the gate module, step, the key and
+    scope rules and lizard are imported inside the judging functions, so an edit
+    in a repo crapkit never measures pays for none of them."""
     done = subprocess.run([PY, "-X", "importtime", "-c", "import crapkit.cli.claude_hook"], cwd=tmp_path,
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=300, env=child_env(_child_overrides()))
@@ -425,53 +521,145 @@ def test_importing_the_hook_module_loads_no_gate_and_no_analysis(tmp_path):
     assert done.returncode == 0, done.stderr
     assert "crapkit.cli.claude_hook" in imported, done.stderr
     assert imported & {"crapkit.gate", "crapkit.keys", "crapkit.universe", "crapkit.gitio", "crapkit.hook",
-                       "lizard"} == set()
+                       "crapkit.step", "lizard"} == set()
+
+
+_STORE_PROBE = (
+    "import json, sys\n"
+    "import crapkit.store as _st\n"
+    "counts = {'rw': 0, 'ro': 0}\n"
+    "orig_init = _st.SnapshotStore.__init__\n"
+    "orig_ro = _st.SnapshotStore.read_only.__func__\n"
+    "def spy_init(self, *a, **kw):\n"
+    "    counts['rw'] += 1\n"
+    "    return orig_init(self, *a, **kw)\n"
+    "def spy_ro(cls, *a, **kw):\n"
+    "    counts['ro'] += 1\n"
+    "    return orig_ro(cls, *a, **kw)\n"
+    "_st.SnapshotStore.__init__ = spy_init\n"
+    "_st.SnapshotStore.read_only = classmethod(spy_ro)\n"
+    "from crapkit.cli import main\n"
+    "code = main(['claude-hook', '--protocol', '1'])\n"
+    "print(json.dumps({'code': code, 'rw': counts['rw'], 'ro': counts['ro'],\n"
+    "                  'lizard': 'lizard' in sys.modules}))\n"
+)
 
 
 @pytest.mark.parametrize("fixture", [fx_measured_breach, fx_marked_past_mark, fx_marked_rise],
                          ids=["breach", "marked_past_mark", "marked_rise"])
-def test_even_a_breach_run_never_reaches_the_store(fixture, tmp_path):
-    """The analysis path runs in full (lizard imported, verdict rendered, exit 2)
-    and the store still never appears, the marks file and the HEAD blob a
-    marked run reads included. Coverage, and the crap score that needs it,
-    stay `verify`'s job."""
+def test_a_breach_run_opens_the_store_read_only_at_most_once_and_never_migrates_it(fixture, tmp_path):
+    """A breach run opens the store read-only at most once and never migrates
+    it: `SnapshotStore.__init__` is never called, and a legacy store's bytes
+    stay identical."""
+    import sqlite3
+
     repo = tmp_path / "repo"
     fixture(repo)
+    db = repo / ".crapkit" / "crap.sqlite"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE runs (id INTEGER PRIMARY KEY, commit_sha TEXT)")
+    conn.commit()
+    conn.close()
+    before_bytes = db.read_bytes()
 
-    probed = _probe(repo, "calc/grade.py", tmp_path)
+    payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                          "cwd": str(repo), "tool_input": {"file_path": str(repo / "calc/grade.py")}})
+    done = subprocess.run([PY, "-c", _STORE_PROBE], input=payload, cwd=tmp_path,
+                          capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=300,
+                          env=child_env(_child_overrides()))
+    probed = json.loads(done.stdout.splitlines()[-1])
 
-    assert (probed["code"], probed["store"]) == (2, False)
+    assert probed["code"] == 2
     assert probed["lizard"] is True, "the analysis path did not actually run"
+    assert probed["rw"] == 0, f"read-write SnapshotStore.__init__ was called: {probed}"
+    assert probed["ro"] <= 1, f"SnapshotStore.read_only called more than once: {probed}"
+    assert db.read_bytes() == before_bytes, "breach run modified a needs-migration store"
 
 
 def _tree(repo: Path) -> dict:
-    """Every file in the repo but git's own, by content. `git diff` refreshes
-    .git/index as a side effect of its stat check, and that is git's business."""
-    return {str(path.relative_to(repo)): path.read_bytes()
+    """Every file in the repo outside `.git` and `.crapkit/steps`, by content."""
+    return {path.relative_to(repo).as_posix(): path.read_bytes()
             for path in sorted(repo.rglob("*"))
-            if path.is_file() and ".git" not in path.relative_to(repo).parts}
+            if path.is_file()
+            and ".git" not in path.relative_to(repo).parts
+            and path.relative_to(repo).parts[:2] != (".crapkit", "steps")}
+
+
+def _porcelain(repo: Path) -> str:
+    return subprocess.run(["git", "status", "--porcelain"], cwd=repo, check=True,
+                          capture_output=True, text=True, encoding="utf-8").stdout
 
 
 @pytest.mark.parametrize("name", ["scoped_breach", "marked_past_mark", "marked_rise"])
 def test_a_breach_run_leaves_the_repo_byte_identical(name, tmp_path):
-    """No .crapkit/ to create, no cache.json to tear (a bare open("w") there has
-    a 33 ms window, and load_cache swallows the corruption as a silently cold
-    cache), no ratchet staging, no store. The hook reads, the marks file and
-    the HEAD blob a marked run asks for included."""
+    """Every tracked file and `git status --porcelain` output stay unchanged
+    (when `.crapkit/` is gitignored), and writes land only under `.crapkit/steps/`."""
     golden = _case(name)
     repo = _built(golden, tmp_path)
-    before = _tree(repo)
+    write(repo, ".gitignore", ".crapkit/\n")
+    git(repo, "add", ".gitignore")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "ignore")
+    before_tree = _tree(repo)
+    before_status = _porcelain(repo)
 
     done = run_hook(golden, repo, tmp_path)
 
     assert done.returncode == 2, "the run has to have done its work"
-    assert _tree(repo) == before
+    assert _tree(repo) == before_tree
+    assert _porcelain(repo) == before_status
+    written = [p.relative_to(repo).as_posix() for p in sorted((repo / ".crapkit").rglob("*")) if p.is_file()]
+    assert written and all(rel.startswith(".crapkit/steps/") for rel in written)
+    assert not (repo / ".git" / "crapkit").exists()
+
+
+def test_unignored_crapkit_shows_only_untracked_crapkit_dir(tmp_path):
+    """A config root whose `.gitignore` does not list `.crapkit/` shows the same
+    untracked `.crapkit/` that `crapkit coverage` leaves there, and nothing else."""
+    golden = _case("scoped_breach")
+    repo = _built(golden, tmp_path)
+    before_status = _porcelain(repo)
+
+    done = run_hook(golden, repo, tmp_path)
+
+    assert done.returncode == 2
+    assert _porcelain(repo) == before_status + "?? .crapkit/\n"
+
+
+def test_protocol_1_repeats_identical_advisory_on_three_edits(tmp_path):
+    """Under protocol 1, the same Edit payload sent 3 times prints 3 identical
+    advisories (0.8.1's behavior, kept for one release)."""
+    golden = _case("scoped_breach")
+    repo = _built(golden, tmp_path)
+
+    runs = [run_hook(golden, repo, tmp_path) for _ in range(3)]
+
+    assert [r.returncode for r in runs] == [2, 2, 2]
+    assert runs[0].stderr == runs[1].stderr == runs[2].stderr
+    assert runs[0].stderr.splitlines() == golden["expect"]["stderr"]
+
+
+def test_upgrade_from_081_leaves_git_dir_memory_unused_and_hook_succeeds(tmp_path):
+    """An upgrade from 0.8.1 leaves `<git dir>/crapkit/claude-hook/` unused, and
+    the first 0.9.0 hook run succeeds without failing on it."""
+    golden = _case("scoped_breach")
+    repo = _built(golden, tmp_path)
+    legacy = repo / ".git" / "crapkit" / "claude-hook" / "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f" / "old"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("0" * 64, encoding="ascii")
+
+    done = run_hook(golden, repo, tmp_path)
+
+    assert done.returncode == 2
+    assert legacy.read_text(encoding="ascii") == "0" * 64
+    assert (repo / ".crapkit" / "steps" / "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f.json").is_file()
 
 
 def test_a_touch_after_a_bash_advisory_repeats_nothing_in_the_next_process(tmp_path):
-    """The session memory outlives the process that wrote it, and lives under
-    the git directory: a second Bash event in the same session, after a touch
-    that moved no byte, is silent, and the working tree stays byte-identical."""
+    """Step state outlives the process that wrote it, under `.crapkit/steps/`:
+    a second Bash event in the same session, after a touch that moved no byte,
+    is silent, and tracked files stay byte-identical."""
     golden = _case("bash_written_breach")
     repo = _built(golden, tmp_path)
     before = _tree(repo)
@@ -485,6 +673,8 @@ def test_a_touch_after_a_bash_advisory_repeats_nothing_in_the_next_process(tmp_p
 
     assert (first.returncode, again.returncode, again.stderr) == (2, 0, "")
     assert _tree(repo) == before
+    assert (repo / ".crapkit" / "steps" / "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f.json").is_file()
+    assert not (repo / ".git" / "crapkit").exists()
 
 
 # --- latency -----------------------------------------------------------------
@@ -507,10 +697,17 @@ _STRICT = pytest.mark.skipif(os.environ.get("CRAPKIT_STRICT_TIMING") != "1",
 # marked_rise reads the marks file and the HEAD blob on top of the breach path,
 # so it gets 50 ms more above the floor than scoped_breach.
 BUDGETS = {"no_toml": (500.0, 40.0), "scoped_breach": (2000.0, 140.0), "marked_rise": (2000.0, 190.0)}
+BUDGETS_P2_ONLY = {"session_start_no_toml": (500.0, 40.0)}
+ALL_BUDGETS = {**BUDGETS, **BUDGETS_P2_ONLY}
+BUDGET_CASES = [
+    *((name, protocol) for name in sorted(BUDGETS) for protocol in ("1", "2")),
+    *((name, "2") for name in sorted(BUDGETS_P2_ONLY)),
+]
 
 
-def _case(name: str) -> dict:
-    return next(g for g in CASES if g["case"] == name)
+def _case(name: str, protocol: str = "1") -> dict:
+    pool = CASES_P2 if protocol == "2" else CASES
+    return next(g for g in pool if g["case"] == name)
 
 
 def _best_ms(call, reps: int = 5) -> float:
@@ -526,8 +723,8 @@ def _best_ms(call, reps: int = 5) -> float:
     return min(runs)
 
 
-def _warm_ms(name: str, tmp_path: Path) -> float:
-    golden = _case(name)
+def _warm_ms(name: str, tmp_path: Path, protocol: str = "1") -> float:
+    golden = _case(name, protocol)
     repo = _built(golden, tmp_path)
     return _best_ms(lambda: run_hook(golden, repo, tmp_path, env_extra=_timing_overrides()))
 
@@ -567,14 +764,39 @@ def _budget_miss(name: str, warm: float, hard: float, floor: float) -> str:
             f"python -c pass took {floor:.2f} ms here in the same test")
 
 
-@pytest.mark.parametrize("name", sorted(BUDGETS))
-def test_the_warm_path_stays_inside_the_ci_budget(name: str, tmp_path):
-    hard, _ = BUDGETS[name]
+# Shared macOS CI runners (3 vCPUs under xdist) stretch interpreter+import wall
+# time by ~1.5x over Linux/Windows; keep the 500 ms ceiling elsewhere and still
+# catch hangs, store opens, or heavy-import regressions on macOS CI.
+_MACOS_CI_MULTIPLIER = 1.5
+
+
+def _ci_ceiling(hard: float) -> float:
+    if os.environ.get("CI") and sys.platform == "darwin":
+        return hard * _MACOS_CI_MULTIPLIER
+    return hard
+
+
+@pytest.mark.parametrize("name,protocol", BUDGET_CASES, ids=[f"{n}-p{p}" for n, p in BUDGET_CASES])
+def test_the_warm_path_stays_inside_the_ci_budget(name: str, protocol: str, tmp_path):
+    hard = _ci_ceiling(ALL_BUDGETS[name][0])
     _excuse_a_saturated_box()
 
-    warm = _warm_ms(name, tmp_path)
+    warm = _warm_ms(name, tmp_path, protocol)
 
     assert warm < hard, _budget_miss(name, warm, hard, _floor_ms())
+
+
+def test_macos_ci_ceiling_adds_runner_margin_only_on_darwin_ci(monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert _ci_ceiling(500.0) == 750.0
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert _ci_ceiling(500.0) == 500.0
+
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert _ci_ceiling(500.0) == 500.0
 
 
 def test_a_budget_miss_names_the_warm_figure_the_ceiling_and_the_floor():
@@ -609,15 +831,127 @@ def test_a_quiet_box_is_held_to_the_wall_clock_ceiling(monkeypatch):
 
 
 @_STRICT
-@pytest.mark.parametrize("name", sorted(BUDGETS))
-def test_the_warm_path_costs_little_more_than_starting_python(name: str, tmp_path):
-    """no_toml: a stdlib-only module scope and a 0.058 ms toml stat before any
-    crapkit import, so an unmeasured repo pays for the interpreter and almost
-    nothing else. scoped_breach: the scoped `git diff` started before the lizard
-    import and finishing inside it, and the ratchet answered off the TSV's own
-    lines rather than through 40,303 parsed entries. marked_rise: that path,
-    plus the one `git cat-file --batch` that reads the HEAD blob.
+@pytest.mark.parametrize("name,protocol", BUDGET_CASES, ids=[f"{n}-p{p}" for n, p in BUDGET_CASES])
+def test_the_warm_path_costs_little_more_than_starting_python(name: str, protocol: str, tmp_path):
+    """no_toml and session_start_no_toml: a stdlib-only module scope and upward
+    stat calls before any crapkit import, so an unmeasured repo pays for the
+    interpreter and almost nothing else. scoped_breach: the scoped `git diff`
+    started before the lizard import and finishing inside it, and the ratchet
+    answered off the TSV's own lines rather than through 40,303 parsed entries.
+    marked_rise: that path, plus the one `git cat-file --batch` that reads the
+    HEAD blob.
     """
-    _, allowed = BUDGETS[name]
+    _, allowed = ALL_BUDGETS[name]
+    floor = _floor_ms()
 
-    assert _warm_ms(name, tmp_path) - _floor_ms() < allowed
+    work = tmp_path / f"p{protocol}"
+    work.mkdir()
+    assert _warm_ms(name, work, protocol) - floor < allowed
+
+
+# --- protocol 2: goldens, exit-0 context JSON, and 3-step session parity ------
+
+def test_protocol_2_goldens_cover_every_protocol_1_golden():
+    p1_names = sorted(p.name for p in GOLDENS.glob("*.json"))
+    p2_names = sorted(p.name for p in GOLDENS_P2.glob("*.json"))
+
+    assert set(p1_names) <= set(p2_names)
+
+
+@pytest.mark.parametrize("golden", PARAMS_P2)
+def test_protocol_2_golden_draws_exit_0_and_step_packet_json(golden: dict, tmp_path):
+    """Every protocol-2 golden exits 0 (never 2); advice and unjudged cases print
+    the two-key additionalContext JSON matching the step golden packet byte for byte,
+    and silent/refusal cases print empty stdout."""
+    done = run_hook(golden, _built(golden, tmp_path), tmp_path)
+
+    assert done.returncode == 0, golden["why"]
+    assert done.stderr.splitlines() == golden["expect"]["stderr"], golden["why"]
+    expected = golden["expect"].get("stdout")
+    if expected is None:
+        assert done.stdout == "", golden["why"]
+    else:
+        assert done.stdout.count("\n") == 1, golden["why"]
+        actual = json.loads(done.stdout)
+        assert actual == expected, golden["why"]
+        if "step_golden_txt" in golden:
+            step_text = (STEP_GOLDENS / golden["step_golden_txt"]).read_text(encoding="utf-8").rstrip("\n")
+            assert actual["additionalContext"] == step_text
+            assert actual["hookSpecificOutput"]["additionalContext"] == step_text
+
+def test_protocol_2_claude_code_breach_exits_0_with_step_packet_json_on_stdout(tmp_path):
+    """Protocol 2 answers Claude Code on exit 0 with the two-key JSON object on
+    stdout whose additionalContext matches `crapkit step`'s packet byte for byte."""
+    p1 = _case("scoped_breach")
+    repo_hook = _built(p1, tmp_path / "hook")
+    repo_step = _built(p1, tmp_path / "step")
+    p2 = {**p1, "argv": ["claude-hook", "--protocol", "2"]}
+
+    done = run_hook(p2, repo_hook, tmp_path / "hook")
+    step_done = run_cli(repo_step, "step", "--session", p1["payload"]["session_id"],
+                        "--path", "calc/grade.py", timeout=300, encoding="utf-8",
+                        errors="replace", env_extra=_child_overrides())
+
+    assert (done.returncode, done.stderr) == (0, "")
+    assert step_done.returncode == 0
+    assert done.stdout.count("\n") == 1
+    obj = json.loads(done.stdout)
+    expected_text = step_done.stdout.rstrip("\n")
+    assert obj == {
+        "additionalContext": expected_text,
+        "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": expected_text},
+    }
+
+
+def test_protocol_2_three_step_session_matches_crapkit_step_session(tmp_path):
+    """The 3-step session golden from protocol-2-step-04 sent through
+    `claude-hook --protocol 2` produces the same three packets as `crapkit step --session`."""
+    import shutil
+
+    step_goldens = Path(__file__).resolve().parent.parent / "goldens" / "step"
+    demo_fixture = Path(__file__).resolve().parent.parent.parent / "tools" / "demo" / "fixture"
+    golden = json.loads((step_goldens / "session_3_steps.json").read_text(encoding="utf-8"))
+    session = golden["session"]
+    rel = golden["path"]
+
+    def make_demo(dest: Path) -> tuple[Path, str]:
+        shutil.copytree(demo_fixture, dest)
+        write(dest, "crapkit.toml", TOML)
+        write(dest, ".gitignore", ".crapkit/\n")
+        git(dest, "init", "-q", "-b", "main")
+        commit(dest)
+        return dest, (dest / rel).read_text(encoding="utf-8")
+
+    def sprawl(branches: int) -> str:
+        body = "".join(f"    if n == {i}:\n        n += {i}\n" for i in range(1, branches + 1))
+        return f"def sprawl(n):\n{body}    return n\n"
+
+    repo_hook, base = make_demo(tmp_path / "hook_demo")
+    repo_step, _ = make_demo(tmp_path / "step_demo")
+    for item in golden["steps"]:
+        source = base + "\n" + sprawl(item["branches"])
+        write(repo_hook, rel, source)
+        write(repo_step, rel, source)
+        payload = {
+            "session_id": session,
+            "cwd": str(repo_hook),
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Edit",
+            "tool_input": {"file_path": str(repo_hook / rel)},
+            "tool_response": {"filePath": str(repo_hook / rel), "success": True},
+        }
+        hook_done = run_cli(tmp_path, "claude-hook", "--protocol", "2",
+                            stdin=json.dumps(payload), timeout=300, encoding="utf-8",
+                            errors="replace", env_extra=_child_overrides())
+        step_done = run_cli(repo_step, "step", "--session", session, "--path", rel,
+                            timeout=300, encoding="utf-8", errors="replace",
+                            env_extra=_child_overrides())
+
+        assert (hook_done.returncode, hook_done.stderr) == (0, ""), item["label"]
+        assert step_done.returncode == 0, item["label"]
+        obj = json.loads(hook_done.stdout)
+        expected_text = step_done.stdout.rstrip("\n")
+        assert obj == {
+            "additionalContext": expected_text,
+            "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": expected_text},
+        }, item["label"]

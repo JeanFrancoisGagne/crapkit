@@ -118,6 +118,7 @@ def _irregular_sections(h2_map: dict[str, str], other_rows: dict[str, str]) -> d
         "rescore --json": other_rows["rescore --json"].split("With `--gate`")[0],
         "rescore --gate --json": other_rows["rescore --json"],
         "explain --json": other_rows["explain"],
+        "step --json": h2_map["Step result"],
     }
 
 
@@ -235,6 +236,10 @@ def _specific_table_keys(table: _Table) -> set[str] | None:
         ("`doctor --json`", "", "Field"): _declared_keys("doctor --json", "resources."),
         ("`doctor --json`", "`clean --json`", "Field"): _declared_keys("clean --json"),
         ("`ratchet report --json`", "", "Key"): _declared_keys("ratchet report --json"),
+        ("Step result", "", "Key"): _declared_keys("step --json"),
+        ("Step result", "`roots[]`", "Key"): _declared_keys("step --json", "roots[]."),
+        ("Step result", "`files[]`", "Key"): _declared_keys("step --json", "roots[].files[]."),
+        ("Step result", "`functions[]`", "Key"): _declared_keys("step --json", "roots[].functions[]."),
     }
     if key in mapping:
         return mapping[key]
@@ -297,6 +302,14 @@ def _complete_table_gaps(page: str) -> list[str]:
          _declared_keys("doctor --json") - envelope),
         ("ratchet report top", [("`ratchet report --json`", "", "Key", None)],
          _declared_keys("ratchet report --json") - envelope),
+        ("step top", [("Step result", "", "Key", None)],
+         _declared_keys("step --json") - envelope),
+        ("step roots", [("Step result", "`roots[]`", "Key", None)],
+         _declared_keys("step --json", "roots[].")),
+        ("step files", [("Step result", "`files[]`", "Key", None)],
+         _declared_keys("step --json", "roots[].files[].")),
+        ("step functions", [("Step result", "`functions[]`", "Key", None)],
+         _declared_keys("step --json", "roots[].functions[].")),
     )
     gaps: list[str] = []
     for label, refs, expected in specs:

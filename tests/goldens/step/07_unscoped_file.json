@@ -1,0 +1,40 @@
+{
+  "case": "unscoped_file",
+  "why": "File outside every configured scope: skipped as unscoped, silent.",
+  "fixture": "unscoped_breach",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "other/thing.py"
+    ]
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "exit": 0,
+    "outcome": "silent",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": null,
+            "path": "other/thing.py",
+            "reason": "unscoped",
+            "scope": null,
+            "state": "skipped"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok",
+    "step": null,
+    "store": null
+  },
+  "claude_hook_golden": "07_unscoped_file.json"
+}

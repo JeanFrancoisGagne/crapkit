@@ -1,0 +1,21 @@
+{
+  "case": "session_start_vscode",
+  "why": "VS Code loads the plugin hooks.json and sends timestamp on SessionStart; claude-hook answers the session notice only to Claude Code and exits 0 silently for VS Code.",
+  "fixture": "measured_breach",
+  "argv": [
+    "claude-hook",
+    "--protocol",
+    "2"
+  ],
+  "payload": {
+    "timestamp": "2026-09-25T17:00:51.656Z",
+    "hook_event_name": "SessionStart",
+    "session_id": "6f8a1d2e-0b3c-4d5e-8f90-1a2b3c4d5e6f",
+    "transcript_path": "{REPO}/.transcript.jsonl",
+    "cwd": "{REPO}"
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": []
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "case": "git_failure",
+  "why": "Corrupt git index: unjudged, state unread quoting git's error words.",
+  "fixture": "git_failure",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "calc/grade.py"
+    ]
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "exit": 0,
+    "outcome": "unjudged",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "calc/grade.py",
+            "reason": "git diff HEAD -- calc/grade.py: fatal: .git/index: index file smaller than expected",
+            "scope": "calc",
+            "state": "unread"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok",
+    "step": null,
+    "store": null
+  }
+}

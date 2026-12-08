@@ -12,8 +12,8 @@ nothing, and a deleted file counts as changed.
 
 The one change a poll cannot see is new content written under the file's old
 mtime (cp -p, touch -r, robocopy, tar -x): the named limit the analysis stat
-index shares. Hashing every file on every poll would close it, and what that
-costs is measured in 0.9.0 with the rest of the content record.
+index shares. It has no fix version: 0.9.0 measured what reading every file
+costs and kept the stat check. `touch` a file after restoring it to rescore it.
 
 The polling loop in the CLI stays a thin shell around this; stdlib mtimes,
 no filesystem-event dependency, works the same on every host.
@@ -26,12 +26,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .errors import GitError
+from .gitio import git_reach
 from .lane_sources import record
 from .named import first_few
-
-# Pathspec characters a git read may carry. Windows caps a whole command line
-# at 32,767, so a list past this reads the whole index instead of naming files.
-_PATHSPEC_CHARS = 16_000
 
 
 def digests(root: Path, paths) -> dict[str, str]:
@@ -51,13 +48,6 @@ def _opens(path: Path) -> bool:
             return True
     except OSError:
         return False
-
-
-def git_reach(paths: list[str]) -> tuple[str, ...]:
-    """The pathspecs a git read over `paths` takes: the paths themselves while
-    they fit on a command line, none (the whole index) past that."""
-    fits = sum(len(path) + 3 for path in paths) <= _PATHSPEC_CHARS
-    return tuple(paths) if fits else ()
 
 
 def _read(root: Path, paths, fault: str) -> tuple[dict[str, str], str]:

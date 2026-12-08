@@ -55,7 +55,7 @@ def check(root: Path, capsys) -> tuple[int, list[str]]:
 
 @pytest.mark.parametrize("form", [shell_form, exec_form], ids=["shell", "exec"])
 def test_a_protocol_this_cli_answers_is_silent_in_either_form(tmp_path, capsys, form):
-    assert check(plugin_with(tmp_path / "p", form("1")), capsys) == (0, [])
+    assert check(plugin_with(tmp_path / "p", form("2")), capsys) == (0, [])
 
 
 @pytest.mark.parametrize("form", [shell_form, exec_form], ids=["shell", "exec"])
@@ -64,7 +64,7 @@ def test_a_protocol_this_cli_does_not_answer_is_named_in_either_form(tmp_path, c
 
     assert code == 1
     assert lines == [f"crapkit doctor: the plugin at {tmp_path / 'p'} asks for hook protocol 99; "
-                     "this crapkit answers 1, so `claude-hook` exits 0 silent on every edit. The CLI "
+                     "this crapkit answers 1, 2, so `claude-hook` exits 0 silent on every edit. The CLI "
                      "is behind; upgrade it with `python -P -m pip install --upgrade crapkit`."]
 
 
@@ -89,7 +89,7 @@ def test_a_shell_form_command_the_shell_cannot_split_is_an_unreadable_hooks_file
 def test_below_the_floor_an_exec_form_plugin_gets_the_floor_line(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(admin, "_claude_code_version", lambda: OLD_CLAUDE)
 
-    code, lines = check(plugin_with(tmp_path / "p", exec_form("1")), capsys)
+    code, lines = check(plugin_with(tmp_path / "p", exec_form("2")), capsys)
 
     assert code == 1
     assert lines == [f"crapkit doctor: Claude Code 2.1.138 ({OLD_CLAUDE[0]}) predates 2.1.139, the "
@@ -103,7 +103,7 @@ def test_below_the_floor_a_shell_form_plugin_runs_as_written_and_says_nothing(tm
     """Shell form carries no args for an old Claude Code to drop."""
     monkeypatch.setattr(admin, "_claude_code_version", lambda: OLD_CLAUDE)
 
-    assert check(plugin_with(tmp_path / "p", shell_form("1")), capsys) == (0, [])
+    assert check(plugin_with(tmp_path / "p", shell_form("2")), capsys) == (0, [])
 
 
 def test_below_the_floor_a_plugin_codex_installed_gets_no_claude_code_line(tmp_path, capsys,
@@ -113,4 +113,4 @@ def test_below_the_floor_a_plugin_codex_installed_gets_no_claude_code_line(tmp_p
     monkeypatch.setattr(admin, "_claude_code_version", lambda: OLD_CLAUDE)
     root = tmp_path / ".codex" / "plugins" / "cache" / "crapkit" / "crapkit" / CLI
 
-    assert check(plugin_with(root, exec_form("1")), capsys) == (0, [])
+    assert check(plugin_with(root, exec_form("2")), capsys) == (0, [])

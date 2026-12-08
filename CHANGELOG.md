@@ -153,6 +153,10 @@
 - A rerun keeps the previous run's lane log as `lane-<name>.previous.log`, and a lane failure names it. [A rerun keeps the previous run's log](docs/lanes.md#a-rerun-keeps-the-previous-runs-log)
 - `crapkit step-coverage --json` prints the answer as one schema 2 payload, documented in docs/agent-json.md.
 - `brief --json`, `brief --batch` and `get_function_brief` carry `commands.step_coverage`, the per-step coverage command, when the scope has a template; null otherwise (accuracy change C238).
+- `crapkit step-coverage --last` prints the last answer and whether the files it measured still hold those bytes; an answer past its deadline or for a tree you left is marked, never shown as current.
+- verify names the tests behind a rise in a lane's skip count, with their skip reasons (accuracy change C261).
+- `crapkit step-coverage` works for vitest and jest scopes: the pooled worktree sees your node_modules through a link that is removed after each step.
+- Docs: per-step coverage is documented as an advanced mode in README, docs/adoption.md, AGENTS.md and the handbook, with its measured cost next to a full verify.
 <!-- /0.9.0:m6-step-coverage -->
 
 <!-- 0.9.0:release-bytes -->
@@ -168,16 +172,41 @@
 <!-- /0.9.0:release-bytes -->
 
 <!-- 0.9.0:protocol-2-step -->
+- The `crapkit-onboard` skill is offered to the model, so asking an agent to add a CRAP gate starts crapkit's setup. Its description names that request, a CRAP threshold, crap4j's limit of 30 and a crap.py or check_crap script, in a repo with no `crapkit.toml`; Claude Code and Codex now list it to the model beside `crapkit` and `crapkit-recover`, where 0.8.1 waited for `/crapkit:crapkit-onboard` or `$crapkit:crapkit-onboard`. [The Claude Code plugin](README.md#the-claude-code-plugin)
+- On Windows, a tree with hundreds of modified files no longer stops verify, coverage and the hook with `git executable not found`.
+- doctor's lizard line names the lizard version this crapkit requires, and warns when another version is installed.
+- doctor warns when a coverage.py lane's tests replace the trace function without restoring it, which leaves the rest of the worker's tests unmeasured. [A test that replaces the trace function](docs/lanes.md#a-test-that-replaces-the-trace-function)
+- A damaged or read-only `.crapkit/crap.sqlite` stops coverage, verify, rescore and every other command at exit 5 with a line naming the store and the fix, instead of a Python traceback.
+- `rescore FILE --coverage PATH --gate` judges changed functions' CRAP on a coverage file you measured, before the full lane runs.
+- `crapkit doctor` and `crapkit --version --json` say when the running release came out, without a network call, and the README shows how Dependabot or pre-commit can bring new releases to a pinned repo.
+- `crapkit init --skills` installs the three crapkit skills into `.agents/skills` for hosts without Claude Code's plugin manager, and refuses to overwrite a skill you edited.
+- `crapkit step` judges the functions one agent step changed and prints the result as text or JSON, for any host's hook to call.
+- claude-hook and `crapkit step` keep bounded step state under `.crapkit/steps/`, keyed by session id. The hook no longer writes under the git dir.
+- `crapkit step` prints the step packet: changed functions highest CRAP first with coverage and history, the rows left out, the byte size and a recipe, within 2,000 bytes. On protocol 2 it replaces the advisory body.
+- The Claude Code plugin's hook speaks protocol 2: the step packet reaches the model as context on exit 0. Protocol 1 still answers for one minor release.
+- The session notice says when the plugin and the crapkit on PATH are different releases, and names the doctor command that fixes it.
+- The Claude Code plugin registers Bash: a shell write in any scored language gets the step packet. A repo with no crapkit.toml at or above the session's directory pays a few stats and no git.
+- A Bash event finds its config from the session's directory only (ADR 0005). A repo whose only crapkit.toml sits below that directory gets no Bash advisory, including from a hand-registered protocol-1 hook.
+- A Cursor hook file: copy `plugin/cursor/hooks.json` into `.cursor/hooks.json`, and `crapkit claude-hook` answers Cursor's postToolUse hook with the step packet as additional context.
+- A pi adapter: `plugin/pi/crapkit.ts` sends the step packet as a steer message after each turn that changed code.
+- A session notice at SessionStart and in the MCP server's instructions: CRAP, this repo's ceilings and notes, tests first, within 600 bytes. `session_notice = false` turns it off.
+- `crapkit init --skills` also writes a short crapkit block in AGENTS.md between markers, and docs/adoption.md shows the committed settings that turn the plugin on for a whole team.
+- A stop check: Claude Code's Stop runs the gate once over the dirty tree and blocks the stop at most once per session when `rescore --gate` would refuse it. `stop_check = false` turns it off.
+- The Codex plugin registers its own hooks: after an edit or a shell write, the step packet reaches the Codex agent.
+- The step packet, session notice, stop check and every host adapter never show a held-out lane.
+- `crapkit init` writes a scope and a lane for each JS workspace that names a test runner, so a monorepo's first coverage run measures every workspace. [JS workspaces](docs/lanes.md#js-workspaces)
+- With `[crapkit.step_coverage]` set, the step packet shows the last step-coverage answer while its files are unchanged, and never runs a measurement itself.
 <!-- /0.9.0:protocol-2-step -->
 
 <!-- 0.9.0:hash-cost -->
 - The Python reader reads a same-quote nested f-string (PEP 701), so the functions after one keep their rows and scores; Python scopes reseed after upgrading. The Python analysis number and analysis version 14 record the move. [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-14) (accuracy change C196)
 - A function measured by several lanes scores the statements and branches they ran together, instead of the better lane's record alone; a reader that keeps no branch arcs counts each branch line by the lane that ran most of it (analysis version 17; every coverage reader in `READER_VERSIONS` moves to 2). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-17) (accuracy change C235)
+- Docs: crapkit's pages and docstrings no longer say 0.9.0 closes the restored-mtime limit; 0.9.0 measured what reading every file costs and keeps the stat check, with no fix version. `touch` files after restoring them with `cp -p`, `tar -x`, `rsync -t` or `touch -r` (or run `crapkit coverage` without reuse). [Upgrading to 0.9.0](docs/upgrading.md#the-restored-mtime-limit-stays)
 <!-- /0.9.0:hash-cost -->
 
 - `crapkit.toml` gains five optional threshold keys on `[crapkit]` and `[[scope]]`: `ccn_max` and `coverage_min` (limits, off when absent) plus `crap_goal`, `ccn_goal` and `coverage_goal` (steering goals that never fail a gate, off when absent), with `0..100` schema bounds, `coverage_optional` scope checks, and contradictory limit/goal refusals at load (exit 3). [`[crapkit]`](docs/configuration.md#crapkit)
-- Per-scope `ccn_max` and `coverage_min` limits are enforced across `hook-precommit`, `claude-hook`, `rescore --gate`, and `verify`: touched functions over `ccn_max` fail with exit 6 (and `claude-hook` exit 2), touched measured functions below `coverage_min` fail `verify` and `rescore --gate` with exit 6 (never `hook-precommit` or `cc-only` scopes), `verify --json` gains overridable `ccn_limit` and `coverage_limit` finding kinds, `--sarif` adds `crapkit/ccn-limit` and `crapkit/coverage-limit` rules, and `--override` / `CRAPKIT_OVERRIDE_REASON` grant both with full audit; repos without those keys behave unchanged (accuracy change C240). [Per-scope limits](docs/ratchet.md#per-scope-ccn_max-and-coverage_min-limits)
-- Per-scope limits and steering goals (`ccn_max`, `coverage_min`, `crap_goal`, `ccn_goal`, `coverage_goal`) now steer `worklist`, `next-item`, `brief`, `digest`, `report`, `coverage --json`, `trend --json`, and MCP output schemas without failing any gate on goal misses: `worklist` and `next-item` add `tier` (`limit` ranked strictly before `goal`) and `tier_reason` while preserving risk order when no new thresholds are set, `brief` exposes active limits and goals in `gate_rule` (null when unset) and text output, and per-scope rollups add `coverage_pct`, configured thresholds, and `coverage_goal_met` rendered in `digest` and `report` HTML when configured (accuracy change C241). [Agent JSON](docs/agent-json.md#next-item)
+- Per-scope `ccn_max` and `coverage_min` limits are enforced across `hook-precommit`, `claude-hook`, `rescore --gate`, and `verify`: touched functions over `ccn_max` fail with exit 6 (and `claude-hook` exit 2), touched measured functions below `coverage_min` fail `verify` and `rescore --gate` with exit 6 (never `hook-precommit` or `cc-only` scopes), `verify --json` gains overridable `ccn_limit` and `coverage_limit` finding kinds, `--sarif` adds `crapkit/ccn-limit` and `crapkit/coverage-limit` rules, and `--override` / `CRAPKIT_OVERRIDE_REASON` grant both with full audit; repos without those keys behave unchanged (accuracy change C270). [Per-scope limits](docs/ratchet.md#per-scope-ccn_max-and-coverage_min-limits)
+- Per-scope limits and steering goals (`ccn_max`, `coverage_min`, `crap_goal`, `ccn_goal`, `coverage_goal`) now steer `worklist`, `next-item`, `brief`, `digest`, `report`, `coverage --json`, `trend --json`, and MCP output schemas without failing any gate on goal misses: `worklist` and `next-item` add `tier` (`limit` ranked strictly before `goal`) and `tier_reason` while preserving risk order when no new thresholds are set, `brief` exposes active limits and goals in `gate_rule` (null when unset) and text output, and per-scope rollups add `coverage_pct`, configured thresholds, and `coverage_goal_met` rendered in `digest` and `report` HTML when configured (accuracy change C271). [Agent JSON](docs/agent-json.md#next-item)
 - Documented multi-scope limits and steering goals with a worked config in [docs/configuration.md](docs/configuration.md#multi-scope-limits-and-goals), added "Limits vs goals" notes to [docs/ratchet.md](docs/ratchet.md#limits-vs-goals) and [README.md](README.md#limits-vs-goals), updated the `crapkit` and `crapkit-onboard` plugin skills to inspect active limits vs non-blocking goals, and added multi-scope deploy verification cells in `tests/deploy/test_thresholds_deploy.py`.
 
 ## 0.8.2 — unreleased

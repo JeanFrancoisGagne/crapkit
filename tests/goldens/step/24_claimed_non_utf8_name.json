@@ -1,0 +1,41 @@
+{
+  "case": "claimed_non_utf8_name",
+  "why": "Claimed file whose name is not UTF-8: unjudged, state unreadable_name with rename sentence.",
+  "fixture": "claimed_non_utf8_name",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": [
+      "src/caf\udce9.py"
+    ]
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "exit": 0,
+    "outcome": "unjudged",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "src/caf\\xe9.py",
+            "reason": "git names it in bytes that are not UTF-8 and crapkit reads every path as UTF-8; rename it to a UTF-8 name",
+            "scope": "src",
+            "state": "unreadable_name"
+          }
+        ],
+        "functions": [],
+        "root": "{REPO}"
+      }
+    ],
+    "schema": 2,
+    "session": "sess-1",
+    "status": "ok",
+    "step": null,
+    "store": null
+  },
+  "claude_hook_golden": "24_claimed_non_utf8_name.json",
+  "needs": "any_byte_names"
+}

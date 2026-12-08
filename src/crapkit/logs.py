@@ -4,20 +4,27 @@ import os
 from pathlib import Path
 import threading
 
+from .errors import ToolError
+
 
 DEFAULT_LOG_MAX_BYTES = 16 * 1024 * 1024
 
 
 def _trim_existing(path: Path, limit: int) -> None:
     """Keep the file's newest `limit` bytes; a zero limit keeps it whole."""
-    if not limit or not path.exists() or path.stat().st_size <= limit:
+    if not limit:
         return
-    with path.open("r+b") as stream:
-        stream.seek(-limit, os.SEEK_END)
-        tail = stream.read()
-        stream.seek(0)
-        stream.write(tail)
-        stream.truncate()
+    try:
+        if not path.exists() or path.stat().st_size <= limit:
+            return
+        with path.open("r+b") as stream:
+            stream.seek(-limit, os.SEEK_END)
+            tail = stream.read()
+            stream.seek(0)
+            stream.write(tail)
+            stream.truncate()
+    except OSError as exc:
+        raise ToolError(f"cannot trim log {path}: {exc}") from exc
 
 
 def _block(path: Path) -> Path:
@@ -38,11 +45,25 @@ def _keep_previous(path: Path) -> None:
     start of the newer previous log. Each file moves at the size its run's cap
     allowed."""
     previous = previous_log(path)
-    os.replace(path, previous)
-    if _block(path).exists():
-        os.replace(_block(path), _block(previous))
-    else:
-        _block(previous).unlink(missing_ok=True)
+    try:
+        os.replace(path, previous)
+    except OSError as exc:
+        raise ToolError(f"cannot rotate log {path} to {previous}: {exc}") from exc
+    block, previous_block = _block(path), _block(previous)
+    try:
+        if block.exists():
+            os.replace(block, previous_block)
+        else:
+            previous_block.unlink(missing_ok=True)
+    except OSError as exc:
+        raise ToolError(f"cannot update previous log {previous_block}: {exc}") from exc
+
+
+def _unlink_block(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise ToolError(f"cannot remove rotated log {path}: {exc}") from exc
 
 
 def _prepare(path: Path, limit: int, append: bool, keep_previous: bool) -> None:
@@ -50,13 +71,18 @@ def _prepare(path: Path, limit: int, append: bool, keep_previous: bool) -> None:
     cap, a fresh open that keeps the previous run moves a last run's log
     aside, and any other fresh open drops the rotated block, which would
     otherwise read as the start of the new log."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        has_log = path.exists()
+    except OSError as exc:
+        raise ToolError(f"cannot prepare log {path}: {exc}") from exc
     if append:
         _trim_existing(path, limit)
         _trim_existing(_block(path), limit)
-    elif keep_previous and path.exists():
+    elif keep_previous and has_log:
         _keep_previous(path)
     else:
-        _block(path).unlink(missing_ok=True)
+        _unlink_block(_block(path))
 
 
 class _CommandLog:
@@ -67,15 +93,18 @@ class _CommandLog:
         self.parent_bytes = 0
         self.changed = threading.Condition()
         self.error = None
-        with ExitStack() as startup:
-            self.sink = startup.enter_context(path.open("ab" if append else "wb", buffering=0))
-            self.position = self.sink.tell()
-            read_fd, write_fd = os.pipe()
-            self.reader = startup.enter_context(os.fdopen(read_fd, "rb", buffering=0))
-            self.writer = startup.enter_context(os.fdopen(write_fd, "wb", buffering=0))
-            self.thread = threading.Thread(target=self._drain, name="crapkit-log")
-            self.thread.start()
-            startup.pop_all()
+        try:
+            with ExitStack() as startup:
+                self.sink = startup.enter_context(path.open("ab" if append else "wb", buffering=0))
+                self.position = self.sink.tell()
+                read_fd, write_fd = os.pipe()
+                self.reader = startup.enter_context(os.fdopen(read_fd, "rb", buffering=0))
+                self.writer = startup.enter_context(os.fdopen(write_fd, "wb", buffering=0))
+                self.thread = threading.Thread(target=self._drain, name="crapkit-log")
+                self.thread.start()
+                startup.pop_all()
+        except OSError as exc:
+            raise ToolError(f"cannot open log {path}: {exc}") from exc
 
     def fileno(self) -> int:
         return self.writer.fileno()
@@ -96,7 +125,10 @@ class _CommandLog:
 
     def _rotate(self) -> None:
         self.sink.close()
-        os.replace(self.path, self.backup)
+        try:
+            os.replace(self.path, self.backup)
+        except OSError as exc:
+            raise ToolError(f"cannot rotate log {self.path} to {self.backup}: {exc}") from exc
         self.sink = self.path.open("wb", buffering=0)
         self.position = 0
 
@@ -120,8 +152,10 @@ class _CommandLog:
             return
         try:
             self._store(block)
-        except OSError as error:
+        except ToolError as error:
             self.error = error
+        except OSError as error:
+            self.error = ToolError(f"cannot write log {self.path}: {error}")
 
     def _drain(self) -> None:
         try:
@@ -130,13 +164,17 @@ class _CommandLog:
                     self._accept(block)
         except OSError as error:
             with self.changed:
-                self.error = error
+                self.error = ToolError(f"cannot drain log {self.path}: {error}")
                 self.changed.notify_all()
 
     def close(self) -> None:
         self.writer.close()
         self.thread.join()
-        self.sink.close()
+        try:
+            self.sink.close()
+        except OSError as exc:
+            if self.error is None:
+                self.error = ToolError(f"cannot close log {self.path}: {exc}")
         if self.error is not None:
             raise self.error
 
@@ -156,7 +194,11 @@ def command_log(path: Path, *, max_bytes: int = DEFAULT_LOG_MAX_BYTES, append: b
         raise ValueError("log max_bytes must be nonnegative")
     _prepare(path, max_bytes, append, keep_previous)
     if max_bytes == 0:
-        with path.open("a" if append else "w", encoding="utf-8", errors="replace") as stream:
+        try:
+            handle = path.open("a" if append else "w", encoding="utf-8", errors="replace")
+        except OSError as exc:
+            raise ToolError(f"cannot open log {path}: {exc}") from exc
+        with handle as stream:
             yield stream
         return
     stream = _CommandLog(path, max_bytes, append)

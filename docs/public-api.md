@@ -163,3 +163,32 @@ The next `crapkit coverage` run computes `crapkit_test.span_lines` for every row
 as a tail column, and surfaces `fields: {"crapkit_test.span_lines": ...}` in `brief --json`,
 `next-item` and `worklist --json`. Without an installed extender, exports and payloads stay
 byte-identical.
+
+## Step packet
+
+`crapkit.step.render_text` turns one step result JSON object into the bounded step packet
+text. A harness that wants its own wording can render the step result JSON directly without
+calling `render_text`.
+
+### `crapkit.step.render_text`
+
+`render_text(result) -> str` is pure over the step result JSON (`dict`, or a `StepResult`):
+it opens no file, starts no process and reads no snapshot store. It returns `""` when
+`outcome` is `"silent"`, orders visible changed functions highest CRAP first (omitting
+`carried` rows and rows whose `history.status` is `"same"`), stops adding rows before the
+UTF-8 text would pass `cap_bytes` (default `2000`), reports how many rows were left out,
+prints its own exact UTF-8 byte length, and closes with the four-line recipe.
+
+The step result JSON schema (`crapkit step --json`, [Step result](agent-json.md#step-result))
+is part of the same contract:
+
+- Top-level keys (beside the schema 2 envelope `schema`, `status`, `exit`): `event`,
+  `session`, `step`, `outcome`, `coverage_source` (`"last_run"` or `"none"`), `store`
+  (`null`, `"missing"`, `"needs-migration"` or `"unreadable"`), `cap_bytes` (`2000`), and
+  `roots`.
+- Each `roots[]` entry holds `root`, `files[]` (`path`, `scope`, `ceiling`, `state`,
+  `reason`), and `functions[]` (`path`, `line`, `handle`, `ccn`, `crap`, `cov`,
+  `crap_bounds`, `finding`, `mark`, `base_ccn`, `carried_from`, `mark_ambiguity`, `history`).
+- `crap_bounds` is `{"low": L, "high": H}` when `crap` is `null` (no coverage for that
+  function) and `null` when `crap` comes from the last trusted run. The JSON keeps every
+  row; only rendered text is capped.

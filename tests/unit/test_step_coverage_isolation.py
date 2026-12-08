@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import signal
+import stat
 import subprocess
 import sys
 from ctypes import wintypes
@@ -21,7 +22,11 @@ from pathlib import Path
 import pytest
 
 from crapkit.cli import main
+from crapkit.errors import ToolError
+from crapkit.locks import LockOpenError, exclusive_lock
+from crapkit.logs import command_log
 from crapkit.mcp_server import tool_listing
+from crapkit.procs import own_processes
 from hang_guard import CHILD_HOLD, exited, run, wait_for, wait_until
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -164,8 +169,20 @@ def _running(pid: int) -> bool:
             return kernel.WaitForSingleObject(wintypes.HANDLE(handle), 0) == 0x102  # WAIT_TIMEOUT
         finally:
             kernel.CloseHandle(wintypes.HANDLE(handle))
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
-    return bool(state.strip()) and not state.strip().startswith("Z")
+    if not Path("/proc/self").is_dir():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    try:
+        record = (Path("/proc") / str(pid) / "stat").read_bytes()
+        fields = record.rsplit(b")", 1)[1].split()
+    except (OSError, IndexError):
+        return False
+    return bool(fields) and fields[0] not in (b"Z", b"X")
 
 
 def _pids(events: Path) -> list[int]:
@@ -261,3 +278,153 @@ def test_the_server_and_the_hook_load_neither_step_coverage_nor_the_pool(module)
 
     assert module in loaded
     assert not {"crapkit.step_coverage", "crapkit.cli.step_coverage", "crapkit.mutate_pool"} & loaded
+
+
+# --- lock open propagation, unreadable step-coverage dir, previous log rotation ---
+
+def _assert_schema2_tool_error(argv: list[str], capsys, *, expected_in_msg: str | None = None,
+                               expected_in_err: str | None = None) -> dict:
+    code = main(argv)
+    captured = capsys.readouterr()
+    assert code == 5, (argv, captured.out, captured.err)
+    assert "Traceback" not in captured.err
+    assert "Traceback" not in captured.out
+    doc = json.loads(captured.out)
+    assert doc["schema"] == 2
+    assert doc["status"] == "error"
+    assert doc["exit"] == 5
+    assert doc["error"]["kind"] == "tool"
+    if expected_in_msg is not None:
+        assert expected_in_msg in doc["error"]["message"], doc
+    if expected_in_err is not None:
+        assert expected_in_err in captured.err, captured.err
+    return doc
+
+
+def test_optional_own_processes_propagates_lock_open_error_and_keeps_contention_false(tmp_path):
+    obstructed = tmp_path / "blocked.lock"
+    obstructed.mkdir()
+    with pytest.raises(LockOpenError, match="blocked.lock"):
+        with own_processes([obstructed], optional=True, label="optional lock"):
+            pytest.fail("unopenable lock must not yield")
+
+    if os.name == "nt" or os.geteuid() != 0:
+        readonly = tmp_path / "readonly.lock"
+        readonly.write_bytes(b"")
+        readonly.chmod(stat.S_IREAD)
+        try:
+            with pytest.raises(LockOpenError, match="readonly.lock"):
+                with own_processes([readonly], optional=True, label="readonly lock"):
+                    pytest.fail("read-only lock must not yield")
+        finally:
+            readonly.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+    contended = tmp_path / "contended.lock"
+    with exclusive_lock(contended, label="other holder"):
+        with own_processes([contended], optional=True, label="contended lock") as owner:
+            assert owner.held is False
+
+
+def test_unreadable_step_coverage_is_file_exits_5_with_schema2_json(tmp_path, capsys, monkeypatch):
+    root = _committed(tmp_path / "perm-monkeypatch")
+    _step(root)
+    real_stat = Path.stat
+
+    def deny_answer(self: Path, *args, **kwargs):
+        if self.name == "answer.json" and self.parent.name == "step-coverage":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", deny_answer)
+
+    _assert_schema2_tool_error(["step-coverage", "--last", "--json", "--repo", str(root)],
+                               capsys, expected_in_msg="answer.json")
+    _assert_schema2_tool_error(["step", "--event", "stop", "--json", "--repo", str(root)],
+                               capsys, expected_in_msg="answer.json")
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0,
+                    reason="POSIX chmod 000 directory permissions require non-root POSIX")
+def test_chmod_000_step_coverage_dir_exits_5_with_schema2_json(tmp_path, capsys):
+    root = _committed(tmp_path / "chmod-000")
+    _step(root)
+    step_dir = root / ".crapkit" / "step-coverage"
+    step_dir.mkdir(parents=True, exist_ok=True)
+    step_dir.chmod(0o000)
+    try:
+        _assert_schema2_tool_error(["step-coverage", "--last", "--json", "--repo", str(root)],
+                                   capsys, expected_in_msg="answer.json")
+        _assert_schema2_tool_error(["step", "--event", "stop", "--json", "--repo", str(root)],
+                                   capsys, expected_in_msg="answer.json")
+    finally:
+        step_dir.chmod(0o755)
+
+
+def test_previous_log_obstructing_dir_exits_5_with_schema2_json(tmp_path, capsys):
+    root = _committed(tmp_path / "prev-dir")
+    assert main(["coverage", "--repo", str(root)]) == 0
+    capsys.readouterr()
+
+    log_path = root / ".crapkit" / "lane-py.log"
+    prev_path = root / ".crapkit" / "lane-py.previous.log"
+    prev_path.mkdir()
+
+    with pytest.raises(ToolError, match="lane-py.previous.log"):
+        with command_log(log_path, keep_previous=True):
+            pass
+
+    _assert_schema2_tool_error(["coverage", "--json", "--repo", str(root)],
+                               capsys, expected_in_err="lane-py.previous.log")
+
+
+def test_previous_log_permission_error_exits_5_with_schema2_json(tmp_path, capsys, monkeypatch):
+    root = _committed(tmp_path / "prev-perm")
+    assert main(["coverage", "--repo", str(root)]) == 0
+    capsys.readouterr()
+
+    log_path = root / ".crapkit" / "lane-py.log"
+    real_replace = os.replace
+
+    def deny_previous(src, dst):
+        if Path(dst).name == "lane-py.previous.log":
+            raise PermissionError(13, "Permission denied", str(src), None, str(dst))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", deny_previous)
+
+    with pytest.raises(ToolError, match="lane-py.previous.log"):
+        with command_log(log_path, keep_previous=True):
+            pass
+
+    _assert_schema2_tool_error(["coverage", "--json", "--repo", str(root)],
+                               capsys, expected_in_err="lane-py.previous.log")
+
+
+@pytest.mark.skipif(os.name != "nt",
+                    reason="Windows read-only and open-handle refusal on os.replace")
+def test_previous_log_readonly_and_open_on_windows_exits_5_with_schema2_json(tmp_path, capsys):
+    root = _committed(tmp_path / "prev-win")
+    assert main(["coverage", "--repo", str(root)]) == 0
+    assert main(["coverage", "--repo", str(root)]) == 0
+    capsys.readouterr()
+
+    log_path = root / ".crapkit" / "lane-py.log"
+    prev_path = root / ".crapkit" / "lane-py.previous.log"
+    assert prev_path.is_file()
+
+    prev_path.chmod(stat.S_IREAD)
+    try:
+        with pytest.raises(ToolError, match="lane-py.previous.log"):
+            with command_log(log_path, keep_previous=True):
+                pass
+        _assert_schema2_tool_error(["coverage", "--json", "--repo", str(root)],
+                                   capsys, expected_in_err="lane-py.previous.log")
+    finally:
+        prev_path.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+    with prev_path.open("rb"):
+        with pytest.raises(ToolError, match="lane-py.previous.log"):
+            with command_log(log_path, keep_previous=True):
+                pass
+        _assert_schema2_tool_error(["coverage", "--json", "--repo", str(root)],
+                                   capsys, expected_in_err="lane-py.previous.log")

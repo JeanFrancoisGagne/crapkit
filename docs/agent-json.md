@@ -972,7 +972,7 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
     }
   ],
   "forgiven_failures": [],
-  "lanes": {"py": {"changed": null, "fresh": false, "git_error": null, "state": "unstamped"}, "unit": {"changed": null, "fresh": false, "git_error": null, "state": "unstamped"}},
+  "lanes": {"py": {"changed": null, "fresh": false, "git_error": null, "newly_skipped": null, "state": "unstamped"}, "unit": {"changed": null, "fresh": false, "git_error": null, "newly_skipped": null, "state": "unstamped"}},
   "lanes_without_baseline_results": [],
   "lanes_without_results": ["unit"],
   "ok": false,
@@ -1004,7 +1004,7 @@ ceiling appended to `src/app.ts` and not yet committed, so `commit` is the basel
 | `unreadable_names` | array of strings | Tracked files no scope takes whose names git gives in bytes that are not UTF-8, left out of the run, each such byte as `\xNN`: the names the `crapkit: left out` lines on stderr give. `[]` when every name is UTF-8. A file a scope takes whose name is not UTF-8 is a finding instead, and stops verify before any lane runs ([below](#a-scoped-file-whose-name-is-not-utf-8)). |
 | `changed_paths` | array of strings | Those files, sorted, since 0.8.1. The text form names the first three on a line under the verdict, the files verify scored ahead of the rest, `changed files: app/m.py, app/n.py, tests/test_m.py`, then `and N more`. |
 | `untracked_in_scope` | array of strings | Source files inside a scope that git does not track, since 0.8.1. verify's diff and corpus hold git-tracked files only, so these were not judged. The text form warns on stderr, names the first three and says to `git add` them. |
-| `lanes` | object | Each visible lane the run ran or reused, by name, to its [line verdict](#a-lanes-line-verdict): `fresh`, `changed`, `git_error` and `state`, since 0.9.0. A held-out lane is never listed, and `{}` when verify stopped before any lane ran. |
+| `lanes` | object | Each visible lane the run ran or reused, by name, to its [line verdict](#a-lanes-line-verdict) (`fresh`, `changed`, `git_error` and `state`) and `newly_skipped`, since 0.9.0. `newly_skipped` is an array of `[test_id, message]` pairs sorted by id (each message its first line cut at 200 characters, empty when the report gives none) when the lane skipped more tests than its baseline and the baseline holds skipped test names, or `null` when skips did not rise, the lane recorded no junit results, or a legacy baseline holds no names. A held-out lane is never listed, and `{}` when verify stopped before any lane ran. |
 
 ### The findings list
 
@@ -1276,7 +1276,7 @@ $ crapkit coverage --json
 | `crap_load` | Sum of the CRAP of every function in the scopes this run measured, over or under its ceiling: the same functions `over_target` and `grade` are taken over. Added exactly (`math.fsum`) and rounded to 2 dp; `trend` prints the same number for a run that measured every scope. On a `partial` run a scope in `unmeasured_scopes` carries its load under `by_scope` only: its functions score at the cov-0 stand-in, and summing them put a failed lane's code into this run's load beside 0 over the ceiling. |
 | `grade` | The letter for over-ceiling density over the same functions `over_target` counts: `A+` only at zero over one or more judged functions, and `null` when the run judged no function. |
 | `by_scope` | Per scope (shared by `coverage --json` and `trend --json`): `{functions, over_target, crap_load, grade, coverage_pct, ccn_max, coverage_min, crap_goal, ccn_goal, coverage_goal, coverage_goal_met}`. `coverage_pct` is the mean measured coverage percentage (`0.0..100.0`) across measured and untested functions in the scope, or `null` when no functions are coverage-measured. The five threshold keys mirror the scope's effective limits and goals (`null` when unset), and `coverage_goal_met` is `true`/`false` when `coverage_goal` and `coverage_pct` are both present (`null` otherwise). Empty scopes with no scored functions are omitted from `by_scope`. |
-| `lanes` | Provenance per lane that succeeded: `artifact_sha256`, the command's `exit_code` (`null` when the artifact was reused), `parser`, `scopes`, and always `results_artifact_sha256`, `failures`, `tests_total` and `tests_skipped`, each `null` when the lane recorded no readable results (no `results_artifact` declared, or an unreadable reused JUnit). The digests bind coverage and JUnit to the bytes read for this run. Under `--reuse-unchanged` each lane also carries `rerun_reason`: `""` when its artifact was reused, else the sentence its `rerunning:` stderr line gave, such as `the working tree has 1 uncommitted change(s): src/app.ts`. Since 0.9.0 each lane also carries its [line verdict](#a-lanes-line-verdict): `fresh`, `changed`, `git_error` and `state`. |
+| `lanes` | Provenance per lane that succeeded: `artifact_sha256`, the command's `exit_code` (`null` when the artifact was reused), `parser`, `scopes`, and always `results_artifact_sha256`, `failures`, `tests_total` and `tests_skipped`, each `null` when the lane recorded no readable results (no `results_artifact` declared, or an unreadable reused JUnit). The digests bind coverage and JUnit to the bytes read for this run. Each run's stored lane record also keeps `skipped_ids` (`[[test_id, message], ...]`, sorted by id) for `verify`'s skip-delta check, while `coverage --json` omits `skipped_ids`: `verify --json`'s `lanes.<name>.newly_skipped` is what an agent acts on. Under `--reuse-unchanged` each lane also carries `rerun_reason`: `""` when its artifact was reused, else the sentence its `rerunning:` stderr line gave, such as `the working tree has 1 uncommitted change(s): src/app.ts`. Since 0.9.0 each lane also carries its [line verdict](#a-lanes-line-verdict): `fresh`, `changed`, `git_error` and `state`. |
 | `lane_failures` | Lane name to failure text, for lanes that produced no artifact, or one that reaches none of the paths their scopes declare: measured files outside this checkout (another tree), or absolute paths that resolve under it (this tree, spelled absolutely, which the root-relative join still matches nothing of). Non-empty means the run is typed `partial` and cannot be a baseline. `coverage` exits 5 whenever a lane failed. With at least one lane measured, stdout is this summary with `kind` `partial`. When every lane failed, no run is stored and stdout is the [error object](#errors). The text is plain: escape codes the lane's runner printed are removed, and the lane log keeps them ([lanes.md](lanes.md#the-failure-message-names-its-own-log)). |
 | `kind` | `coverage` for a full run, `partial` when a lane was skipped (`--lane`) or failed: the word `runs` lists it under. A partial run is never a baseline. |
 | `unmeasured_scopes` | Scopes a declared lane measures that no succeeding lane reached this run, in declaration order; `[]` on a full run. A scope no lane declares at all is not listed: that is a configuration `doctor` names, not this run's shape. |
@@ -1406,7 +1406,7 @@ $ crapkit doctor --json
 | Key | Meaning |
 |---|---|
 | `problems` | The FAIL findings, as text. **Non-empty is exit 1.** Among them, a vitest lane whose `node_modules` holds no coverage provider, with the install line at the repo's vitest major, or holds no vitest, naming the install step. |
-| `warnings` | The WARN findings as text; exit stays 0. They include unmeasured directories, tracked files in a language no scope lists, named by extension with the languages to add ([configuration](configuration.md#scope-matching)), scopes a lane measures with no `scoped_tests` template, lanes writing their artifacts at the repo root instead of under `.crapkit/`, lanes with no `results_artifact`, a lane whose artifact on disk is the leftover its last attempt failed to replace (the lane's `refusal`, prefixed `lane '<name>': `), a `.crapkit/artifacts.json` crapkit cannot read, a lane whose python is not the one running this doctor, two or more `crapkit` launchers on PATH at different versions, an `[exclude]` glob that matches no tracked file ([configuration](configuration.md#exclude)), a deprecated config key, a marks file with no merge driver set ([ratchet](ratchet.md#the-git-merge-driver)), a lane whose command names pytest, which `crapkit coverage` refuses in this container ([lanes](lanes.md#containers)), marks stamped by another metric version, a tracked package.json doctor cannot read (it then reads the runner of each lane under that file from the lane's command alone), a `coveragepy` lane whose tracked test starts a Python subprocess while the coverage settings it reads carry no `patch = ["subprocess"]`, named with that key and `coverage>=7.13.1` ([lanes](lanes.md#a-suite-that-spawns-subprocesses)), and a vitest coverage provider built for another vitest major than the one installed, with the install line at vitest's major ([lanes](lanes.md#v8-or-istanbul)). |
+| `warnings` | The WARN findings as text; exit stays 0. They include unmeasured directories, tracked files in a language no scope lists, named by extension with the languages to add ([configuration](configuration.md#scope-matching)), scopes a lane measures with no `scoped_tests` template, lanes writing their artifacts at the repo root instead of under `.crapkit/`, lanes with no `results_artifact`, a lane whose artifact on disk is the leftover its last attempt failed to replace (the lane's `refusal`, prefixed `lane '<name>': `), a `.crapkit/artifacts.json` crapkit cannot read, a lane whose python is not the one running this doctor, two or more `crapkit` launchers on PATH at different versions, an `[exclude]` glob that matches no tracked file ([configuration](configuration.md#exclude)), a deprecated config key, a marks file with no merge driver set ([ratchet](ratchet.md#the-git-merge-driver)), a lane whose command names pytest, which `crapkit coverage` refuses in this container ([lanes](lanes.md#containers)), marks stamped by another metric version, a tracked package.json doctor cannot read (it then reads the runner of each lane under that file from the lane's command alone), a `coveragepy` lane's tracked test file that calls `sys.settrace` or `threading.settrace` and never `gettrace`, named by file and line, which leaves the rest of its worker's tests unmeasured ([lanes](lanes.md#a-test-that-replaces-the-trace-function)), a `coveragepy` lane whose tracked test starts a Python subprocess while the coverage settings it reads carry no `patch = ["subprocess"]`, named with that key and `coverage>=7.13.1` ([lanes](lanes.md#a-suite-that-spawns-subprocesses)), and a vitest coverage provider built for another vitest major than the one installed, with the install line at vitest's major ([lanes](lanes.md#v8-or-istanbul)). |
 | `versions` | crapkit, lizard, python. `lizard` is `null` when it is not importable, which is also a FAIL. |
 | `resources` | The worker, memory and log policy doctor resolved for this host, 18 keys, the same policy plain `doctor` prints first. [docs/resources.md](resources.md) says what each budget bounds. |
 | `analysis_version` | `{languages, readers}`: each language's analysis number under `languages` and each coverage reader's version under `readers`. Together with `lizard` it forms the ratchet's metric stamp. Follow [the upgrade checks](upgrading.md#measure-before-changing-marks) before restamping; changed function identity can require a reviewed mapping. |
@@ -1710,7 +1710,7 @@ name, so `anchor_ts`, every age and every repayment count across the rename, and
 | `runs prune --json` | `{"pruned_runs": 6, "kept_runs": 4, "freed_bytes": 0}`. |
 | `trend --json` | `{"runs": [{run_id, commit, created_at, functions, over_target, crap_load, avg, by_scope: {scope: {functions, over_target, crap_load, grade, coverage_pct, ccn_max, coverage_min, crap_goal, ccn_goal, coverage_goal, coverage_goal_met}}}], "target": 6}`, trusted runs only. Empty scopes with no scored functions are omitted from `by_scope` (so an empty run carries `by_scope: {}`, and `grade` is `null` if a scope rollup ever grades zero functions). Reads and fills the `run_rollup` cache; see below. |
 | `overrides --json` | `{"overrides": [{run_id, commit, created_at, path, function, crap, reason}]}`. |
-| `rescore --json` | `{"baseline_run", "baseline_commit", "functions": [{scope, path, function, start, end, occurrence, ccn, cov, criterion, flag, crap, remedy, stale_coverage, unmeasured}], "note"}`. Every row carries `stale_coverage: true`: the complexity is the working tree's, the coverage is the baseline run's. Since 0.9.0 `criterion` (`branch`, `statement`, `invoked`, or `null`) is the baseline row's coverage criterion, and reads `null` for a function added or renamed since the run, a baseline row stored by an older crapkit, a floored row, or a `no-lane` or `cc-only` row. `unmeasured: true` marks a row no measurement stands behind: the baseline run holds no row it joins by name (a function added or renamed since that run), its flag is `no-lane` or `cc-only`, or its scope's lane did not measure it. Such a row prints `cov: null`, keeps `flag` `untested` for an added or renamed function and keeps `crap`, and turns `add-tests` into `run-coverage` when a coverage run would measure it (added or renamed function, or a failed or skipped lane; `no-lane` and `cc-only` keep their remedy); the table prints `-` for its cov and ends the line with `(coverage not measured)`. With `--gate` the payload adds `gate`: `{"ok", "judged", "ceilings": {path: ceiling}, "breaches": [{path, function, start, ccn, cov, crap, remedy, key_name, ceiling, mark_ambiguity}], "carried": [{path, long_name, key_name, carried_from, mark}], "untracked": [path], "unread_files": [{path, reason, dirty}]}`. `judged` counts the functions the working tree changed since HEAD (an untracked file in full), `breaches` the judged functions whose `ccn` is over their file's ceiling and that no ratchet mark pardons (a mark pardons only while the function's crap is at or under it; `cov` is `null` when unmeasured), `mark_ambiguity` on a breach the sentence that refused a carried mark (`null` when none was in question), `carried` the judged functions a mark recorded under their old key pardons, each also named by one stderr line (`[]` when none; a function a carried mark judges whose new name joins no baseline row takes the row of the old key instead, in `functions` too), `unread_files` the changed files no reader could read, whose functions were never judged, in the shape of verify's `unread_file` items (`dirty` is always true here: the gate judges the working tree's changes since HEAD), `ok` is `breaches == [] and unread_files == []`, and the exit is 6 when it is false. The text form prints `gate: 2 changed function(s) judged, 0 over ceiling 6` on stdout when the gate passes and the GATE lines on stderr when it does not. |
+| `rescore --json` | `{"baseline_run", "baseline_commit", "functions": [{scope, path, function, start, end, occurrence, ccn, cov, criterion, flag, crap, remedy, stale_coverage, unmeasured}], "note"}`. Every row carries `stale_coverage: true`: the complexity is the working tree's, the coverage is the baseline run's. Since 0.9.0 `criterion` (`branch`, `statement`, `invoked`, or `null`) is the baseline row's coverage criterion, and reads `null` for a function added or renamed since the run, a baseline row stored by an older crapkit, a floored row, or a `no-lane` or `cc-only` row. `unmeasured: true` marks a row no measurement stands behind: the baseline run holds no row it joins by name (a function added or renamed since that run), its flag is `no-lane` or `cc-only`, or its scope's lane did not measure it. Such a row prints `cov: null`, keeps `flag` `untested` for an added or renamed function and keeps `crap`, and turns `add-tests` into `run-coverage` when a coverage run would measure it (added or renamed function, or a failed or skipped lane; `no-lane` and `cc-only` keep their remedy); the table prints `-` for its cov and ends the line with `(coverage not measured)`. With `--coverage PATH` the payload opens `{"coverage_artifact", "functions", "note"}` instead: `coverage_artifact` is the artifact read, as a path, no `baseline_*` key is present, and every row carries `stale_coverage: false`, its `cov` from the artifact. That artifact comes from a run of the tests the caller chose, with the lane's coverage flags; part of the suite covers no more than the whole, so its `crap` is an upper bound on what verify computes. A function whose only covering test sits outside that selection reads over the ceiling: a false alarm, never a missed failure. The parser of the lane that measures the files' scope reads the artifact; no store or run is needed. A PATH that names no file, files whose lanes read an artifact two ways (two parsers or two `path_prefix` values) and files no lane measures exit 3 with the error object; an artifact that parser cannot read, or one that measured another checkout, exits 5. With `--gate` the payload adds `gate`: `{"ok", "judged", "ceilings": {path: ceiling}, "breaches": [{path, function, start, ccn, cov, crap, remedy, key_name, ceiling, mark_ambiguity}], "carried": [{path, long_name, key_name, carried_from, mark}], "untracked": [path], "unread_files": [{path, reason, dirty}]}`. `judged` counts the functions the working tree changed since HEAD (an untracked file in full), `breaches` the judged functions whose `ccn` (whose `crap` under `--coverage`) is over their file's ceiling and that no ratchet mark pardons (a mark pardons only while the function's crap is at or under it; `cov` is `null` when unmeasured), `mark_ambiguity` on a breach the sentence that refused a carried mark (`null` when none was in question), `carried` the judged functions a mark recorded under their old key pardons, each also named by one stderr line (`[]` when none; a function a carried mark judges whose new name joins no baseline row takes the row of the old key instead, in `functions` too), `unread_files` the changed files no reader could read, whose functions were never judged, in the shape of verify's `unread_file` items (`dirty` is always true here: the gate judges the working tree's changes since HEAD), `ok` is `breaches == [] and unread_files == []`, and the exit is 6 when it is false. The text form prints `gate: 2 changed function(s) judged, 0 over ceiling 6` on stdout when the gate passes and the GATE lines on stderr when it does not. |
 | `duplication --json` | `{"run_id", "pairs": [{similarity, contained, functions: [{path, long_name, start, end, nloc}, ...]}]}`. Containment scoring: shared shingles over the smaller function. Each function is shingled from its own lines: a nested function's lines past its first line are its own, not the enclosing function's, so a factory never pairs through its closure and one with fewer than `--min-lines` lines of its own pairs with nothing. A pair whose two spans nest in one file is dropped, not ranked: nobody can deduplicate a factory from its own closure. `contained` is therefore `false` on every pair here, and it is emitted so pairs and `duplication_twins` read as one shape. |
 | `coupling --json` | `{"window_months", "pairs": [{files: [a, b], support, confidence}]}`. `support` is shared commits, `confidence` is the max-direction ratio. Pairs come highest `support` x `confidence` first, taken over the 4-place `confidence` shown, and pairs that tie come in path order. It reads raw `git log`, so any path in the history can appear, not only scoped source. Ranked pairs are cached; see below. |
 | `mutate --json` | `{"mutants", "killed", "survived", "timed_out", "no_verdict", "survivors": [{path, line, op, original, mutated}], "outside_corpus": [path]}`. `mutants` is the count **after** `--max-mutants`; the truncation warning goes to stderr only. `killed` counts mutants caught by a failing test or the deadline; `timed_out` counts the mutants whose suite ran out of time and stays a count inside `killed`. `no_verdict` counts the mutants whose suite collected no tests (pytest exit 5) outside `killed`, so `killed` + `survived` + `no_verdict` is `mutants`. The printed kill rate is `killed / (killed + survived)`, or `n/a` when both are 0 (`mutation: 0/0 killed (n/a), N no verdict`). `outside_corpus` lists the diff's paths (or `--files`' paths) the scored corpus does not hold, a test file, an excluded path, a file over `max_file_bytes` or a file no scope claims, sorted; they grew no mutants, and a run with `mutants` 0 and a non-empty `outside_corpus` never started the suite. Every worker uses a kept worktree, including one; see [mutation worktrees](configuration.md#mutation-worktrees). |
@@ -1718,7 +1718,7 @@ name, so `anchor_ts`, every age and every repayment count across the rename, and
 | `digest` | **Never JSON.** Plain lines, and silent when nothing changed. |
 | `report` | No payload of its own. It writes one self-contained HTML page to `.crapkit/report.html` (or `--out PATH`, repo-relative, or an absolute path you name) and prints that path on stdout, rendering the `worklist` and `trend` payloads above at their defaults. Read those two instead of parsing the page. |
 | `explain` | Plain lines by default. `--json` emits the same content as one sorted-keys object with `schema` 2, `status` and `exit`, which is also the `get_function_history` payload. Its keys: `path`, `name`, and `functions[]`, one per matching long name, each with `long_name`; `history[]` of `{run_id, kind, commit, created_at, ccn, cov, criterion, crap, flag}`, oldest first (`cov` is `null` on an inventory run and on any unmeasured row: `no-lane`, `cc-only`, or a scope whose lane failed or `--lane` left out; since 0.9.0 `criterion` names which coverage counter scored `cov`, `branch`, `statement` or `invoked`, and is `null` on an inventory run, on a run an older crapkit stored, or when no counter scored the row); `ratchet_mark`, the mark `brief` reads for the function, carried to it by a signature edit since 0.9.0; `carried_from`, the key a carried mark was recorded under, as `brief` prints it, and `null` for a mark under the function's own key, for no mark and with no marks file; `ratchet_mark_note`, present only when the repo has no marks file, so a null mark there means no file rather than no mark; `uncovered_lines`, plus `uncovered_lines_note` when it is null; `commits` and `commits_note` under `--history`; `tests` and `tests_note` under `--tests`. That is the score per run, the ratchet mark, and under `--history` the newest 10 commits that touched the function, newest first, each a `{sha, date, subject, body}` object. `subject` and `body` are git's `%s` and `%b` as the commit stores them, control characters and `\r` included; `body` drops only the newlines at either end. `NAME` takes a start line as of 0.4.5, the same form `brief` takes. `--history` reads the span the newest run measured on the working tree, maps it through the uncommitted diff onto HEAD's lines, and asks `git log -L` about those. `commits` is `null` with a `commits_note` when the span holds only uncommitted lines (`pkg/m.py:9-10 holds only uncommitted lines, so no commit has touched it yet`) and when git cannot answer, quoting git's error and ending ``fix what git reports, then run `crapkit explain --history` again``. `--tests` withholds its test ids whenever the file's dark lines are withheld: `tests` is `null` and `tests_note` repeats `uncovered_lines_note`, because the contexts sit on the same stale line numbers. |
-| `--version --json` | `{"analysis_version", "commit", "dirty", "exit", "schema", "status", "version"}` (since 0.8.1), with the two flags in either order. `version` is the number `crapkit --version` prints. `commit` is the full sha this crapkit was built from: git answers for a source checkout or an editable install, and an installed wheel reads the stamp its build wrote into `crapkit/_build.json` (every build made in a git checkout writes one, and a wheel built from an sdist carries the sdist's). `dirty` is true when that checkout held staged or unstaged edits or a file git neither tracks nor ignores. Both are `null` for a build made with no checkout at hand and for a checkout git cannot read. `analysis_version` is the `{languages, readers}` table `doctor --json` reports. The text form is `crapkit X.Y.Z` in a pipe; on a terminal a build that is not a release adds `(commit <sha>, clean)` or `(commit <sha>, dirty)`. |
+| `--version --json` | `{"analysis_version", "commit", "dirty", "exit", "released", "schema", "status", "version"}` (since 0.8.1; `released` since 0.9.0), with the two flags in either order. `version` is the number `crapkit --version` prints. `commit` is the full sha this crapkit was built from: git answers for a source checkout or an editable install, and an installed wheel reads the stamp its build wrote into `crapkit/_build.json` (every build made in a git checkout writes one, and a wheel built from an sdist carries the sdist's). `dirty` is true when that checkout held staged or unstaged edits or a file git neither tracks nor ignores. Both are `null` for a build made with no checkout at hand and for a checkout git cannot read. `released` is the tagged commit's committer date (`YYYY-MM-DD`, UTC) from the build stamp for a release build, and `null` for a build that is not a release, such as an editable install or a dev wheel. `analysis_version` is the `{languages, readers}` table `doctor --json` reports. The text form is `crapkit X.Y.Z` in a pipe; on a terminal a build that is not a release adds `(commit <sha>, clean)` or `(commit <sha>, dirty)`. |
 
 ### Read commands that write
 
@@ -1787,13 +1787,18 @@ names rather than a spelling that joins to nothing.
 
 ## `step-coverage --json`
 
-Advisory per-step coverage for the working tree against HEAD: the snapshot ids, each scope's
-template run, one item per function a changed line touches, unread files and `writes_run: false`.
-No MCP tool returns this payload.
+Advisory per-step coverage for the working tree against HEAD: the snapshot ids, delivery
+metadata (`requested_at`, `deadline`, `delivery`, `moved_files`, `git_error`, `reused`),
+each scope's template run, one item per function a changed line touches, unread files and
+`writes_run: false`. `crapkit step-coverage --last --json` prints the same payload for the
+last recorded answer at `.crapkit/step-coverage/answer.json` without running any test. No
+MCP tool returns either payload.
 
 ```json
 {
   "commit": "b7505574bf30429f55d0ff540c974a400efddbe3",
+  "deadline": 300,
+  "delivery": "fresh",
   "exit": 0,
   "functions": [
     {
@@ -1808,7 +1813,11 @@ No MCP tool returns this payload.
       "uncovered_changed_lines": [7, 10, 11, 12, 13, 14]
     }
   ],
+  "git_error": null,
+  "moved_files": [],
   "parent": "7d3c8e5207600c12307119cb006a526b8e16e039",
+  "requested_at": "2026-12-07T08:00:00.000000Z",
+  "reused": false,
   "schema": 2,
   "scopes": [
     {
@@ -1827,13 +1836,31 @@ No MCP tool returns this payload.
 
 | Key | Meaning |
 |---|---|
-| `tree` | Git tree sha of the working-tree snapshot measured. |
-| `commit` | Git commit sha of the unreferenced snapshot written on top of `parent`. |
-| `parent` | HEAD commit sha the step diff was taken against. |
+| `tree` | Git tree sha of the working-tree snapshot measured; `""` when `delivery` is `"none"`. |
+| `commit` | Git commit sha of the unreferenced snapshot written on top of `parent`; `""` when `delivery` is `"none"`. |
+| `parent` | HEAD commit sha the step diff was taken against; `""` when `delivery` is `"none"`. |
+| `requested_at` | UTC ISO 8601 timestamp when the measurement was requested; `""` when `delivery` is `"none"`. |
+| `deadline` | Request deadline in seconds (`--deadline`, else largest owning lane `timeout_seconds`, else `300`); `0` when `delivery` is `"none"`. |
+| `delivery` | Delivery state: `"fresh"`, `"moved"` (recorded files hold other bytes on disk), `"unknown"` (git failed checking disk), `"expired"` (deadline passed), `"none"` (no recorded answer), or `"dropped"` (an overlapping newer step finished first). `--last --json` emits only the first five states. |
+| `moved_files` | Recorded step files whose bytes on disk now differ from the measured tree; `[]` unless `delivery` is `"moved"`. |
+| `git_error` | Git's error message when `delivery` is `"unknown"`; `null` otherwise. |
+| `reused` | `true` when a fresh recorded answer for the same tree was returned without starting a runner; always `false` on `--last --json`. |
 | `scopes` | Each scope whose `[crapkit.step_coverage]` template ran, in scope order. Each item carries `scope`, `lane` (the first visible lane claiming the scope), `runner_exit` and `seconds`. |
 | `functions` | One item per function a changed line touches, ordered by `path` then `line`. Each item carries `path`, `function` (long name), `line`, `ccn`, `crap`, `cov` (always a number, never `null`; `0.0` when `loaded` is `false`), `uncovered_changed_lines`, `loaded` (`false` when no test loaded the file) and `remedy`. |
 | `unread_files` | Changed files in a measured scope that no reader could read. Each item carries `path`, `reason` and `dirty` (always `true`: a step's files are uncommitted edits). |
 | `writes_run` | Always `false`: `step-coverage` is advisory and writes no run. |
+
+### `step-coverage --last --json`
+
+Prints the same schema 2 payload as `step-coverage --json` for the last recorded answer at
+`.crapkit/step-coverage/answer.json` without starting a runner, always exiting `0` (`status: "ok"`).
+Carries `tree`, `commit`, `parent`, `requested_at`, `deadline`, `delivery` (`"fresh"`, `"moved"`,
+`"unknown"`, `"expired"`, or `"none"`), `moved_files`, `git_error`, `reused` (always `false`),
+`scopes` (`scope`, `lane`, `runner_exit`, `seconds`), `functions` (`path`, `function`, `line`,
+`ccn`, `crap`, `cov`, `uncovered_changed_lines`, `loaded`, `remedy`), `unread_files` (`path`,
+`reason`, `dirty`), and `writes_run` (`false`). When `delivery` is `"none"`, `tree`, `commit`,
+`parent` and `requested_at` are `""`, `deadline` is `0`, `git_error` is `null`, and `moved_files`,
+`scopes`, `functions` and `unread_files` are `[]`.
 
 Exit 1 (a scope's runner exited nonzero) is `step-coverage`'s verdict exit: `--json` prints
 `status: "fail"` and `exit: 1` with the rows the artifact holds (if written), while stderr
@@ -1944,33 +1971,247 @@ or `i18n.logOutputEncoding` says. Churn's author count reads names the same way.
 
 ---
 
-## `claude-hook`
+## Step result
 
-The one command on this page your agent runs for you: Claude Code runs it after every Edit
-or Write, and so do Cursor, GitHub Copilot CLI and VS Code wherever they load the plugin,
-plus after every Bash command wherever you register that matcher. It names functions that
-edit pushed over their ceiling, while the session can still act on it.
+`crapkit step --path FILE --json` judges only the functions one agent step changed against
+their scope ceiling and ratchet marks, through the gate module, and prints one schema 2
+JSON object. Any host without a dedicated adapter can call it from an edit hook.
 
 ```
-crapkit claude-hook --protocol 1
+crapkit step --path calc/grade.py --session S --json
 ```
 
-**In:** one PostToolUse event, as JSON on stdin, in the shape the harness sends it.
-**Out:** for Claude Code, the advisory on stderr and nothing on stdout, ever, because Claude
-Code parses stdout JSON on exit 0. For Cursor, Copilot CLI and VS Code, the same lines as one
-JSON object on stdout ([Other harnesses](#other-harnesses)). There is no `--repo`: the root
-is the first `crapkit.toml` above the edited file. The plugin registers it async with a
-20-second timeout, so no Claude Code edit waits on it.
+Captured 3-step session on the demo fixture (`calc/grade.py`, ceiling 6): step 1 adds a
+ccn-12 breach (`new`), step 2 trims it to ccn 8 (`changed`, `was` 12 at step 1), and step 3
+brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
+
+```json
+{"cap_bytes": 2000, "coverage_source": "none", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 12, "cov": null, "crap": null, "crap_bounds": {"high": 156.0, "low": 12.0}, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "new", "was": null}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 1, "store": "missing"}
+```
+
+```json
+{"cap_bytes": 2000, "coverage_source": "none", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "cov": null, "crap": null, "crap_bounds": {"high": 72.0, "low": 8.0}, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "changed", "was": {"ccn": 12, "step": 1}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 2, "store": "missing"}
+```
+
+```json
+{"cap_bytes": 2000, "coverage_source": "none", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 4, "cov": null, "crap": null, "crap_bounds": {"high": 20.0, "low": 4.0}, "finding": "back_under", "handle": "sprawl( n )", "history": {"status": "back_under", "was": {"ccn": 8, "step": 2}}, "line": 22, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py"}], "root": "/home/user/demo"}], "schema": 2, "session": "S", "status": "ok", "step": 3, "store": "missing"}
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `event` | string | Step event kind: `"start"`, `"end"` or `"stop"`. `"start"` carries the session notice in `notice` (or `null` when no config exists or `session_notice = false`); `"stop"` judges the dirty claimed files from `git status` (sorted, capped at 25) through `gate.judge` over last-run coverage or ccn bounds and returns `"advice"` on breaches or marked rises, `"unjudged"` on unread or claimed non-UTF-8 files, or `"silent"` when clean, pardoned, carried, or `stop_check = false`. |
+| `notice` | string or null | Present on `"start"` events: the short session notice (`crapkit.step.session_notice`, within 600 bytes) built from `crapkit.toml` alone, or `null` when absent or `session_notice = false`. Omitted on `"end"` and `"stop"`. |
+| `session` | string or null | Session identifier passed with `--session`, or `null` when omitted. |
+| `step` | integer or null | 1-based ordinal of this step in the session (persisted under `.crapkit/steps/<session>.json`, last 20 steps kept); `null` when no usable session id (`[A-Za-z0-9_-]{1,128}`) was given or no config root was judged. |
+| `outcome` | string | `"silent"` when there is nothing to advise (including when every finding has `history.status` `"same"`), `"advice"` when a changed function needs attention or dropped back under, `"unjudged"` when a changed file could not be read or diffed. |
+| `coverage_source` | string | `"step"` when coverage came from a fresh `[crapkit.step_coverage]` answer; `"last_run"` when overlaid from the store's newest trusted run (never a held-out run); `"none"` when neither was available. |
+| `step_answer` | object | Present when a judged root declares a `[crapkit.step_coverage]` template: delivery verdict from `step_coverage.last_answer` (`state`, plus `moved_files` on `"moved"` or `git_error` on `"unknown"`); omitted when no template is configured. |
+| `commands` | object | Present when a judged root declares a `[crapkit.step_coverage]` template: `{"step_coverage": "..."}` spelled through the active invocation (`invocation._self`); omitted when no template is configured. |
+| `store` | string or null | `StoreUnavailable` reason (`"missing"`, `"needs-migration"` or `"unreadable"`) when the read-only store open failed; `null` otherwise. |
+| `cap_bytes` | integer | Byte cap (`2000`) enforced by `crapkit.step.render_text` on the rendered step packet text. The JSON keeps every row. |
+| `omitted_files` | integer | Present when the 25-file tree-walk or stop cap left additional changed files unjudged: count of those omitted files; omitted when `0`. |
+| `roots` | array | One object per config root whose files this step considered, in path order. Empty when no `crapkit.toml` sits above any path or a root is mid-rebase or mid-merge. |
+
+### `roots[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `root` | string | Directory holding the `crapkit.toml` that judged these files. |
+| `files` | array | Files considered under this root. |
+| `functions` | array | Changed functions reported under this root. |
+
+### `files[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `path` | string | Root-relative path of the file, with any non-UTF-8 byte spelled `\xNN`. |
+| `scope` | string or null | Configured scope that claims the file; `null` when skipped. |
+| `ceiling` | integer or null | The scope's CRAP ceiling; `null` when skipped. |
+| `state` | string | `"judged"`, `"unread"` (reader refusal or git failure), `"unreadable_name"` (claimed non-UTF-8 path) or `"skipped"` (`"unscoped"` or `"deleted"`). |
+| `reason` | string or null | Why the file went unjudged or skipped; `null` when `"judged"`. |
+
+### `functions[]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `path` | string | Root-relative path of the file holding the function. |
+| `line` | integer | 1-based start line of the function. |
+| `handle` | string | The function's ratchet key name (`#N` for a twin). |
+| `ccn` | integer | Cyclomatic complexity of the function. |
+| `crap` | number or null | `ccn^2 * (1 - cov)^3 + ccn` (or `ccn` on a `cc-only` row) from a fresh step-coverage answer or computed from fresh `ccn` over the last trusted run's coverage; `null` when neither covers this function. |
+| `cov` | number or null | Branch coverage in the span, `0.0` to `1.0` (statement coverage when the span has no branches, invoked-or-not with no statements; Python `and`/`or` add to `ccn` with no branch arc), from a fresh step-coverage answer or the last trusted run; `null` when neither covers this function. |
+| `crap_bounds` | object or null | `{"low": L, "high": H}` from `gate.CrapBound` (`low` at 100% coverage, `high` at 0% coverage or `ccn` in a cc-only scope) when `crap` is `null`; `null` when `crap` is known. |
+| `uncovered_changed_lines` | array | Present when `coverage_source` is `"step"` and the fresh step-coverage answer measured this function: 1-based changed line numbers inside the function that no test ran (`[]` when every changed line ran); omitted otherwise. |
+| `loaded` | boolean | Present when `coverage_source` is `"step"` and the fresh step-coverage answer measured this function: `false` when no test loaded its file; omitted otherwise. |
+| `ccn_max` | integer | Present on a `"ccn_limit"` finding: the scope's maximum CCN limit that the function exceeded; omitted otherwise. |
+| `finding` | string | `"over_ceiling"`, `"ccn_limit"`, `"marked_rise"`, `"unproven_rise"`, `"carried"` or `"back_under"`. |
+| `mark` | number or null | Ratchet mark covering the function; `null` for `"over_ceiling"` and `"back_under"`. |
+| `base_ccn` | integer or null | The function's ccn at HEAD for `"unproven_rise"`; `null` when new at HEAD or for other findings. |
+| `carried_from` | string or null | Old ratchet key a carried mark moved from after a signature edit; `null` otherwise. |
+| `mark_ambiguity` | string or null | Why no mark carried to this function when twins or multiple candidates blocked carry; `null` otherwise. |
+| `history` | object | Step-relative history (`status` and `was`) for this function in the session. |
+
+### `crap_bounds`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `low` | number | Lowest possible CRAP (`ccn` at 100% coverage). |
+| `high` | number | Highest possible CRAP (untested CRAP at 0% coverage, or `ccn` in a cc-only scope). |
+
+### `history`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `status` | string | `"new"` on first appearance (or with no session), `"changed"` when ccn moved since the last judged step, `"same"` when ccn is unchanged (omitted from the rendered step packet), or `"back_under"` once when a previously over-ceiling function drops back under its ceiling. |
+| `was` | object or null | `{"ccn": N, "step": K}` naming the ccn and 1-based step ordinal last recorded for this function; `null` when `status` is `"new"`. |
+
+### `step_answer`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `state` | string | Delivery state of the last recorded step-coverage answer: `"fresh"`, `"moved"` (a recorded file's bytes changed on disk), `"unknown"` (git failed checking disk), `"expired"` (deadline passed), or `"none"` (no answer recorded). |
+| `moved_files` | array | Present when `state` is `"moved"`: recorded step files whose bytes on disk differ from the measured tree. |
+| `git_error` | string | Present when `state` is `"unknown"`: git's error message while checking whether the measured files moved. |
+
+### `commands`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `step_coverage` | string | The `crapkit step-coverage` call spelled through the active invocation (`invocation._self`). |
+
+Captured sample with `[crapkit.step_coverage]` configured and a fresh step-coverage answer on `calc/grade.py`:
+
+```json
+{"cap_bytes": 2000, "commands": {"step_coverage": "crapkit step-coverage"}, "coverage_source": "step", "event": "end", "exit": 0, "outcome": "advice", "roots": [{"files": [{"ceiling": 6, "path": "calc/grade.py", "reason": null, "scope": "calc", "state": "judged"}], "functions": [{"base_ccn": null, "carried_from": null, "ccn": 8, "cov": 0.07142857142857142, "crap": 59.24198250728863, "crap_bounds": null, "finding": "over_ceiling", "handle": "sprawl( n )", "history": {"status": "new", "was": null}, "line": 7, "loaded": true, "mark": null, "mark_ambiguity": null, "path": "calc/grade.py", "uncovered_changed_lines": [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]}], "root": "/home/user/demo"}], "schema": 2, "session": null, "status": "ok", "step": null, "step_answer": {"state": "fresh"}, "store": null}
+```
+
+### Step packet
+
+Without `--json`, `crapkit step` passes the step result JSON to the pure renderer
+`crapkit.step.render_text` ([public API](public-api.md#crapkitsteprender_text)). The packet
+opens with the advisory head line, lists visible changed functions highest CRAP first
+(omitting `history.status == "same"` and `carried` rows), prints the count of rows left out
+once the text would pass `cap_bytes` (2,000 UTF-8 bytes), states the coverage source
+(`step` when a fresh `[crapkit.step_coverage]` answer covers the step, omitting the last-run
+line and printing each measured function's `changed lines no test ran:` or `no test loads
+this file`; else `last run`, or `none` naming `crapkit coverage`, followed by a
+`step-coverage:` line when a template is configured that marks a `moved` earlier tree, names
+git's error on `unknown`, or names `crapkit step-coverage` when expired or absent), ends
+with the four-line recipe, and prints its exact UTF-8 byte length:
+
+> ```
+> crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py
+>   ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  new
+> coverage: none (run `crapkit coverage` for CRAP with coverage)
+> recipe:
+>   - Make failing tests pass first.
+>   - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).
+>   - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.
+>   - Add no assertion-free tests, one-line wrappers, or weakened tests.
+> packet: 529 bytes (0 left out, cap 2000)
+> ```
+
+A harness that wants its own wording calls `crapkit step --json`, reads every row from
+`roots[].functions[]` (the JSON is never truncated), and applies `cap_bytes` in its own
+renderer. Protocol 1 (`crapkit claude-hook --protocol 1`) keeps its existing text.
+
+No step result, session notice or stop verdict shows a held-out lane or run: a lane with
+`role = "held_out"`, its tests, its failures, the lines only it ran and its runs never
+change `crapkit step` (text or JSON), the protocol-1 advisory, the protocol-2 PostToolUse,
+SessionStart or Stop answers, the MCP `initialize` instructions, or the Codex, Cursor and
+pi adapters ([Held-out lanes](lanes.md#held-out-lanes)).
 
 | Exit | Means | Output |
 |---|---|---|
-| `0` | nothing to say | stdout and stderr both empty |
-| `2` | a changed function is over its ceiling, or a changed file went unjudged, in Claude Code | three or more lines on stderr, which reach the model |
-| `2` | a changed marked function's ccn passed its mark, in Claude Code | the marked block on stderr, after any unmarked block for the same file |
-| `2` | a changed marked function's ccn rose since HEAD while its CRAP range straddles its mark, in Claude Code | the warn block on stderr, after the other two |
-| `0` | any of these, in Cursor, Copilot CLI or VS Code | one line of JSON on stdout carrying those lines; stderr empty |
+| `0` | crapkit answered (`silent`, `advice` or `unjudged`) | One schema 2 JSON object under `--json`; the bounded step packet without `--json` (empty when `silent`). |
+| `2` | Usage error (unknown flag or invalid `--event`) | argparse message on stderr. |
+| `3` | `crapkit.toml` could not be read | Error line on stderr; schema 2 error envelope on stdout under `--json`. |
 
-Captured from a real run, on a file whose `route` reached ccn 7 under a ceiling of 6:
+---
+
+## `claude-hook`
+
+The one command on this page your agent runs for you: Claude Code runs it after every Edit,
+Write or Bash call, and so do Cursor, GitHub Copilot CLI and VS Code wherever they load the
+plugin. It names functions that edit or shell write pushed over their ceiling, while the
+session can still act on it.
+
+```
+crapkit claude-hook --protocol 2
+```
+
+**In:** one PostToolUse event, as JSON on stdin, in the shape the harness sends it.
+**Out (protocol 2):** for every harness (Claude Code, Cursor, Copilot CLI and VS Code), one
+line of JSON on stdout at exit 0 carrying the bounded step packet (`step.render_text`) under
+both top-level `additionalContext` and `hookSpecificOutput.additionalContext`
+(`hookEventName`: `"PostToolUse"`), with empty stderr. Silence is exit 0 with empty stdout; no
+protocol-2 answer exits 2. Unjudged results, unread refusals and the rename sentence for a
+claimed non-UTF-8 name ride in `additionalContext` as well.
+**Out (protocol 1, kept for one minor release):** for Claude Code, the advisory on stderr with
+exit 2 and empty stdout; for Cursor, Copilot CLI and VS Code, the same protocol-1 lines as one
+JSON object on stdout at exit 0 ([Other harnesses](#other-harnesses)).
+There is no `--repo`: the root is the first `crapkit.toml` above the edited file. The plugin
+registers it async with a 20-second timeout, so no Claude Code edit waits on it.
+
+| Exit | Means | Output |
+|---|---|---|
+| `0` | nothing to say (protocol 1 or 2) | stdout and stderr both empty |
+| `0` | protocol 2: any advice or unjudged result, in every harness (Claude Code, Cursor, Copilot CLI, VS Code) | one line of JSON on stdout carrying `step.render_text` under `additionalContext` and `hookSpecificOutput.additionalContext`; stderr empty |
+| `2` | protocol 1 only: a changed function is over its ceiling, or a changed file went unjudged, in Claude Code | three or more lines on stderr, which reach the model |
+| `2` | protocol 1 only: a changed marked function's ccn passed its mark, in Claude Code | the marked block on stderr, after any unmarked block for the same file |
+| `2` | protocol 1 only: a changed marked function's ccn rose since HEAD while its CRAP range straddles its mark, in Claude Code | the warn block on stderr, after the other two |
+| `0` | protocol 1 only: any of these, in Cursor, Copilot CLI or VS Code | one line of JSON on stdout carrying those lines; stderr empty |
+
+Protocol-2 answer shape (exit 0, one line of JSON on stdout, same object for every harness):
+
+```json
+{"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 529 bytes (0 left out, cap 2000)", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
+```
+
+### SessionStart
+
+Under protocol 2, Claude Code's synchronous `SessionStart` hook sends one JSON payload on stdin
+(`hook_event_name`: `"SessionStart"`, `cwd`, `session_id`, `source` in `"startup"`, `"resume"`,
+`"clear"`, `"compact"`). When a `crapkit.toml` sits at or above `cwd` and `session_notice` is
+not `false`, `claude-hook --protocol 2` answers exit 0 with one line of JSON on stdout (and
+empty stderr) built from `crapkit.toml` alone (within 600 bytes, no store open, no git spawn):
+
+```json
+{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "crapkit: CRAP combines cyclomatic complexity and uncovered risk (coverage cannot save ccn over Ceiling).\nCeilings: default 6.\nMake failing tests pass first. Advisories follow edits. One gate check runs at stop."}}
+```
+
+When `$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json` carries a different plain release than the
+`crapkit` CLI on `PATH`, one version-skew line naming both versions and
+`crapkit doctor --plugin-root` is appended after the notice. With no `crapkit.toml` at or above
+`cwd`, with `session_notice = false`, under protocol 1, or for any other importing harness's
+start payload (Cursor's `sessionStart`, VS Code's or Copilot CLI's start payload), `claude-hook`
+exits 0 with empty stdout and empty stderr.
+
+### Stop
+
+Under protocol 2, Claude Code's synchronous `Stop` hook sends one JSON payload on stdin
+(`hook_event_name`: `"Stop"`, `cwd`, `session_id`, `stop_hook_active`). When `stop_hook_active`
+is not `true`, `stop_check` is not `false`, and this session has not already blocked once
+(recorded as `"stop_blocked": true` in `.crapkit/steps/<session_id>.json`), `claude-hook
+--protocol 2` runs `step.run` with `kind="stop"` over the dirty claimed files from `git status`
+(sorted, capped at 25, judged through `gate.judge` over the last run's coverage via
+`SnapshotStore.read_only` or the ccn-only bound, with no test suite or coverage run and no
+store migration). When the gate refuses the dirty tree (a breach, a marked rise, an unread
+file, or a claimed non-UTF-8 name), it answers exit 0 with one line of JSON on stdout and empty
+stderr:
+
+```json
+{"decision": "block", "reason": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  crap 8.0..72.0  calc/grade.py:1  sprawl( n )  new\ncoverage: none (run `crapkit coverage` for CRAP with coverage)\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 529 bytes (0 left out, cap 2000)"}
+```
+
+When the tree is clean, every breach is pardoned or carried, `stop_hook_active` is `true`,
+the session already blocked once, `stop_check = false`, under protocol 1, or for any other
+importing harness's stop payload (Cursor's `stop`, VS Code's `Stop` with `timestamp`, or
+Copilot CLI's `Stop` with `timestamp` and `reason`), `claude-hook` exits 0 with empty stdout
+and empty stderr.
+
+Protocol-1 stderr text (kept for one minor release), captured from a real run on a file whose
+`route` reached ccn 7 under a ceiling of 6:
 
 ```
 crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)
@@ -2029,10 +2270,10 @@ written. Each names the edited file its own way and reads exit 2 its own way:
 
 | Harness | The event, and where it names the file | The advisory |
 |---|---|---|
-| Claude Code | `PostToolUse`, `tool_input.file_path` | stderr and exit 2; `asyncRewake` wakes the model with it |
-| GitHub Copilot CLI | `PostToolUse`, `tool_input.path` | JSON on exit 0: Copilot shows exit 2's stderr to the user and never to the model |
-| Cursor | `postToolUse`, `tool_input.file_path` | JSON on exit 0: Cursor reads exit 2 as a deny |
-| VS Code | `PostToolUse`, `tool_input.filePath`, each `replacements[].filePath`, or the file lines of an `apply_patch` | JSON on exit 0: VS Code reads exit 2 as a blocking error |
+| Claude Code | `PostToolUse`, `tool_input.file_path` | JSON on exit 0 (`hookSpecificOutput.additionalContext`, protocol 2); protocol 1 keeps stderr and exit 2 for one minor release |
+| GitHub Copilot CLI | `PostToolUse`, `tool_input.path` | JSON on exit 0 (`additionalContext`): Copilot shows exit 2's stderr to the user and never to the model |
+| Cursor | `postToolUse`, `tool_input.file_path` | JSON on exit 0 (`additionalContext`): Cursor reads exit 2 as a deny |
+| VS Code | `PostToolUse`, `tool_input.filePath`, each `replacements[].filePath`, or the file lines of an `apply_patch` | JSON on exit 0 (`hookSpecificOutput.additionalContext`): VS Code reads exit 2 as a blocking error |
 | Codex | none: the plugin's Codex manifest registers no hook, since Codex reports an edit as `apply_patch` patch text | none |
 
 The JSON carries the advisory under both keys those three read, top-level `additionalContext`
@@ -2042,7 +2283,7 @@ for Copilot CLI and Cursor, and the nested one for VS Code:
 {"additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in app/m.py (the edit landed; nothing was blocked)\n  ccn 7  app/m.py:1  route( a , b , c , d )\nthe commit gate enforces this; decompose it, or sign it as new debt with crapkit ratchet seed --reason TEXT, which the pull request shows its reviewer", "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "..."}}
 ```
 
-VS Code runs a plugin's hooks on every tool call and ignores the `Edit|Write` matcher, so the
+VS Code runs a plugin's hooks on every tool call and ignores the `Edit|Write|Bash` matcher, so the
 hook applies it there: only VS Code's tools that write a file are judged (`create_file`,
 `replace_string_in_file`, `insert_edit_into_file`, `multi_replace_string_in_file`,
 `apply_patch`), and a read or a terminal call beside a breaching file stays silent.
@@ -2074,44 +2315,50 @@ That diff runs root-relative since 0.4.5, the way every other git spawn crapkit 
 so a `crapkit.toml` below the git top gets advisories on the paths the commit gate will
 judge.
 
-A `Bash` event names no `file_path` (its `tool_input` carries the `command`), so it takes a
-working-tree fallback instead: the `*.py` files git reports dirty or untracked, whose mtime
-falls inside a **12-second** freshness window, at most **25** of them, each judged through
-the same per-file ladder. Each breaching file gets its own advisory block, so one Bash event can print
-several; the exit is 2 when any of them breached. That is what catches source written through a shell heredoc or
-`python - <<'PY'`, which some harness modes use for every write.
+A `Bash` event names no `file_path` (its `tool_input` carries the `command`), so it walks up
+from the session's `cwd` for `crapkit.toml` (stopping at any `.git` entry,
+[ADR 0005](adr/0005-a-bash-event-finds-its-config-from-the-session-cwd.md)). When no
+`crapkit.toml` sits at or above `cwd`, it exits 0 silently after those stats with no git
+spawn and no analysis import. When one is found, it runs `git status --porcelain -z -uall`
+once, keeps dirty or untracked files in every scored language (`universe.LANGUAGE_EXTENSIONS`)
+whose mtime falls inside a **12-second** freshness window, sorted, at most **25** of them
+(naming the count of any omitted files), and judges each under its own nearest `crapkit.toml`
+through the same step pipeline an Edit takes. A repository whose only `crapkit.toml` sits
+below `cwd` gets no `Bash` advisory under either protocol (while `Edit` and `Write` still
+reach it). That is what catches source written through a shell heredoc or `python - <<'PY'`,
+which some harness modes use for every write.
 
 Each bound has its own reason. The window keeps a later `ls` from re-advising a file that was
-already dirty before this command ran. The cap is there because PostToolUse waits this
-process out, so a large dirty tree would be a stall rather than a reason to judge all of it.
+already dirty before this command ran. The cap is there because a large dirty tree should not
+stall a session; any files past 25 are counted in `omitted_files` and named in the packet.
 
 The window judges an mtime, and a touch, a same-bytes rewrite or a test run right after an
-Edit moves one with no new content. So since 0.8.1 the hook also remembers what it judged:
-each judgement records the sha256 of the bytes it read, per session and per file, under
-`<git dir>/crapkit/claude-hook/<session_id>/`, and a fresh file whose bytes match that record
-is skipped. An advisory is said once per content per session. A payload with no usable
-`session_id` gets no memory and judges as before; a session idle for seven days is pruned
-when another starts. The working tree stays byte-identical. Source that lands with an old
+Edit moves one with no new content. The hook writes bounded step state under
+`.crapkit/steps/` (`.crapkit/steps/<session_id>.json`, last 20 steps kept per session) and
+nothing else: each judgement records the sha256 of the bytes it read per file, and a `Bash`
+event skips a fresh file whose bytes match that record. A payload with no usable
+`session_id` (`[A-Za-z0-9_-]{1,128}`) gets no state and answers as a first step; a session
+idle for 7 days is pruned when another session writes. Source that lands with an old
 mtime is never judged here: a command that ran longer than the window, `cp -p`, `mv`, an
 unpacked archive. That is the documented miss, and the commit gate catches it.
-And only Python is judged, because every other language stays the commit gate's business,
-which is what keeps the fallback cheap enough to pay per shell call. The status read is
-`git status --porcelain -z -uall`, so a heredoc that creates a whole new directory of source
-arrives as its files rather than as one collapsed `?? newdir/` row.
+The status read is `git status --porcelain -z -uall`, so a heredoc that creates a whole new
+directory of source arrives as its files rather than as one collapsed `?? newdir/` row.
 
-The shipped plugin registers `Edit|Write` only. A `Bash` matcher is the consumer's choice: a
-second entry in your own settings hooks, same command, matcher `Bash`. The fallback answers
+The shipped plugin registers one async handler on `Edit|Write|Bash`, so no hand-written
+settings entry is needed (and `crapkit doctor --plugin-root` flags any leftover
+hand-registered `Bash` entry as a duplicate). Keeping one handler avoids doubling spawns in
+VS Code, which drops matchers and runs every handler on every tool call. The fallback answers
 the shell tool by name, `Bash` (Cursor maps that matcher onto its `Shell`), so a VS Code
-terminal call, which reaches the hook whatever the matcher says, never scans the tree.
+terminal call never scans the tree:
 
 ```json
 {
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Edit|Write|Bash",
         "hooks": [
-          {"type": "command", "command": "crapkit claude-hook --protocol 1", "timeout": 20}
+          {"type": "command", "command": "crapkit claude-hook --protocol 2", "timeout": 20, "statusMessage": "crapkit advisory", "async": true}
         ]
       }
     ]
@@ -2119,19 +2366,15 @@ terminal call, which reaches the hook whatever the matcher says, never scans the
 }
 ```
 
-It costs one `git rev-parse` and one `git status` per shell call in any git repo, measured or
-not, which is why it is not the default. Add it when the harness writes source through the
-shell; skip it when every write arrives as an `Edit`.
-
 ### The silence ladder
 
 Six rungs, each exiting 0 with both streams empty. Any uncaught exception does the same.
 
 | Rung | Silent when |
 |---|---|
-| protocol | `--protocol` is anything but `1` |
+| protocol | `--protocol` is anything other than `1` or `2` (`--protocol 3` exits 0 silent) |
 | event | stdin is not one JSON object, or not a `PostToolUse` (`postToolUse` from Cursor) naming the file it wrote or a shell tool's `tool_input.command`, or the file it names has a suffix crapkit does not measure |
-| repo | no `crapkit.toml` above the edited file; the walk up stops at any `.git` entry, so a worktree never borrows its parent's config. On a `Bash` event: no git repo above the command's `cwd`, or no changed `*.py` fresh enough to judge |
+| repo | no `crapkit.toml` above the edited file; the walk up stops at any `.git` entry, so a worktree never borrows its parent's config. On a `Bash` event: no `crapkit.toml` at or above the command's `cwd` (stopping at `.git`, ADR 0005), or no changed scored-language file fresh enough to judge (a file whose bytes match this session's `.crapkit/steps/` digest is skipped) |
 | git state | mid-rebase, mid-merge or mid-cherry-pick |
 | verdict | no scope claims the file, a reader read it and found no functions, or no changed function is over the ceiling |
 | mark | every changed function over the ceiling carries a mark that its range, ccn up to its untested CRAP, sits at or under, or that its range straddles with a ccn no higher than at HEAD. A mark carried through a signature edit counts within the same bounds, its ccn at HEAD read under the key the mark was recorded under |

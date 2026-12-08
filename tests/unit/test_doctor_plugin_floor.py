@@ -78,7 +78,7 @@ def _exec_form_plugin(root: Path) -> Path:
     (root / "hooks").mkdir()
     (root / ".claude-plugin" / "plugin.json").write_text(
         json.dumps({"name": "crapkit", "version": crapkit.__version__}), encoding="utf-8")
-    handler = {"type": "command", "command": "crapkit", "args": ["claude-hook", "--protocol", "1"]}
+    handler = {"type": "command", "command": "crapkit", "args": ["claude-hook", "--protocol", "2"]}
     (root / "hooks" / "hooks.json").write_text(
         json.dumps({"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [handler]}]}}), encoding="utf-8")
     return root

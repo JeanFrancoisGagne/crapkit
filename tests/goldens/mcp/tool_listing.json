@@ -3617,15 +3617,19 @@
         },
         "baseline_run": {
           "type": "integer",
-          "description": "id of the run whose coverage was reused"
+          "description": "id of the run whose coverage was reused; absent under --coverage"
         },
         "baseline_commit": {
           "type": "string",
-          "description": "that run's commit, full sha"
+          "description": "that run's commit, full sha; absent under --coverage"
+        },
+        "coverage_artifact": {
+          "type": "string",
+          "description": "the coverage artifact rescore --coverage PATH read, as a path; present only under --coverage, in place of baseline_run and baseline_commit"
         },
         "note": {
           "type": "string",
-          "description": "fixed reminder that coverage is the baseline run's and complexity the working tree's; crapkit verify gives the real verdict"
+          "description": "fixed reminder of where coverage came from (the baseline run, or the --coverage artifact, whose crap sits at or above verify's) and that complexity is the working tree's"
         },
         "functions": {
           "type": "array",
@@ -3663,7 +3667,7 @@
                   "number",
                   "null"
                 ],
-                "description": "from the baseline run: coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+                "description": "from the baseline run, or the --coverage artifact: coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
               },
               "criterion": {
                 "type": [
@@ -3691,7 +3695,7 @@
               },
               "crap": {
                 "type": "number",
-                "description": "score from fresh ccn and baseline cov: ccn^2 x (1 - cov)^3 + ccn, or ccn on a cc-only or excluded row"
+                "description": "score from fresh ccn and that cov: ccn^2 x (1 - cov)^3 + ccn, or ccn on a cc-only or excluded row"
               },
               "remedy": {
                 "type": "string",
@@ -3710,7 +3714,7 @@
               },
               "stale_coverage": {
                 "type": "boolean",
-                "description": "always true: complexity is the working tree's, coverage is the baseline run's"
+                "description": "true when the coverage is the baseline run's and the complexity the working tree's; false under --coverage, whose artifact measured this tree"
               },
               "unmeasured": {
                 "type": "boolean",
@@ -3737,7 +3741,7 @@
               "additionalProperties": {
                 "type": "integer"
               },
-              "description": "map of repo-relative path to the CRAP ceiling it was judged against"
+              "description": "map of repo-relative path to the CRAP ceiling it was judged against: by ccn, or by measured CRAP under --coverage"
             },
             "breaches": {
               "type": "array",
@@ -3767,7 +3771,7 @@
                       "number",
                       "null"
                     ],
-                    "description": "from the baseline run: coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
+                    "description": "from the baseline run, or the --coverage artifact: coverage inside the span, 0.0 to 1.0, under the counter criterion names (branch coverage, statement coverage when the span has no branches, or invoked-or-not (1.0 or 0.0) when it has no statements); Python and/or add to ccn but coverage.py records no branch arc for them; 0.0 on an untested or excluded row; null when nothing measured the row (no-lane, cc-only, a failed or skipped lane, or a function added or renamed since the run)"
                   },
                   "crap": {
                     "type": "number",

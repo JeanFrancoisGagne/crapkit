@@ -59,11 +59,11 @@ def test_a_lane_reads_its_results_artifact_in_any_declared_encoding(tmp_path, ra
     """coverage and verify, and verify --reuse-artifacts."""
     (tmp_path / "junit.xml").write_bytes(raw)
 
-    failed, counts, _ = _results_summary(tmp_path, LANE)
+    failed, counts, skipped_ids, _ = _results_summary(tmp_path, LANE)
     reused = _results_provenance(tmp_path, LANE, reuse_artifact=True)
 
-    assert (failed, counts) == (FAILED, {"tests": 2, "skipped": 0})
-    assert (reused["failures"], reused["tests_total"]) == (sorted(FAILED), 2)
+    assert (failed, counts, skipped_ids) == (FAILED, {"tests": 2, "skipped": 0}, [])
+    assert (reused["failures"], reused["tests_total"], reused["skipped_ids"]) == (sorted(FAILED), 2, [])
 
 
 @pytest.mark.parametrize("raw", RAW, ids=IDS)
@@ -89,6 +89,6 @@ def test_undeclared_latin1_bytes_are_an_unparseable_report_not_a_traceback(tmp_p
         _results_summary(tmp_path, LANE)
     assert _results_provenance(tmp_path, LANE, reuse_artifact=True) == {
         "failures": None, "tests_total": None, "tests_skipped": None,
-        "results_artifact_sha256": None,
+        "skipped_ids": None, "results_artifact_sha256": None,
     }
     assert "reused junit.xml and cannot check it: unparseable junit report" in capsys.readouterr().err

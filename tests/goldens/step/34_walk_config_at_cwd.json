@@ -1,0 +1,59 @@
+{
+  "case": "walk_config_at_cwd",
+  "why": "TS heredoc: config at the session cwd advises on a ccn-7 TypeScript heredoc write.",
+  "fixture": "walk_config_at_cwd",
+  "event": {
+    "kind": "end",
+    "session": "sess-1",
+    "paths": []
+  },
+  "expect": {
+    "cap_bytes": 2000,
+    "coverage_source": "none",
+    "event": "end",
+    "outcome": "advice",
+    "roots": [
+      {
+        "files": [
+          {
+            "ceiling": 6,
+            "path": "src/a.ts",
+            "reason": null,
+            "scope": "src",
+            "state": "judged"
+          }
+        ],
+        "functions": [
+          {
+            "base_ccn": null,
+            "carried_from": null,
+            "ccn": 7,
+            "cov": null,
+            "crap": null,
+            "crap_bounds": {
+              "high": 56.0,
+              "low": 7.0
+            },
+            "finding": "over_ceiling",
+            "handle": "classify ( n )",
+            "history": {
+              "status": "new",
+              "was": null
+            },
+            "line": 1,
+            "mark": null,
+            "mark_ambiguity": null,
+            "path": "src/a.ts"
+          }
+        ],
+        "root": "{REPO}"
+      }
+    ],
+    "session": "sess-1",
+    "step": 1,
+    "store": "missing",
+    "schema": 2,
+    "status": "ok",
+    "exit": 0
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "case": "codex_fresh_step_coverage",
+  "why": "Codex apply_patch PostToolUse in a repo with a fresh mission-6 step-coverage answer emits only hookSpecificOutput carrying the step coverage block.",
+  "payload": {
+    "session_id": "sc-codex-1",
+    "turn_id": "turn-1",
+    "transcript_path": null,
+    "cwd": "/home/user/repo",
+    "hook_event_name": "PostToolUse",
+    "model": "gpt-5.4",
+    "permission_mode": "default",
+    "tool_name": "apply_patch",
+    "tool_use_id": "call_sc_1",
+    "tool_input": {
+      "command": "*** Begin Patch\n*** Update File: calc/grade.py\n@@\n+def sprawl(n):\n+    return n\n*** End Patch\n"
+    },
+    "tool_response": {
+      "output": "Success. Updated the following files:\nM calc/grade.py\n"
+    }
+  },
+  "expect": {
+    "exit": 0,
+    "stderr": [],
+    "stdout": {
+      "hookSpecificOutput": {
+        "hookEventName": "PostToolUse",
+        "additionalContext": "crapkit advisory: 1 function(s) over ceiling 6 in calc/grade.py\n  ccn 8  cov 7%  crap 59.2  calc/grade.py:7  sprawl( n )  new\n    changed lines no test ran: 10,11,12,13,14,15,16,17,18,19,20,21,22\ncoverage: step\nrecipe:\n  - Make failing tests pass first.\n  - Decompose any function over its Ceiling (coverage cannot save ccn over the Ceiling).\n  - New debt needs `crapkit ratchet seed --reason TEXT`, which the pull request shows its reviewer.\n  - Add no assertion-free tests, one-line wrappers, or weakened tests.\npacket: 554 bytes (0 left out, cap 2000)"
+      }
+    }
+  },
+  "step_golden_txt": "step_coverage/01_fresh.txt"
+}
