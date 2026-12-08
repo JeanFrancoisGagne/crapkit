@@ -105,7 +105,10 @@ def test_lanes_reuse_and_content_record_sections_still_name_the_limit_and_workar
 
 
 def test_upgrading_0_9_0_names_the_limit_readers_and_touch_workaround():
-    notes = _prose(_section(_page("docs/upgrading.md"), "Upgrading to 0.9.0\n"))
+    upgrading = _page("docs/upgrading.md")
+    section_090 = upgrading.split("\n## 0.8.1 to 0.9.0, in order\n", 1)[1].split(
+        "\n## 0.8.0 to 0.8.1, in order\n", 1)[0]
+    notes = _prose(section_090)
 
     for expected in (
         "same-size edit",

@@ -371,8 +371,8 @@ def test_readme_cursor_section_pins_hooks_json_and_documents_cost():
 
 def test_plugin_readme_and_adoption_and_changelog_document_cursor_hook_file():
     """plugin/README.md has a Cursor row, docs/adoption.md marks Cursor as having
-    a hook file, and CHANGELOG.md carries the Cursor hook file line in the
-    protocol-2-step block."""
+    a hook file, docs/releases/0.9.0.md carries the full Cursor hook file line,
+    and CHANGELOG.md summarizes it in the 0.9.0 section."""
     plugin_readme = (ROOT / "plugin" / "README.md").read_text(encoding="utf-8")
     cursor_rows = [ln for ln in plugin_readme.splitlines() if ln.startswith("|") and "Cursor" in ln]
     assert cursor_rows, "plugin/README.md is missing a Cursor row"
@@ -382,11 +382,14 @@ def test_plugin_readme_and_adoption_and_changelog_document_cursor_hook_file():
     adoption = (ROOT / "docs" / "adoption.md").read_text(encoding="utf-8")
     assert "plugin/cursor/hooks.json" in adoption and ".cursor/hooks.json" in adoption
 
-    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    block = changelog.split("<!-- 0.9.0:protocol-2-step -->", 1)[1].split("<!-- /0.9.0:protocol-2-step -->", 1)[0]
+    release_detail = (ROOT / "docs" / "releases" / "0.9.0.md").read_text(encoding="utf-8")
     expected_line = (
         "- A Cursor hook file: copy `plugin/cursor/hooks.json` into `.cursor/hooks.json`, "
         "and `crapkit claude-hook` answers Cursor's postToolUse hook with the step packet "
         "as additional context."
     )
-    assert expected_line in block
+    assert expected_line in release_detail
+
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section_090 = changelog.split("\n## 0.9.0 ", 1)[1].split("\n## ", 1)[0]
+    assert "plugin/cursor/hooks.json" in section_090

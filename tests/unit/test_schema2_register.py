@@ -81,11 +81,10 @@ _NEGATED_ERROR_KEY_RE = re.compile(
 
 
 def _section_090(text: str) -> str:
-    """The `## Upgrading to 0.9.0` section up to the next level-2 heading."""
-    start = text.index("## Upgrading to 0.9.0\n")
-    rest = text[start + len("## Upgrading to 0.9.0\n"):]
-    end = re.search(r"^## ", rest, flags=re.MULTILINE)
-    return rest[:end.start()] if end else rest
+    """The 0.9.0 upgrade sections up to the 0.8.0-to-0.8.1 steps."""
+    start = text.index("## 0.8.1 to 0.9.0, in order\n")
+    rest = text[start + len("## 0.8.1 to 0.9.0, in order\n"):]
+    return rest.split("\n## 0.8.0 to 0.8.1, in order\n", 1)[0]
 
 
 def _table_rows(section: str) -> list[str]:
@@ -102,7 +101,7 @@ def _missing_keys(section: str) -> list[str]:
 def _schema2_table_rows(section: str) -> list[list[str]]:
     """Data rows of the `### JSON schema 2` four-column migration table."""
     after = section.split("### JSON schema 2\n", 1)[1]
-    end = re.search(r"^### ", after, flags=re.MULTILINE)
+    end = re.search(r"^##+ ", after, flags=re.MULTILINE)
     block = after[:end.start()] if end else after
     rows = [line for line in block.splitlines() if line.startswith("| ")]
     assert rows and rows[0].count("|") == 5, rows[:2]
@@ -133,7 +132,7 @@ def _live_lines(rel: str, text: str) -> list[tuple[int, str]]:
         return lines
     out = []
     for lineno, line in lines:
-        if line.startswith("## ") and line != "## Upgrading to 0.9.0":
+        if line == "## 0.8.0 to 0.8.1, in order":
             break
         out.append((lineno, line))
     return out

@@ -133,8 +133,10 @@ def test_the_handbook_dial_says_the_crap_ceiling_also_caps_ccn():
     assert "the CRAP ceiling, which also caps ccn" in dial[0], dial
 
 
-def test_the_changelog_says_it_inside_the_slot_block():
-    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    block = text.split("<!-- 0.9.0:mission-4 -->", 1)[1].split("<!-- /0.9.0:mission-4 -->", 1)[0]
+def test_the_changelog_says_it_in_the_090_release_notes():
+    detail = (ROOT / "docs" / "releases" / "0.9.0.md").read_text(encoding="utf-8")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section_090 = changelog.split("\n## 0.9.0 ", 1)[1].split("\n## ", 1)[0]
 
-    assert [line for line in block.splitlines() if line.startswith(f"- {CHANGELOG_LINE} [")], block
+    assert [line for line in detail.splitlines() if line.startswith(f"- {CHANGELOG_LINE} [")], detail
+    assert "call `target` the CRAP ceiling" in section_090
