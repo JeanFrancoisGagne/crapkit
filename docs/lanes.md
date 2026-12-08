@@ -1481,13 +1481,13 @@ shallow CI checkout with `.crapkit/` restored, reruns it and says so.
 git's own diff skips three kinds of edit, and reuse does not: a file flagged
 `--skip-worktree` or `--assume-unchanged` whose bytes differ from the index, and an
 edit inside a submodule whose `.gitmodules` entry says `ignore = dirty`. A same-size
-edit whose old modification time was put back (`cp -p`, `tar -x`, `rsync -t`) passes
-git's stat check, and reuse trusts that check: it is a named limit until the cost of
-hashing every file on every run is measured. The limit holds on Windows, where the change
-time is the creation time, and under `core.trustctime=false`. On Linux and macOS git's
-default stat check also compares the change time, which no copy puts back, so git sees
-the edit once the change time moves a second past the one it recorded. Run `crapkit
-coverage` after such a copy.
+edit whose old modification time was put back (`cp -p`, `tar -x`, `rsync -t`, `touch -r`)
+passes git's stat check and is not seen by reuse. That is a named limit with no fix
+version: 0.9.0 measured what reading every file costs and kept the stat check. The limit
+holds on Windows, where the change time is the creation time, and under
+`core.trustctime=false`. On Linux and macOS git's default stat check also compares the
+change time, which no copy puts back, so git sees the edit once the change time moves a
+second past the one it recorded. `touch` the files after restoring them, or run `crapkit coverage` without reuse.
 An entry that matches no tracked file, and no untracked file outside `.gitignore`,
 hides every change behind it, so `doctor` fails on it and names the entry.
 Measurements made while their proof did not hold (a dirty tree, or dirty inputs)
@@ -1607,10 +1607,10 @@ renormalizes a file, an edit inside a submodule, and an edit reverted after the 
 measured it. A file the lane itself writes under its scopes while it runs, such as
 `src/__pycache__`, is recorded as the run left it and is not a move.
 
-git's index is the fast path: a tracked file `git status` calls unchanged holds the
-id the index records, and only the rest is hashed. So a same-size edit whose old
-modification time was put back keeps the index's id and is not seen: the same named
-limit as reuse, on the same OSes and settings, until hashing every file is measured.
+git's index is the fast path: a tracked file `git status` calls unchanged holds the id the
+index records, and only the rest is hashed. So a same-size edit under a restored mtime
+(`cp -p`, `tar -x`, `rsync -t`, `touch -r`) keeps the index's id and is not seen: the same
+named limit on the same OSes and settings, with no fix version; `touch` the files after restoring them.
 
 A stamp written by crapkit 0.8.0 or older holds no `blobs`. It is judged the old way
 until the next `crapkit coverage` replaces it: git's diff since the stamp's commit,

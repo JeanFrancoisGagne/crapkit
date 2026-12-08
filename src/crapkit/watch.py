@@ -12,8 +12,8 @@ nothing, and a deleted file counts as changed.
 
 The one change a poll cannot see is new content written under the file's old
 mtime (cp -p, touch -r, robocopy, tar -x): the named limit the analysis stat
-index shares. Hashing every file on every poll would close it, and what that
-costs is measured in 0.9.0 with the rest of the content record.
+index shares. It has no fix version: 0.9.0 measured what reading every file
+costs and kept the stat check. `touch` a file after restoring it to rescore it.
 
 The polling loop in the CLI stays a thin shell around this; stdlib mtimes,
 no filesystem-event dependency, works the same on every host.
