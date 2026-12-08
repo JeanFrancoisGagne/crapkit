@@ -204,8 +204,8 @@ def cmd_inventory(args: argparse.Namespace) -> int:
 
     db_path = typed_path(args.db) if args.db else state_dir / "crap.sqlite"
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    check_rows(rows, cfg.ceiling_of)
     with closing(SnapshotStore(db_path)) as store:
-        check_rows(rows, cfg.ceiling_of)
         run_id = store.write_run(commit=commit, tool_versions=tool_versions, rows=rows, kind="inventory")
         _store_record_fields(root, store, run_id, rows)
         _record_twin_index(root, store, run_id)
@@ -865,10 +865,10 @@ def cmd_coverage(args: argparse.Namespace) -> int:
 
     db_path = root / ".crapkit" / "crap.sqlite"
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    check_rows(run.scored, cfg.ceiling_of)
     with closing(SnapshotStore(db_path)) as store:
         _warn_suite_drop(store, run.provenance)
         shape = _run_shape(lanes, cfg, run)
-        check_rows(run.scored, cfg.ceiling_of)
         dirty = _measured_uncommitted(root, run.commit, run.sources)
         run_id = store.write_run(commit=run.commit, tool_versions=run.tool_versions, rows=run.scored,
                                  lanes=run.provenance, kind=shape.kind, sources=run.sources,
