@@ -425,3 +425,60 @@ def test_the_changelog_line_sits_in_the_090_release_notes():
     assert ("doctor warns when a coverage.py lane's tests start Python subprocesses that coverage "
             'cannot see, and names `patch = ["subprocess"]` (#71).') in detail
     assert 'patch = ["subprocess"]' in changelog and "#71" in changelog
+
+
+
+# --- coverage.py version probing helpers -------------------------------------------------
+
+def test_coverage_version_line_parses_marker_and_ignores_missing_or_blank():
+    from crapkit.cli.admin import _COVERAGE_VERSION_MARKER, _coverage_version_line
+
+    assert _coverage_version_line(f"noise\n{_COVERAGE_VERSION_MARKER} 7.13.1 \n") == "7.13.1"
+    assert _coverage_version_line(f"{_COVERAGE_VERSION_MARKER}   \n") is None
+    assert _coverage_version_line("nothing matching here\n") is None
+
+
+def test_is_coverage_step_and_coverage_python_handle_python_m_coverage_lanes():
+    from crapkit.cli.admin import _coverage_python, _is_coverage_step
+    from crapkit.lane_command import command_steps
+
+    assert _coverage_python("python -m coverage run -m pytest") == "python"
+    assert _coverage_python("pytest --cov=pkg") is None
+    assert _coverage_python("npm test") is None
+    assert all(not _is_coverage_step(step) for step in command_steps("npm test").steps)
+    assert any(_is_coverage_step(step) for step in command_steps("python -m coverage run -m pytest").steps)
+
+
+def test_coverage_only_version_probes_python_and_handles_nonzero_and_oserror(tmp_path, monkeypatch):
+    import sys
+    import coverage
+    from crapkit import procs
+    from crapkit.cli.admin import _coverage_only_version, _lane_coverage_version, _probed_coverage_version
+    from crapkit.config import Lane
+    from crapkit.lane_command import LaunchSpec
+
+    _coverage_only_version.cache_clear()
+    spec = LaunchSpec(cwd=tmp_path, env=())
+    assert _coverage_only_version(sys.executable, spec) == coverage.__version__
+
+    # Non-zero exit code returns None
+    monkeypatch.setattr(procs, "run_bounded", lambda *a, **kw: 1)
+    _coverage_only_version.cache_clear()
+    assert _coverage_only_version(sys.executable, spec) is None
+
+    # OSError while spawning returns None
+    def raise_oserror(*a, **kw):
+        raise OSError("cannot spawn")
+
+    monkeypatch.setattr(procs, "run_bounded", raise_oserror)
+    _coverage_only_version.cache_clear()
+    assert _coverage_only_version(sys.executable, spec) is None
+
+    # _probed_coverage_version returns None for --cov lane when _runner_report is None
+    from crapkit.cli import admin
+    monkeypatch.setattr(admin, "_runner_report", lambda word, s: None)
+    assert _probed_coverage_version(sys.executable, spec, f"{sys.executable} -m pytest --cov=pkg") is None
+    lane = Lane(name="py", command=f"{sys.executable} -m coverage run -m pytest",
+                artifact="cov.json", parser="coveragepy", scopes=("pkg",))
+    assert _lane_coverage_version(tmp_path, lane) is None
+    _coverage_only_version.cache_clear()
