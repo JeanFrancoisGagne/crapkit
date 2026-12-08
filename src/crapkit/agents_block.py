@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
 from . import repotext
-from .errors import ConfigError
+from .errors import ConfigError, ToolError
 
 BEGIN_MARKER = "<!-- crapkit:begin -->"
 END_MARKER = "<!-- crapkit:end -->"
@@ -155,16 +156,45 @@ def _plan_existing(text: str, bom: bytes, canonical: str, want_sha: str,
                          recorded_sha, overwrite, newline, label)
 
 
+def _io_error(verb: str, label: str, exc: OSError) -> ToolError:
+    return ToolError(f"cannot {verb} {label}: {exc.strerror or exc}")
+
+
+def _read_existing(path: Path, label: str) -> tuple[str, bytes]:
+    """Inspect and read `path` before planning, turning OSError into ToolError."""
+    try:
+        if not path.exists():
+            return ("missing", b"")
+        if path.is_dir():
+            return ("dir", b"")
+        return ("file", path.read_bytes())
+    except OSError as exc:
+        raise _io_error("read", label, exc) from None
+
+
+def check_writable(path: Path, *, label: str = "AGENTS.md") -> None:
+    """Verify `path` can be created or overwritten without modifying bytes."""
+    try:
+        if path.exists():
+            with path.open("r+b"):
+                pass
+            return
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".crapkit-agents-", delete=True):
+            pass
+    except OSError as exc:
+        raise _io_error("write", label, exc) from None
+
+
 def plan(path: Path, block_text: str, recorded_sha: str | None = None, *,
          overwrite: bool = False, label: str = "AGENTS.md") -> Plan:
     """Plan the AGENTS.md block update without writing to disk."""
     canonical = _canonical(block_text)
     want_sha = _sha256_text(canonical)
-    if not path.exists():
+    kind, raw = _read_existing(path, label)
+    if kind == "missing":
         return Plan("write", want_sha, _wrapped(canonical, "\n").encode("utf-8"))
-    if path.is_dir():
+    if kind == "dir":
         return Plan("refused", "", None, f"cannot write {label}: it is a directory")
-    raw = path.read_bytes()
     try:
         text = repotext.repo_bytes_text(raw, label)
     except ConfigError as exc:
@@ -173,13 +203,21 @@ def plan(path: Path, block_text: str, recorded_sha: str | None = None, *,
     return _plan_existing(text, bom, canonical, want_sha, recorded_sha, overwrite, label)
 
 
+def write_planned(path: Path, planned: Plan, *, label: str = "AGENTS.md") -> Outcome:
+    """Apply a Plan returned by `plan()`, turning OS write failures into ToolError."""
+    if planned.status != "write":
+        return Outcome(planned.status, planned.sha256, planned.reason)
+    assert planned.content is not None
+    try:
+        path.write_bytes(planned.content)
+    except OSError as exc:
+        raise _io_error("write", label, exc) from None
+    return Outcome("written", planned.sha256)
+
+
 def write(path: Path, block_text: str, recorded_sha: str | None = None, *,
           overwrite: bool = False, label: str = "AGENTS.md") -> Outcome:
     """Write or update the marker-bounded block in `path`, keeping line ends
     and text outside the markers byte-identical."""
     planned = plan(path, block_text, recorded_sha, overwrite=overwrite, label=label)
-    if planned.status == "write":
-        assert planned.content is not None
-        path.write_bytes(planned.content)
-        return Outcome("written", planned.sha256)
-    return Outcome(planned.status, planned.sha256, planned.reason)
+    return write_planned(path, planned, label=label)
