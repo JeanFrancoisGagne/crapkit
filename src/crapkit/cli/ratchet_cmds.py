@@ -6,6 +6,7 @@ marks file's history."""
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from dataclasses import replace
 import os
 import sys
@@ -931,28 +932,28 @@ def _ratchet_from_run(root: Path, cfg, action: str, requested: int | None,
     from ._shared import _check_ratchet_identity
 
     reason = _validate_reason(reason)
-    store = _open_store(root)
-    work = _latest_full_run(store, requested, behind=behind_head(GitFacts(root)))
-    latest = work.run
-    fresh = store.read_scored(latest["id"])
-    require_unambiguous(fresh, run_id=latest["id"], advice=_identity_advice(work, action))
-    saved = RatchetFile.read(root / cfg.ratchet_file)
-    _refuse_newer_marks(saved, work, action, running_stamp(cfg))
-    marks = saved.entries
-    key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, fresh, store,
-                                          entries=marks, moves_marks=True)
-    # An unproved key identity (key version 0) proves no carry, so seed and
-    # prune read each mark under its own key, as 0.8.1 did.
-    carry = key_version == KEY_VERSION
-    sidecar_write = None
-    if action == "seed":
-        moves = carried_keys(rows_by_key(fresh), MarkIndex(marks).keys()) if carry else {}
-        entries, note, text, sidecar_write, exclude = _seed(
-            root, saved, _SeedRead(work, fresh, key_version), cfg, scope, reason, moves)
-    else:
-        entries, note, moves = _pruned(root, store, marks, fresh, carry)
-        text = saved.kept(entries, keys=key_version, new_file_stamp=running_stamp(cfg))
-        exclude = None
+    with closing(_open_store(root)) as store:
+        work = _latest_full_run(store, requested, behind=behind_head(GitFacts(root)))
+        latest = work.run
+        fresh = store.read_scored(latest["id"])
+        require_unambiguous(fresh, run_id=latest["id"], advice=_identity_advice(work, action))
+        saved = RatchetFile.read(root / cfg.ratchet_file)
+        _refuse_newer_marks(saved, work, action, running_stamp(cfg))
+        marks = saved.entries
+        key_version = _check_ratchet_identity(saved.text or "", root, cfg.ratchet_file, fresh, store,
+                                              entries=marks, moves_marks=True)
+        # An unproved key identity (key version 0) proves no carry, so seed and
+        # prune read each mark under its own key, as 0.8.1 did.
+        carry = key_version == KEY_VERSION
+        sidecar_write = None
+        if action == "seed":
+            moves = carried_keys(rows_by_key(fresh), MarkIndex(marks).keys()) if carry else {}
+            entries, note, text, sidecar_write, exclude = _seed(
+                root, saved, _SeedRead(work, fresh, key_version), cfg, scope, reason, moves)
+        else:
+            entries, note, moves = _pruned(root, store, marks, fresh, carry)
+            text = saved.kept(entries, keys=key_version, new_file_stamp=running_stamp(cfg))
+            exclude = None
     if sidecar_write is None:
         sidecar = ReasonsFile.read(reasons_path(saved.path))
         sidecar_write = (sidecar, sidecar.follow_text(marks, entries, moves))

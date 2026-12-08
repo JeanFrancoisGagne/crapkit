@@ -373,8 +373,8 @@ def _empty_state(session: str) -> dict[str, Any]:
     return {"version": STATE_VERSION, "session": session, "files": {}, "steps": []}
 
 
-def _read_state_bytes(path: Path, *, retries: int = 3) -> bytes | None:
-    """Read `path`'s bytes, retrying briefly on transient OS contention."""
+def _read_state_bytes(path: Path, *, retries: int = 14) -> bytes | None:
+    """Read `path`'s bytes, retrying on transient OS contention."""
     attempt = 0
     while True:
         try:
@@ -384,7 +384,7 @@ def _read_state_bytes(path: Path, *, retries: int = 3) -> bytes | None:
         except OSError:
             if attempt >= retries:
                 return None
-            time.sleep(0.005 * (attempt + 1))
+            time.sleep(min(0.05, 0.005 * (attempt + 1)))
             attempt += 1
 
 
@@ -454,8 +454,8 @@ def _write_atomic(target: Path, data: bytes) -> bool:
     return _replace_with_retry(tmp, target)
 
 
-def _replace_with_retry(tmp: Path, target: Path, *, retries: int = 5) -> bool:
-    """Replace `target` with `tmp`, retrying briefly on transient OS contention."""
+def _replace_with_retry(tmp: Path, target: Path, *, retries: int = 14) -> bool:
+    """Replace `target` with `tmp`, retrying on transient OS contention."""
     attempt = 0
     while True:
         try:
@@ -465,7 +465,7 @@ def _replace_with_retry(tmp: Path, target: Path, *, retries: int = 5) -> bool:
             if attempt >= retries:
                 _unlink_quiet(tmp)
                 return False
-            time.sleep(0.005 * (attempt + 1))
+            time.sleep(min(0.05, 0.005 * (attempt + 1)))
             attempt += 1
 
 

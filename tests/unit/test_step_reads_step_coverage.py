@@ -18,6 +18,7 @@ Covers every acceptance criterion of protocol-2-step-15:
 """
 from __future__ import annotations
 
+import gc
 import io
 import json
 import os
@@ -997,3 +998,26 @@ def test_fresh_step_coverage_judges_carried_mark_before_classifying_stop_and_end
     assert end_bad.roots[0].functions[0].finding == "marked_rise"
     assert end_bad.roots[0].functions[0].carried_from == "sprawl( n )"
     assert end_bad.roots[0].functions[0].crap == 72.0
+
+
+def test_coverage_and_ratchet_seed_close_snapshot_store_without_gc(tmp_path, capsys):
+    """CLI commands close SnapshotStore deterministically so Windows can unlink
+    `.crapkit/crap.sqlite` immediately even with cyclic GC disabled."""
+    repo = _build_repo(tmp_path / "deterministic_close", with_last_run=False)
+    _apply_partial_sprawl(repo)
+    _commit(repo, "commit partial sprawl")
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        assert main(["inventory", "--repo", str(repo)]) == 0
+        assert main(["coverage", "--repo", str(repo)]) == 0
+        assert main(["ratchet", "seed", "--reason", "seed sprawl", "--repo", str(repo)]) == 0
+        assert main(["rescore", "calc/grade.py", "--repo", str(repo)]) == 0
+        capsys.readouterr()
+        db_path = repo / ".crapkit" / "crap.sqlite"
+        assert db_path.is_file()
+        db_path.unlink()
+        assert not db_path.exists()
+    finally:
+        if was_enabled:
+            gc.enable()
