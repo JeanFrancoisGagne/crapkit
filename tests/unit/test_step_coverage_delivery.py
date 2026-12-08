@@ -916,3 +916,40 @@ def test_windows_live_120_changed_files_refuses_before_cmd_exe_drops_files(tmp_p
     assert "120" in msg
     assert not _answer_file(root).exists()
     assert step_coverage.last_answer(root).state == "none"
+
+
+
+def test_read_stored_handles_non_regular_file_oserror_and_corrupt_warn_modes(tmp_path, capsys, monkeypatch):
+    from crapkit.errors import ToolError
+
+    # Non-regular path (directory at answer.json) returns None cleanly
+    dir_root = tmp_path / "non_regular"
+    answer_dir = dir_root / ".crapkit" / "step-coverage" / "answer.json"
+    answer_dir.mkdir(parents=True)
+    assert step_coverage._read_stored(dir_root, warn=True) is None
+
+    # Corrupt JSON with warn=False stays silent; warn=True prints warning to stderr
+    bad_root = tmp_path / "corrupt"
+    bad_file = bad_root / ".crapkit" / "step-coverage" / "answer.json"
+    bad_file.parent.mkdir(parents=True)
+    bad_file.write_text("{not valid json", encoding="utf-8")
+    assert step_coverage._read_stored(bad_root, warn=False) is None
+    assert capsys.readouterr().err == ""
+    assert step_coverage._read_stored(bad_root, warn=True) is None
+    assert "ignoring .crapkit/step-coverage/answer.json" in capsys.readouterr().err
+
+    # Unreadable stat (PermissionError / OSError) raises ToolError on all platforms
+    err_root = tmp_path / "perm_err"
+    err_file = err_root / ".crapkit" / "step-coverage" / "answer.json"
+    err_file.parent.mkdir(parents=True)
+    err_file.write_text("{}", encoding="utf-8")
+    real_stat = Path.stat
+
+    def fail_stat(self, *args, **kwargs):
+        if self == err_file:
+            raise PermissionError("access denied")
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", fail_stat)
+    with pytest.raises(ToolError, match="cannot read step-coverage answer"):
+        step_coverage._read_stored(err_root, warn=True)
