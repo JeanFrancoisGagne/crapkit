@@ -2752,9 +2752,53 @@ def test_wrap_older_corpus_toml_noops_when_supported_empty_or_repos_unavailable(
     assert repos.tree_spec is original
 
 
+def test_wrap_older_py_pep701_shapes_drops_pep701_only_for_older_readers(monkeypatch):
+    from accuracy.analysis_oracles import analysis_shapes
+
+    sample = {
+        "shapes/issue72.py": "def f(): return 1\n",
+        "shapes/pep701_prefixes.py": analysis_shapes.PEP701_SHAPES["pep701_prefixes"],
+        "shapes/pep701_same_quote.py": analysis_shapes.PEP701_SHAPES["pep701_same_quote"],
+    }
+    original = lambda: dict(sample)
+    monkeypatch.setattr(analysis_shapes, "py_shape_files", original)
+
+    monkeypatch.setattr(retro, "_has_pep701_reader", lambda: True)
+    retro._wrap_older_py_pep701_shapes()
+    assert analysis_shapes.py_shape_files is original
+
+    monkeypatch.setattr(retro, "_has_pep701_reader", lambda: False)
+    retro._wrap_older_py_pep701_shapes()
+    wrapped = analysis_shapes.py_shape_files
+    assert wrapped is not original
+    assert getattr(wrapped, "_retro_pep701_wrapped", False) is True
+    assert wrapped() == {"shapes/issue72.py": "def f(): return 1\n"}
+
+    retro._wrap_older_py_pep701_shapes()
+    assert analysis_shapes.py_shape_files is wrapped
+
+
+def test_has_pep701_reader_and_wrapper_handle_missing_modules(monkeypatch):
+    from accuracy.analysis_oracles import analysis_shapes
+
+    assert retro._has_pep701_reader() is True
+    monkeypatch.setitem(sys.modules, "crapkit.lizardpython", SimpleNamespace())
+    assert retro._has_pep701_reader() is False
+    monkeypatch.setitem(sys.modules, "crapkit.lizardpython", None)
+    assert retro._has_pep701_reader() is False
+
+    original = analysis_shapes.py_shape_files
+    monkeypatch.setattr(analysis_shapes, "py_shape_files", original)
+    monkeypatch.setitem(sys.modules, "accuracy.analysis_oracles.analysis_shapes", None)
+    retro._wrap_older_py_pep701_shapes()
+    assert analysis_shapes.py_shape_files is original
+
+
 def test_pytest_configure_wires_hooks_only_during_replay_and_wraps_corpus_toml(tmp_path, monkeypatch):
     called = []
-    for name in ("_set_commit_languages", "_wrap_schema1_json", "_wrap_older_ts_push_files"):
+    hooks = ("_set_commit_languages", "_wrap_schema1_json", "_wrap_older_ts_push_files",
+             "_wrap_older_py_pep701_shapes")
+    for name in hooks:
         monkeypatch.setattr(retro, name, lambda n=name: called.append(n))
     original = repos.tree_spec
     monkeypatch.setattr(repos, "tree_spec", original)
@@ -2770,7 +2814,7 @@ def test_pytest_configure_wires_hooks_only_during_replay_and_wraps_corpus_toml(t
     monkeypatch.setenv(retro.OUTCOMES_ENV, str(tmp_path / "outcomes.jsonl"))
     retro.pytest_configure(SimpleNamespace())
 
-    assert called == ["_set_commit_languages", "_wrap_schema1_json", "_wrap_older_ts_push_files"]
+    assert called == list(hooks)
     assert repos.tree_spec is not original
     spec = repos.tree_spec(tmp_path)
     assert spec.steps[0].files["crapkit.toml"] == (

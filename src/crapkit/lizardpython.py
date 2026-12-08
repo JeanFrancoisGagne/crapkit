@@ -170,7 +170,7 @@ with deferred_pygments():  # lizard's Erlang reader would load pygments here
     import lizard
     import lizard_languages
     from lizard_languages.code_reader import CodeReader
-    from lizard_languages.python import _PY_TRIPLE_QUOTE, PythonIndents, PythonStates, count_spaces
+    from lizard_languages.python import PythonIndents, PythonStates, count_spaces
     from lizard_languages.python import PythonReader as _StockPythonReader
 
 _OPENERS = frozenset("([{")
@@ -181,6 +181,12 @@ _DEFAULT_OPENERS = frozenset({"(", "{", "lambda"})
 # Keywords that start a statement and never sit inside brackets.
 _BODY_ENDERS = frozenset({"def", "class"})
 
+# lizard 1.24.0's triple-quoted string pattern, kept local so newer lizard
+# releases that drop the private constant from lizard_languages.python still load.
+_PY_TRIPLE_QUOTE = (
+    r'|(?:\"\"\"(?:\\.|[^\"]|\"(?!\"\")|\"\"(?!\"))*\"\"\")'
+    r"|(?:\'\'\'(?:\\.|[^\']|\'(?!\'\')|\'\'(?!\'))*\'\'\')"
+)
 # The patterns lizard's PythonReader.generate_tokens adds to the shared ones.
 _STOCK_ADDITIONS = r"|\#[^\n]*" + _PY_TRIPLE_QUOTE
 # The prefixes that make a string an f-string, lower-cased.
