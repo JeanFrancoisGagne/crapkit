@@ -14,12 +14,15 @@ from .errors import ToolError
 _UNLINK_WHILE_HELD = os.name != "nt"
 
 
+class LockOpenError(ToolError):
+    """The lock file or its parent folder could not be created or opened."""
+
+
 @contextmanager
 def exclusive_lock(path: Path, *, label: str, remove_on_release: bool = False):
     """Refuse peers without waiting. The lock file stays after release unless
     `remove_on_release`: then it goes, except on Windows while another process
     has it open, which leaves it for that process to lock."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     owner = _held(path, label)
     try:
         yield
@@ -32,7 +35,11 @@ def _held(path: Path, label: str) -> BinaryIO:
     can do so between this open and this lock, which would leave this lock on a
     file no name reaches while a peer locks a new one there: open again."""
     while True:
-        owner = path.open("a+b")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            owner = path.open("a+b")
+        except OSError as exc:
+            raise LockOpenError(f"cannot open {label} lock {path}: {exc}") from exc
         # Windows can lock beyond EOF. Writing a marker first would conflict
         # with a peer that already locked byte zero of an empty lock file.
         try:
