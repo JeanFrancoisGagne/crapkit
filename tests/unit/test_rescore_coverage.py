@@ -11,7 +11,7 @@ verify does, with the hook's selection and the hook's pardon.
 import json
 
 import pytest
-from cli_inproc_repo import istanbul, repo, template_repo  # noqa: F401
+from cli_inproc_repo import commit_all, git, istanbul, repo, template_repo  # noqa: F401
 from test_agent_fields import json_type_ok, printed
 
 from crapkit.agent_fields import FIELDS
@@ -342,3 +342,56 @@ def test_two_same_parser_lanes_score_both_scopes_from_one_artifact_cleanly(repo,
              for f in json.loads(out)["functions"]}
     assert (by_fn[("src/app.ts", "plain")]["cov"], by_fn[("src/app.ts", "plain")]["unmeasured"]) == (1.0, False)
     assert (by_fn[("web/ui.ts", "render")]["cov"], by_fn[("web/ui.ts", "render")]["unmeasured"]) == (1.0, False)
+
+
+# --- --base REF on rescore --gate -----------------------------------------------
+
+def test_gate_base_judges_branch_commits_against_merge_base(repo, capsys):
+    """After committing on a branch, working-tree diff vs HEAD is empty, so
+    plain --gate judges 0 functions; --base <base-ref> judges what changed
+    since merge-base(REF, HEAD) on the artifact's CRAP."""
+    base_sha = git(repo, "rev-parse", "HEAD").strip()
+    git(repo, "checkout", "-q", "-b", "feature")
+    add_forked(repo, covered=1)
+    commit_all(repo, "add forked")
+    # Re-write the coverage artifact on disk (gitignored) after commit.
+    lines = (repo / "src" / "app.ts").read_text(encoding="utf-8").splitlines()
+    start = lines.index(HEAD_LINE) + 1
+    istanbul(repo, "scoped.json", "src/app.ts", {"forked": (start, len(lines), 1)})
+
+    clean_code, clean_out, clean_err = run(
+        ["rescore", "src/app.ts", "--coverage", "scoped.json", "--gate"], repo, capsys)
+    assert (clean_code, clean_err) == (0, "")
+    assert clean_out.splitlines()[-1] == "gate: 0 changed function(s) judged, 0 over ceiling 6"
+
+    red_code, _, red_err = run(
+        ["rescore", "src/app.ts", "--coverage", "scoped.json", "--gate", "--base", base_sha],
+        repo, capsys)
+    assert red_code == 6, red_err
+    (line,) = gate_lines(red_err)
+    assert "forked" in line and "ccn   5" in line and "cov 50%" in line, line
+
+    istanbul(repo, "scoped.json", "src/app.ts", {"forked": (start, len(lines), 2)})
+    green_code, green_out, green_err = run(
+        ["rescore", "src/app.ts", "--coverage", "scoped.json", "--gate", "--base", base_sha],
+        repo, capsys)
+    assert (green_code, green_err) == (0, "")
+    assert green_out.splitlines()[-1] == "gate: 1 changed function(s) judged, 0 over ceiling 6"
+
+
+def test_base_without_gate_is_refused_with_exit_3(repo, capsys):
+    code, _, err = run(["rescore", "src/app.ts", "--base", "HEAD"], repo, capsys)
+
+    assert code == 3
+    assert "--base requires --gate" in err, err
+
+
+def test_unknown_base_ref_is_refused_with_exit_4(repo, capsys):
+    add_forked(repo, covered=1)
+
+    code, _, err = run(
+        ["rescore", "src/app.ts", "--coverage", "scoped.json", "--gate", "--base", "no-such-ref-76"],
+        repo, capsys)
+
+    assert code == 4, err
+    assert "no-such-ref-76" in err, err

@@ -1208,13 +1208,15 @@ def _rescore_json(overlay, source: _Source, gate: dict | None = None,
     _print_json(payload)
 
 
-def _changed_since_head(root: Path) -> dict:
-    """The spans the working tree changed against HEAD, index included, which is
-    the set the pre-commit hook will see."""
+def _changed_since_head(root: Path, base: str | None = None) -> dict:
+    """The spans the working tree changed against HEAD (or merge-base(base, HEAD)
+    when `--base` is named), index included, which is the set the pre-commit hook
+    will see."""
     from ..diffparse import worktree_ranges
-    from ..gitio import diff_since
+    from ..gitio import diff_since, merge_base
 
-    return worktree_ranges(diff_since(root, "HEAD"), root)
+    basis = merge_base(root, base) if base is not None else "HEAD"
+    return worktree_ranges(diff_since(root, basis), root)
 
 
 # What `rescore --gate` exits on each kind of finding the gate module gives, in
@@ -1366,7 +1368,7 @@ def _coverage_limits(result: GateResult) -> tuple:
 
 def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
                   unread: dict[str, str], measured: bool = False,
-                  unmeasured_scopes=()) -> tuple[_RescoreGate, _Overlay]:
+                  unmeasured_scopes=(), base: str | None = None) -> tuple[_RescoreGate, _Overlay]:
     """The verdict and the rows it judged, once the rows and the breaches meet
     their bounds against the parsed config (`invariants.check_gate`).
     `overlay_of` is `_overlay_named` over the rescored rows. check_gate holds a
@@ -1383,7 +1385,8 @@ def _gate_verdict(root: Path, cfg, overlay_of, ceilings: dict[str, int],
     first = overlay_of({})
     untracked = _untracked_of(root, {r.path for r in first.rows} | set(unread))
     current = [first]
-    judged = _judging(root, cfg, first.rows, untracked, unread, measured, lambda: current[0].unjoined)
+    judged = _judging(root, cfg, first.rows, untracked, unread, measured,
+                      lambda: current[0].unjoined, base)
     result, view = _carried_judgement(
         judged, first, lambda stale: current.__setitem__(0, overlay_of(stale)) or current[0])
     breaches = _gate_breaches(result, view.rows, measured, unmeasured_scopes, view.unjoined)
@@ -1405,11 +1408,11 @@ def _rescore_marks(root: Path, cfg, overlay: list) -> tuple[MarkIndex, bool]:
 
 
 def _judging(root: Path, cfg, overlay: list, untracked: set[str], unread: dict[str, str],
-             measured: bool = False, unjoined=frozenset):
+             measured: bool = False, unjoined=frozenset, base: str | None = None):
     """The gate module's judgement of rescored rows against the change since
-    HEAD, the marks read at most once however often it judges. Over a
-    `measured` CRAP the ceiling and the mark both read it."""
-    ranges = _changed_since_head(root)
+    HEAD (or merge-base(base, HEAD)), the marks read at most once however often
+    it judges. Over a `measured` CRAP the ceiling and the mark both read it."""
+    ranges = _changed_since_head(root, base)
     loaded = cache(lambda: _rescore_marks(root, cfg, overlay))
     return lambda rows: judge(_gate_changes(rows, ranges, untracked, unread, measured, unjoined()),
                               cfg.ceiling_of, lambda: loaded()[0], allow_carry=lambda: loaded()[1],
@@ -1567,6 +1570,9 @@ def _rescore_baseline(root: Path) -> tuple[SnapshotStore, dict]:
 
 
 def cmd_rescore(args: argparse.Namespace) -> int:
+    base = getattr(args, "base", None)
+    if base is not None and not args.gate:
+        raise ConfigError("--base requires --gate")
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     _lane_lint_pointer(root, cfg)
@@ -1577,7 +1583,7 @@ def cmd_rescore(args: argparse.Namespace) -> int:
             _print_rescore(overlay_of({}), source, args.json)
             return 0
         verdict, view = _gate_verdict(root, cfg, overlay_of, ceilings, unread,
-                                      source.measured, source.unmeasured_scopes)
+                                      source.measured, source.unmeasured_scopes, base)
         _print_rescore(view, source, args.json, _gate_json(verdict))
         return _report_gate(verdict, args.json)
 
