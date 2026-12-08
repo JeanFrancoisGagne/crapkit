@@ -11,14 +11,17 @@ against Python 3.12's ast.
 test_stock_reader_still_drops_the_def_after_a_same_quote_fstring is the
 retirement signal for this part of crapkit.lizardpython.
 """
+import importlib.util
 from pathlib import Path
 
 import lizard
 import lizard_languages
+import lizard_languages.python as stock_python_module
 import pytest
 from lizard_languages.python import PythonReader as StockPythonReader
 
 import crapkit
+import crapkit.lizardpython as lizardpython_module
 from accuracy.analysis_oracles import analysis_shapes
 from crapkit.analyze import analyze_source
 from crapkit.lizardpython import PythonSignatureReader, register
@@ -164,3 +167,26 @@ def test_the_other_quote_inside_a_field_moves_no_row(name):
 
     assert twin != shape
     assert analyze_source("shape.py", twin) == analyze_source("shape.py", shape)
+
+
+def test_lizardpython_loads_without_private_py_triple_quote_from_lizard(monkeypatch):
+    """lizardpython defines its triple-quoted string pattern locally so newer
+    lizard releases that drop private _PY_TRIPLE_QUOTE still load and tokenize
+    identically to lizard 1.24.0."""
+    if hasattr(stock_python_module, "_PY_TRIPLE_QUOTE"):
+        assert lizardpython_module._PY_TRIPLE_QUOTE == stock_python_module._PY_TRIPLE_QUOTE
+    triple = 'def doc(name):\n    """a ""triple"" doc"""\n    return f\'\'\'{name + \'\'\'a\'b\'\'\'}\'\'\'\n'
+    with monkeypatch.context() as scoped:
+        scoped.delattr(stock_python_module, "_PY_TRIPLE_QUOTE", raising=False)
+        spec = importlib.util.spec_from_file_location(
+            "crapkit._lizardpython_no_private_probe", lizardpython_module.__file__)
+        assert spec is not None and spec.loader is not None
+        loaded = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loaded)
+        assert list(loaded._pep701_tokens(SNIPPET, "", None)) == list(
+            lizardpython_module._pep701_tokens(SNIPPET, "", None))
+        assert list(loaded._pep701_tokens(triple, "", None)) == list(
+            lizardpython_module._pep701_tokens(triple, "", None))
+
+    assert list(loaded.PythonSignatureReader.generate_tokens(SNIPPET)) == _tokens(SNIPPET)
+    assert list(loaded.PythonSignatureReader.generate_tokens(triple)) == _tokens(triple)

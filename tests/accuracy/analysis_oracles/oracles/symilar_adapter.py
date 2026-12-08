@@ -161,9 +161,14 @@ SIMILAR = re.compile(r"^\d+ similar lines in \d+ files$")
 ENTRY = re.compile(r"^==(.+):\[(\d+):(\d+)\]$")
 
 
+# symilar compares every pair of function files; a corpus of ~1,900 shingled
+# functions runs past the 120 s hang bound on loaded runners.
+SECONDS = 600
+
+
 def _ran(argv: list[str], cwd: Path) -> str:
-    done = hang_guard.run([sys.executable, *argv], cwd=cwd, text=True, encoding="utf-8",
-                          errors="replace")
+    done = hang_guard.run([sys.executable, *argv], cwd=cwd, timeout=SECONDS, text=True,
+                          encoding="utf-8", errors="replace")
     if done.returncode:
         raise RuntimeError(f"symilar failed (exit {done.returncode}): {done.stderr[-2000:]}")
     return done.stdout

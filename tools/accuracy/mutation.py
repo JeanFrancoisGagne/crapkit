@@ -1610,6 +1610,10 @@ COPY_BOUND = {
     "tests/unit/test_architecture_review_rebuilds.py::"
     "test_the_committed_manifest_binds_every_file_in_the_folder":
         LISTS_NOTHING,
+    "tests/unit/test_gate_cases.py::"
+    "test_the_module_imports_only_the_standard_library_and_keys_at_module_scope":
+        "reads gate.py as text and checks its module-scope imports, and the copy holds "
+        "mutmut's trampoline imports",
     "tests/accuracy/kit/test_kit_contract.py::"
     "test_every_module_the_push_tier_collects_imports_with_the_push_packages_alone":
         "imports every push-tier module in a child that refuses the nightly-only packages, "

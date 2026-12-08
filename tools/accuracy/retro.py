@@ -476,15 +476,46 @@ def _wrap_older_corpus_toml() -> None:
     repos.tree_spec = filtered_tree_spec
 
 
+def _has_pep701_reader() -> bool:
+    """Whether the replayed commit's Python reader handles PEP 701 same-quote f-strings."""
+    try:
+        py = importlib.import_module("crapkit.lizardpython")
+    except Exception:
+        return False
+    return hasattr(py, "_pep701_tokens")
+
+
+def _wrap_older_py_pep701_shapes() -> None:
+    """Drop PEP 701 shapes from analysis_shapes.py_shape_files when replaying
+    a commit whose Python reader predates PEP 701 same-quote f-string support."""
+    if _has_pep701_reader():
+        return
+    try:
+        analysis_shapes = importlib.import_module("accuracy.analysis_oracles.analysis_shapes")
+    except Exception:
+        return
+    original = analysis_shapes.py_shape_files
+    if getattr(original, "_retro_pep701_wrapped", False):
+        return
+    excluded = {f"shapes/{name}.py" for name in analysis_shapes.PEP701_SHAPES}
+
+    def filtered_py_shape_files() -> dict:
+        return {k: v for k, v in original().items() if k not in excluded}
+
+    filtered_py_shape_files._retro_pep701_wrapped = True
+    analysis_shapes.py_shape_files = filtered_py_shape_files
+
+
 def pytest_configure(config):
     """Loaded with `-p retro`: adapt today's check suite to an older commit's
-    supported language set, pre-0.9.0 schema-1 JSON envelope, TS probes, and
-    corpus crapkit.toml."""
+    supported language set, pre-0.9.0 schema-1 JSON envelope, TS probes,
+    pre-PEP-701 Python shapes, and corpus crapkit.toml."""
     if not os.environ.get(OUTCOMES_ENV):
         return
     _set_commit_languages()
     _wrap_schema1_json()
     _wrap_older_ts_push_files()
+    _wrap_older_py_pep701_shapes()
     _wrap_older_corpus_toml()
 
 
