@@ -731,11 +731,33 @@ def route1(box):
     return lambda repo: gitsurf.route1(box, repo)
 
 
-def harness_rows(box, found: Surfaces, copies: Copies, arm) -> None:
+def reseed_if_moved(box, repo: Path, candidate, *, shell: str = "sh", commit_marks: bool = True) -> None:
+    """When the candidate moved a metric version past N-1's stamp, prove
+    verify's exit-3 refusal naming each moved metric, then run the documented
+    recovery (`coverage`, `ratchet prune`, `ratchet seed --scope calc`)."""
+    if candidate is None:
+        return
+    moves = state.expected_stamp_moves(repo, candidate)
+    if not moves:
+        return
+    refusal = run_shell(box, "crapkit verify", shell=shell, cwd=repo, expect=3)
+    printed = state.output(refusal)
+    for move in moves:
+        assert move in printed, printed
+    for command in ("crapkit coverage", "crapkit ratchet prune", "crapkit ratchet seed --scope calc"):
+        run_shell(box, command, shell=shell, cwd=repo, expect=0)
+    if commit_marks:
+        box.run(["git", "add", MARKS], cwd=repo, expect=0)
+        assert commit(box, repo, "reseed marks after upgrade", shell=shell).exit == 0
+
+
+def harness_rows(box, found: Surfaces, copies: Copies, arm, candidate=None) -> None:
     """R1, R3, R7 and R9, each on its own copy of the probe, its gate armed by `arm`."""
     def run(name: str) -> Run:
         repo = copies(name)
         arm(repo)
+        if name in ("r1", "r7"):
+            reseed_if_moved(box, repo, candidate)
         return Run(box, copies.templates, repo, found)
     assert_row("R1", observe_r1(run("r1")), wanted_r1(TABLES, found.mcp, found.hook))
     assert_row("R3", observe_r3(run("r3")), wanted_r3(TABLES, found.mcp, found.hook))
@@ -743,11 +765,13 @@ def harness_rows(box, found: Surfaces, copies: Copies, arm) -> None:
     assert_row("R9", observe_r9(run("r9")), wanted_r9(TABLES, found.mcp))
 
 
-def cli_rows(box, copies: Copies, arm) -> None:
+def cli_rows(box, copies: Copies, arm, candidate=None) -> None:
     """R2, R4, R5, R6 and R8, each on its own copy of the probe, its gate armed by `arm`."""
     def run(name: str) -> Run:
         repo = copies(name)
         arm(repo)
+        if name == "r4":
+            reseed_if_moved(box, repo, candidate)
         return Run(box, copies.templates, repo, surfaces(None))
     assert_row("R2", observe_r2(run("r2")), wanted_r2(TABLES))
     assert_row("R4", observe_r4(run("r4")), wanted_r4(TABLES))
@@ -810,6 +834,7 @@ def teammate(box, templates, candidate, record_property, plan: dict[str, int]) -
     touched = repos.CLASSIFY_SIGNED.replace("return b\n", "# teammate edit\n    return b\n")
     (clone / GRADE).write_text(touched, encoding="utf-8", newline="\n")
     before = box.run([str(old_crapkit), "rescore", GRADE, "--gate"], cwd=clone)
+    reseed_if_moved(box, origin, candidate, commit_marks=False)
     box.run(["crapkit", "verify"], cwd=origin, expect=0)
     box.run(["git", "add", MARKS], cwd=origin, expect=0)
     commit(box, origin, "re-key classify's mark")
@@ -855,7 +880,7 @@ def test_m4_carry_harness_upgrade(box, templates, candidate, record_property, ke
     found = surfaces(key)
     record_unobserved(box, record_property, found)
     copies = upgraded(box, templates, candidate, record_property, key, harness_plan())
-    harness_rows(box, found, copies, route1(box))
+    harness_rows(box, found, copies, route1(box), candidate=candidate)
 
 
 @pytest.mark.parametrize("key", harness_cells(
@@ -874,7 +899,7 @@ def test_m4_carry_cli_upgrade(box, templates, candidate, record_property, key):
     record_unobserved(box, record_property, surfaces(key))
     copies = teammate(box, templates, candidate, record_property, CLI_PLAN)
     in_the_harness_shell(box, key)
-    cli_rows(box, copies, route1(box))
+    cli_rows(box, copies, route1(box), candidate=candidate)
 
 
 def precommit(box, candidate):
@@ -890,8 +915,8 @@ def precommit(box, candidate):
 def precommit_rows(box, copies: Copies, candidate) -> None:
     """Every row's CLI half, each commit through README Route 3's pre-commit framework."""
     arm = precommit(box, candidate)
-    harness_rows(box, surfaces(None), copies, arm)
-    cli_rows(box, copies, arm)
+    harness_rows(box, surfaces(None), copies, arm, candidate=candidate)
+    cli_rows(box, copies, arm, candidate=candidate)
 
 
 @cell("lin-signature-carry", channel="pip venv", harness="git 2.47, pre-commit",
@@ -915,17 +940,20 @@ WINDOWS_SHELLS = ("powershell", "pwsh", "bash")
 WINDOWS_PLAN = {f"{shell}-{name}": 0 for shell in WINDOWS_SHELLS for name in ("r1", "r3", "r5", "r6")}
 
 
-def shell_run(box, copies: Copies, shell: str, name: str) -> Run:
+def shell_run(box, copies: Copies, shell: str, name: str, candidate=None) -> Run:
     """A copy of the probe with README Route 1 pasted into `shell`."""
     repo = copies(f"{shell}-{name}")
     gitsurf.route1(box, repo, shell=shell)
+    if name == "r1":
+        reseed_if_moved(box, repo, candidate, shell=shell)
     return Run(box, copies.templates, repo, surfaces(None), shell)
 
 
-def windows_rows(box, copies: Copies) -> None:
+def windows_rows(box, copies: Copies, candidate=None) -> None:
     """R1, R3, R5 (calc\\grade.py typed with a backslash) and R6 under each Windows shell."""
     for shell in WINDOWS_SHELLS:
-        assert_row(f"R1 {shell}", observe_r1(shell_run(box, copies, shell, "r1")), wanted_r1(TABLES, False, False))
+        assert_row(f"R1 {shell}", observe_r1(shell_run(box, copies, shell, "r1", candidate)),
+                   wanted_r1(TABLES, False, False))
         assert_row(f"R3 {shell}", observe_r3(shell_run(box, copies, shell, "r3")), wanted_r3(TABLES, False, False))
         assert_row(f"R5 {shell}", observe_r5(shell_run(box, copies, shell, "r5"), GRADE.replace("/", "\\")),
                    wanted_r5(TABLES))
@@ -945,7 +973,7 @@ def test_m4_carry_windows_fresh(box, templates):
       use_cases=USE_CASES, os="windows", image=None, cadence="push")
 def test_m4_carry_windows_upgrade(box, templates, candidate, record_property):
     copies = upgraded(box, templates, candidate, record_property, None, WINDOWS_PLAN)
-    windows_rows(box, copies)
+    windows_rows(box, copies, candidate=candidate)
 
 
 # --- the kit's own checks: no harness skips mission-4, and each row's check can fail ----------

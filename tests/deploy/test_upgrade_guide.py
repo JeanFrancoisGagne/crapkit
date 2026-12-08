@@ -274,9 +274,7 @@ def test_lin_up_pip_n1(box, templates, candidate, record_property):
     refuses_the_foreign_tree(box, foreign, n1)
     wrapped = wrapped_lane_repo(box)
     wrapped_lane_loads(box, wrapped, n1, loads=False)
-    old = state.analysis_of(state.stamp_of(repo))
-    versions = state.analysis_versions(candidate)
-    moved = any(old != versions[language] for language in state.scope_languages(repo))
+    moved = bool(state.expected_stamp_moves(repo, candidate))
     record_property("analysis_moved", moved)
 
     if moved:
@@ -302,10 +300,17 @@ def churn_adopted(box, repo) -> None:
 
 def guide_refusal(candidate) -> str:
     """docs/upgrading.md 'Analysis version 8': the quoted refusal, with each
-    scope's new number moved to the candidate's per-language analysis version."""
+    scope's new number moved to the candidate's per-language analysis version
+    and its coveragepy reader version when moved past 1."""
     [(_command, printed)] = docsnip.outputs(docsnip.fence("docs/upgrading.md", "Analysis version 8"))
     versions = state.analysis_versions(candidate)
-    return re.sub(r"(\w+) (analysis \d+ to )\d+", lambda match: f"{match[1]} {match[2]}{versions[match[1]]}", printed)
+    reader = state.reader_version(candidate, "coveragepy")
+    suffix = f"; coveragepy reader 1 to {reader}" if reader != 1 else ""
+    return re.sub(
+        r"(\w+) (analysis \d+ to )\d+",
+        lambda match: f"{match[1]} {match[2]}{versions[match[1]]}{suffix}",
+        printed,
+    )
 
 
 @cell("lin-up-pip-0.4.0", channel="pip venv", harness="none",
@@ -456,25 +461,41 @@ def test_analysis_versions_reads_per_language_map_and_scope_languages(tmp_path, 
     monkeypatch.setattr(docsnip, "root", lambda: root)
     candidate = SimpleNamespace(staged=root)
     versions = state.analysis_versions(candidate)
+    readers = state.reader_versions(candidate)
     assert versions["python"] == state.analysis_version(candidate)
     assert versions["typescript"] == state.analysis_version(candidate, "typescript")
-    assert f"python analysis 7 to {versions['python']}" in guide_refusal(candidate)
+    assert readers["coveragepy"] == state.reader_version(candidate, "coveragepy")
+    refusal = guide_refusal(candidate)
+    assert f"python analysis 7 to {versions['python']}" in refusal
+    if readers["coveragepy"] != 1:
+        assert f"coveragepy reader 1 to {readers['coveragepy']}" in refusal
 
     assert state.scope_languages(tmp_path) == ["python"]
     (tmp_path / "crapkit.toml").write_text(
         '[[scope]]\nname = "calc"\npaths = ["calc"]\nlanguages = ["python"]\n\n'
-        '[[scope]]\nname = "web"\npaths = ["web"]\nlanguages = ["javascript"]\n',
+        '[[scope]]\nname = "web"\npaths = ["web"]\nlanguages = ["javascript"]\ncoverage_optional = true\n\n'
+        '[[lane]]\nname = "py"\nparser = "coveragepy"\nscopes = ["calc"]\n',
         encoding="utf-8",
     )
     assert state.scope_languages(tmp_path) == ["python", "javascript"]
+    assert state.scope_readers(tmp_path) == ["coveragepy"]
     (tmp_path / "crapkit-ratchet.tsv").write_text(
         "# crapkit-analysis=13 lizard=1.24.0\npath\tlong_name\tcrap\ncalc/a.py\tf()\t8.0000\n",
         encoding="utf-8",
     )
     assert state.scope_languages(tmp_path) == ["python"]
+    assert state.scope_readers(tmp_path) == ["coveragepy"]
+    moves = state.expected_stamp_moves(tmp_path, candidate)
+    assert (f"python analysis 13 to {versions['python']}" in moves) == (versions["python"] != 13)
+    assert (f"coveragepy reader 1 to {readers['coveragepy']}" in moves) == (readers["coveragepy"] != 1)
     (tmp_path / "crapkit-ratchet.tsv").write_text(
         "# crapkit-analysis=13 lizard=1.24.0\npath\tlong_name\tcrap\n"
         "calc/a.py\tf()\t8.0000\nweb/b.js\tg()\t8.0000\n",
         encoding="utf-8",
     )
     assert state.scope_languages(tmp_path) == ["python", "javascript"]
+    (tmp_path / "crapkit-ratchet.tsv").write_text(
+        "# crapkit-stamp=2 lizard=1.24.0: per scope\n#scope\tcalc\tanalysis python=14; coverage coveragepy=2\n",
+        encoding="utf-8",
+    )
+    assert state.expected_stamp_moves(tmp_path, candidate) == []

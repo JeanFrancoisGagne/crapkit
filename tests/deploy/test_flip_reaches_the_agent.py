@@ -101,9 +101,23 @@ def _fresh_repo(box, templates) -> Path:
     return repo
 
 
+def _reseed_upgraded(box, repo: Path, moves: list[str]) -> None:
+    """When the candidate moved a metric version past N-1's stamp, assert
+    verify's exit-3 refusal naming the move, then run the documented recovery."""
+    refusal = state.output(state.verify(box, repo, expect=3))
+    for move in moves:
+        assert move in refusal, box.transcript.text()
+    assert "crapkit ratchet seed --scope py" in refusal, box.transcript.text()
+    for step in (["coverage"], ["ratchet", "prune"], ["ratchet", "seed", "--scope", "py"]):
+        box.run(["crapkit", *step], cwd=repo, expect=0)
+    state.commit(box, repo, "reseed after upgrade")
+    state.verify(box, repo)
+
+
 def _upgraded_repo(box, candidate, record_property) -> Path:
-    """N-1 seeds the repo; after the guide's pip row the candidate's first verify
-    records the scope's mode, which a file 0.8.x wrote leaves to inference."""
+    """N-1 seeds the repo; after the guide's pip row, if the candidate moved
+    metric versions verify refuses at exit 3 and the documented recovery
+    reseeds; otherwise the first verify records the scope's mode directly."""
     n1 = wheels.n_minus_1()
     record_property("n_minus_1", n1)
     state.pip_venv(box, "3.12")
@@ -111,6 +125,10 @@ def _upgraded_repo(box, candidate, record_property) -> Path:
     repo = _cc_only_repo(box)
     _seed(box, repo)
     state.upgrade_to(box, repo, candidate, state.upgrade_line(PIP))
+    moves = state.expected_stamp_moves(repo, candidate)
+    if moves:
+        _reseed_upgraded(box, repo, moves)
+        return repo
     box.run(["crapkit", "coverage"], cwd=repo, expect=0, note="not a guide step: one coverage after upgrading")
     state.verify(box, repo)
     state.commit(box, repo, "the candidate's first verify")
