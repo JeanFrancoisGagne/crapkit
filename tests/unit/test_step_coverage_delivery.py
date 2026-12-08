@@ -827,3 +827,92 @@ def test_last_text_rendering_for_fresh_moved_unknown_and_none(tmp_path, capsys, 
     assert step_coverage.render(step_coverage.StepAnswer(changed=0, delivery="none")) == (
         "step-coverage: delivery none (no answer recorded)"
     )
+
+
+# --- Windows cmd.exe 8,191-char command-line limit ----------------------------
+
+_RECORD_ARGS = """import json, sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps(sys.argv[2:]), encoding="utf-8")
+"""
+
+
+def _many_changed_files(root: Path, count: int) -> list[str]:
+    names = [f"pkg/step_cov_changed_module_file_{idx:03d}.py" for idx in range(count)]
+    for rel in names:
+        (root / rel).write_text("def value():\n    return 1\n", encoding="utf-8")
+    return names
+
+
+class _FakeNtOs:
+    name = "nt"
+
+    def __getattr__(self, attr: str):
+        return getattr(os, attr)
+
+
+def test_windows_cmd_line_limit_refuses_without_spawning_or_publishing(tmp_path, capsys, monkeypatch):
+    from crapkit import procs
+
+    template = f'"{PY}" -c "pass" {{files}}'
+    root = _repo(tmp_path / "cmd-limit-mock", template=template)
+    _many_changed_files(root, 120)
+
+    spawned = []
+    real_run_owned = procs.run_owned
+
+    def spy_run_owned(command, *args, **kwargs):
+        if isinstance(command, str):
+            spawned.append(command)
+            raise AssertionError(f"template command must not spawn: {command}")
+        return real_run_owned(command, *args, **kwargs)
+
+    monkeypatch.setattr(procs, "os", _FakeNtOs())
+    monkeypatch.setattr(procs, "run_owned", spy_run_owned)
+
+    code = main(["step-coverage", "--json", "--repo", str(root)])
+    captured = capsys.readouterr()
+
+    assert code == 5
+    assert spawned == []
+    assert "Traceback" not in captured.err
+    doc = json.loads(captured.out)
+    assert doc["schema"] == 2
+    assert doc["status"] == "error"
+    assert doc["exit"] == 5
+    assert doc["error"]["kind"] == "tool"
+    msg = doc["error"]["message"]
+    assert str(procs.CMD_LINE) in msg
+    assert "120" in msg
+    assert "{files}" in msg
+    assert not _answer_file(root).exists()
+    assert step_coverage.last_answer(root).state == "none"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="live cmd.exe 8191-char limit check runs on Windows")
+def test_windows_live_120_changed_files_refuses_before_cmd_exe_drops_files(tmp_path, capsys):
+    from crapkit import procs
+
+    marker = tmp_path / "args.json"
+    recorder = tmp_path / "record_args.py"
+    recorder.write_text(_RECORD_ARGS, encoding="utf-8")
+    template = f'"{PY}" "{recorder.as_posix()}" "{marker.as_posix()}" {{files}}'
+    root = _repo(tmp_path / "cmd-limit-live", template=template)
+    _many_changed_files(root, 120)
+
+    code = main(["step-coverage", "--json", "--repo", str(root)])
+    captured = capsys.readouterr()
+
+    assert code == 5
+    assert not marker.exists(), "command must not run when cmd.exe would drop {files}"
+    assert "Traceback" not in captured.err
+    doc = json.loads(captured.out)
+    assert doc["schema"] == 2
+    assert doc["status"] == "error"
+    assert doc["exit"] == 5
+    assert doc["error"]["kind"] == "tool"
+    msg = doc["error"]["message"]
+    assert str(procs.CMD_LINE) in msg
+    assert "120" in msg
+    assert not _answer_file(root).exists()
+    assert step_coverage.last_answer(root).state == "none"
