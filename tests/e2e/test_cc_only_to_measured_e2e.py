@@ -206,12 +206,12 @@ def _anchor(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
 
 
-def test_the_link_names_the_upgrade_guide_section_inside_the_metric_stamp_block():
+def test_the_link_names_the_upgrade_guide_section_inside_the_090_sections():
     assert ratchet.FLIP_PROCEDURE == FLIP_PROCEDURE
     page, anchor = FLIP_PROCEDURE.split("#")
     text = (ROOT / page).read_text(encoding="utf-8")
-    block = text[text.index("<!-- 0.9.0:metric-stamp -->"):text.index("<!-- /0.9.0:metric-stamp -->")]
-    headings = re.findall(r"^### (.+)$", block, re.M)
+    section_090 = text.split("\n## 0.8.1 to 0.9.0, in order\n", 1)[1].split("\n## 0.8.0 to 0.8.1, in order\n", 1)[0]
+    headings = re.findall(r"^### (.+)$", section_090, re.M)
 
     assert "Turning a cc-only scope into a measured one" in headings
     assert anchor in [_anchor(heading) for heading in re.findall(r"^#+ (.+)$", text, re.M)]

@@ -174,25 +174,29 @@ def measured(repo: Path, capsys) -> Path:
 
 # --- schema 2 register entry ------------------------------------------------------------
 
-def test_changed_in_2_registers_verify_findings_and_matches_gate_group_rows():
+def test_changed_in_2_registers_verify_findings_and_matches_upgrading_rows():
     """CHANGED_IN_2 registers verify --json's findings change, answered by
-    gate-group-13's rows in docs/upgrading.md's gate-group block."""
+    the 0.9.0 migration tables in docs/upgrading.md."""
     matches = [entry for entry in CHANGED_IN_2 if (entry.payload, entry.key) == ("verify --json", "findings")]
     assert len(matches) == 1
     entry = matches[0]
     assert "findings" in entry.summary and "counts" in entry.summary
 
     text = UPGRADING.read_text(encoding="utf-8")
-    gate_block = text.split("<!-- 0.9.0:gate-group -->", 1)[1].split("<!-- /0.9.0:gate-group -->", 1)[0]
-    gate_rows = [line for line in gate_block.splitlines()
-                 if line.startswith("| ") and not line.startswith("|---")]
-    assert any(f"`{entry.key}`" in row for row in gate_rows)
+    assert not _SLOT_COMMENT.search(text)
+    section_090 = text.split("\n## 0.8.1 to 0.9.0, in order\n", 1)[1].split(
+        "\n## 0.8.0 to 0.8.1, in order\n", 1)[0]
 
-    section_090 = text.split("## Upgrading to 0.9.0\n", 1)[1].split("\n## ", 1)[0]
-    collapsed = _SLOT_COMMENT.sub("", section_090)
-    collapsed_rows = [line for line in collapsed.splitlines()
-                      if line.startswith("| ") and not line.startswith("|---")]
-    assert any(f"`{entry.key}`" in row for row in collapsed_rows)
+    verify_after = section_090.split("### verify --json drops the 0.8.1 per-kind keys\n", 1)[1]
+    verify_end = re.search(r"^##+ ", verify_after, re.M)
+    verify_section = verify_after[:verify_end.start()] if verify_end else verify_after
+    verify_rows = [line for line in verify_section.splitlines()
+                   if line.startswith("| ") and not line.startswith("|---")]
+    assert any(f"`{entry.key}`" in row for row in verify_rows)
+
+    all_rows = [line for line in section_090.splitlines()
+                if line.startswith("| ") and not line.startswith("|---")]
+    assert any(f"`{entry.key}`" in row for row in all_rows)
 
 
 # --- failing finding states through cli.main verify --json ------------------------------

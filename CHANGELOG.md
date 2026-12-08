@@ -2,212 +2,311 @@
 
 ## 0.9.0 — unreleased
 
-<!-- 0.9.0:gate-group -->
-- `verify --json` gains `findings`, one item per finding with `kind`, `fails`, `exit_code`, `overridable`, `dirty` and `rule`, and `counts` (`diff_uncovered_count`, `diff_uncovered_max`). A file a scope takes whose name is not UTF-8 is now a `findings` item of kind `unreadable_name` with `exit_code` 3, where 0.8.1 printed an error object, and `--sarif` reports it under `crapkit/unreadable-name` (accuracy change C48). [The findings list](docs/agent-json.md#the-findings-list)
-- The Action's comment reads verify's `findings` list and `counts`, and no 0.8.1 per-kind key. A file a scope takes whose name is not UTF-8 now gets a verdict, `**verify failed, exit 3: unreadable name.**`, with a `- unreadable name:` bullet that names the file as `\xNN`, its scope and the `git mv` rename to a UTF-8 name, where 0.8.1 said verify wrote no verdict. Each function an `--override` passed gets a `- overridden:` bullet, on a failing verdict and after the pass line, where 0.8.1 left it out. [What the comment looks like](README.md#what-the-comment-looks-like)
-- Security: crapkit starts git and the other programs it runs itself (the `claude` that doctor asks for its version, and `taskkill`, which it takes from the Windows system directory first) from PATH's absolute entries only, never from the working directory or an empty or relative PATH entry. doctor asks a launcher it found for its version from that launcher's own folder, with cmd.exe's search of the current directory off, so an interpreter the launcher starts by name, such as npm's `node`, never comes from the repo either. On Windows, a repo holding a planted `git.exe` at its root could make crapkit 0.8.1 and every earlier version run that file, whether a user, a pre-commit hook or the Claude Code hook started crapkit there. crapkit's own Python children, each MCP tool call, the rescore `crapkit watch` runs, the process owner and the analysis pool's workers, now start with `-P` or with `PYTHONSAFEPATH=1` in their environment, so none imports a module from its working directory. Through 0.8.1, Python put that directory first on `sys.path`: a `crapkit.py` at the root of the repo an MCP server served ran in place of crapkit on every tool call, which answered empty with `isError` false, and a `json.py` or `multiprocessing.py` in crapkit's working directory ran inside the process owner and the analysis workers. The git hook's last line and the merge driver that README, the handbook, AGENTS.md and CONTRIBUTING.md give, both of which git runs from the worktree root, and the next step crapkit prints when no `crapkit` command is on PATH now spell `python -P -m crapkit` (accuracy change C57). A hook, merge driver or pasted line copied from an earlier page runs `python -m crapkit`, so a `crapkit.py` at the repo root runs in place of crapkit there: add `-P` to it. A `python` older than 3.11 then stops the hook with `Unknown option: -P` and exit 2. The pip lines crapkit prints, the pytest-cov, coverage.py and lizard installs and doctor's upgrade and reinstall of the CLI, now spell `<python> -P -m pip install`: through 0.8.1 they spelled `<python> -m pip install`, so a `pip.py` at the repo root ran in place of pip when a reader pasted one there. The Action installs crapkit with `python -P -m pip install -e`, since it runs pip in the consumer's checkout.
-- Breaking: `verify --json` drops `gate_violations`, `ratchet_regressions`, `overridden`, `new_failures`, `diff_uncovered`, `unread_files`, `diff_uncovered_count` and `diff_uncovered_max`; read `findings` and `counts` (accuracy change C61). [Upgrading to 0.9.0](docs/upgrading.md#verify---json-drops-the-081-per-kind-keys) maps each old key to its place.
-<!-- /0.9.0:gate-group -->
+0.9.0 moves JSON output to `schema: 2`, replaces `verify --json`'s eight 0.8.1 per-kind
+keys with one `findings` list and a `counts` object, introduces per-scope metric stamps
+(`crapkit ratchet seed --scope NAME`), and adds six cc-only languages (`csharp`, `php`,
+`kotlin`, `ruby`, `lua`, `scala`), four coverage readers (`lcov`, `cobertura`, `jacoco`,
+`coverprofile`), coverage criterion tracking, extender record fields, per-scope limits and
+steering goals, signature-edit mark carry, bounded per-step agent hooks (`crapkit step`,
+protocol 2), held-out lanes, and optional per-step coverage.
 
-<!-- 0.9.0:m1-foundations -->
-- Library API: `FnCoverage` and `coverage_count` import from `crapkit.score`; `crapkit.coverage_istanbul` no longer exports them.
-- doctor names each lane's runner, read from its command, the package.json script it runs, or devDependencies, and `doctor --json` carries it as `lanes[].toolchain` (accuracy change C42). [How crapkit reads a lane's runner](docs/lanes.md#how-crapkit-reads-a-lanes-runner)
-- A lane that runs pytest as `pytest.exe` or `pytest.cmd` is read as running pytest, so doctor's pytest notes reach it.
-- Library API: `parse_istanbul_both_file` and `parse_coveragepy_both_file` return per-file `FileEvidence` as their second value.
-- Runner refusals and hints follow the runner a lane's command names, not its coverage format: the vitest file-filter, pytest narrowing and container refusals fire only on a command that names vitest or pytest, and doctor's junit hint follows the named runner. A wrapped command gets the hints when the package.json script it runs names the runner (`npm test` running `vitest run`), and no refusal: only a runner named in the command itself turns them on, so name it there to keep them. `make cov` gets neither. [Upgrading to 0.9.0](docs/upgrading.md#runner-refusals-and-hints-follow-the-runner-the-command-names)
-- `crapkit init` writes a JS lane's report flags for the runner its `test` script runs, read as doctor reads it, and reads devDependencies only when that script names none. 0.8.1 read devDependencies alone, so a script running jest or pytest beside vitest in devDependencies got vitest's flags, and a script running vitest beside devDependencies that name neither runner or both got none. The same reading decides which workspace of a monorepo gets the lane. [Where artifacts live](docs/lanes.md#where-artifacts-live)
-<!-- /0.9.0:m1-foundations -->
+Four analysis changes move scores between analysis version 14 and analysis version 17:
+Python PEP 701 nested f-strings (analysis version 14), TypeScript/TSX/JavaScript operators,
+regexes, braces, arrows, generics and conditional types (analysis versions 15 and 16), and
+multi-lane coverage union across lanes (analysis version 17, moving every coverage reader
+in `READER_VERSIONS` to `2`). Each section below summarizes its changes and links to the
+full entries in [crapkit 0.9.0 in detail](docs/releases/0.9.0.md).
 
-<!-- 0.9.0:mission-3 -->
-- `hook-precommit` refuses a marked function whose staged ccn passed its mark, with exit 6 and a block naming the function, its ccn and its mark: CRAP is never under ccn, so that mark rose at any coverage. Through 0.8.1 it passed any marked function. A marked function whose ccn sits at or under its mark still passes, counted on the stderr line. [The commit gate](docs/ratchet.md#the-commit-gate-skips-marked-functions)
-- check_gate's MCP description now says the commit hook refuses a marked function whose ccn passed its mark. It said the hook pardoned any marked function. The tool, its schemas and the server instructions are unchanged.
-- `hook-precommit` warns on stderr when a marked function's ccn rose since the diff base while its mark may still hold: its CRAP range straddles the mark, so only `verify`, with coverage, can say whether the rise broke it. The warn names each function with its base and staged ccn and its mark, and the commit still goes through. A function added in the commit, or in a first commit, warns too, and a comment edit or a ccn that fell stays on the count line. [The commit gate](docs/ratchet.md#the-commit-gate-skips-marked-functions)
-- `claude-hook` speaks on marked functions, exit 2, each block with its own closing line: a marked block for a function whose ccn passed its mark, which says the commit gate refuses it and a mark only falls, and a warn block for one whose ccn rose since HEAD while its CRAP range straddles the mark, which sends the agent to tests or a decomposition before `verify` judges it. Through 0.8.1 it stayed silent on any marked function. A comment edit or a ccn that fell stays silent, and the advisory for an unmarked breach is unchanged. [claude-hook](docs/agent-json.md#claude-hook)
-- `CRAPKIT_OVERRIDE_REASON` passes the hook's refusal of a marked function whose staged ccn passed its mark, through the audit every hook grant takes: one alert line names the function, and the store records the hook run and an override row at the high end of its CRAP range. The mark keeps its value byte for byte, so the next `verify` reports the rise as a ratchet regression, which no override grants. A grant that adds no new mark leaves `crapkit-ratchet.tsv` unwritten and out of the commit, and the receipt names each mark it kept. [Overrides and the audit trail](docs/ratchet.md#overrides-and-the-audit-trail)
-- A `CRAPKIT_OVERRIDE_REASON` grant whose store cannot take the audit, a `.crapkit/crap.sqlite` that is read only or damaged, stops the commit at exit 5 before the alert, with one line naming the store, SQLite's cause and the fix, and grants nothing. Through 0.8.1 the hook ended such a grant in a Python traceback at exit 1. [What a refusal looks like](README.md#what-a-refusal-looks-like)
-<!-- /0.9.0:mission-3 -->
+### Upgrading from 0.8.1
 
-<!-- 0.9.0:metric-stamp -->
-- The analysis version is now one number per language (`analyze.ANALYSIS_VERSIONS`, each starting at 13) and one per coverage reader (`coverage_format.READER_VERSIONS`, each starting at 1), and a change raises only the numbers it moves. The analysis cache keys each file on its language's number, so a change to one language's reader re-reads only that language's files. `ANALYSIS_VERSION` stays 13 and counts the tables' revisions, so every JSON field reads as in 0.8.1.
-- Marks a newer lizard stamped, as every marks file seeded on a fresh 0.8.1 install since 2026-10-05 is, now ask for `crapkit coverage`, `crapkit ratchet prune` and `crapkit ratchet seed`, and seed and prune accept them, where 0.8.1 sent the user to upgrade lizard and seed and prune refused. 0.9.0 pins lizard exactly, so only a newer `crapkit-analysis` asks for an upgrade, and that refusal names crapkit alone. `crapkit doctor` lists these marks as a WARN, not a FAIL. A teammate still on 0.8.1 upgrades crapkit, or each of their reseeds moves the marks back. [Upgrading to 0.9.0](docs/upgrading.md#marks-a-newer-lizard-stamped-take-one-reseed)
-- The marks-file merge driver merges the stamps scope by scope, as it merges marks: the side that moved a scope's stamp wins, and it refuses only a scope both sides moved differently, naming each scope, what each side recorded and the seed to run. A stamp one branch moved no longer makes every merge with another branch a hand resolution. When one side moved a scope's stamp and the other side changed marks, the driver names that scope on stderr. [The git merge driver](docs/ratchet.md#the-git-merge-driver)
-- Each coverage and verify run records, in the store, every scope's analysis numbers (one per language it declares) and its coverage mode: `cc-only`, `no-lane`, or the reader number of each lane parser that measures it. The mode comes from `crapkit.toml`, so a run of one lane records the same modes as a full run. No `--json` payload or MCP result changes.
-- Change control checks the analysis-bump rule per number: a moved golden needs the number of its language (`ANALYSIS_VERSIONS`, for a ccn, cognitive or nesting cell) or of its coverage reader (`READER_VERSIONS`, for a cov cell) raised with `ANALYSIS_VERSION`, and a rise of another number no longer excuses it. A new language, extension or reader adds goldens and raises nothing. CHANGES.tsv rows record both tables in two new columns, and a declare refusal names the number to raise.
-- `crapkit verify` checks the marks' stamps scope by scope before any lane runs and refuses naming each scope that holds marks and whose rules moved, with what moved: a language's analysis number, a coverage reader's number, lizard, the coverage mode, or a scope with no recorded stamp, which is how a renamed scope reads. A change to one language's analysis or to one coverage reader no longer refuses marks in scopes that do not use it, and the refusal names `crapkit ratchet seed --scope NAME` for each moved scope. A marks file 0.8.x wrote is read with each scope's coverage mode inferred from its lanes, and one warning names those scopes. [The metric stamp](docs/ratchet.md#the-metric-stamp) (accuracy change C84)
-- `crapkit ratchet seed --scope NAME` repairs one scope's marks and stamp: it rewrites the marks the config places in NAME and NAME's stamp line, and every other scope's line and marks keep their bytes. A scope's marks rise only when its coverage flips from `cc-only` or `no-lane` to a reader; any other rise fails verify at exit 7 until you raise that mark by hand, as for any rise `verify --override` refuses. prune, merge, move and report refuse `--scope`. The marks file records one lizard version for every scope and a scoped seed keeps it, so for a lizard move verify names the plain `crapkit ratchet seed`, and `--scope` refuses the file and names that seed. [Seeding](docs/ratchet.md#repairing-one-scope---scope)
-- `crapkit ratchet seed` records one stamp per scope, from the stamps the run it reads recorded, and crapkit 0.8.x refuses a marks file written that way. seed refuses a run that recorded no per-scope stamp and names `crapkit coverage`. [Upgrading to 0.9.0](docs/upgrading.md#the-first-seed-writes-one-stamp-per-scope) (accuracy change C86)
-- `crapkit verify` and `crapkit doctor` name a scope that moved from cc-only, or from no lane, to measured by a coverage lane, and point to `crapkit ratchet seed --scope NAME` and to the new procedure in the upgrade guide. [Turning a cc-only scope into a measured one](docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one)
-- `crapkit verify`'s tighten and `verify --override` also write one stamp per scope, so the first passing verify under 0.9.0 converts a 0.8.1 marks file with no reseed and prints `ratchet: restamped`, and crapkit 0.8.x refuses the file from then on. Upgrade every checkout and CI job first, or pass `--no-tighten` on the 0.9.0 side until they are. The hook's grant and `ratchet prune` keep every recorded stamp line, and a marks file either one creates takes the running per-scope stamp. [Upgrading to 0.9.0](docs/upgrading.md#the-first-passing-verify-converts-the-marks-file) (accuracy change C89)
-<!-- /0.9.0:metric-stamp -->
+Take these steps in order, the order of [the upgrade guide's
+list](docs/upgrading.md#081-to-090-in-order). Each step links the part of the upgrade
+guide that explains it, and [the detail page](docs/releases/0.9.0.md#upgrading-from-081)
+keeps the full upgrade notes.
 
-<!-- 0.9.0:mission-4 -->
-- `crapkit ratchet move --function PATH OLD NEW` re-keys one mark at its recorded value: after a signature edit, the mark under OLD moves to the function NEW names in the working tree's PATH, and every other byte of `crapkit-ratchet.tsv` stays. It reads PATH and the marks file only, with one lizard parse and no run or store, and each refusal exits 3 naming PATH and its fix: OLD names no mark, NEW names no function or several (a bare name twins share lists their handles), NEW's key already holds a mark, or PATH ends in `/`. Through 0.8.1 `ratchet move` re-pathed marks only, and the way out was a hand edit of the marks file. [Moving marks by hand](docs/ratchet.md#moving-marks-by-hand)
-- The marks merge driver keeps a tighten made on one branch when the other branch re-keyed the same mark after a signature change, or moved it to another path with `crapkit ratchet move` or `prune` after a `git mv`: the merged file holds one line, under the new key, at the tightened value, where it kept the old key at the lower value beside the new key at the higher one. When both branches re-keyed one mark to different keys, it keeps both keys at the merged value, exits 0 and names both on stderr; the next `crapkit ratchet prune` drops the one no function holds. [A signature change on one branch, a tighten on the other](docs/ratchet.md#a-signature-change-on-one-branch-a-tighten-on-the-other) (accuracy change C115)
-- `crapkit ratchet report`, `--enforce`, `brief` (`gate_rule.mark_age_days`) and the MCP `get_ratchet_report` tool keep a mark's age across a re-key after a signature edit or a path move by `crapkit ratchet move` or `prune` after a `git mv`, and no longer count either as a repayment in `dropped_total` or the 30- and 90-day counts. A move still on disk counts once in `uncommitted`. A repo whose debt policy passed only because a re-key reset a mark's age, or counted as the month's repayment, now fails `ratchet report --enforce`: the history it reads is unchanged, so there is no upgrade step. (accuracy change C120)
-- A signature edit keeps its mark. When a function's old key has left its file and exactly one mark that left shares its bare name, `crapkit rescore --gate`, the MCP tool `check_gate` and `crapkit verify` pardon the function through the mark it carries by the usual rule, print one stderr line naming both keys and the `ratchet move --function` command, and list it in JSON: `gate.carried` for `rescore --gate --json` and `check_gate`, a `carried` item in `verify --json`'s `findings`. Where a lane measures the scope, `rescore --gate` and `check_gate` read the function's CRAP from the coverage the baseline run holds under the old key. Through 0.8.1 the new key held no mark, so the gates refused the function as new debt. Twins, or several marks or unmarked functions sharing the name, still exit 6, and the refusal names every key; `gate_violation` items and `gate.breaches` gain `mark_ambiguity` with that sentence. `check_gate`'s description names the carry. [A signature change keeps its mark](docs/ratchet.md#a-signature-change-keeps-its-mark) (accuracy change C96) (accuracy change C98)
-- `crapkit hook-precommit` and `crapkit claude-hook` pass a function through the mark its signature edit carried, by the range rule each hook already applies, and read its ccn at the diff base under the key the mark was recorded under. hook-precommit prints the carried line once on stderr and still counts the function on the count line; claude-hook stays silent. A rise past a carried mark names `(carried from OLD)` after the mark on both hooks, and `CRAPKIT_OVERRIDE_REASON` keeps that mark under its old key with no second mark under the new one. Twins, or several candidates for one bare name, refuse on both hooks (exit 6 and exit 2) and name every key and the `ratchet move --function` command under the function's row. Through 0.8.1 the hooks refused the signature edit as new debt, and the advisory said to mark it. [The commit gate](docs/ratchet.md#the-commit-gate-skips-marked-functions)
-- A passing `crapkit verify` re-keys a mark that a signature edit carried: the mark moves to the function's new key at its value, or lower when the function improved, the OK line ends `ratchet: 0 dropped, 0 tightened, 1 re-keyed -> git add crapkit-ratchet.tsv`, and `verify --json` counts it in `ratchet_changes.rekeyed`. Through 0.8.1 the old key stayed in the file for good. While a mark is still carried, verify's ratchet check reads the function that carries it, so a carried function whose CRAP rose past the mark fails at exit 7 even when the diff never touched it; the RATCHET line names both keys and the `ratchet_regression` item gains `carried_from`. The standing-debt warning stops counting a function that carries a mark. [How `verify` uses the ratchet](docs/ratchet.md#how-verify-uses-the-ratchet)
-- The commit hook and `rescore --gate` call `target` the CRAP ceiling, as verify does, and say that with no coverage known a function's CRAP is at least its ccn. [`[crapkit]`](docs/configuration.md#crapkit)
-- `crapkit ratchet prune` re-keys a mark that a signature edit carried instead of dropping it: the mark moves to the function's key at its recorded value and the line reads `pruned 0, followed 0 rename(s), re-keyed 1`. Through 0.8.1 prune read the old key as code that left, printed `pruned 1` and dropped the signed debt. prune also follows a file git renamed when the edit changed the signature too (`followed 1 rename(s), re-keyed 1`), and keeps marks no single function carries (twins, or a name that several marks left or several unmarked functions took), printing one line per file that names them and the `ratchet move --function` command. `crapkit ratchet seed` adds no second mark for a carried function; under the mark it re-keys and tightens it in one line, and it marks no function whose carry is ambiguous, except on a coverage flip, where every function of the scope takes the run's value. A marks file whose key identity is unproved prunes and seeds by the exact key, as before. [Pruning, and renames](docs/ratchet.md#pruning-and-renames)
-- `crapkit brief`, `crapkit explain`, `crapkit worklist`, and the MCP tools `get_function_brief`, `get_function_history` and `list_worklist` read a mark that a function's signature edit carried: `ratchet_mark` and `gate_rule.ratchet_mark` show its value, and `gate_rule.mark_age_days` its age under the key it was recorded under, as `ratchet report` gives it. `brief --json` and `explain --json` name that key in the new `carried_from` field, `null` once a passing verify's re-key is committed, and the text forms print `(carried from KEY)` after the mark. Through 0.8.1 they printed `null` for a function every gate pardoned through its carried mark. The `ratchet_mark` descriptions in the MCP output schemas name the carry. [brief](docs/agent-json.md#brief) (accuracy change C103)
-<!-- /0.9.0:mission-4 -->
+1. Upgrade the CLI in every clone with the installer that owns it (stopping live Windows
+   `crapkit.exe mcp` sessions first) and verify `crapkit --version`. Upgrade every teammate,
+   CI install pin, Action `uses:` pin and pre-commit `rev` before committing a per-scope
+   marks file: once `crapkit ratchet seed` or a passing `crapkit verify` converts
+   `crapkit-ratchet.tsv` (`ratchet: restamped`), crapkit 0.8.x refuses the file once by
+   name. Pass `--no-tighten` to `crapkit verify` on 0.9.0 until every reader has upgraded.
+   [Windows launcher locks](docs/upgrading.md#windows-launcher-locks),
+   [The first seed writes one stamp per scope](docs/upgrading.md#the-first-seed-writes-one-stamp-per-scope),
+   [The first passing verify converts the marks file](docs/upgrading.md#the-first-passing-verify-converts-the-marks-file)
+2. Add `-P` by hand to any existing git hook ending in `exec python -m crapkit
+   hook-precommit` and to any clone's merge driver (`git config
+   merge.crapkit-ratchet.driver "python -P -m crapkit ratchet merge %O %A %B"`), so a
+   `crapkit.py` at the repository root cannot shadow crapkit. Check wrappers matching
+   `python -m pip install` (now `python -P -m pip install`) and Action jobs pinned to
+   Python older than 3.11.
+   [The commit gate and hooks in 0.9.0](docs/upgrading.md#the-commit-gate-and-hooks-in-090)
+3. Run `crapkit init` once in a repository adopted before 0.9.0 to add
+   `crapkit-reasons.tsv merge=union` to `.gitattributes` without changing `crapkit.toml`
+   or `.gitignore`. `crapkit ratchet seed` now requires `--reason TEXT` (exit 3 otherwise,
+   writing nothing) when marking a function the marks file's newest commit did not hold,
+   recording each reason in `crapkit-reasons.tsv`.
+   [Ratchet marks and stamps in 0.9.0](docs/upgrading.md#ratchet-marks-and-stamps-in-090)
+4. Run `crapkit doctor` after installing Node dependencies: vitest lanes without
+   `@vitest/coverage-v8` or `@vitest/coverage-istanbul` (or `vitest`) and jest lanes
+   without `jest` now FAIL at exit 1. Runner refusals and hints now follow the runner
+   named in the lane command rather than `parser`, and lane command narrowing problems
+   stop only `coverage` and `verify` (reads exit 0 with one stderr line pointing at
+   `doctor`).
+   [Doctor and lane runners in 0.9.0](docs/upgrading.md#doctor-and-lane-runners-in-090),
+   [Runner refusals and hints follow the runner the command names](docs/upgrading.md#runner-refusals-and-hints-follow-the-runner-the-command-names)
+5. Re-seed each scope whose analysis number or coverage reader moved (`crapkit coverage`,
+   `crapkit ratchet prune`, then `crapkit ratchet seed --scope NAME`, or plain `crapkit
+   ratchet seed` when lizard also moved): Python (analysis version 14), TypeScript/TSX/JS
+   (analysis versions 15 and 16), every measured coverage scope (analysis version 17,
+   reader version 2), marks stamped under lizard 1.24.1+, and repos holding unmarked
+   functions over the ceiling in newly scored `.mts`, `.cts`, `.hh`, `.hxx` or `.ipp`
+   files. When adding a coverage lane to a cc-only scope, follow the flip procedure.
+   [Analysis version 14](docs/upgrading.md#analysis-version-14),
+   [Analysis version 15](docs/upgrading.md#analysis-version-15),
+   [Analysis version 16](docs/upgrading.md#analysis-version-16),
+   [Analysis version 17](docs/upgrading.md#analysis-version-17),
+   [Marks a newer lizard stamped take one reseed](docs/upgrading.md#marks-a-newer-lizard-stamped-take-one-reseed),
+   [New languages and file extensions](docs/upgrading.md#new-languages-and-file-extensions),
+   [Turning a cc-only scope into a measured one](docs/upgrading.md#turning-a-cc-only-scope-into-a-measured-one)
+6. Commit the updated marks file together with every CI install pin, Action `uses:` pin
+   and pre-commit `rev` once every reader runs 0.9.0. Passing `crapkit verify` also
+   re-keys any mark carried across a signature edit.
+   [A signature edit keeps its mark](docs/upgrading.md#a-signature-edit-keeps-its-mark),
+   [What each upgrade source does to the marks file](docs/upgrading.md#what-each-upgrade-source-does-to-the-marks-file)
+7. Review commit-gate and hook behavior on marked functions and untouched crossings:
+   `hook-precommit` exits 6 when a marked function's staged ccn passed its mark and warns
+   when ccn rose while straddling the mark; `claude-hook` exits 2 on both; and `verify`
+   exits 7 (`CROSSED`) when deleted tests push an untouched, unmarked function over its
+   ceiling.
+   [The commit gate and hooks in 0.9.0](docs/upgrading.md#the-commit-gate-and-hooks-in-090)
+8. Update JSON, MCP and CI wrappers for schema 2 (`schema: 2`, top-level `status` and
+   `exit`, top-level `exit` in the error envelope, `doctor --json` FAIL `status: "fail"`
+   with MCP `isError: false`, `grade: null`, unmeasured `cov: null` and `run-coverage`,
+   `mutate --json` `no_verdict`, content-based `stale`, `analysis_version` as
+   `{languages, readers}`, nullable lane test counts) and for `verify --json`'s `findings`
+   list and `counts` object replacing the eight 0.8.1 per-kind keys, including
+   `unreadable_name` on exit 3.
+   [JSON schema 2](docs/upgrading.md#json-schema-2),
+   [verify --json drops the 0.8.1 per-kind keys](docs/upgrading.md#verify---json-drops-the-081-per-kind-keys)
+9. Upgrade every reader before sharing 18-column `coverage --export` or
+   `verify --emit-baseline` files (0.8.x exits 3 on 18 columns). Dirty coverage runs over
+   uncommitted edits to scored files no longer become baselines, old measurement lock
+   files under `~/.cache/crapkit/measurements/<host-id>` can be deleted while idle,
+   `[crapkit.step_coverage]` stays off until configured, and the restored-mtime limit stays
+   with no fix version.
+   [Saved state, exports and per-step coverage in 0.9.0](docs/upgrading.md#saved-state-exports-and-per-step-coverage-in-090),
+   [The restored-mtime limit stays](docs/upgrading.md#the-restored-mtime-limit-stays)
+10. Upgrade agent plugins and move hand-registered `crapkit claude-hook` entries to
+    `--protocol 2` (protocol 1 stays accepted for one minor release). Step state now lives
+    under `.crapkit/steps/` (old `<git dir>/crapkit/claude-hook/` can be deleted), and
+    Claude Code's synchronous `Stop` check is on by default (`stop_check = false` turns it
+    off).
+    [Plugin, step state and hooks in 0.9.0](docs/upgrading.md#plugin-step-state-and-hooks-in-090),
+    [Plugin and MCP clients](docs/upgrading.md#plugin-and-mcp-clients)
+11. Harnesses declaring `role = "held_out"` must pin `crapkit>=0.9.0` on every reader and
+    set the role before the lane first runs.
+    [Held-out lanes in 0.9.0](docs/upgrading.md#held-out-lanes-in-090)
+12. Python library callers: replace the three removed `crapkit.lanes` shims
+    (`lane_sources_unchanged`, `staleness_reads`, `suite_drops`) and `mcp_server.TOOLS`
+    `verdict_exits` with `crapkit.lane_freshness.Freshness`,
+    `crapkit.lane_results.suite_drops` and `crapkit.payload.read_outcome`.
+    [Library callers in 0.9.0](docs/upgrading.md#library-callers-in-090)
 
-<!-- 0.9.0:m1-readers -->
-- crapkit reads lcov: a lane with parser = "lcov" gives Rust, C, C++, Swift and Objective-C scopes coverage-based CRAP. Each SF record's DA lines and BRDA arms go to the innermost function that holds them; FN and FNDA records give nothing. A relative SF key takes the lane's `path_prefix`, an absolute one under the checkout becomes root-relative, and one from another tree refuses the lane with exit 5. `coverage_format.READER_VERSIONS` gains `lcov: 1` and no existing score moves. (accuracy change C104)
-- `crapkit score PATH --coverage FILE --fail-above N` scores an existing coverage file with no config and exits 6 when a function is over N. It recognizes each of the six formats with no `--format`, and reads a JaCoCo report's package paths under the directory that holds them, so a Gradle or Maven project scores from its root.
-- crapkit init leaves a commented coverage lane for each toolchain it detects at the repo root (cargo llvm-cov, Bun, Deno), and crapkit doctor notes each cc-only scope whose language a reader can now measure, naming the language, the parser and the toolchain. brief's uncovered_lines_note for such a function names the parser and its lanes.md recipe.
-- crapkit creates the directory of a lane's declared artifact before the lane runs, so a runner that does not create it runs as written in a fresh clone.
-- `crapkit score --junit FILE` writes one JUnit test case per scored function, failing those over the limit, for CI systems that show test reports.
-- crapkit reads Cobertura XML: a lane with parser = "cobertura" gives C and C++ scopes measured with gcovr coverage-based CRAP. Each class's line hits and `condition-coverage` go to the innermost function that holds them; `<method>` elements give nothing. A filename keys under the first `<source>` root that places it in this checkout, a relative source takes the lane's `path_prefix`, and a report from another tree refuses the lane with exit 5. The report goes to the XML parser as bytes, no DTD is fetched, and a DTD that declares an entity is refused. crapkit init leaves a commented gcovr lane on a repo with a root `CMakeLists.txt`, and doctor notes a cc-only cpp scope. `crapkit score` recognizes a Cobertura report with no `--format`. `coverage_format.READER_VERSIONS` gains `cobertura: 1` and no existing score moves. (accuracy change C106)
-- crapkit reads JaCoCo XML: a lane with parser = "jacoco" gives Java scopes coverage-based CRAP from Gradle's `jacocoTestReport` or Maven's JaCoCo plugin. Each sourcefile's line counters go to the innermost function that holds them, with `path_prefix` as the source root, and `crapkit init` leaves a commented Gradle or Maven lane on a repo with a root `build.gradle`, `build.gradle.kts` or `pom.xml`. (accuracy change C107)
-- crapkit reads Go coverprofiles: a lane with parser = "coverprofile" gives Go scopes coverage-based CRAP from `go test -coverprofile`. Every line of a block that holds a statement is hit when any block over it ran, the go.mod at the lane's `cwd` maps each import path to its file, and `crapkit init` leaves a commented `go test` lane on a repo with a root `go.mod`. A cc-only Go scope that gains the lane gets the flip conflict once, and `crapkit ratchet seed --scope NAME` reseeds it. `coverage_format.READER_VERSIONS` gains `coverprofile: 1` and no existing score moves. (accuracy change C109)
-- The MCP brief schema's lane `parser` description and the language request template stop naming only coveragepy and istanbul: the description names the crapkit.toml key, and the template lists the six formats crapkit reads (coverage.py JSON, istanbul JSON, lcov, Cobertura XML, JaCoCo XML and Go coverprofile).
-<!-- /0.9.0:m1-readers -->
+### Scores that move: analysis versions 14 to 17
 
-<!-- 0.9.0:m5-comment-fixture -->
-- `crapkit.payload.read_outcome` tells a failed command from a verdict: hand it a command's argv, stdout and exit code, and it answers the kind of output (payload, error, prose or nothing) and whether the command failed, reading `verify`'s and `rescore --gate`'s verdict exits from the tables that decide them. The MCP server reads every tool result through it, and `check_gate`'s tool entry loses its `verdict_exits` key; every tool result an MCP client receives is unchanged. [Public Python API](docs/public-api.md)
-- For Action users: the comment step reads each payload through `crapkit.payload` with its step's exit code, so a worklist step that fails now reads as a gap in the comment (`` `crapkit worklist` exited 1, so its ranking is not shown; its error is in the job log. ``) even when it printed a ranking. No other rendered text changes, and your workflow file needs no edit.
-- A coverage or verify run over uncommitted edits to the files it scores records `dirty`, says `(dirty: measured uncommitted edits)` on its run line, and carries `dirty` in `coverage --json` and `runs --json`; it no longer becomes verify's, `ratchet seed`'s or `ratchet prune`'s baseline. Each passes it over with one warning that names it, and `--baseline ID` reads it on purpose. Its commit stays HEAD's sha, and runs an older crapkit wrote read clean (accuracy change C121). [docs/ratchet.md](docs/ratchet.md#seed-and-prune-pick-the-run-verify-picks)
-- `verify` fails an untouched, unmarked function that crossed its ceiling since the baseline, at exit 7 after any ratchet regression: one `CROSSED` line names both CRAP values and the lane's test drop, `--json` lists a `crossing` item, `--sarif` writes a `crapkit/crossing` result, and the Action comment lists it. A commit that only deleted tests used to pass with a warning. An `--override` or `ratchet seed` accepts it, and a function an earlier trusted run of either commit measured over its ceiling gets one `NO CROSSING` stderr line instead. A SARIF log now lists its rules in exit order after `crapkit/over-target`, `crapkit/crossing` among them; no result moves (accuracy change C125). [docs/ratchet.md](docs/ratchet.md#a-function-that-crosses-its-ceiling-untouched)
-- `verify` and the Action comment list each changed function's CRAP before and after: every function the diff touched, with its score in the baseline run, its score now and a status (`new`, `improved`, `worse` or `same`), on a passing verdict and a failing one. The text prints one `CHANGED` line per function, the first 20, then `and N more; --json lists them all`; `--json` lists every one as a `changed_function` item in `findings`. The list never changes the exit code, `ok` or the committed and dirty counts (accuracy change C126). [Agent JSON](docs/agent-json.md#verify)
-- `verify` and the Action comment list each coverage-suppression comment a change adds in a file a scope claims: coverage.py's `# pragma: no cover` and `no branch`, and istanbul, c8 and v8 ignore comments. The text prints one `SUPPRESSION` line per comment with its file, line and marker, the first 20; `--json` lists every one as a `suppression` item in `findings`; the comment gives each a `coverage suppressions` bullet. A listing is a report, never a refusal: the exit code, `ok` and the committed and dirty counts stay what the other findings decide. [docs/ratchet.md](docs/ratchet.md#the-debt-policy)
-- `verify` and the Action comment also list edits to coverage omit and exclude settings (`omit`, `exclude_lines` and `exclude_also` in `pyproject.toml`, `.coveragerc`, `setup.cfg` and `tox.ini`, each lane's `--cov` words, and `crapkit.toml` `[exclude]` globs and scope `paths`) under the same Suppression row, with `line` null, `setting` naming the option and `text` holding its new value (or naming a config file that could not be parsed on either side). A listing is a report and never changes the exit code or `ok`. [Agent JSON](docs/agent-json.md#the-findings-list)
-- `verify`, `verify --json` and the Action comment list every ratchet mark the branch added since its baseline commit (`MARKED ON THIS BRANCH`, an `added_mark` item in `findings`, and `(marked on this branch)` in place of `(accepted debt)` on the comment's worklist row beside a `marks added on this branch` bullet), saying whether the baseline commit's tree already held the function (`held_at_baseline`). Moved marks (signature carries, `git mv` via prune, `ratchet move --function`) stay unlisted, and the listing never changes `verify`'s exit or `ok` (accuracy change C131). [docs/ratchet.md](docs/ratchet.md#seeding)
-- `ratchet seed` refuses a function the marks file's newest commit (the reference commit) did not hold unless given `--reason TEXT` (exit 3, writing nothing), and writes one row per new-function mark to `crapkit-reasons.tsv` beside the marks file, which `verify`, `verify --json` (`added_mark.reason`) and the Action comment quote. With no committed marks file every function counts as held, and legacy or carried functions seed without `--reason`. [docs/ratchet.md](docs/ratchet.md#seeding)
-- `ratchet prune`, `ratchet move` (path and `--function`), `verify` tighten and overrides keep `crapkit-reasons.tsv` in step through `ReasonsFile.follow` (dropping gone or repaid rows, re-pathing or re-keying moved rows, sorting after `merge=union`, and never creating the sidecar when absent), and `verify --override` and `hook-precommit`'s `CRAPKIT_OVERRIDE_REASON` record their reason row for each mark they add (staging the sidecar on hook grants, and leaving both files untouched on a marked refusal). [docs/ratchet.md](docs/ratchet.md#pruning-and-renames)
-- `crapkit init` adds `crapkit-reasons.tsv merge=union` to `.gitattributes` and prints `added to .gitattributes: crapkit-reasons.tsv merge=union`, using the same bytes-append, UTF-16 and ancestor-walk rules as `.gitignore`; running `crapkit init` again on a repo adopted before 0.9.0 leaves `crapkit.toml` untouched and adds only the missing line. [docs/ratchet.md](docs/ratchet.md#the-git-merge-driver)
-- `claude-hook`'s unmarked advisory closing line now says to decompose the function, or to sign it as new debt with `crapkit ratchet seed --reason TEXT` (spelled through the running interpreter when `crapkit` is not on PATH), which the pull request shows its reviewer. [claude-hook](docs/agent-json.md#claude-hook)
-- The Action comment's worklist table now shows `cov` and `crap` per row (matching `crapkit worklist`, with `-` for null) beside `ccn`, `risk` and `remedy`, and the README example is re-recorded from a 0.9.0 run showing every new bullet kind (accuracy change C137). [What the comment looks like](README.md#what-the-comment-looks-like)
-<!-- /0.9.0:m5-comment-fixture -->
+- Python reads same-quote nested f-strings (PEP 701), keeping rows and scores for every
+  function that follows (analysis version 14, accuracy change C196).
+- TypeScript, TSX and JavaScript count `??`, `??=` and each `?.` as one decision while
+  ignoring `?` inside regex literals (analysis version 15, accuracy change C211), and
+  close functions on their own braces, keep next-line arrow bodies, list generic function
+  declarations, and ignore function/constructor types and conditional-type `?` (analysis
+  version 16, accuracy change C216).
+- Multi-lane coverage joins statements and branches across every lane measuring a function
+  instead of picking only the best single lane (analysis version 17, every coverage reader
+  in `READER_VERSIONS` moves to `2`, accuracy change C235).
+- Analysis and reader versions are now tracked per language (`analyze.ANALYSIS_VERSIONS`)
+  and per coverage reader (`coverage_format.READER_VERSIONS`), stored per run and stamped
+  per scope in `crapkit-ratchet.tsv` (`crapkit ratchet seed --scope NAME`, accuracy
+  changes C84, C86, C89). Marks stamped by lizard 1.24.1+ now WARN in `doctor` and accept
+  one reseed, and moving a scope from cc-only or no-lane to measured points at the flip
+  procedure.
+  [Detail](docs/releases/0.9.0.md#scores-that-move-analysis-versions-14-to-17)
 
-<!-- 0.9.0:mission-9 -->
-- doctor FAILs a vitest lane with no @vitest/coverage-v8 or @vitest/coverage-istanbul in node_modules and quotes the install line at your vitest major. A vitest lane whose node_modules is missing, or holds no vitest, FAILs naming the install step. init prints the same lines as notes. Before, the first sign was `crapkit coverage` exiting 5. [Getting an artifact out of vitest](docs/lanes.md#getting-an-artifact-out-of-vitest)
-- doctor WARNs when the installed vitest coverage provider was built for another vitest major, and names the install line at your vitest major. doctor's exit stays 0, init prints the line as a note, and check_config returns it in `warnings`. [v8 or istanbul](docs/lanes.md#v8-or-istanbul)
-- doctor FAILs a jest lane when no node_modules at or above it holds jest, naming the install step; init prints the same line. jest bundles its coverage, so a jest lane gets no provider check. [jest](docs/lanes.md#jest)
-- doctor warns when a coverage.py lane's tests start Python subprocesses that coverage cannot see, and names `patch = ["subprocess"]` (#71). The WARN names the key as the settings file coverage reads spells it and `coverage>=7.13.1`; doctor's exit stays 0, and check_config returns it in `warnings`. [A suite that spawns subprocesses](docs/lanes.md#a-suite-that-spawns-subprocesses)
-- `crapkit init` writes one scope per language once a repo has more than 12 top-level packages of it, and `--scopes per-package` keeps the old layout. [Cut fewer, broader scopes first](docs/adoption.md#cut-fewer-broader-scopes-first)
-<!-- /0.9.0:mission-9 -->
+### JSON schema 2 and verify findings
 
-<!-- 0.9.0:mission-2 -->
-- csharp joins as a cc-only language; list it in a scope's languages to score .cs files. One named limit remains: a `foreach` adds no decision. `crapkit mutate` refuses csharp by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C156)
-- doctor warns about tracked files in a language no scope lists, naming them by extension; check_config returns the warning. The WARN gives each extension's count and first five paths and the languages to add to a scope's `languages`, the exit code stays 0, and `every tracked source file belongs to a scope` prints only when no such file is left. Through 0.8.1 doctor printed that line while those files went unscored. [Scope matching](docs/configuration.md#scope-matching)
-- php joins as a cc-only language; list it in a scope's languages to score .php files. It reads on lizard's PHPReader: a PHP 8 `match` counts once in `ccn` and costs +1 in `cognitive` as a switch, and a closure or arrow function is charged to the method that holds it. Three named limits: code outside a function lands in no row, `and`, `or` and `??` add no `ccn`, and `params` reads 1. `crapkit mutate` refuses php by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C158)
-- kotlin joins as a cc-only language; list it in a scope's languages to score .kt and .kts files. It reads on lizard's KotlinReader: a `when` counts each arm in `ccn` and +1 in `cognitive`, and `crapkit init` excludes `**/*.gradle.kts`, so Gradle build scripts stay out. `crapkit mutate` refuses kotlin by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C160)
-- kotlin: expression-bodied functions and property getters are scored, through crapkit's own correction of lizard #493. An extension function is listed as `Int.sign`, a getter is named after its property and ends where its expression ends, and `m.get(k)` opens no getter. (accuracy change C162)
-- ruby joins as a cc-only language; list it in a scope's languages to score .rb files. The cognitive and `nesting` columns read Ruby blocks the way they close, with `end`, so four nested `if`s score 10 as in every other language, and a `case` counts each `when` in `ccn`. `crapkit mutate` refuses Ruby files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C164)
-- lua joins as a cc-only language; list it in a scope's languages to score .lua files. The cognitive and `nesting` columns read Lua blocks the way they close, with `end`, or `until` after `repeat`, so four nested `if`s score 10 as in every other language. `crapkit mutate` refuses Lua files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C166)
-- ruby: endless methods (def f(x) = expr) are scored, through crapkit's own correction of lizard's Ruby reader. The same correction counts `unless` and each `in` arm of a `case ... in` in `ccn`, leaves `ensure` out, and keeps a method open through a `case` or `until` block. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C168)
-- scala joins as a cc-only language; a match or a partial function counts once, as a switch does. List `scala` in a scope's `languages` and its `.scala` methods score on complexity alone. A `match` with three cases gates at `ccn` 2, where lizard's modified count read 1, and a `try` with three catch cases gates at 4, as Java's three `catch` clauses do. A `?`, the `do` of `while c do`, an end marker's word and the `case` of a `for` generator decide nothing, and a Scala 3 body with no braces holds every line indented inside it, so a structure there nests as it does in braces. `crapkit mutate` refuses `.scala` files by name. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C170)
-- lua: colon methods (function M:foo()) keep their own names, through crapkit's own correction of lizard's Lua reader. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C177)
-- C++ headers .hh, .hxx and .ipp now score under cpp, on by default with no config change; run `crapkit coverage` then `crapkit ratchet seed` to sign baseline header functions over target. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C203)
-- ESM TypeScript .mts and .cts files now score under typescript. (accuracy change C204) (accuracy change C217)
-- csharp: switch expressions and property accessors are scored, through crapkit's own correction of lizard's C# reader. [Per-language gotchas](docs/configuration.md#per-language-gotchas) (accuracy change C209)
-- typescript: an arrow body with a generic call, such as `x => pair<T,U>(x)`, is scored; crapkit no longer refuses the file.
-- TypeScript and JavaScript functions end on their own closing brace, an arrow whose body starts on the next line keeps that body's decisions, a generic function declaration gets a row, a function or constructor type lists no function, and a conditional type's `?` counts as no decision; TS, TSX and JS scopes reseed after upgrading (analysis version 16; TS/TSX/JS analysis number 15). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-16) (accuracy change C216)
-- TypeScript and JavaScript count `??`, `??=` and each `?.` as one decision, as Swift does, and a `?` inside a regex as none; TS, TSX and JS scopes reseed after upgrading (analysis version 15; TS/TSX/JS analysis number 14, superseded by analysis version 16 / TS/TSX/JS analysis number 15 above). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-15) (accuracy change C211)
-<!-- /0.9.0:mission-2 -->
+- Breaking: every JSON payload moves to `schema: 2` with top-level `status` (`ok`, `fail`
+  or `error`) and `exit`, moving error exit codes to top-level `exit` (accuracy change
+  C206). `crapkit.payload.read_outcome` reads the schema 2 stamp, gains `Outcome.status`,
+  and refuses schema 1 payloads or exit mismatches.
+- Breaking: `verify --json` replaces its eight 0.8.1 per-kind keys with one `findings`
+  list (`kind`, `fails`, `exit_code`, `overridable`, `dirty`, `rule`) and a `counts`
+  object (`diff_uncovered_count`, `diff_uncovered_max`), including `unreadable_name` at
+  exit 3 and SARIF rule `crapkit/unreadable-name` (accuracy changes C48, C61).
+- Breaking: `doctor --json` stamps FAIL findings `status: "fail"` (MCP `isError: false`
+  with `structuredContent`, accuracy change C207); empty runs report `grade: null` / `no
+  grade` (C212); unmeasured rows print `cov: null`, `est_uncovered_paths: null` and remedy
+  `run-coverage` (C214); `mutate --json` separates `no_verdict` from `killed` (C218);
+  `stale` reflects scored-file content and agrees with `scored_changes` (C219);
+  `analysis_version` becomes `{languages, readers}` (C221); and `coverage --json` always
+  emits nullable lane test counts while `doctor --json` emits nullable `lanes[].seconds`
+  (C223). Plugin skills read `status` first.
+  [Detail](docs/releases/0.9.0.md#json-schema-2-and-verify-findings)
 
-<!-- 0.9.0:lanes-visible -->
-- Library API: `crapkit.lanes.lane_sources_unchanged`, `crapkit.lanes.staleness_reads` and `crapkit.lanes.suite_drops`, the 0.8.1 warning shims, are removed, and importing one raises `ImportError`. Read `lane_freshness.Freshness(root, lanes, scope_paths).lines(lane)` (an empty string means fresh) or `.line_verdict(lane).fresh` for a yes or no, open `lane_freshness.Freshness(root, lanes, scope_paths)` as a context where `staleness_reads` was, and call `lane_results.suite_drops(behind, current)`, where `behind` returns the trusted runs newest first. [Upgrading to 0.9.0](docs/upgrading.md#upgrading-to-090)
-- `--reuse-unchanged` reruns a lane whose last results recorded a failing test instead of reporting the same failure again. [Reusing artifacts](docs/lanes.md#reusing-artifacts)
-- `coverage --json` and `verify --json` carry `fresh`, `changed`, `git_error` and `state` for each lane they ran or reused, the verdict the stderr staleness warning reads, so a CI job sees which files moved without parsing stderr. [A lane's line verdict](docs/agent-json.md#a-lanes-line-verdict) (accuracy change C141)
-- A `[[lane]]` takes `role = "held_out"` for a suite agents must never see, such as an evaluation harness's private tests. A bare `crapkit coverage` and every `crapkit verify` skip that lane; `crapkit coverage --lane NAME` runs it into a run of kind `held_out` that no agent payload reads (brief, next-item, worklist, explain, the hook advisory and every MCP tool); `doctor --visible-only` and `runs --visible-only`, the argv `check_config` and `list_runs` send, leave the lane and its runs out, while plain `doctor` and `runs` show them. [Held-out lanes](docs/lanes.md#held-out-lanes)
-- A lane command problem (a pytest positional that narrows a full-suite run, a vitest file filter beside `--coverage`) now stops only `coverage` and `verify` (exit 3, before any lane runs) and shows as a `doctor` FAIL row; `worklist`, `trend`, `next-item` and `crapkit mcp` answer as usual with one stderr line that points at `doctor`. The check also reads the runner a package.json script names, three scripts deep. [The refusals, as they print](docs/lanes.md#the-refusals-as-they-print)
-- `worklist --json`, `next-item` and `brief --json` (and their MCP tools `list_worklist`, `get_next_item` and `get_function_brief`) carry the same four lane fields as `coverage` and `verify`: a top-level `lanes` map on the first two and on `brief`'s `lane`, so an agent reads `lanes.<name>.fresh` before it trusts an uncovered line. [A lane's line verdict](docs/agent-json.md#a-lanes-line-verdict) (accuracy change C147)
-<!-- /0.9.0:lanes-visible -->
+### Six new languages and four new coverage readers
 
-<!-- 0.9.0:schema-2 -->
-- Breaking: JSON payloads move to `schema: 2`; every payload carries `status` (`ok`, `fail` or `error`) and `exit` (the process exit code), and a failed command prints an error envelope with `exit` at the top level instead of inside `error` (accuracy change C206); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- `crapkit.payload.read_outcome` reads the schema 2 stamp (`status` and `exit`), gains `Outcome.status`, and refuses a schema 1 payload (`crapkit before 0.9.0`) or an exit-code mismatch by name. [Public Python API](docs/public-api.md)
-- Breaking: `doctor --json` stamps a FAIL finding `status: "fail"` (exit 1), and every MCP tool sets `isError` only when the command could not answer (`status: "error"` or no JSON); `check_config` FAIL findings answer `isError: false` with `structuredContent`, and an `isError` result from a `--json` tool carries the error envelope in `structuredContent` (accuracy change C207); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- Breaking: a run that judged no function reports `grade: null` in `coverage --json` and `no grade` in text, the Action comment and the HTML report instead of `A+` (accuracy change C212); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- Breaking: rows nothing measured (`no-lane`, `cc-only`, a failed or `--lane`-skipped scope, or an added/renamed function in `rescore`/`check_gate`) now print `cov: null` and `est_uncovered_paths: null` instead of `0.0` and `ccn`, and a row a coverage run would measure gets the remedy `run-coverage` where it read `add-tests` (accuracy change C214); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- Breaking: a mutant whose suite ran no test (exit 5) is now reported as `no_verdict`, outside `killed` and outside the mutation rate (`killed + survived + no_verdict = mutants`, rate `killed / (killed + survived)`, or `n/a` when both are 0) (accuracy change C218); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- Breaking: `stale` now means at least one file the run scored holds other content than the run recorded (`false` when none does, `null` with a stderr line when git failed or the run recorded no content, agreeing with `scored_changes`), so a moved HEAD with the same bytes is fresh and an uncommitted edit is stale; the HEAD-moved warning and report banner are gone, and the changed-files warning and report banner name up to three files and `crapkit coverage --reuse-unchanged` (accuracy change C219); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- Breaking: `analysis_version` in the JSON version blocks (`doctor --json`, `check_config`, `--version --json`, `brief --json`, `brief --batch` and `get_function_brief`) now holds `{languages, readers}`, each language's analysis number and each coverage reader's version (narrowed to the row in briefs), in place of one integer (accuracy change C221); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- Breaking: `coverage --json` always prints each lane's test counts (`tests_total`, `tests_skipped`, `failures` and `results_artifact_sha256`), `null` when the lane recorded none, `doctor --json` prints `lanes[].seconds` as `null` when unknown, and the Action comment names a missing declared field instead of printing `0` or `?` (accuracy change C223); see [Upgrading to 0.9.0](docs/upgrading.md#json-schema-2).
-- The plugin skills read `status` first wherever they call `--json` or an MCP tool, and [docs/upgrading.md](docs/upgrading.md#json-schema-2) lists every JSON schema 2 change with its old meaning, new meaning and what a reader changes.
-- For contributors: the deploy suite reads schema 2 and the error envelope on every pinned harness, the MCP spec client and the Action under act, fresh and upgrade, with a guard that fails when a pinned harness lacks either cell.
-<!-- /0.9.0:schema-2 -->
+- Six cc-only languages join (`csharp`, `php`, `kotlin`, `ruby`, `lua`, `scala`) with
+  crapkit reader corrections for Kotlin expression bodies and property getters, Ruby
+  endless methods and `case ... in`, Lua colon methods, and C# switch expressions and
+  property accessors (accuracy changes C156, C158, C160, C162, C164, C166, C168, C170,
+  C177, C209).
+- C++ headers `.hh`, `.hxx` and `.ipp` score under `cpp` and ESM TypeScript `.mts` and
+  `.cts` score under `typescript` by default, and TypeScript arrow bodies with generic
+  calls are now scored (accuracy changes C203, C204, C217).
+- Four new coverage readers land: `lcov` (Rust, C, C++, Swift, Objective-C, C104),
+  `cobertura` (C/C++ gcovr with DTD entity refusal, C106), `jacoco` (Java Gradle/Maven,
+  C107), and `coverprofile` (Go `go test -coverprofile`, C109).
+- `crapkit score PATH --coverage FILE --fail-above N` auto-detects all six formats with no
+  config and `crapkit score --junit FILE` writes JUnit results. `init` leaves commented
+  lanes for detected toolchains, `doctor` notes cc-only scopes a reader can measure, and
+  the MCP schema and language request template list all six formats.
+  [Detail](docs/releases/0.9.0.md#six-new-languages-and-four-new-coverage-readers)
 
-<!-- 0.9.0:criterion -->
-- docs/lanes.md shows how to combine two coverage.py runs into one artifact when several lanes measure one file.
-- The snapshot store records which coverage scored each function (`cov_reason` and `cov_floor`); runs stored before 0.9.0 report it as not recorded. (accuracy change C224)
-- crapkit reads scored exports and portable baselines that carry an 18th `criterion` column and header-named `namespace.name` extension columns, refusing malformed files with exit 3 naming the file, line, column, found value and fix. [Scored export shapes](docs/portable-records.md#scored-export-shapes)
-- `coverage --export` and `verify --emit-baseline` write an 18th column, `criterion` (`branch`, `statement`, `invoked`, or empty when unmeasured or floored); upgrade 0.8.x readers before sharing 0.9.0 exports or portable baselines (accuracy change C227). [Scored export shapes](docs/portable-records.md#scored-export-shapes)
-- `crapkit next-item`, `crapkit brief --json`, `brief --batch` and the MCP tools `get_next_item` and `get_function_brief` carry `criterion` (`branch`, `statement`, `invoked`, or `null`) beside `cov`, and `brief`'s text line names it (`cov 50% (branch)`) or prints the not-recorded note when an older crapkit stored the run; both MCP tools' output schemas changed (confirm with the release Glama Sync Server step) (accuracy change C229). [next-item](docs/agent-json.md#next-item)
-- `crapkit worklist --json` (`active[]`, `dormant_top[]`, `--batches` `entries[]`), `crapkit explain --json` (`history[]`) and the MCP tools `list_worklist` and `get_function_history` carry `criterion` (`branch`, `statement`, `invoked`, or `null`); both MCP tools' output schemas changed (confirm with the release Glama Sync Server step) (accuracy change C230). [worklist](docs/agent-json.md#worklist)
-- Rows measured through lcov, Cobertura, JaCoCo and Go coverprofile report `criterion` (`branch` when the artifact carries branch counters inside the function, `statement` when it carries only line hits, and `statement` always for Go; lcov `FN`/`FNDA`-only functions read `untested` with `criterion` `null`). [lcov](docs/lanes.md#lcov)
-- `crapkit rescore --json`, `crapkit rescore --gate --json` and the MCP tool `check_gate` carry the baseline row's `criterion` (`branch`, `statement`, `invoked`, or `null`) on each `functions[]` row; `check_gate`'s output schema changed (confirm with the release Glama Sync Server step) (accuracy change C231). [Other payloads](docs/agent-json.md#other-payloads)
-- The snapshot store gains two tables (`field_names` and `row_fields`) for extender-registered record fields computed at `inventory`, `coverage` and `verify` writes; crapkit 0.8.x still opens a store that has them. (accuracy change C232)
-- Extenders register namespaced per-row record fields through the `crapkit.record_fields` entry-point group; `coverage --export`, `inventory --export` and `verify --emit-baseline` gain one named tail column per field, and `next-item`, `brief --json`, `brief --batch`, `worklist --json` and the MCP tools `get_next_item`, `get_function_brief` and `list_worklist` gain a `fields` object; nothing changes without an extender, and those three MCP tools' output schemas changed (confirm with the release Glama Sync Server step). [Public Python API](docs/public-api.md#record-fields)
-<!-- /0.9.0:criterion -->
+### Coverage criterion and record fields
 
-<!-- 0.9.0:m6-step-coverage -->
-- New key `[crapkit.step_coverage]`: a per-scope coverage template for `crapkit step-coverage`, an advanced mode that stays off unless you write it. [Configuration](docs/configuration.md#advanced-per-step-coverage)
-- A lane no longer counts the time the machine slept as silence or against its deadline. [A suite that stops making progress](docs/lanes.md#a-suite-that-stops-making-progress)
-- A measurement owner that does not answer within 300 s of its start now ends the command with exit 5 and a line naming owner.log, where the command used to wait without end. [Lanes](docs/lanes.md#when-the-measurement-owner-stops)
-- `crapkit step-coverage`, an advanced opt-in mode: runs the owning scope's tests with coverage on the files a step changed, in a pooled worktree, and prints ccn, CRAP, coverage, the changed lines no test ran and the remedy. It writes no run and never becomes a baseline. [Coverage lanes](docs/lanes.md#a-step-run-is-never-a-baseline)
-- On Windows, a long `{tests}`, `{files}` or `{names}` list runs in batches under cmd.exe's line limit instead of vanishing from the command. [A long list on Windows](docs/lanes.md#a-long-list-on-windows)
-- crapkit removes each measurement lock file when the command holding it ends, so `~/.cache/crapkit/measurements/` no longer grows with every checkout it measures. [Command lifetime](docs/resources.md#command-lifetime)
-- A rerun keeps the previous run's lane log as `lane-<name>.previous.log`, and a lane failure names it. [A rerun keeps the previous run's log](docs/lanes.md#a-rerun-keeps-the-previous-runs-log)
-- `crapkit step-coverage --json` prints the answer as one schema 2 payload, documented in docs/agent-json.md.
-- `brief --json`, `brief --batch` and `get_function_brief` carry `commands.step_coverage`, the per-step coverage command, when the scope has a template; null otherwise (accuracy change C238).
-- `crapkit step-coverage --last` prints the last answer and whether the files it measured still hold those bytes; an answer past its deadline or for a tree you left is marked, never shown as current.
-- verify names the tests behind a rise in a lane's skip count, with their skip reasons (accuracy change C261).
-- `crapkit step-coverage` works for vitest and jest scopes: the pooled worktree sees your node_modules through a link that is removed after each step.
-- Docs: per-step coverage is documented as an advanced mode in README, docs/adoption.md, AGENTS.md and the handbook, with its measured cost next to a full verify.
-<!-- /0.9.0:m6-step-coverage -->
+- The snapshot store records `cov_reason` and `cov_floor` (C224), and `coverage --export`
+  and `verify --emit-baseline` write an 18th `criterion` column (`branch`, `statement`,
+  `invoked`, or empty; C227). `next-item`, `brief`, `worklist`, `explain`, `rescore`,
+  `check_gate`, all four new readers, and their MCP tools expose `criterion` (C229, C230,
+  C231).
+- Extenders can register namespaced per-row record fields via the `crapkit.record_fields`
+  entry-point group, stored in new `field_names` and `row_fields` tables (C232) and
+  surfaced as export tail columns and JSON/MCP `fields` objects.
+  [Detail](docs/releases/0.9.0.md#coverage-criterion-and-record-fields)
 
-<!-- 0.9.0:release-bytes -->
-- Releases build the wheel and sdist once, before the release gates, and publish those same files to PyPI and the GitHub release.
-- A release publishes only after the deploy suite passes on the exact wheel and sdist PyPI receives.
-- An npm package, `crapkit`, runs the same PyPI release through uv: `npx crapkit@0.9.0 coverage`.
-- The README and PyPI summary open with the CRAP formula and three equal ways to start: report only, a fixed limit of 30, or the ratchet.
-- The sdist on PyPI holds no setup.py, so installing it runs no build script; a wheel built from it still names the release commit.
-- For contributors: CI's test legs install `tools/accuracy/requirements-push.txt` with its hashes checked, and CONTRIBUTING.md gives the same install, so a new release of a dev dependency changes no test run until the lock is recompiled.
-- docs/comparison.md covers fallow, pytest-crap, riskratchet, the CRAP tools for TypeScript, Java, Go, .NET and C#, crapper, claude-crap, cargo-crap, diff-cover, Codecov, CodeScene, qlty and the mutation tools.
-- The npm package is published from a GitHub Actions job through npm trusted publishing and carries a provenance statement; no publish token is stored anywhere.
-- For contributors: a nightly canary installs the newest releases of the dev dependencies, runs the unit and e2e suites, and reports what moved without failing the run; a weekly job proposes the lock refresh as a pull request.
-<!-- /0.9.0:release-bytes -->
+### Ratchet, signature carry and thresholds
 
-<!-- 0.9.0:protocol-2-step -->
-- The `crapkit-onboard` skill is offered to the model, so asking an agent to add a CRAP gate starts crapkit's setup. Its description names that request, a CRAP threshold, crap4j's limit of 30 and a crap.py or check_crap script, in a repo with no `crapkit.toml`; Claude Code and Codex now list it to the model beside `crapkit` and `crapkit-recover`, where 0.8.1 waited for `/crapkit:crapkit-onboard` or `$crapkit:crapkit-onboard`. [The Claude Code plugin](README.md#the-claude-code-plugin)
-- On Windows, a tree with hundreds of modified files no longer stops verify, coverage and the hook with `git executable not found`.
-- doctor's lizard line names the lizard version this crapkit requires, and warns when another version is installed.
-- doctor warns when a coverage.py lane's tests replace the trace function without restoring it, which leaves the rest of the worker's tests unmeasured. [A test that replaces the trace function](docs/lanes.md#a-test-that-replaces-the-trace-function)
-- A damaged or read-only `.crapkit/crap.sqlite` stops coverage, verify, rescore and every other command at exit 5 with a line naming the store and the fix, instead of a Python traceback.
-- `rescore FILE --coverage PATH --gate` judges changed functions' CRAP on a coverage file you measured, before the full lane runs.
-- `crapkit doctor` and `crapkit --version --json` say when the running release came out, without a network call, and the README shows how Dependabot or pre-commit can bring new releases to a pinned repo.
-- `crapkit init --skills` installs the three crapkit skills into `.agents/skills` for hosts without Claude Code's plugin manager, and refuses to overwrite a skill you edited.
-- `crapkit step` judges the functions one agent step changed and prints the result as text or JSON, for any host's hook to call.
-- claude-hook and `crapkit step` keep bounded step state under `.crapkit/steps/`, keyed by session id. The hook no longer writes under the git dir.
-- `crapkit step` prints the step packet: changed functions highest CRAP first with coverage and history, the rows left out, the byte size and a recipe, within 2,000 bytes. On protocol 2 it replaces the advisory body.
-- The Claude Code plugin's hook speaks protocol 2: the step packet reaches the model as context on exit 0. Protocol 1 still answers for one minor release.
-- The session notice says when the plugin and the crapkit on PATH are different releases, and names the doctor command that fixes it.
-- The Claude Code plugin registers Bash: a shell write in any scored language gets the step packet. A repo with no crapkit.toml at or above the session's directory pays a few stats and no git.
-- A Bash event finds its config from the session's directory only (ADR 0005). A repo whose only crapkit.toml sits below that directory gets no Bash advisory, including from a hand-registered protocol-1 hook.
-- A Cursor hook file: copy `plugin/cursor/hooks.json` into `.cursor/hooks.json`, and `crapkit claude-hook` answers Cursor's postToolUse hook with the step packet as additional context.
-- A pi adapter: `plugin/pi/crapkit.ts` sends the step packet as a steer message after each turn that changed code.
-- A session notice at SessionStart and in the MCP server's instructions: CRAP, this repo's ceilings and notes, tests first, within 600 bytes. `session_notice = false` turns it off.
-- `crapkit init --skills` also writes a short crapkit block in AGENTS.md between markers, and docs/adoption.md shows the committed settings that turn the plugin on for a whole team.
-- A stop check: Claude Code's Stop runs the gate once over the dirty tree and blocks the stop at most once per session when `rescore --gate` would refuse it. `stop_check = false` turns it off.
-- The Codex plugin registers its own hooks: after an edit or a shell write, the step packet reaches the Codex agent.
-- The step packet, session notice, stop check and every host adapter never show a held-out lane.
-- `crapkit init` writes a scope and a lane for each JS workspace that names a test runner, so a monorepo's first coverage run measures every workspace. [JS workspaces](docs/lanes.md#js-workspaces)
-- With `[crapkit.step_coverage]` set, the step packet shows the last step-coverage answer while its files are unchanged, and never runs a measurement itself.
-<!-- /0.9.0:protocol-2-step -->
+- `[crapkit]` and `[[scope]]` gain five optional threshold keys: hard limits `ccn_max` and
+  `coverage_min` enforced across hooks, `rescore --gate`, `verify`, SARIF and overrides
+  (C270), plus non-blocking steering goals `crap_goal`, `ccn_goal` and `coverage_goal`
+  steering `worklist`, `next-item`, `brief`, `digest`, `report`, JSON and MCP output
+  (C271), with docs, skills and deploy verification cells.
+- Signature edits keep their ratchet mark across `rescore --gate`, `check_gate`, `verify`,
+  `hook-precommit`, `claude-hook`, `brief`, `explain`, `worklist` and MCP (C96, C98,
+  C103). Passing `verify` and `ratchet prune` re-key carried marks automatically, `crapkit
+  ratchet move --function PATH OLD NEW` re-keys one mark by hand, the merge driver merges
+  per-scope stamps and keeps tightens across re-keys or path moves (C115), and `ratchet
+  report` preserves mark age across re-keys and moves (C120).
+- `ratchet seed` requires `--reason TEXT` for functions added since the reference commit,
+  recording reasons in `crapkit-reasons.tsv` kept in step by `ReasonsFile.follow`, and
+  `init` adds `crapkit-reasons.tsv merge=union` to `.gitattributes`. The commit hook and
+  `rescore --gate` call `target` the CRAP ceiling everywhere.
+  [Detail](docs/releases/0.9.0.md#ratchet-signature-carry-and-thresholds)
 
-<!-- 0.9.0:hash-cost -->
-- The Python reader reads a same-quote nested f-string (PEP 701), so the functions after one keep their rows and scores; Python scopes reseed after upgrading. The Python analysis number and analysis version 14 record the move. [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-14) (accuracy change C196)
-- A function measured by several lanes scores the statements and branches they ran together, instead of the better lane's record alone; a reader that keeps no branch arcs counts each branch line by the lane that ran most of it (analysis version 17; every coverage reader in `READER_VERSIONS` moves to 2). [Upgrading to 0.9.0](docs/upgrading.md#analysis-version-17) (accuracy change C235)
-- Docs: crapkit's pages and docstrings no longer say 0.9.0 closes the restored-mtime limit; 0.9.0 measured what reading every file costs and keeps the stat check, with no fix version. `touch` files after restoring them with `cp -p`, `tar -x`, `rsync -t` or `touch -r` (or run `crapkit coverage` without reuse). [Upgrading to 0.9.0](docs/upgrading.md#the-restored-mtime-limit-stays)
-<!-- /0.9.0:hash-cost -->
+### Verify, the commit gate and the Action
 
-- `crapkit.toml` gains five optional threshold keys on `[crapkit]` and `[[scope]]`: `ccn_max` and `coverage_min` (limits, off when absent) plus `crap_goal`, `ccn_goal` and `coverage_goal` (steering goals that never fail a gate, off when absent), with `0..100` schema bounds, `coverage_optional` scope checks, and contradictory limit/goal refusals at load (exit 3). [`[crapkit]`](docs/configuration.md#crapkit)
-- Per-scope `ccn_max` and `coverage_min` limits are enforced across `hook-precommit`, `claude-hook`, `rescore --gate`, and `verify`: touched functions over `ccn_max` fail with exit 6 (and `claude-hook` exit 2), touched measured functions below `coverage_min` fail `verify` and `rescore --gate` with exit 6 (never `hook-precommit` or `cc-only` scopes), `verify --json` gains overridable `ccn_limit` and `coverage_limit` finding kinds, `--sarif` adds `crapkit/ccn-limit` and `crapkit/coverage-limit` rules, and `--override` / `CRAPKIT_OVERRIDE_REASON` grant both with full audit; repos without those keys behave unchanged (accuracy change C270). [Per-scope limits](docs/ratchet.md#per-scope-ccn_max-and-coverage_min-limits)
-- Per-scope limits and steering goals (`ccn_max`, `coverage_min`, `crap_goal`, `ccn_goal`, `coverage_goal`) now steer `worklist`, `next-item`, `brief`, `digest`, `report`, `coverage --json`, `trend --json`, and MCP output schemas without failing any gate on goal misses: `worklist` and `next-item` add `tier` (`limit` ranked strictly before `goal`) and `tier_reason` while preserving risk order when no new thresholds are set, `brief` exposes active limits and goals in `gate_rule` (null when unset) and text output, and per-scope rollups add `coverage_pct`, configured thresholds, and `coverage_goal_met` rendered in `digest` and `report` HTML when configured (accuracy change C271). [Agent JSON](docs/agent-json.md#next-item)
-- Documented multi-scope limits and steering goals with a worked config in [docs/configuration.md](docs/configuration.md#multi-scope-limits-and-goals), added "Limits vs goals" notes to [docs/ratchet.md](docs/ratchet.md#limits-vs-goals) and [README.md](README.md#limits-vs-goals), updated the `crapkit` and `crapkit-onboard` plugin skills to inspect active limits vs non-blocking goals, and added multi-scope deploy verification cells in `tests/deploy/test_thresholds_deploy.py`.
+- Security: crapkit starts git, `claude` and `taskkill` from absolute PATH entries only,
+  disables cmd.exe current-directory search on launcher probes, and starts Python children,
+  git hooks, merge drivers, printed pip lines and the Action install with `-P` or
+  `PYTHONSAFEPATH=1` (C57).
+- `hook-precommit` refuses marked functions whose staged ccn passed their mark (exit 6),
+  warns when ccn rose straddling the mark, audits `CRAPKIT_OVERRIDE_REASON` on marked
+  refusals while keeping the mark unchanged, and exits 5 cleanly when `.crapkit/crap.sqlite`
+  is read-only or damaged.
+- `verify` fails untouched, unmarked functions that crossed their ceiling since the
+  baseline at exit 7 (`CROSSED`, `crossing`, C125), lists changed functions (`CHANGED`,
+  `changed_function`, C126), coverage suppression comments and omit/exclude config edits
+  (`SUPPRESSION`, `suppression`), marks added on the branch (`MARKED ON THIS BRANCH`,
+  `added_mark`, C131), and test skip-count rises with skip reasons (C261).
+- `rescore FILE --coverage PATH --gate` judges changed functions against a measured
+  coverage file before the full lane runs, and `rescore --gate --base REF` gates branch
+  commits against `merge-base(REF, HEAD)` (#76).
+- The Action comment reads payloads through `crapkit.payload` with exit codes, reads
+  `findings` and `counts`, shows `cov` and `crap` columns, renders `unreadable_name`,
+  `overridden`, `crossing`, `suppression`, `added_mark` and `changed_function` entries,
+  and updates the README example (C137).
+  [Detail](docs/releases/0.9.0.md#verify-the-commit-gate-and-the-action)
+
+### Lanes, freshness and per-step coverage
+
+- Runner refusals, hints and `init` JS report flags follow the runner named in the lane
+  command or `package.json` script (`pytest.exe` and `pytest.cmd` included). A wrapped command gets the hints when the package.json script it runs names the runner (`npm test` running `vitest run`). Lane command problems stop only `coverage` and `verify` (not reads or MCP). The check also reads the runner a package.json script names, three scripts deep. `init` also generates per-workspace JS scopes and lanes, backed by a monorepo vitest walkthrough in `docs/lanes.md` (#56).
+- `[[lane]]` accepts `role = "held_out"` for private suites hidden from bare `coverage`,
+  `verify`, agent payloads and `--visible-only` reads. Dirty coverage runs over
+  uncommitted edits to scored files record `dirty` and no longer become baselines (C121).
+- `--reuse-unchanged` reruns lanes whose last results had a failing test; `coverage`,
+  `verify`, `worklist`, `next-item`, `brief` and MCP expose per-lane `fresh`, `changed`,
+  `git_error` and `state` (C141, C147).
+- Optional per-step coverage (`[crapkit.step_coverage]`, `crapkit step-coverage`, `--json`,
+  `--last`, `commands.step_coverage`, C238) runs scope tests in a pooled worktree (with
+  vitest/jest `node_modules` links). Lanes also create declared artifact directories before
+  running, ignore machine sleep time, enforce a 300 s measurement owner timeout, batch long
+  Windows argument lists, clean up measurement lock files, keep `lane-<name>.previous.log`,
+  and document combining multiple coverage.py runs.
+- Docs: crapkit's pages and docstrings no longer say 0.9.0 closes the restored-mtime
+  limit; 0.9.0 measured what reading every file costs and keeps the stat check, with no fix
+  version. `touch` files after restoring them with `cp -p`, `tar -x`, `rsync -t` or
+  `touch -r` (or run `crapkit coverage` without reuse).
+- Library API: `FnCoverage` and `coverage_count` move to `crapkit.score`,
+  `parse_*_both_file` return per-file `FileEvidence`, and the three 0.8.1 `crapkit.lanes`
+  warning shims are removed.
+  [Detail](docs/releases/0.9.0.md#lanes-freshness-and-per-step-coverage)
+
+### doctor and init
+
+- `doctor` reports each lane's runner (`lanes[].toolchain`, C42), FAILs vitest lanes
+  without a coverage provider or vitest and jest lanes without jest, WARNs on vitest
+  provider major mismatches, WARNs on coverage.py lanes whose tests spawn Python
+  subprocesses without `patch = ["subprocess"]` or on `coverage` older than `7.10.6` (#71),
+  WARNs on tests that replace the trace function without restoring it, WARNs on tracked
+  files in unlisted languages, checks the exact pinned lizard version, and prints release
+  age beside `--version --json`.
+- `crapkit init` collapses more than 12 top-level packages of one language into a single
+  scope (`--scopes per-package` keeps the old layout), adds `init --skills` (installing the
+  three skills into `.agents/skills` plus an `AGENTS.md` block), fixes Windows git errors
+  on hundreds of modified files, and stops with exit 5 cleanly across all commands on a
+  damaged or read-only `.crapkit/crap.sqlite`.
+  [Detail](docs/releases/0.9.0.md#doctor-and-init)
+
+### Plugin, hooks and agents
+
+- `crapkit step` judges changed functions per agent step and renders the bounded
+  2,000-byte step packet, keeping per-session state under `.crapkit/steps/` instead of the
+  git directory.
+- The Claude Code plugin upgrades to hook protocol 2 (protocol 1 stays accepted for one
+  minor release), registers `Bash` writes (ADR 0005 cwd-only config), adds a 600-byte
+  SessionStart notice (`session_notice = false`) with version-mismatch detection, adds a
+  synchronous Stop check (`stop_check = false`), offers `crapkit-onboard` to the model, and
+  surfaces last step-coverage answers in the step packet.
+- `claude-hook` speaks at exit 2 on marked functions whose ccn passed or rose and quotes
+  `crapkit ratchet seed --reason TEXT` on unmarked advisories.
+- Codex plugin hooks, a Cursor hook file (`plugin/cursor/hooks.json`), and a pi adapter
+  (`plugin/pi/crapkit.ts`) deliver the same step packet while hiding held-out lanes from
+  every adapter, notice and stop check.
+  [Detail](docs/releases/0.9.0.md#plugin-hooks-and-agents)
+
+### Install, packaging and docs
+
+- Releases build the wheel and sdist once before the gates, wait for the deploy suite on
+  those exact artifacts, ship an sdist with no `setup.py`, and publish an npm `crapkit`
+  package (`npx crapkit@0.9.0 coverage`) via npm trusted publishing with provenance.
+- The README and PyPI summary open with the CRAP formula and three equal ways to start
+  (report only, fixed limit 30, or the ratchet), and `docs/comparison.md` compares crapkit
+  against peer complexity, CRAP, coverage and mutation tools.
+  [Detail](docs/releases/0.9.0.md#install-packaging-and-docs)
+
+### For contributors
+
+- Change control enforces per-language `ANALYSIS_VERSIONS` and per-reader
+  `READER_VERSIONS` bumps with two new `CHANGES.tsv` columns.
+- CI and `CONTRIBUTING.md` install hash-checked `tools/accuracy/requirements-push.txt`,
+  backed by a nightly canary and a weekly lock-refresh pull request.
+- The deploy suite checks schema 2 and the error envelope across every pinned harness, the
+  MCP spec client and the Action under act (fresh and upgrade), plus multi-scope threshold
+  verification cells.
+- `scaffold.py` collapses the single-package `PackageJson` union and deletes `_packages`
+  (#54), and `tests/e2e/test_help_e2e.py` verifies `crapkit help` for every registered
+  subcommand (#57).
+  [Detail](docs/releases/0.9.0.md#for-contributors)
 
 ## 0.8.2 — unreleased
 

@@ -324,8 +324,8 @@ def install_mismatched_provider(box, templates, repo: Path, alias: str = "covera
 
 
 def upgrading_provider_paragraphs(base: Path | None = None) -> list[str]:
-    """Paragraphs in docs/upgrading.md's 0.9.0 section naming @vitest/coverage-v8 and doctor's exit 1."""
+    """Paragraphs in docs/upgrading.md's 0.9.0 sections naming @vitest/coverage-v8 and doctor's exit 1."""
     text = ((base or docsnip.root()) / "docs" / "upgrading.md").read_text(encoding="utf-8")
-    section = text.split("\n## Upgrading to 0.9.0\n", 1)[1].split("\n## ", 1)[0]
+    section = text.split("\n## 0.8.1 to 0.9.0, in order\n", 1)[1].split("\n## 0.8.0 to 0.8.1, in order\n", 1)[0]
     return [part for part in section.split("\n\n")
             if "@vitest/coverage-v8" in part and "exits 1 where 0.8.x exited 0" in part]

@@ -418,8 +418,10 @@ def test_the_agent_json_warnings_row_names_the_finding():
     assert 'patch = ["subprocess"]' in row
 
 
-def test_the_changelog_line_sits_inside_the_slot_block():
-    block = _between(_page("CHANGELOG.md"), "<!-- 0.9.0:mission-9 -->", "<!-- /0.9.0:mission-9 -->")
+def test_the_changelog_line_sits_in_the_090_release_notes():
+    detail = _page("docs/releases/0.9.0.md")
+    changelog = _page("CHANGELOG.md").split("\n## 0.9.0 ", 1)[1].split("\n## ", 1)[0]
 
     assert ("doctor warns when a coverage.py lane's tests start Python subprocesses that coverage "
-            'cannot see, and names `patch = ["subprocess"]` (#71).') in block
+            'cannot see, and names `patch = ["subprocess"]` (#71).') in detail
+    assert 'patch = ["subprocess"]' in changelog and "#71" in changelog

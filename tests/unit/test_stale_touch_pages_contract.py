@@ -1019,7 +1019,10 @@ _REMOVED_SHIMS = (
 
 
 def _upgrading_to_0_9_0() -> str:
-    return _prose(_upgrading_section(_page("docs/upgrading.md"), "Upgrading to 0.9.0"))
+    text = _page("docs/upgrading.md")
+    section = text.split("\n## 0.8.1 to 0.9.0, in order\n", 1)[1].split(
+        "\n## 0.8.0 to 0.8.1, in order\n", 1)[0]
+    return _prose(section)
 
 
 @pytest.mark.parametrize("page", ["CHANGELOG.md", "docs/upgrading.md"])

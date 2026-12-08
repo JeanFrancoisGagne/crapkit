@@ -58,7 +58,7 @@ Trailing blank lines and CRLF line ends do not change the kind.
 
 `crapkit.lane_freshness` answers whether a lane's coverage artifact still describes the
 tree. It replaces the three 0.8.x warning shims that 0.9.0 removed from `crapkit.lanes`;
-[Upgrading to 0.9.0](upgrading.md#upgrading-to-090) maps each one to its replacement.
+[Library callers in 0.9.0](upgrading.md#library-callers-in-090) maps each one to its replacement.
 
 ### `crapkit.lane_freshness.Freshness`
 

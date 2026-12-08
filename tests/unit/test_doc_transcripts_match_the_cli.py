@@ -489,7 +489,10 @@ _MEASURED_PY = ('[[scope]]\nname = "py"\npaths = ["py"]\nlanguages = ["python"]\
 def _flip_section() -> list[str]:
     """The upgrade guide's flip procedure, each line without its list indent."""
     text = _page("docs/upgrading.md")
-    section = text[text.index(FLIP_SECTION):text.index("<!-- /0.9.0:metric-stamp -->")]
+    start = text.index(FLIP_SECTION)
+    rest = text[start + len(FLIP_SECTION):]
+    end = re.search(r"^##+ ", rest, re.M)
+    section = text[start:start + len(FLIP_SECTION) + end.start()] if end else text[start:]
     return [line.strip() for line in section.splitlines()]
 
 

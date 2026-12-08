@@ -1,7 +1,7 @@
 """docs/upgrading.md maps each of the eight keys 0.9.0 dropped from verify --json
 to where its value went, and each place it names is in a real payload.
 
-The table sits in the gate-group block of "Upgrading to 0.9.0". A row names a
+The table sits in the 0.9.0 sections of docs/upgrading.md. A row names a
 `findings` kind (with any field it calls out, and `fails` false and
 `exit_code` null for a kind that never fails) or a `counts` key. The payloads
 it is checked against are what verify prints: its builder over a verdict
@@ -34,14 +34,16 @@ _FIELD = re.compile(r"in field `(\w+)`")
 _COUNTS = re.compile(r"^`counts\.(\w+)`$")
 
 
-def _block() -> str:
+def _section_090() -> str:
     page = (ROOT / "docs" / "upgrading.md").read_text(encoding="utf-8")
-    return page.split("<!-- 0.9.0:gate-group -->", 1)[1].split("<!-- /0.9.0:gate-group -->", 1)[0]
+    return page.split("\n## 0.8.1 to 0.9.0, in order\n", 1)[1].split("\n## 0.8.0 to 0.8.1, in order\n", 1)[0]
 
 
 def _rows() -> dict[str, str]:
     """Each old key the table names, and the cell saying where its value went."""
-    section = _block().split("### verify --json drops the 0.8.1 per-kind keys", 1)[1]
+    after = _section_090().split("### verify --json drops the 0.8.1 per-kind keys\n", 1)[1]
+    end = re.search(r"^##+ ", after, re.M)
+    section = after[:end.start()] if end else after
     found = [_ROW.match(line) for line in section.splitlines()]
     return {match[1]: match[2] for match in found if match and match[1] in OLD_KEYS}
 

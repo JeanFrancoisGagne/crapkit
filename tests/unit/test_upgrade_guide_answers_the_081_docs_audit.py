@@ -18,6 +18,7 @@ from crapkit import sarif
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = "docs/upgrading.md"
+STEPS_090 = "## 0.8.1 to 0.9.0, in order"
 STEPS = "## 0.8.0 to 0.8.1, in order"
 _HEADING = re.compile(r"^(#{1,6}) (.+?)\s*$", re.M)
 
@@ -47,17 +48,26 @@ def _slug(title: str) -> str:
 # --- the order of the page (da-33) -------------------------------------------------
 
 def test_the_steps_are_the_first_section_after_the_installer_table():
-    """While the next release is built, its section and subsections may sit above the steps."""
+    """The newest release's in-order steps open the page after the installer table,
+    followed by its topic sections and then the 0.8.0-to-0.8.1 steps."""
     heads = _headings()[1:]
-    if re.fullmatch(r"## Upgrading to \d+\.\d+\.\d+", heads[0]):
-        heads = [head for head in heads[1:] if not head.startswith("###")]
-
-    assert heads[0] == STEPS
+    assert heads[0] == STEPS_090
+    top_levels = [head for head in heads if head.startswith("## ")]
+    idx_081 = top_levels.index(STEPS)
+    assert idx_081 >= 1
+    assert all(head.endswith(" in 0.9.0") for head in top_levels[1:idx_081]), top_levels[1:idx_081]
 
 
 def test_each_step_links_a_heading_on_the_page_and_holds_no_fence():
-    body = _doc(GUIDE).split(f"\n{STEPS}\n", 1)[1].split("\n## ", 1)[0]
     anchors = {_slug(h.split(" ", 1)[1]) for h in _headings()}
+
+    body_090 = _doc(GUIDE).split(f"\n{STEPS_090}\n", 1)[1].split("\n## ", 1)[0]
+    steps_090 = re.findall(r"^\d+\. ", body_090, re.M)
+    linked_090 = re.findall(r"\]\(#([\w-]+)\)", body_090)
+    assert steps_090 and "```" not in body_090
+    assert linked_090 and set(linked_090) <= anchors, set(linked_090) - anchors
+
+    body = _doc(GUIDE).split(f"\n{STEPS}\n", 1)[1].split("\n## ", 1)[0]
     steps = re.findall(r"^\d+\. ", body, re.M)
     linked = re.findall(r"\]\(#([\w-]+)\)", body)
 
