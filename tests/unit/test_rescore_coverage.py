@@ -290,3 +290,55 @@ def test_files_no_lane_measures_are_refused_and_sent_to_a_plain_rescore(repo, ca
 
     assert code == 3
     assert "no lane measures web" in err and "rescore without --coverage" in err, err
+
+
+@pytest.mark.parametrize("flags", [(), ("--gate",)], ids=["plain", "gate"])
+def test_mixed_measured_and_unmeasured_scopes_are_refused_naming_unmeasured(repo, capsys, flags):
+    """Passing a measured scope beside an unmeasured scope must still exit 3
+    naming the unmeasured scope rather than scoring it uncovered (exit 6)."""
+    toml = repo / "crapkit.toml"
+    text = toml.read_text(encoding="utf-8")
+    toml.write_text(text[:text.rindex("[[lane]]")], encoding="utf-8")
+    with open(repo / "web" / "ui.ts", "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(FORKED)
+    istanbul(repo, "scoped.json", "src/app.ts", {"plain": (13, 18, 2)})
+
+    code, _, err = run(["rescore", "src/app.ts", "web/ui.ts", "--coverage", "scoped.json", *flags],
+                       repo, capsys)
+
+    assert code == 3, err
+    assert "no lane measures web" in err and "rescore without --coverage" in err, err
+
+
+def test_two_same_parser_lanes_covering_two_scopes_emit_no_spurious_warning(repo, capsys):
+    """When two same-parser lanes cover the requested scopes, read_artifact
+    checks scope overlap across both lanes rather than only the first lane."""
+    istanbul(repo, "scoped.json", "web/ui.ts", {"render": (1, 3, 2)})
+
+    code, out, err = run(["rescore", "src/app.ts", "web/ui.ts", "--coverage", "scoped.json", "--json"],
+                         repo, capsys)
+
+    assert (code, err) == (0, ""), err
+    payload = json.loads(out)
+    (render,) = [f for f in payload["functions"] if f["path"] == "web/ui.ts"]
+    assert (render["cov"], render["unmeasured"]) == (1.0, False)
+
+
+def test_two_same_parser_lanes_score_both_scopes_from_one_artifact_cleanly(repo, capsys):
+    """One artifact covering both same-parser scopes scores both without warning."""
+    istanbul(repo, "part_src.json", "src/app.ts", {"plain": (13, 18, 2)})
+    istanbul(repo, "part_web.json", "web/ui.ts", {"render": (1, 3, 2)})
+    merged = {
+        **json.loads((repo / "part_src.json").read_text(encoding="utf-8")),
+        **json.loads((repo / "part_web.json").read_text(encoding="utf-8")),
+    }
+    (repo / "scoped.json").write_text(json.dumps(merged), encoding="utf-8")
+
+    code, out, err = run(["rescore", "src/app.ts", "web/ui.ts", "--coverage", "scoped.json", "--json"],
+                         repo, capsys)
+
+    assert (code, err) == (0, ""), err
+    by_fn = {(f["path"], f["function"].split("(")[0].strip()): f
+             for f in json.loads(out)["functions"]}
+    assert (by_fn[("src/app.ts", "plain")]["cov"], by_fn[("src/app.ts", "plain")]["unmeasured"]) == (1.0, False)
+    assert (by_fn[("web/ui.ts", "render")]["cov"], by_fn[("web/ui.ts", "render")]["unmeasured"]) == (1.0, False)

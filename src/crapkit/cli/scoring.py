@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Mapping
+from contextlib import closing, contextmanager
 from functools import cache, partial
 from pathlib import Path
 from types import MappingProxyType
@@ -203,15 +204,15 @@ def cmd_inventory(args: argparse.Namespace) -> int:
 
     db_path = typed_path(args.db) if args.db else state_dir / "crap.sqlite"
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    store = SnapshotStore(db_path)
-    check_rows(rows, cfg.ceiling_of)
-    run_id = store.write_run(commit=commit, tool_versions=tool_versions, rows=rows, kind="inventory")
-    _store_record_fields(root, store, run_id, rows)
-    _record_twin_index(root, store, run_id)
+    with closing(SnapshotStore(db_path)) as store:
+        check_rows(rows, cfg.ceiling_of)
+        run_id = store.write_run(commit=commit, tool_versions=tool_versions, rows=rows, kind="inventory")
+        _store_record_fields(root, store, run_id, rows)
+        _record_twin_index(root, store, run_id)
 
-    if args.export:
-        _write_tsv(_repo_out_path(root, args.export, "--export"),
-                   tsv_lines(rows, store.read_fields(run_id)))
+        if args.export:
+            _write_tsv(_repo_out_path(root, args.export, "--export"),
+                       tsv_lines(rows, store.read_fields(run_id)))
 
     summary = {
         "run_id": run_id,
@@ -864,18 +865,18 @@ def cmd_coverage(args: argparse.Namespace) -> int:
 
     db_path = root / ".crapkit" / "crap.sqlite"
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    store = SnapshotStore(db_path)
-    _warn_suite_drop(store, run.provenance)
-    shape = _run_shape(lanes, cfg, run)
-    check_rows(run.scored, cfg.ceiling_of)
-    dirty = _measured_uncommitted(root, run.commit, run.sources)
-    run_id = store.write_run(commit=run.commit, tool_versions=run.tool_versions, rows=run.scored,
-                             lanes=run.provenance, kind=shape.kind, sources=run.sources,
-                             dirty=dirty)
-    _store_record_fields(root, store, run_id, run.scored)
-    _record_twin_index(root, store, run_id)
-    if args.export:
-        _export_scored(root, args.export, run.scored, store.read_fields(run_id))
+    with closing(SnapshotStore(db_path)) as store:
+        _warn_suite_drop(store, run.provenance)
+        shape = _run_shape(lanes, cfg, run)
+        check_rows(run.scored, cfg.ceiling_of)
+        dirty = _measured_uncommitted(root, run.commit, run.sources)
+        run_id = store.write_run(commit=run.commit, tool_versions=run.tool_versions, rows=run.scored,
+                                 lanes=run.provenance, kind=shape.kind, sources=run.sources,
+                                 dirty=dirty)
+        _store_record_fields(root, store, run_id, run.scored)
+        _record_twin_index(root, store, run_id)
+        if args.export:
+            _export_scored(root, args.export, run.scored, store.read_fields(run_id))
     _emit_coverage_findings(root, args, run.scored, cfg)
 
     summary = {**_coverage_summary(run_id, run, cfg, shape, db_path), "dirty": dirty}
@@ -1083,6 +1084,7 @@ def _coverage_path(root: Path, raw: str, stand: Path | None) -> Path:
     return path
 
 
+@contextmanager
 def _coverage_source(root: Path, cfg, args: argparse.Namespace):
     """The source and the overlay that goes with it, called as
     overlay(rows, flat, cfg, names) for an `_Overlay`. Settled before any
@@ -1090,36 +1092,66 @@ def _coverage_source(root: Path, cfg, args: argparse.Namespace):
     joins by span, so NAMES, the old keys a carried mark reads, move nothing."""
     if args.coverage is None:
         store, latest = _rescore_baseline(root)
-        return (_latest_source(latest, _run_unmeasured_scopes(cfg, latest)),
-                partial(_overlay_named, store, latest))
+        with closing(store):
+            yield (_latest_source(latest, _run_unmeasured_scopes(cfg, latest)),
+                   partial(_overlay_named, store, latest))
+        return
     artifact = _coverage_path(root, args.coverage, _stand(args.repo))
 
     def on_artifact(rows: list, flat: list, cfg, _names: dict) -> _Overlay:
         return _Overlay(_rescore_on_artifact(root, cfg, rows, flat, artifact), set())
 
-    return _artifact_source(artifact), on_artifact
+    yield _artifact_source(artifact), on_artifact
+
+
+def _matching_lanes(cfg, scopes: set) -> list:
+    return [lane for lane in cfg.visible_lanes if scopes.intersection(lane.scopes)]
+
+
+def _lane_scopes(lanes: list) -> set[str]:
+    return {s for lane in lanes for s in lane.scopes}
+
+
+def _artifact_readers(lanes: list) -> set:
+    from ..coverage_format import lane_format
+
+    return {(lane_format(lane), lane.path_prefix) for lane in lanes}
 
 
 def _artifact_lanes(cfg, scopes: set) -> list:
-    """The lanes that measure these scopes, which must all read an artifact
-    one way: an artifact has one format, and a coverage.py reader rebases its
-    keys by the lane's path_prefix. Files whose lanes read two ways need one
-    --coverage each."""
-    from ..coverage_format import lane_format
-
-    lanes = [lane for lane in cfg.visible_lanes if scopes.intersection(lane.scopes)]
-    if len({(lane_format(lane), lane.path_prefix) for lane in lanes}) != 1:
-        raise ConfigError(_artifact_lanes_refusal(scopes, lanes))
+    """The lanes that measure these scopes, which must cover every named scope
+    and all read an artifact one way: an artifact has one format, and a
+    coverage.py reader rebases its keys by the lane's path_prefix. Files whose
+    lanes read two ways need one --coverage each."""
+    lanes = _matching_lanes(cfg, scopes)
+    unmeasured = scopes - _lane_scopes(lanes)
+    if not lanes or unmeasured:
+        raise ConfigError(_unmeasured_artifact_refusal(unmeasured))
+    if len(_artifact_readers(lanes)) != 1:
+        raise ConfigError(_two_readers_refusal(scopes, lanes))
     return lanes
 
 
-def _artifact_lanes_refusal(scopes: set, lanes: list) -> str:
+def _unmeasured_artifact_refusal(unmeasured: set) -> str:
+    named = ", ".join(sorted(unmeasured)) or "the named files"
+    return (f"--coverage: no lane measures {named}, so no lane parser can read the "
+            "artifact; rescore without --coverage, or declare a [[lane]] for it")
+
+
+def _two_readers_refusal(scopes: set, lanes: list) -> str:
     named = ", ".join(sorted(scopes)) or "the named files"
-    if not lanes:
-        return (f"--coverage: no lane measures {named}, so no lane parser can read the "
-                "artifact; rescore without --coverage, or declare a [[lane]] for it")
     return (f"--coverage: {named} are measured by lanes that read an artifact differently "
             f"({', '.join(map(_reader, lanes))}); rescore one lane's files per --coverage")
+
+
+def _artifact_reader(lanes: list):
+    """One lane view covering every matched lane's scopes (all share one format
+    and path_prefix), so read_artifact checks overlap across all of them."""
+    if len(lanes) == 1:
+        return lanes[0]
+    scopes = tuple(dict.fromkeys(s for lane in lanes for s in lane.scopes))
+    names = ", ".join(lane.name for lane in lanes)
+    return lanes[0]._replace(name=names, scopes=scopes)
 
 
 def _reader(lane) -> str:
@@ -1139,8 +1171,8 @@ def _rescore_on_artifact(root: Path, cfg, rows: list, flat: list, artifact: Path
     from ..score import score_rows
 
     lanes = _artifact_lanes(cfg, {claiming_scope(path, cfg) for path in flat})
-    coverage, evidence = read_artifact(lanes[0], root, artifact, cfg.scope_paths)
-    return score_rows(rows, coverage, lane_scopes={s for lane in lanes for s in lane.scopes},
+    coverage, evidence = read_artifact(_artifact_reader(lanes), root, artifact, cfg.scope_paths)
+    return score_rows(rows, coverage, lane_scopes=_lane_scopes(lanes),
                       target=cfg.target, scope_targets=cfg.scope_targets,
                       cc_only_scopes=cfg.coverage_optional_scopes,
                       evidence_by_path={path: [found] for path, found in evidence.items()})
@@ -1462,9 +1494,13 @@ def _rescore_baseline(root: Path) -> tuple[SnapshotStore, dict]:
     if not db_path.is_file():
         raise CrapkitError(f"no snapshot in {root} - run `{_self()} coverage` first")
     store = SnapshotStore(db_path)
-    latest = _latest_scored(store)
-    if latest is None:
-        raise CrapkitError(f"no scored run in {root} - run `{_self()} coverage` first")
+    try:
+        latest = _latest_scored(store)
+        if latest is None:
+            raise CrapkitError(f"no scored run in {root} - run `{_self()} coverage` first")
+    except BaseException:
+        store.close()
+        raise
     return store, latest
 
 
@@ -1472,17 +1508,16 @@ def cmd_rescore(args: argparse.Namespace) -> int:
     root = _command_root(args.repo)
     cfg = _load_repo_config(root)
     _lane_lint_pointer(root, cfg)
-    source, overlay = _coverage_source(root, cfg, args)
-
-    rows, flat, ceilings, unread = _rescore_analyze(root, cfg, args.files, cwd=_stand(args.repo))
-    overlay_of = partial(overlay, rows, flat, cfg)
-    if not args.gate:
-        _print_rescore(overlay_of({}), source, args.json)
-        return 0
-    verdict, view = _gate_verdict(root, cfg, overlay_of, ceilings, unread,
-                                  source.measured, source.unmeasured_scopes)
-    _print_rescore(view, source, args.json, _gate_json(verdict))
-    return _report_gate(verdict, args.json)
+    with _coverage_source(root, cfg, args) as (source, overlay):
+        rows, flat, ceilings, unread = _rescore_analyze(root, cfg, args.files, cwd=_stand(args.repo))
+        overlay_of = partial(overlay, rows, flat, cfg)
+        if not args.gate:
+            _print_rescore(overlay_of({}), source, args.json)
+            return 0
+        verdict, view = _gate_verdict(root, cfg, overlay_of, ceilings, unread,
+                                      source.measured, source.unmeasured_scopes)
+        _print_rescore(view, source, args.json, _gate_json(verdict))
+        return _report_gate(verdict, args.json)
 
 
 def _print_rescore(view: _Overlay, source: _Source, as_json: bool, gate: dict | None = None) -> None:

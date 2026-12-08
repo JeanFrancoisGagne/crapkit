@@ -299,14 +299,16 @@ def test_parallel_writers_on_one_session_never_leave_a_torn_file(tmp_path):
         for _ in range(25):
             st.save(doc)
 
+    state_a.save(payload_a)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         f1 = pool.submit(writer, state_a, payload_a)
         f2 = pool.submit(writer, state_b, payload_b)
         for _ in range(30):
-            if state_a.path.is_file():
-                raw = state_a.path.read_bytes()
-                parsed = json.loads(raw)
-                assert parsed in (payload_a, payload_b)
+            raw = step._read_state_bytes(state_a.path)
+            assert raw is not None
+            parsed = json.loads(raw)
+            assert parsed in (payload_a, payload_b)
+            assert state_a.load() in (payload_a, payload_b)
         f1.result()
         f2.result()
 
