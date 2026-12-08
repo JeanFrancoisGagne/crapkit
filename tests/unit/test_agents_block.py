@@ -3,11 +3,19 @@ from __future__ import annotations
 
 import codecs
 import hashlib
+import os
+import stat
 from pathlib import Path
 
 import pytest
 
 from crapkit import agents_block
+from crapkit.errors import ToolError
+
+POSIX_MODES = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="POSIX file and folder modes restrict read/write only for a non-root POSIX user",
+)
 
 
 def _sha256(text: str) -> str:
@@ -276,3 +284,81 @@ def test_repo_path_with_space_and_non_ascii_letters(tmp_path):
     assert first.status == "written"
     second = agents_block.write(path, block, recorded_sha=first.sha256)
     assert second.status == "unchanged"
+
+
+def test_check_writable_leaves_existing_file_and_parent_untouched(tmp_path):
+    missing = tmp_path / "AGENTS.md"
+    agents_block.check_writable(missing)
+    assert list(tmp_path.iterdir()) == []
+
+    existing = tmp_path / "AGENTS.md"
+    existing.write_bytes(b"# Keep\n")
+    agents_block.check_writable(existing)
+    assert existing.read_bytes() == b"# Keep\n"
+
+
+@POSIX_MODES
+def test_unreadable_file_raises_tool_error_on_plan_and_write_posix(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    original = b"# Notes\n"
+    path.write_bytes(original)
+    block = agents_block.render_block(6, ".agents/skills")
+    path.chmod(0)
+    try:
+        with pytest.raises(ToolError) as plan_exc:
+            agents_block.plan(path, block)
+        assert "AGENTS.md" in str(plan_exc.value)
+        assert str(plan_exc.value).isascii()
+
+        with pytest.raises(ToolError) as write_exc:
+            agents_block.write(path, block)
+        assert "AGENTS.md" in str(write_exc.value)
+        assert str(write_exc.value).isascii()
+    finally:
+        path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    assert path.read_bytes() == original
+
+
+@POSIX_MODES
+def test_read_only_file_raises_tool_error_on_check_and_write_posix(tmp_path):
+    path = tmp_path / "AGENTS.md"
+    original = b"# Notes\n"
+    path.write_bytes(original)
+    block = agents_block.render_block(6, ".agents/skills")
+    path.chmod(stat.S_IREAD)
+    try:
+        with pytest.raises(ToolError) as check_exc:
+            agents_block.check_writable(path)
+        assert "AGENTS.md" in str(check_exc.value)
+        assert str(check_exc.value).isascii()
+
+        with pytest.raises(ToolError) as write_exc:
+            agents_block.write(path, block)
+        assert "AGENTS.md" in str(write_exc.value)
+        assert str(write_exc.value).isascii()
+    finally:
+        path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    assert path.read_bytes() == original
+
+
+@POSIX_MODES
+def test_missing_file_in_read_only_dir_raises_tool_error_posix(tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    path = locked / "AGENTS.md"
+    block = agents_block.render_block(6, ".agents/skills")
+    locked.chmod(stat.S_IREAD | stat.S_IEXEC)
+    try:
+        with pytest.raises(ToolError) as check_exc:
+            agents_block.check_writable(path)
+        assert "AGENTS.md" in str(check_exc.value)
+
+        with pytest.raises(ToolError) as write_exc:
+            agents_block.write(path, block)
+        assert "AGENTS.md" in str(write_exc.value)
+    finally:
+        locked.chmod(stat.S_IRWXU)
+
+    assert not path.exists()

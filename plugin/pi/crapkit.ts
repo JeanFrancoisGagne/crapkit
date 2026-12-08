@@ -10,6 +10,7 @@
 
 const STEP_TIMEOUT_MS = 20_000;
 const DEFAULT_CAP_BYTES = 2000;
+const MAX_COMMAND_FILES = 25;
 const MAX_MOVED_SHOWN = 3;
 const MAX_GIT_ERROR_BYTES = 160;
 const CUSTOM_TYPE = "crapkit";
@@ -84,6 +85,7 @@ interface StepResult {
   coverage_source: string;
   store: string | null;
   cap_bytes: number;
+  omitted_files?: number;
   roots: StepRoot[];
   step_answer?: StepAnswer | null;
   commands?: StepCommands | null;
@@ -473,8 +475,16 @@ function appendUnjudgedFit(
   }
 }
 
+function omittedFilesLines(doc: StepResult): string[] {
+  const omitted = Math.trunc(Number(doc.omitted_files ?? 0));
+  if (!(omitted > 0)) {
+    return [];
+  }
+  return [`files: ${omitted} more changed file(s) not judged (cap ${MAX_COMMAND_FILES})`];
+}
+
 function renderAdvicePacket(doc: StepResult, parts: PacketParts, cap: number): string {
-  const tailLines = [...coverageLines(doc, parts.visible), ...recipeLines()];
+  const tailLines = [...omittedFilesLines(doc), ...coverageLines(doc, parts.visible), ...recipeLines()];
   const total = parts.visible.length;
   const head = fitHead(packetHead(parts.visible, parts.ceilings), tailLines, total, cap);
   const kept: string[] = [];
@@ -495,12 +505,12 @@ function renderAdvicePacket(doc: StepResult, parts: PacketParts, cap: number): s
   return finalizePacket([...body, ...tailLines], leftOut, cap);
 }
 
-function renderUnjudgedPacket(unjudged: StepFile[], cap: number): string {
+function renderUnjudgedPacket(unjudged: StepFile[], cap: number, tailLines: string[] = []): string {
   const lines: string[] = [];
   for (let idx = 0; idx < unjudged.length; idx += 1) {
     const line = unjudgedLine(unjudged[idx]);
     const rem = unjudged.length - (idx + 1);
-    const trial = finalizePacket([...lines, line, ...restLines(rem)], rem, cap);
+    const trial = finalizePacket([...lines, line, ...restLines(rem), ...tailLines], rem, cap);
     if (utf8Bytes(trial) <= cap) {
       lines.push(line);
     } else if (lines.length === 0) {
@@ -511,7 +521,7 @@ function renderUnjudgedPacket(unjudged: StepFile[], cap: number): string {
     }
   }
   const leftOut = unjudged.length - lines.length;
-  return finalizePacket([...lines, ...restLines(leftOut)], leftOut, cap);
+  return finalizePacket([...lines, ...restLines(leftOut), ...tailLines], leftOut, cap);
 }
 
 export function renderStepPacket(doc: StepResult): string {
@@ -524,7 +534,7 @@ export function renderStepPacket(doc: StepResult): string {
     return "";
   }
   if (parts.visible.length === 0) {
-    return renderUnjudgedPacket(parts.unjudged, cap);
+    return renderUnjudgedPacket(parts.unjudged, cap, omittedFilesLines(doc));
   }
   return renderAdvicePacket(doc, parts, cap);
 }

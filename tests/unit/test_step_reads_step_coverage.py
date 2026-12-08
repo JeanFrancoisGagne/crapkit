@@ -766,3 +766,234 @@ def test_step_coverage_accuracy_matches_answer_full_coverage_and_coveragepy_orac
     assert list(step_fn.uncovered_changed_lines) == oracle_missing
     assert set(step_fn.uncovered_changed_lines).isdisjoint(oracle_executed)
     assert len(oracle_executed) > 0 and len(oracle_missing) > 0
+
+
+# --- 8. Fresh step-coverage re-judges ratchet marks before classifying -------
+
+
+def _claude_stop_run(repo: Path, capsys, monkeypatch, session_id: str) -> tuple[int, str, str]:
+    payload = {
+        "session_id": session_id,
+        "transcript_path": str(repo / ".claude" / "transcript.jsonl"),
+        "cwd": str(repo),
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": False,
+    }
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    code = main(["claude-hook", "--protocol", "2"])
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def _read_mark(repo: Path, prefix: str) -> float:
+    text = (repo / "crapkit-ratchet.tsv").read_text(encoding="utf-8")
+    return float(next(ln.split("\t")[2] for ln in text.splitlines() if prefix in ln))
+
+
+def test_fresh_step_coverage_bringing_marked_function_under_mark_clears_stop_and_end(
+    tmp_path, capsys, monkeypatch,
+):
+    monkeypatch.setattr(invocation, "_self", lambda: "crapkit")
+    repo = _build_repo(tmp_path / "under_mark", with_last_run=False)
+    _apply_partial_sprawl(repo)
+    _commit(repo, "commit partial sprawl")
+    assert main(["coverage", "--repo", str(repo)]) == 0
+    assert main(["ratchet", "seed", "--reason", "seed sprawl", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+    mark = _read_mark(repo, "sprawl(")
+    assert mark > 9.0
+
+    # Add an 8th branch (ccn 8 -> 9): stale last-run coverage pushes CRAP over mark.
+    sprawl_nine = SPRAWL_PARTIAL.replace(
+        "    return n\n",
+        "    if n == 8:\n        return 80\n    return n\n",
+    )
+    _write(repo, "calc/grade.py", CLEAN_GRADE + "\n\n" + sprawl_nine)
+
+    # Before fresh step-coverage: Stop blocks and End advises unproven_rise.
+    stop_before = step.run(step.StepEvent("stop", repo, None))
+    assert stop_before.outcome == "advice"
+    assert stop_before.coverage_source == "last_run"
+    assert stop_before.roots[0].functions[0].finding == "marked_rise"
+
+    code, out, err = _claude_stop_run(repo, capsys, monkeypatch, "s-before-under")
+    assert (code, err) == (0, "")
+    assert json.loads(out)["decision"] == "block"
+
+    end_before = step.run(step.StepEvent("end", repo, "s-recover", ("calc/grade.py",)))
+    assert end_before.outcome == "advice"
+    assert end_before.roots[0].functions[0].finding == "unproven_rise"
+
+    # Cover every branch of sprawl (cov = 1.0 -> crap = 9.0 <= mark) and run step-coverage.
+    full_test = (
+        TEST_GRADE_BASE
+        + "\nfrom calc.grade import sprawl\n\n"
+        + "def test_sprawl_all():\n"
+        + "".join(f"    assert sprawl({i}) == {i * 10}\n" for i in range(1, 9))
+        + "    assert sprawl(99) == 99\n"
+    )
+    _write(repo, "tests/test_grade.py", full_test)
+    assert main(["step-coverage", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+
+    # After fresh step-coverage: Stop is silent (no false-positive block) and End clears.
+    stop_after = step.run(step.StepEvent("stop", repo, None))
+    assert stop_after.outcome == "silent"
+    assert stop_after.roots[0].functions == ()
+    assert stop_after.coverage_source == "step"
+    assert stop_after.step_answer == step.StepAnswerState(state="fresh")
+
+    code, out, err = _claude_stop_run(repo, capsys, monkeypatch, "s-after-under")
+    assert (code, out, err) == (0, "", "")
+
+    end_after = step.run(step.StepEvent("end", repo, None, ("calc/grade.py",)))
+    assert end_after.outcome == "silent"
+    assert end_after.roots[0].functions == ()
+    assert end_after.coverage_source == "step"
+
+    # Session history reports back_under carrying the fresh step-coverage numbers.
+    end_sess = step.run(step.StepEvent("end", repo, "s-recover", ("calc/grade.py",)))
+    assert end_sess.outcome == "advice"
+    assert end_sess.coverage_source == "step"
+    fn_back = end_sess.roots[0].functions[0]
+    assert fn_back.finding == "back_under"
+    assert fn_back.cov == 1.0 and fn_back.crap == 9.0 and fn_back.crap_bounds is None
+    assert fn_back.loaded is True
+
+    # Without a snapshot store, fresh step-coverage still pardons cleanly on Stop.
+    (repo / ".crapkit" / "crap.sqlite").unlink()
+    stop_nostore = step.run(step.StepEvent("stop", repo, None))
+    assert stop_nostore.outcome == "silent"
+    assert stop_nostore.roots[0].functions == ()
+    assert stop_nostore.coverage_source == "step"
+    assert stop_nostore.store is None
+
+
+def test_fresh_step_coverage_dropping_marked_function_past_mark_triggers_stop_and_end(
+    tmp_path, capsys, monkeypatch,
+):
+    monkeypatch.setattr(invocation, "_self", lambda: "crapkit")
+    repo = _build_repo(tmp_path / "past_mark", with_last_run=False)
+    high_test = (
+        TEST_GRADE_BASE
+        + "\nfrom calc.grade import sprawl\n\n"
+        + "def test_sprawl_most():\n"
+        + "".join(f"    assert sprawl({i}) == {i * 10}\n" for i in range(1, 6))
+    )
+    _write(repo, "calc/grade.py", CLEAN_GRADE + "\n\n" + SPRAWL_PARTIAL)
+    _write(repo, "tests/test_grade.py", high_test)
+    _commit(repo, "commit well-tested sprawl")
+    assert main(["coverage", "--repo", str(repo)]) == 0
+    assert main(["ratchet", "seed", "--reason", "seed sprawl", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+    mark = _read_mark(repo, "sprawl(")
+    assert 8.0 < mark < 72.0
+
+    # Touch inside sprawl keeping ccn == 8, and drop tests so real coverage falls to 0% (crap 72.0 > mark).
+    touched_sprawl = SPRAWL_PARTIAL.replace("    if n == 7:\n", "    # edit\n    if n == 7:\n", 1)
+    _write(repo, "calc/grade.py", CLEAN_GRADE + "\n\n" + touched_sprawl)
+    _write(repo, "tests/test_grade.py", TEST_GRADE_BASE)
+
+    # Before fresh step-coverage: last-run still shows high coverage and ccn did not rise -> silent.
+    assert step.run(step.StepEvent("stop", repo, None)).outcome == "silent"
+    code, out, err = _claude_stop_run(repo, capsys, monkeypatch, "s-before-past")
+    assert (code, out, err) == (0, "", "")
+    assert step.run(step.StepEvent("end", repo, None, ("calc/grade.py",))).outcome == "silent"
+
+    # Measure real step-coverage (cov == 0.0, crap == 72.0 > mark).
+    assert main(["step-coverage", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+
+    # After fresh step-coverage: Stop blocks and End reports a proven marked_rise.
+    stop_after = step.run(step.StepEvent("stop", repo, None))
+    assert stop_after.outcome == "advice"
+    assert stop_after.coverage_source == "step"
+    assert stop_after.step_answer == step.StepAnswerState(state="fresh")
+    stop_fn = stop_after.roots[0].functions[0]
+    assert stop_fn.finding == "marked_rise"
+    assert stop_fn.cov == 0.0 and stop_fn.crap == 72.0 and stop_fn.crap_bounds is None
+    assert stop_fn.mark == pytest.approx(mark)
+    assert stop_fn.loaded is True
+
+    code, out, err = _claude_stop_run(repo, capsys, monkeypatch, "s-after-past")
+    assert (code, err) == (0, "")
+    obj = json.loads(out)
+    assert obj["decision"] == "block"
+    assert "sprawl( n )" in obj["reason"]
+    assert f"{mark:.4f}" in obj["reason"]
+    assert "coverage: step" in obj["reason"]
+
+    end_after = step.run(step.StepEvent("end", repo, None, ("calc/grade.py",)))
+    assert end_after.outcome == "advice"
+    assert end_after.coverage_source == "step"
+    end_fn = end_after.roots[0].functions[0]
+    assert end_fn.finding == "marked_rise"
+    assert end_fn.base_ccn is None
+    assert end_fn.cov == 0.0 and end_fn.crap == 72.0 and end_fn.crap_bounds is None
+    assert end_fn.mark == pytest.approx(mark)
+
+    # Without a snapshot store, fresh step-coverage still triggers Stop block on marked_rise.
+    (repo / ".crapkit" / "crap.sqlite").unlink()
+    stop_nostore = step.run(step.StepEvent("stop", repo, None))
+    assert stop_nostore.outcome == "advice"
+    assert stop_nostore.coverage_source == "step"
+    assert stop_nostore.store is None
+    assert stop_nostore.roots[0].functions[0].finding == "marked_rise"
+    assert stop_nostore.roots[0].functions[0].crap == 72.0
+
+
+def test_fresh_step_coverage_judges_carried_mark_before_classifying_stop_and_end(
+    tmp_path, capsys, monkeypatch,
+):
+    monkeypatch.setattr(invocation, "_self", lambda: "crapkit")
+    repo = _build_repo(tmp_path / "carried_mark", with_last_run=False)
+    _apply_partial_sprawl(repo)
+    _commit(repo, "commit partial sprawl")
+    assert main(["coverage", "--repo", str(repo)]) == 0
+    assert main(["ratchet", "seed", "--reason", "seed sprawl", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+    mark = _read_mark(repo, "sprawl(")
+    assert 8.0 < mark < 72.0
+
+    # Rename signature (carried mark) and cover all branches -> carried pardon, Stop silent.
+    renamed = SPRAWL_PARTIAL.replace("def sprawl(n):", "def sprawl(n, extra=0):")
+    full_test = (
+        TEST_GRADE_BASE
+        + "\nfrom calc.grade import sprawl\n\n"
+        + "def test_sprawl_all():\n"
+        + "".join(f"    assert sprawl({i}) == {i * 10}\n" for i in range(1, 8))
+        + "    assert sprawl(99) == 99\n"
+    )
+    _write(repo, "calc/grade.py", CLEAN_GRADE + "\n\n" + renamed)
+    _write(repo, "tests/test_grade.py", full_test)
+    assert main(["step-coverage", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+
+    stop_ok = step.run(step.StepEvent("stop", repo, None))
+    assert stop_ok.outcome == "silent" and stop_ok.coverage_source == "step"
+    assert stop_ok.roots[0].functions[0].finding == "carried"
+    assert stop_ok.roots[0].functions[0].carried_from == "sprawl( n )"
+    assert stop_ok.roots[0].functions[0].crap == 8.0
+
+    end_ok = step.run(step.StepEvent("end", repo, None, ("calc/grade.py",)))
+    assert end_ok.outcome == "silent" and end_ok.coverage_source == "step"
+    assert end_ok.roots[0].functions[0].finding == "carried"
+    assert end_ok.roots[0].functions[0].carried_from == "sprawl( n )"
+
+    # Drop tests so carried function exceeds mark (crap 72.0 > mark) -> Stop blocks & End advises.
+    _write(repo, "tests/test_grade.py", TEST_GRADE_BASE)
+    assert main(["step-coverage", "--repo", str(repo)]) == 0
+    capsys.readouterr()
+
+    stop_bad = step.run(step.StepEvent("stop", repo, None))
+    assert stop_bad.outcome == "advice" and stop_bad.coverage_source == "step"
+    assert stop_bad.roots[0].functions[0].finding == "marked_rise"
+    assert stop_bad.roots[0].functions[0].carried_from == "sprawl( n )"
+    assert stop_bad.roots[0].functions[0].crap == 72.0
+
+    end_bad = step.run(step.StepEvent("end", repo, None, ("calc/grade.py",)))
+    assert end_bad.outcome == "advice" and end_bad.coverage_source == "step"
+    assert end_bad.roots[0].functions[0].finding == "marked_rise"
+    assert end_bad.roots[0].functions[0].carried_from == "sprawl( n )"
+    assert end_bad.roots[0].functions[0].crap == 72.0

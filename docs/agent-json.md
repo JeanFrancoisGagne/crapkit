@@ -1992,6 +1992,7 @@ brings it down to ccn 4 (`back_under`, `was` 8 at step 2):
 | `commands` | object | Present when a judged root declares a `[crapkit.step_coverage]` template: `{"step_coverage": "..."}` spelled through the active invocation (`invocation._self`); omitted when no template is configured. |
 | `store` | string or null | `StoreUnavailable` reason (`"missing"`, `"needs-migration"` or `"unreadable"`) when the read-only store open failed; `null` otherwise. |
 | `cap_bytes` | integer | Byte cap (`2000`) enforced by `crapkit.step.render_text` on the rendered step packet text. The JSON keeps every row. |
+| `omitted_files` | integer | Present when the 25-file tree-walk or stop cap left additional changed files unjudged: count of those omitted files; omitted when `0`. |
 | `roots` | array | One object per config root whose files this step considered, in path order. Empty when no `crapkit.toml` sits above any path or a root is mid-rebase or mid-merge. |
 
 ### `roots[]`

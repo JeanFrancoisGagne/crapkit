@@ -2337,6 +2337,10 @@ _STEP = {
                               "when the read-only store open failed; null otherwise")},
     "cap_bytes": {"type": "integer",
                   "description": "byte cap (2000) the step packet text renderer enforces"},
+    "omitted_files": {"type": "integer",
+                      "description": ("present when the 25-file tree-walk or stop cap left "
+                                      "additional changed files unjudged: count of those "
+                                      "omitted files; omitted when 0")},
     "roots": {
         "type": "array",
         "description": "each config root whose files this step considered, in path order",

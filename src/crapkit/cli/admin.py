@@ -857,9 +857,24 @@ def _probe_writable_dir(target: Path) -> None:
 def _read_skills_record(record_path: Path, label: str) -> dict:
     from .. import repotext
 
-    if not record_path.is_file():
-        return {}
-    return repotext.repo_json(record_path, label)
+    try:
+        if not record_path.is_file():
+            return {}
+        return repotext.repo_json(record_path, label)
+    except OSError as exc:
+        raise ToolError(f"cannot read {label}: {exc.strerror or exc}") from None
+
+
+def _read_existing_skill(dest: Path, label: str) -> bytes | None:
+    """Read `dest` if present, refusing a directory and turning OSError into ToolError."""
+    try:
+        if not dest.exists():
+            return None
+        if dest.is_dir():
+            raise ConfigError(f"cannot write skill file {label}: it is a directory")
+        return dest.read_bytes()
+    except OSError as exc:
+        raise ToolError(f"cannot read {label}: {exc.strerror or exc}") from None
 
 
 def _plan_skill_file(rel: str, want: bytes, target: Path, record: dict, overwrite: bool,
@@ -867,13 +882,11 @@ def _plan_skill_file(rel: str, want: bytes, target: Path, record: dict, overwrit
     """Decide whether `target/rel` is unchanged (`keep`), safe to replace
     (`write`), or a user edit (`edited`)."""
     dest = target / rel
-    want_sha = _skill_sha256(want)
-    if not dest.exists():
-        return ("write", want_sha)
     label = _display_skill_path(root, dest)
-    if dest.is_dir():
-        raise ConfigError(f"cannot write skill file {label}: it is a directory")
-    have = dest.read_bytes()
+    want_sha = _skill_sha256(want)
+    have = _read_existing_skill(dest, label)
+    if have is None:
+        return ("write", want_sha)
     if have == want:
         return ("keep", want_sha)
     if overwrite or _skill_sha256(have) == record.get(rel):
@@ -934,35 +947,54 @@ def _plan_agents_md(root: Path, target: Path, record: dict, overwrite: bool):
                              overwrite=overwrite, label=_AGENTS_BLOCK_KEY)
 
 
+def _accept_agents_plan(agents_plan, updated: dict):
+    """Record a planned AGENTS.md digest, refuse conflicts, and return a plan needing write."""
+    if agents_plan is None:
+        return None
+    if agents_plan.status == "refused":
+        raise ConfigError(agents_plan.reason)
+    updated[_AGENTS_BLOCK_KEY] = agents_plan.sha256
+    return agents_plan if agents_plan.status == "write" else None
+
+
+def _preflight_agents_write(root: Path, agents_write) -> None:
+    """Verify AGENTS.md is writable before creating or mutating any skill files."""
+    if agents_write is None:
+        return
+    from .. import agents_block
+
+    agents_block.check_writable(root / _AGENTS_BLOCK_KEY, label=_AGENTS_BLOCK_KEY)
+
+
+def _write_agents_plan(root: Path, agents_write) -> list[Path]:
+    if agents_write is None:
+        return []
+    from .. import agents_block
+
+    dest = root / _AGENTS_BLOCK_KEY
+    agents_block.write_planned(dest, agents_write, label=_AGENTS_BLOCK_KEY)
+    return [dest]
+
+
 def _write_skills_batch(target: Path, target_label: str, to_write: list[tuple[Path, bytes]],
-                        record_path: Path, updated: dict, root: Path) -> None:
+                        record_path: Path, updated: dict, root: Path,
+                        agents_write=None) -> None:
     import json
 
+    _preflight_agents_write(root, agents_write)
     _skill_io(target_label, lambda: target.mkdir(parents=True, exist_ok=True))
     _skill_io(target_label, lambda: _probe_writable_dir(target))
     for dest, data in to_write:
         dest_label = _display_skill_path(root, dest)
         _skill_io(dest_label, lambda d=dest: d.parent.mkdir(parents=True, exist_ok=True))
         _skill_io(dest_label, lambda d=dest, b=data: d.write_bytes(b))
+    written = [dest for dest, _ in to_write] + _write_agents_plan(root, agents_write)
     payload = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _skill_io(target_label, lambda: record_path.write_bytes(payload))
-    for dest, _ in to_write:
+    for dest in written:
         print(f"wrote {_display_skill_path(root, dest)}")
-    if not to_write:
+    if not written:
         print("skills: nothing to do")
-
-
-def _merge_agents_plan(root: Path, agents_plan, to_write: list[tuple[Path, bytes]],
-                       updated: dict) -> None:
-    """Fold a planned AGENTS.md update into the skills batch, or refuse on edit/error."""
-    if agents_plan is None:
-        return
-    if agents_plan.status == "refused":
-        raise ConfigError(agents_plan.reason)
-    updated[_AGENTS_BLOCK_KEY] = agents_plan.sha256
-    if agents_plan.status == "write":
-        assert agents_plan.content is not None
-        to_write.append((root / _AGENTS_BLOCK_KEY, agents_plan.content))
 
 
 def _install_skills(root: Path, raw_dir: str, overwrite: bool) -> int:
@@ -977,11 +1009,12 @@ def _install_skills(root: Path, raw_dir: str, overwrite: bool) -> int:
     to_write, edited, updated = _plan_skills(packaged, target, record, overwrite, root)
     agents_plan = _plan_agents_md(root, target, record, overwrite)
     _refuse_edited_skills(edited)
-    _merge_agents_plan(root, agents_plan, to_write, updated)
-    if not to_write and updated == record:
+    agents_write = _accept_agents_plan(agents_plan, updated)
+    if not to_write and agents_write is None and updated == record:
         print("skills: nothing to do")
         return 0
-    _write_skills_batch(target, target_label, to_write, record_path, updated, root)
+    _write_skills_batch(target, target_label, to_write, record_path, updated, root,
+                        agents_write=agents_write)
     return 0
 
 

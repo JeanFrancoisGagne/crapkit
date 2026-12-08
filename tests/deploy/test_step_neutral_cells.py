@@ -111,7 +111,7 @@ def _assert_three_step_session(box, repo: Path, *, legacy_memory: bool = False) 
 
 
 def _assert_packet_text(text: str, *, covered: bool) -> None:
-    stripped = text.rstrip("\n")
+    stripped = text.replace("\r\n", "\n").rstrip("\n")
     match = _BYTE_LINE.search(stripped)
     assert match is not None, text
     assert int(match.group(1)) == len(stripped.encode("utf-8")) <= 2000, text

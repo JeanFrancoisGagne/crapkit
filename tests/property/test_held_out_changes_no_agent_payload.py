@@ -91,6 +91,24 @@ sys.exit(spec["exit_code"])
 
 _E2E_CACHE: Any = None
 _PI_CACHE: Any = None
+_PINNED_COMMIT_DATE = "2026-01-01T00:00:00Z"
+
+
+@contextmanager
+def _pinned_git_dates(date: str = _PINNED_COMMIT_DATE):
+    """Pin GIT_AUTHOR_DATE and GIT_COMMITTER_DATE so paired repos share identical timestamps."""
+    keys = ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE")
+    prev = {key: os.environ.get(key) for key in keys}
+    for key in keys:
+        os.environ[key] = date
+    try:
+        yield
+    finally:
+        for key, value in prev.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def _ensure_sys_path() -> None:
@@ -183,14 +201,15 @@ def _build_pair(
     held_cfg = e2e.SCOPE + e2e.lane("unit") + e2e.lane(lane_name, role=True)
     plain_cfg = e2e.SCOPE + e2e.lane("unit")
 
-    held = e2e.build(base_dir / "held" / "repo", held_cfg)
-    plain = e2e.build(base_dir / "plain" / "repo", plain_cfg)
+    with _pinned_git_dates():
+        held = e2e.build(base_dir / "held" / "repo", held_cfg)
+        plain = e2e.build(base_dir / "plain" / "repo", plain_cfg)
 
-    spec_text = json.dumps(measured_spec, sort_keys=True)
-    for repo in (held, plain):
-        (repo / "make_cov.py").write_text(GEN_MAKE_COV, encoding="utf-8")
-        (repo / "measured.json").write_text(spec_text, encoding="utf-8")
-        e2e.git_commit_all(repo, "configure generated lane data")
+        spec_text = json.dumps(measured_spec, sort_keys=True)
+        for repo in (held, plain):
+            (repo / "make_cov.py").write_text(GEN_MAKE_COV, encoding="utf-8")
+            (repo / "measured.json").write_text(spec_text, encoding="utf-8")
+            e2e.git_commit_all(repo, "configure generated lane data")
 
     e2e.coverage(plain)
     e2e.coverage(held)
@@ -617,13 +636,14 @@ def test_held_out_lane_with_mission_6_on_changes_no_byte_of_step_result(tmp_path
     held_cfg = e2e.SCOPE + e2e.lane("unit") + e2e.lane("hidden", role=True) + step_block
     plain_cfg = e2e.SCOPE + e2e.lane("unit") + step_block
 
-    held = e2e.build(tmp_path / "m6" / "held" / "repo", held_cfg)
-    plain = e2e.build(tmp_path / "m6" / "plain" / "repo", plain_cfg)
-    spec_text = json.dumps(spec, sort_keys=True)
-    for repo in (held, plain):
-        (repo / "make_cov.py").write_text(GEN_MAKE_COV, encoding="utf-8")
-        (repo / "measured.json").write_text(spec_text, encoding="utf-8")
-        e2e.git_commit_all(repo, "configure mission-6 and generated lane data")
+    with _pinned_git_dates():
+        held = e2e.build(tmp_path / "m6" / "held" / "repo", held_cfg)
+        plain = e2e.build(tmp_path / "m6" / "plain" / "repo", plain_cfg)
+        spec_text = json.dumps(spec, sort_keys=True)
+        for repo in (held, plain):
+            (repo / "make_cov.py").write_text(GEN_MAKE_COV, encoding="utf-8")
+            (repo / "measured.json").write_text(spec_text, encoding="utf-8")
+            e2e.git_commit_all(repo, "configure mission-6 and generated lane data")
 
     e2e.coverage(plain)
     e2e.coverage(held)
