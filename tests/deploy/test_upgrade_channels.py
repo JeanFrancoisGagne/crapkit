@@ -213,6 +213,25 @@ def uvx_versions(box, repo) -> dict[str, str]:
             "uvx crapkit, after @latest": crapkit_version(box, ("uvx", "crapkit"))}
 
 
+def _uvx_reseed_if_moved(box, repo, candidate, launcher: tuple[str, ...]) -> None:
+    """When the candidate moved a metric version past N-1's stamp, prove verify's
+    exit-3 refusal naming the move, then run the documented recovery through `launcher`."""
+    moves = state.expected_stamp_moves(repo, candidate)
+    if not moves:
+        return
+    refusal = box.run([*launcher, "verify"], cwd=repo, expect=3, note="uvx upgrade: verify refuses stale metric stamp")
+    printed = output(refusal)
+    for move in moves:
+        assert move in printed, box.transcript.text()
+    state.suite_python(box, repo)
+    for step in (["coverage"], ["ratchet", "prune"], ["ratchet", "seed"]):
+        box.run([*launcher, *step], cwd=repo, expect=0)
+    box.run(["git", "add", "crapkit-ratchet.tsv"], cwd=repo, expect=0)
+    box.run(["git", "commit", "-q", "-m", "reseed marks after uvx upgrade"], cwd=repo, env=box.commit_env(), expect=0)
+    verified = box.run([*launcher, "verify"], cwd=repo, expect=0)
+    assert "verify OK" in output(verified), box.transcript.text()
+
+
 def uvx_across_release(box, templates, candidate, old: str, gaps) -> dict[str, str]:
     """A repo `uvx crapkit` has served at `old`; then the candidate lands on
     an index with PyPI's cache headers. Returns what each uvx spelling runs;
@@ -226,6 +245,8 @@ def uvx_across_release(box, templates, candidate, old: str, gaps) -> dict[str, s
         index.files[candidate.wheel.name] = candidate.wheel
         seen = uvx_versions(box, repo)
         box.transcript.attach("uvx-after-release", seen)
+        if old == wheels.n_minus_1() and seen["uvx crapkit, after @latest"] == candidate.version:
+            _uvx_reseed_if_moved(box, repo, candidate, ("uvx", "crapkit"))
         state.kept(box, repo, source, launcher=("uvx", "crapkit"))
 
     assert seen["uvx crapkit@latest"] == candidate.version, seen

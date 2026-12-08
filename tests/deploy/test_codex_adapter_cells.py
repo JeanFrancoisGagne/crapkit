@@ -139,12 +139,16 @@ def test_codex_adapter_fresh(box, candidate, templates):
     mirror.publish(candidate.staged, candidate.version)
     run_lines(box, page_lines("Codex"), cwd=repo)
 
-    with CodexSession(box) as codex:
-        assert_codex_manifest_hooks(codex.listing("hooks/list", repo))
-
+    # Resolve the installed plugin root and verify adapter behavior before starting
+    # `codex app-server`: Codex kicks off a background marketplace refresh on startup
+    # that can be torn down mid-rewrite when CodexSession exits, breaking a later
+    # `codex plugin list --json` read of `.tmp/marketplaces/crapkit`.
     root = codex_root(box, codex_version(box) or "")
     assert root.is_dir()
     _verify_adapter_behaviour(box, root, repo, templates, prefix="codex-fresh")
+
+    with CodexSession(box) as codex:
+        assert_codex_manifest_hooks(codex.listing("hooks/list", repo))
 
 
 @cell("lin-codex-adapter-upgrade", channel="Codex marketplace", harness="Codex",
@@ -167,10 +171,10 @@ def test_codex_adapter_upgrade(box, candidate, templates):
     clean = doctor_plugin(box, str(root), cwd=repo)
     assert (clean.exit, clean.stdout) == (0, ""), clean.stdout
 
+    _verify_adapter_behaviour(box, root, repo, templates, prefix="codex-upgrade")
+
     with CodexSession(box) as codex:
         assert_codex_manifest_hooks(codex.listing("hooks/list", repo))
-
-    _verify_adapter_behaviour(box, root, repo, templates, prefix="codex-upgrade")
 
 
 @cell("win-codex-adapter-fresh", channel="Codex marketplace", harness="Codex",

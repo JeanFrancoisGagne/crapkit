@@ -359,8 +359,8 @@ VITEST_NO_SCRIPT = {"devDependencies": {"vitest": "^2.0.0"}}
     (VITEST_NO_SCRIPT, ("vitest", "command")),
 ], ids=["ts-vitest", "jest", "vitest-no-script"])
 def test_the_js_lane_init_writes_names_its_runner(data, answer):
-    (lane,) = detect_lanes(frozenset(), npm_package(data))
     root = npm_package(data)
+    (lane,) = detect_lanes(frozenset(), {"": root})
 
     assert named(lane.command, "sh", cwd_package=root, root_package=root) == answer
 

@@ -79,7 +79,8 @@ def test_lin_cc_only_to_measured(box, candidate):
 
     state.write(repo, {"crapkit.toml": SCOPES.format(optional="") + LANE})
     doctor = output(box.run(["crapkit", "doctor"], cwd=repo, expect=0))
-    assert "py (coverage cc-only to coveragepy=1)" in doctor and PROCEDURE in doctor, box.transcript.text()
+    reader = state.reader_version(candidate, "coveragepy")
+    assert f"py (coverage cc-only to coveragepy={reader})" in doctor and PROCEDURE in doctor, box.transcript.text()
     refusal = output(box.run(["crapkit", "verify"], cwd=repo, expect=3))
     assert "ratchet seed --scope py`" in refusal and PROCEDURE in refusal, box.transcript.text()
 

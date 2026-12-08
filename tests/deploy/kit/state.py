@@ -607,16 +607,14 @@ def upgrade_to(box, repo: Path, candidate, line: str) -> None:
 
 
 def refused_until_reseed(box, repo: Path, candidate) -> None:
-    """Not a guide step: a verify before the reseed names each marked scope's old and new number."""
-    old = analysis_of(stamp_of(repo))
-    versions = analysis_versions(candidate)
-    moved = [(language, versions[language]) for language in scope_languages(repo) if old != versions[language]]
-    if not moved:
+    """Not a guide step: a verify before the reseed names each marked scope's moved metric."""
+    moves = expected_stamp_moves(repo, candidate)
+    if not moves:
         return
     refusal = box.run(["crapkit", "verify"], cwd=repo, expect=3, note="not a guide step: verify before the reseed")
     printed = output(refusal)
-    for language, new in moved:
-        assert f"{language} {stamp_refusal(old, new)}" in printed, box.transcript.text()
+    for move in moves:
+        assert move in printed, box.transcript.text()
 
 
 def reseed_and_verify(box, repo: Path, candidate, reconcile=None, lizard: str | None = None) -> Reseed:
@@ -843,15 +841,19 @@ def server_info(box, repo: Path, argv: list[str] | None = None) -> dict:
         return client.initialize()["serverInfo"]
 
 
-def analysis_versions(candidate) -> dict[str, int]:
-    """The candidate's per-language analysis versions, read from its stamped source."""
-    source = (Path(candidate.staged) / "src" / "crapkit" / "analyze.py").read_text(encoding="utf-8")
-    for node in ast.parse(source).body:
+def _literal_map(path: Path, name: str) -> dict[str, int]:
+    """Top-level literal dict `name` read from a candidate source module without importing it."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
         if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "ANALYSIS_VERSIONS" for target in node.targets
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
         ):
             return dict(ast.literal_eval(node.value))
-    raise AssertionError("ANALYSIS_VERSIONS not found in candidate src/crapkit/analyze.py")
+    raise AssertionError(f"{name} not found in candidate {path}")
+
+
+def analysis_versions(candidate) -> dict[str, int]:
+    """The candidate's per-language analysis versions, read from its stamped source."""
+    return _literal_map(Path(candidate.staged) / "src" / "crapkit" / "analyze.py", "ANALYSIS_VERSIONS")
 
 
 def analysis_version(candidate, language: str = "python") -> int:
@@ -859,27 +861,75 @@ def analysis_version(candidate, language: str = "python") -> int:
     return analysis_versions(candidate)[language]
 
 
+def reader_versions(candidate) -> dict[str, int]:
+    """The candidate's per-parser coverage reader versions, read from its stamped source."""
+    return _literal_map(Path(candidate.staged) / "src" / "crapkit" / "coverage_format.py", "READER_VERSIONS")
+
+
+def reader_version(candidate, reader: str = "coveragepy") -> int:
+    """The candidate's reader version for `reader`, read from its stamped source."""
+    return reader_versions(candidate)[reader]
+
+
+def _config_data(repo: Path) -> dict:
+    config_path = repo / "crapkit.toml"
+    return tomllib.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+
+
+def _under_prefix(path: str, prefix: str) -> bool:
+    return prefix == "." or path == prefix or path.startswith(prefix + "/")
+
+
+def _matches_scope(scope: dict, marked_paths: set[str]) -> bool:
+    prefixes = tuple(path.rstrip("/") for path in scope.get("paths", ()))
+    if not (marked_paths and prefixes):
+        return True
+    return any(_under_prefix(path, prefix) for path in marked_paths for prefix in prefixes)
+
+
+def _marked_scopes(repo: Path, config: dict) -> list[dict]:
+    marked = {row.split("\t", 1)[0] for row in mark_rows(repo)} if (repo / "crapkit-ratchet.tsv").exists() else set()
+    return [scope for scope in config.get("scope", ()) if _matches_scope(scope, marked)]
+
+
 def scope_languages(repo: Path) -> list[str]:
     """Distinct languages declared by marked scopes in `repo/crapkit.toml`
     (or all scopes when no marks exist), defaulting to `["python"]`."""
-    config_path = repo / "crapkit.toml"
-    if not config_path.exists():
-        return ["python"]
-    scopes = tomllib.loads(config_path.read_text(encoding="utf-8")).get("scope", ())
-    marked_paths = (
-        {row.split("\t", 1)[0] for row in mark_rows(repo)}
-        if (repo / "crapkit-ratchet.tsv").exists()
-        else set()
-    )
-    languages: list[str] = []
-    for scope in scopes:
-        prefixes = tuple(path.rstrip("/") for path in scope.get("paths", ()))
-        if marked_paths and prefixes and not any(
-            path == prefix or path.startswith(prefix + "/") or prefix == "."
-            for path in marked_paths for prefix in prefixes
-        ):
-            continue
-        for language in scope.get("languages", ()):
-            if language not in languages:
-                languages.append(language)
+    languages = list(dict.fromkeys(
+        language for scope in _marked_scopes(repo, _config_data(repo)) for language in scope.get("languages", ())
+    ))
     return languages or ["python"]
+
+
+def _lane_measures(lane: dict, measured: set[str], all_names: set[str]) -> bool:
+    return (
+        lane.get("role", "visible") != "held_out"
+        and bool(lane.get("parser"))
+        and bool(measured.intersection(lane.get("scopes") or all_names))
+    )
+
+
+def scope_readers(repo: Path) -> list[str]:
+    """Distinct coverage parsers declared by visible lanes covering non-cc-only marked scopes."""
+    config = _config_data(repo)
+    measured = {scope["name"] for scope in _marked_scopes(repo, config) if not scope.get("coverage_optional")}
+    all_names = {scope["name"] for scope in config.get("scope", ())}
+    return list(dict.fromkeys(
+        lane["parser"] for lane in config.get("lane", ()) if _lane_measures(lane, measured, all_names)
+    ))
+
+
+def expected_stamp_moves(repo: Path, candidate) -> list[str]:
+    """Moved language analysis and coverage-reader clauses verify's exit-3 refusal
+    names for a single-number marks file, or [] when already per-scope or unchanged."""
+    stamp = stamp_of(repo)
+    if "crapkit-analysis=" not in stamp:
+        return []
+    old = analysis_of(stamp)
+    versions = analysis_versions(candidate)
+    readers = reader_versions(candidate)
+    moves = [f"{lang} {stamp_refusal(old, versions[lang])}"
+             for lang in scope_languages(repo) if old != versions[lang]]
+    moves += [f"{parser} reader 1 to {readers[parser]}"
+              for parser in scope_readers(repo) if readers.get(parser, 1) != 1]
+    return moves

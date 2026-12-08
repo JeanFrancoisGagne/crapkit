@@ -46,36 +46,36 @@ def test_the_interpreter_the_config_will_call_is_the_one_that_resolves():
 
 
 def test_a_test_script_names_the_command_npm_would_run():
-    (lane,) = detect_lanes(frozenset(), _package(scripts={"build": "tsc", "test": "node run.js"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(scripts={"build": "tsc", "test": "node run.js"})})
     assert lane.command == "npm run test -- --coverage"
     assert lane.parser == "istanbul"
     assert lane.artifact == "coverage/coverage-final.json"
 
 
 def test_the_first_test_prefixed_script_stands_in_for_a_missing_test_script():
-    (lane,) = detect_lanes(frozenset(), _package(scripts={"test:unit": "vitest run",
-                                                          "test:e2e": "playwright"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(scripts={"test:unit": "vitest run",
+                                                               "test:e2e": "playwright"})})
     assert lane.command == "npm run test:e2e -- --coverage", "sorted, so the choice is stable"
 
 
 def test_a_dev_dependency_alone_is_enough_to_know_the_runner():
-    (vitest,) = detect_lanes(frozenset(), _package(devDependencies={"vitest": "^2.0.0"}))
-    (jest,) = detect_lanes(frozenset(), _package(devDependencies={"jest": "^29.0.0"}))
+    (vitest,) = detect_lanes(frozenset(), {"": _package(devDependencies={"vitest": "^2.0.0"})})
+    (jest,) = detect_lanes(frozenset(), {"": _package(devDependencies={"jest": "^29.0.0"})})
     assert vitest.command.startswith("npx vitest run --coverage")
     assert jest.command.startswith("npx jest --coverage")
 
 
 def test_a_package_json_with_neither_signal_detects_nothing():
-    assert detect_lanes(frozenset(), _package(dependencies={"react": "^19.0.0"})) == ()
+    assert detect_lanes(frozenset(), {"": _package(dependencies={"react": "^19.0.0"})}) == ()
 
 
 def test_both_runners_detected_gives_two_lanes_in_a_fixed_order():
-    lanes = detect_lanes(frozenset({"pyproject.toml"}), _package(scripts={"test": "vitest run"}))
+    lanes = detect_lanes(frozenset({"pyproject.toml"}), {"": _package(scripts={"test": "vitest run"})})
     assert [lane.parser for lane in lanes] == ["coveragepy", "istanbul"]
 
 
 def test_a_detected_lane_claims_the_scopes_that_speak_its_languages():
-    lanes = detect_lanes(frozenset({"pyproject.toml"}), _package(scripts={"test": "vitest run"}))
+    lanes = detect_lanes(frozenset({"pyproject.toml"}), {"": _package(scripts={"test": "vitest run"})})
     cfg = load_config_text(starter_toml(SCOPES, lanes))
     assert {lane.name: lane.scopes for lane in cfg.lanes} == {"py": ("pylib",), "js": ("src",)}
 
@@ -119,7 +119,7 @@ def test_a_tree_of_nothing_but_tests_and_docs_has_no_candidates():
 # --- the artifacts init's own lanes will drop in the consumer's tree ----------
 
 def test_the_ignore_list_covers_crapkits_store_and_each_written_lanes_artifact():
-    lanes = detect_lanes(frozenset({"pyproject.toml"}), _package(scripts={"test": "node run.js"}))
+    lanes = detect_lanes(frozenset({"pyproject.toml"}), {"": _package(scripts={"test": "node run.js"})})
 
     text, added = gitignore_update("", live_lanes(lanes, SCOPES))
 
@@ -130,7 +130,7 @@ def test_the_ignore_list_covers_crapkits_store_and_each_written_lanes_artifact()
 def test_an_artifact_inside_a_directory_ignores_the_directory():
     """istanbul writes a whole coverage/ tree beside coverage-final.json; ignoring
     the one file leaves the rest of it in `git status`."""
-    lanes = detect_lanes(frozenset(), _package(scripts={"test": "node run.js"}))
+    lanes = detect_lanes(frozenset(), {"": _package(scripts={"test": "node run.js"})})
 
     _, added = gitignore_update("", live_lanes(lanes, SCOPES))
 
@@ -186,7 +186,7 @@ def test_vitest_is_routed_with_the_flag_vitest_spells_it_with():
     """Both of vitest's reports, because vitest ships the junit reporter: a lane
     with no results_artifact runs with the crashed-worker and no-new-failures
     checks off, and doctor WARNed about the config init had just written."""
-    (lane,) = detect_lanes(frozenset(), _package(devDependencies={"vitest": "^2.0.0"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(devDependencies={"vitest": "^2.0.0"})})
 
     assert lane.command == ("npx vitest run --coverage "
                             "--coverage.reportsDirectory=.crapkit/cov/js "
@@ -201,7 +201,7 @@ def test_jest_is_routed_with_the_flag_jest_spells_it_with():
     """jest's junit reporter is a package of its own. Absent, the coverage flag
     is all init may write: `--reporters=jest-junit` jest cannot resolve fails
     the run outright, which is worse than the WARN it would silence."""
-    (lane,) = detect_lanes(frozenset(), _package(devDependencies={"jest": "^29.0.0"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(devDependencies={"jest": "^29.0.0"})})
 
     assert lane.command == "npx jest --coverage --coverageDirectory=.crapkit/cov/js"
     assert lane.artifact == ".crapkit/cov/js/coverage-final.json"
@@ -212,8 +212,8 @@ def test_jest_is_routed_with_the_flag_jest_spells_it_with():
 def test_jest_junit_installed_earns_the_reporter_and_the_env_that_places_it():
     """jest-junit reads no path off the command line, so the two variables are
     what keep its report out of the repo root."""
-    (lane,) = detect_lanes(frozenset(), _package(devDependencies={"jest": "^29.0.0",
-                                                                 "jest-junit": "^16.0.0"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(devDependencies={"jest": "^29.0.0",
+                                                                       "jest-junit": "^16.0.0"})})
 
     assert lane.command == ("npx jest --coverage --coverageDirectory=.crapkit/cov/js "
                             "--reporters=default --reporters=jest-junit")
@@ -223,8 +223,8 @@ def test_jest_junit_installed_earns_the_reporter_and_the_env_that_places_it():
 
 
 def test_a_test_script_is_routed_when_devdependencies_name_one_runner():
-    (lane,) = detect_lanes(frozenset(), _package(scripts={"test": "vitest run"},
-                                                 devDependencies={"vitest": "^2.0.0"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(scripts={"test": "vitest run"},
+                                                       devDependencies={"vitest": "^2.0.0"})})
 
     assert lane.command == ("npm run test -- --coverage "
                             "--coverage.reportsDirectory=.crapkit/cov/js "
@@ -238,15 +238,15 @@ def test_a_package_json_naming_no_runner_keeps_the_default_directory():
     """`npm test` can run anything. The two flags are not interchangeable, so an
     unnamed runner keeps the coverage directory its own default puts it in
     rather than getting a flag that would turn a working lane into exit 1."""
-    (lane,) = detect_lanes(frozenset(), _package(scripts={"test": "node run.js"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(scripts={"test": "node run.js"})})
 
     assert lane.command == "npm run test -- --coverage"
     assert lane.artifact == "coverage/coverage-final.json"
 
 
 def test_a_package_json_naming_both_runners_keeps_the_default_directory():
-    both = _package(scripts={"test": "node run.js"},
-                    devDependencies={"jest": "^29.0.0", "vitest": "^2.0.0"})
+    both = {"": _package(scripts={"test": "node run.js"},
+                         devDependencies={"jest": "^29.0.0", "vitest": "^2.0.0"})}
 
     (lane,) = detect_lanes(frozenset(), both)
 
@@ -267,7 +267,7 @@ def test_the_runner_the_test_script_runs_picks_the_flags(script, dev, command, a
     devDependencies speak only when the script names none. Read from
     devDependencies alone, init handed vitest's flags to a script running jest
     or pytest, and gave a script running vitest none."""
-    (lane,) = detect_lanes(frozenset(), _package(scripts={"test": script}, devDependencies=dev))
+    (lane,) = detect_lanes(frozenset(), {"": _package(scripts={"test": script}, devDependencies=dev)})
 
     assert (lane.command, lane.artifact) == (command, artifact)
 
@@ -275,8 +275,8 @@ def test_the_runner_the_test_script_runs_picks_the_flags(script, dev, command, a
 def test_both_runners_installed_still_detect_the_lane_they_always_did():
     """The fallback is about the coverage directory only. Dropping the lane
     would leave the repo scoring every function no-lane instead."""
-    (lane,) = detect_lanes(frozenset(), _package(devDependencies={"jest": "^29.0.0",
-                                                                 "vitest": "^2.0.0"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(devDependencies={"jest": "^29.0.0",
+                                                                       "vitest": "^2.0.0"})})
 
     assert lane.command == "npx jest --coverage"
 
@@ -285,7 +285,7 @@ def test_the_routed_config_init_writes_parses_back():
     """The istanbul command validator rejects a file filter beside --coverage.
     A dotted coverage flag is not one, and this is where that stays true."""
     lanes = detect_lanes(frozenset({"pyproject.toml"}),
-                         _package(devDependencies={"vitest": "^2.0.0"}))
+                         {"": _package(devDependencies={"vitest": "^2.0.0"})})
 
     cfg = load_config_text(starter_toml(SCOPES, lanes))
 
@@ -309,7 +309,7 @@ def test_routed_lanes_add_nothing_to_gitignore_beyond_the_store():
     """.crapkit/ already covers every artifact under it. What survives is what
     the pytest runner drops elsewhere in the tree."""
     lanes = detect_lanes(frozenset({"pyproject.toml"}),
-                         _package(devDependencies={"vitest": "^2.0.0"}))
+                         {"": _package(devDependencies={"vitest": "^2.0.0"})})
 
     assert gitignore_entries(live_lanes(lanes, SCOPES)) == [".crapkit/", ".coverage",
                                                             "__pycache__/"]
@@ -430,7 +430,7 @@ def test_the_launcher_is_read_back_off_the_lane_rather_than_guessed():
     assert python_launcher(detect_lanes(frozenset({"pytest.ini"}), None,
                                         interpreter="poetry run python")) == "poetry run python"
     assert python_launcher(()) == "python", "no pytest lane, no claim to make"
-    assert python_launcher(detect_lanes(frozenset(), _package(scripts={"test": "vitest run"}))) \
+    assert python_launcher(detect_lanes(frozenset(), {"": _package(scripts={"test": "vitest run"})})) \
         == "python", "a js lane says nothing about python"
 
 
@@ -491,7 +491,7 @@ def test_with_no_lockfile_the_commented_template_keeps_the_bare_name():
 # does not know, so this flag is vitest's alone.
 
 def test_the_vitest_lane_asks_for_a_report_even_when_a_test_fails():
-    (lane,) = detect_lanes(frozenset(), _package(devDependencies={"vitest": "^2.0.0"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(devDependencies={"vitest": "^2.0.0"})})
 
     assert "--coverage.reportOnFailure" in lane.command
 
@@ -502,7 +502,7 @@ def test_the_commented_vitest_template_carries_the_flag_the_live_lane_carries():
 
 
 def test_jest_never_gets_the_flag_vitest_spells_it_with():
-    (lane,) = detect_lanes(frozenset(), _package(devDependencies={"jest": "^29.0.0"}))
+    (lane,) = detect_lanes(frozenset(), {"": _package(devDependencies={"jest": "^29.0.0"})})
 
     assert "reportOnFailure" not in lane.command
 
@@ -589,7 +589,7 @@ def test_init_writes_the_excludes_one_glob_per_line():
 # the config init had just written, and the lane could not produce the artifact
 # it was asked for.
 
-def _workspace_packages(directory: str) -> dict[str, str]:
+def _workspace_packages(directory: str) -> dict[str, NpmPackage]:
     return {"": _package(scripts={"test": "npm run --workspaces test"},
                          devDependencies={"typescript": "^5.0.0"}),
             directory: _package(scripts={"test": "vitest run"},
@@ -809,7 +809,7 @@ def test_a_sibling_lane_names_its_testpath_in_the_guards_spelling(testpath, posi
 def test_a_repo_with_no_pytest_lane_gets_no_sibling_lanes():
     """testpaths without a detected pytest lane names no lane to split: the js
     lane measures none of those paths."""
-    lanes = detect_lanes(frozenset(), _package(scripts={"test": "vitest run"}))
+    lanes = detect_lanes(frozenset(), {"": _package(scripts={"test": "vitest run"})})
 
     text = starter_toml({"src": ("typescript",)}, lanes, testpaths=("a", "b"))
 
@@ -852,21 +852,21 @@ def test_the_commented_pytest_template_carries_the_same_flag():
 _WORKSPACE_ROOT = _package(scripts={"test": "npm run --workspaces test"})
 _VITEST = {"vitest": "^2.0.0"}
 _READ_AS = {
-    "scripts-null-beside-a-runner": (_package(scripts=None, devDependencies=_VITEST),
-                                     _package(devDependencies=_VITEST)),
-    "scripts-a-number": (_package(scripts=5), _package()),
-    "scripts-a-list": (_package(scripts=["test"]), _package()),
-    "scripts-a-string": (_package(scripts="vitest run"), _package()),
-    "script-command-null": (_package(scripts={"test": None, "test:unit": "vitest"}),
-                            _package(scripts={"test:unit": "vitest"})),
-    "devDependencies-null": (_package(scripts={"test": "vitest run"}, devDependencies=None),
-                             _package(scripts={"test": "vitest run"})),
-    "devDependencies-a-number": (_package(scripts={"test": "x"}, devDependencies=3),
-                                 _package(scripts={"test": "x"})),
-    "devDependencies-a-string": (_package(scripts={"test": "x"}, devDependencies="vitest"),
-                                 _package(scripts={"test": "x"})),
-    "devDependencies-a-list": (_package(devDependencies=["vitest", 7]),
-                               _package(devDependencies={"vitest": ""})),
+    "scripts-null-beside-a-runner": ({"": _package(scripts=None, devDependencies=_VITEST)},
+                                     {"": _package(devDependencies=_VITEST)}),
+    "scripts-a-number": ({"": _package(scripts=5)}, {"": _package()}),
+    "scripts-a-list": ({"": _package(scripts=["test"])}, {"": _package()}),
+    "scripts-a-string": ({"": _package(scripts="vitest run")}, {"": _package()}),
+    "script-command-null": ({"": _package(scripts={"test": None, "test:unit": "vitest"})},
+                            {"": _package(scripts={"test:unit": "vitest"})}),
+    "devDependencies-null": ({"": _package(scripts={"test": "vitest run"}, devDependencies=None)},
+                             {"": _package(scripts={"test": "vitest run"})}),
+    "devDependencies-a-number": ({"": _package(scripts={"test": "x"}, devDependencies=3)},
+                                 {"": _package(scripts={"test": "x"})}),
+    "devDependencies-a-string": ({"": _package(scripts={"test": "x"}, devDependencies="vitest")},
+                                 {"": _package(scripts={"test": "x"})}),
+    "devDependencies-a-list": ({"": _package(devDependencies=["vitest", 7])},
+                               {"": _package(devDependencies={"vitest": ""})}),
     "workspace-devDependencies-null": (
         {"": _WORKSPACE_ROOT, "web": _package(devDependencies=None)},
         {"": _WORKSPACE_ROOT, "web": _package()}),
@@ -889,17 +889,17 @@ def test_a_field_of_the_wrong_type_detects_what_npm_would_read(shape):
 
 
 def test_scripts_absent_beside_a_runner_runs_the_runner():
-    (lane,) = detect_lanes(frozenset(), _package(devDependencies=_VITEST))
+    (lane,) = detect_lanes(frozenset(), {"": _package(devDependencies=_VITEST)})
 
     assert lane.command.startswith("npx vitest run --coverage "), lane.command
 
 
 def test_non_ascii_names_and_a_package_with_20000_scripts_still_pick_the_test_script():
     many = {f"build:{n}": "tsc" for n in range(20000)}
-    accented = _package(name="café-世界", scripts={"tést": "x", "test": "node run.js"})
+    accented = {"": _package(name="café-世界", scripts={"tést": "x", "test": "node run.js"})}
 
     (lane,) = detect_lanes(frozenset(), accented)
-    (crowded,) = detect_lanes(frozenset(), _package(scripts={**many, "test:z": "node run.js"}))
+    (crowded,) = detect_lanes(frozenset(), {"": _package(scripts={**many, "test:z": "node run.js"})})
 
     assert lane.command == "npm run test -- --coverage"
     assert crowded.command == "npm run test:z -- --coverage"
@@ -909,7 +909,7 @@ def test_a_package_json_that_names_nothing_detects_no_lane():
     """An empty file, a top-level list and a file that does not parse are no
     longer read as this: cli.admin refuses them by name before scaffold sees
     them (test_outside_input_encodings)."""
-    assert detect_lanes(frozenset(), _package()) == ()
+    assert detect_lanes(frozenset(), {"": _package()}) == ()
 
 
 # --- a toolchain shown by a repo-root file, through `crapkit init` -----------------

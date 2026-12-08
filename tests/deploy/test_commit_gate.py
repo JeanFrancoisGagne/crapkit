@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from kit import docsnip, gitmirror, gitsurf, repos, wheels
+from kit import docsnip, gitmirror, gitsurf, repos, sandbox, wheels
 from kit.cells import cell
 
 PACKET = "deploy-git"
@@ -117,6 +117,30 @@ def test_the_out_file_variant_runs_the_readme_block_with_only_its_write_changed(
     assert script[:-1] == block[:-1]
     assert re.fullmatch(r'".*" \| Out-File \S+', script[-1]), script[-1]
     assert script[-1].split()[-1] == re.search(r"-Path (\S+)", block[-1])[1]
+
+
+@pytest.mark.kit
+def test_powershell_51_script_runner_disables_interactive_stdin_and_uses_slow_bound(tmp_path):
+    """PowerShell 5.1 under xdist inherits redirected stdin and can cold-start past 120 s."""
+    argv = sandbox.SCRIPT_RUNNER["powershell"]
+    assert "-NonInteractive" in argv and argv[argv.index("-InputFormat") + 1] == "None"
+    assert "-NonInteractive" in sandbox.SCRIPT_RUNNER["pwsh"]
+
+    seen = []
+
+    class DummyBox(sandbox.Sandbox):
+        def which(self, name: str) -> str | None:
+            return name
+
+        def run(self, argv, *, bound=None, **_kwargs):
+            seen.append((argv, bound))
+            return None
+
+    dummy = DummyBox(tmp_path, {"TMP": str(tmp_path)}, sandbox.Toolchain({"bash": "bash"}, tmp_path),
+                     sandbox.Transcript("dummy"))
+    dummy.script("Write-Output ok", shell="powershell")
+    dummy.script("echo ok", shell="sh")
+    assert seen[0][1] == sandbox.SLOW and seen[1][1] is None
 
 
 def bom_refusal(box, repo: Path) -> None:

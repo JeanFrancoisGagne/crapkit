@@ -56,8 +56,8 @@ def test_root_naming_vitest_keeps_single_root_lane_byte_identical():
     root = _pkg(name="app", scripts={"test": "vitest run"}, devDependencies={"vitest": "^5.0.0"})
     files = ["package.json", "src/a.ts", "web/package.json", "web/src/b.ts"]
     single = starter_toml(sniff_scopes(["package.json", "src/a.ts"]),
-                          detect_lanes(frozenset(), root),
-                          tracked=["package.json", "src/a.ts"], package_json=root)
+                          detect_lanes(frozenset(), {"": root}),
+                          tracked=["package.json", "src/a.ts"], package_json={"": root})
     with_nested = starter_toml(sniff_scopes(files, {"": root, "web": VITEST}),
                                detect_lanes(frozenset(), {"": root, "web": VITEST}),
                                tracked=files, package_json={"": root, "web": VITEST})

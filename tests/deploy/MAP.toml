@@ -2364,7 +2364,7 @@ cells = ["lin-held-out-claude-code", "lin-held-out-readers-claude-code", "lin-he
 
 [[doc]]
 page = "docs/lanes.md"
-headings = ["JS workspaces"]
+headings = ["JS workspaces", "A monorepo whose vitest lives in a workspace"]
 cells = ["lin-init-js-workspaces", "lin-up-init-js-workspaces"]
 
 [[doc]]

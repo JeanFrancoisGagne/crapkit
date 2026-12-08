@@ -156,7 +156,7 @@ jobs:
   verdict-measure:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 40  # the candidate measured 19.7 min on 2026-10-01
+    timeout-minutes: 75  # candidate unit+e2e under branch+subprocess coverage ~45 min (23k+ tests)
     permissions:
       contents: read
     strategy:
@@ -517,7 +517,7 @@ jobs:
   dogfood:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 40  # 18.1 min measured on 2026-10-01
+    timeout-minutes: 65  # ~33 min measured on 2026-12-08 (23k+ tests under coverage)
     permissions:
       pull-requests: write
     # As in `test`: the Latin-1 locale rows fail here rather than skip.

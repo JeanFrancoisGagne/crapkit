@@ -241,7 +241,7 @@ class Sandbox:
         path = self.tmp / f"step-{len(self.transcript.steps)}{SCRIPT_SUFFIX[shell]}"
         path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
         return self.run([*self.shell(shell), str(path)], cwd=cwd, env=env, expect=expect,
-                        note=note or f"{shell} script:\n{text}", bound=bound)
+                        note=note or f"{shell} script:\n{text}", bound=_script_bound(shell, bound))
 
     def shell(self, name: str) -> list[str]:
         """How to start `name`. On Windows sh and bash are the pinned Git Bash:
@@ -252,9 +252,18 @@ class Sandbox:
 
 
 SCRIPT_SUFFIX = {"cmd": ".cmd", "powershell": ".ps1", "pwsh": ".ps1", "bash": ".sh", "sh": ".sh"}
+# PowerShell 5.1 with an inherited redirected stdin pipe from xdist can stall without
+# `-NonInteractive -InputFormat None`; pwsh takes `-NonInteractive` (its `-InputFormat` has no None).
 SCRIPT_RUNNER = {"cmd": ["cmd.exe", "/d", "/c"], "bash": ["bash"], "sh": ["sh"],
-                 "powershell": ["powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
-                 "pwsh": ["pwsh", "-NoLogo", "-NoProfile", "-File"]}
+                 "powershell": ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None",
+                                "-ExecutionPolicy", "Bypass", "-File"],
+                 "pwsh": ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File"]}
+
+
+def _script_bound(shell: str, bound: float | None) -> float | None:
+    """Cold Windows PowerShell 5.1 (.NET CLR + AMSI + fresh profile cache) can
+    exceed 120 s under 4-worker Windows CI contention; SLOW costs a passing step nothing."""
+    return SLOW if bound is None and shell == "powershell" else bound
 
 
 # --- building one ------------------------------------------------------------------
