@@ -854,9 +854,9 @@ def test_the_weekly_runs_twelve_shards_and_its_floors_wait_for_each_receipt():
     words = shlex.split(weekly["run"].replace("\\\n", " "))
     counted = step(floors, "name", "every shard's receipt is here")["run"]
 
-    assert full["strategy"]["matrix"]["shard"] == list(range(1, 13))
-    assert words[words.index("--of") + 1] == "12"
-    assert '[ "$found" = 12 ]' in counted
+    assert full["strategy"]["matrix"]["shard"] == list(range(1, 25))
+    assert words[words.index("--of") + 1] == "24"
+    assert '[ "$found" = 24 ]' in counted
     assert weekly["timeout-minutes"] == 300
 
 

@@ -632,7 +632,7 @@ jobs:
     needs: [plan, image]
     if: needs.plan.outputs.mode == 'nightly'
     runs-on: ubuntu-latest
-    timeout-minutes: 95
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@v4
         with:
@@ -654,7 +654,7 @@ jobs:
           REF: ${{ needs.image.outputs.ref }}
         run: |
           docker run --rm --network none --tmpfs /tmp:exec --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src "$REF" \
-            python tools/accuracy/mutation.py diff --cap-minutes 78
+            python tools/accuracy/mutation.py diff --cap-minutes 120
       # A failed run's receipt still stores what it judged; one that died wrote none.
       - uses: actions/cache/save@v4
         if: always() && steps.env.outputs.key != ''
@@ -730,11 +730,11 @@ jobs:
       key: ${{ steps.env.outputs.key }}
     strategy:
       fail-fast: false
-      max-parallel: 6
-      # A cold weekly holds about 2,770 minutes of tests at 4 children, so twelve
-      # shards split by measured cost each hold under 270 of the step's 300.
+      max-parallel: 8
+      # 0.9.0 holds ~16,774 mutants and an 86-minute stats+clean pass on a 4-vCPU
+      # runner, so twenty-four shards split by measured cost each fit under 300 min.
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -760,7 +760,7 @@ jobs:
           REF: ${{ needs.image.outputs.ref }}
         run: |
           docker run --rm --init --network none --tmpfs /tmp:exec --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src "$REF" \
-            python tools/accuracy/mutation.py weekly --shard ${{ matrix.shard }} --of 12
+            python tools/accuracy/mutation.py weekly --shard ${{ matrix.shard }} --of 24
       # mutation-store merges the shards' receipts into one cache entry;
       # `mutation.py covered` names this pattern for `gh run download`.
       - uses: actions/upload-artifact@v4
@@ -815,7 +815,7 @@ jobs:
       - name: every shard's receipt is here
         run: |
           found=$(ls shard-receipts/weekly-*.json 2>/dev/null | wc -l)
-          [ "$found" = 12 ] || { echo "mutation-floors: $found of 12 shard receipts arrived"; exit 1; }
+          [ "$found" = 24 ] || { echo "mutation-floors: $found of 24 shard receipts arrived"; exit 1; }
       - run: python3 tools/accuracy/mutation.py floors shard-receipts/weekly-*.json
 
   summary:
