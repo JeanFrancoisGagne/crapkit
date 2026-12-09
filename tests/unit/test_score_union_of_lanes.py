@@ -641,3 +641,78 @@ def test_nested_multiline_functions_attribute_missed_lines_to_innermost_fn_span(
     )
     assert outer_full_inner_partial[0].cov == 1.0
     assert outer_full_inner_partial[1].cov == pytest.approx(2 / 3)
+
+
+
+def test_union_helpers_boundary_counts_and_exact_span_selection():
+    from crapkit import score
+    from crapkit.analyze import FunctionRecord
+
+    # _any_invoked: b_cov > 0 alone, s_cov > 0 alone, both 0 with invoked=False vs True
+    uninvoked = [FnCoverage("f", 1, 5, False, 0, 0, 0, 0)]
+    invoked_fn = [FnCoverage("f", 1, 5, True, 0, 0, 0, 0)]
+    assert score._any_invoked(uninvoked, 1, 0) is True
+    assert score._any_invoked(uninvoked, 0, 1) is True
+    assert score._any_invoked(uninvoked, 0, 0) is False
+    assert score._any_invoked(invoked_fn, 0, 0) is True
+
+    # _has_any_branch: boundary at branches_total == 1
+    assert score._has_any_branch([FnCoverage("f", 1, 5, True, 1, 0, 0, 0)]) is True
+    assert score._has_any_branch([FnCoverage("f", 1, 5, True, 0, 0, 2, 1)]) is False
+
+    # _stmt_fns: boundary at statements_total == 0 vs == 1
+    f0 = FnCoverage("f", 1, 5, True, 0, 0, 0, 0)
+    f1 = FnCoverage("f", 1, 5, True, 0, 0, 1, 1)
+    assert score._stmt_fns([f0, f1]) == [f1]
+
+    # _union_statements: excess > 0 clamped at 0, and single stmt_fn returns None
+    one_stmt = [FnCoverage("f", 1, 5, True, 0, 0, 2, 1)]
+    assert score._union_statements(one_stmt, [{2}, {3}]) is None
+    two_zero = [FnCoverage("f", 1, 5, True, 0, 0, 1, 0), FnCoverage("f", 1, 5, True, 0, 0, 1, 0)]
+    assert score._union_statements(two_zero, [{2}, {2}]) == (1, 0)
+    excess_fns = [FnCoverage("f", 1, 5, True, 0, 0, 2, 0), FnCoverage("f", 1, 5, True, 0, 0, 2, 0)]
+    assert score._union_statements(excess_fns, [{2}, {2}]) == (2, 0)
+
+    # _full_lane_count: distinguishes 0, 1, 2 full_listing lanes
+    fl_a = FnCoverage("a", 1, 5, True, 0, 0, 1, 1, full_listing=True)
+    fl_b = FnCoverage("b", 1, 5, True, 0, 0, 1, 1, full_listing=True)
+    assert score._full_lane_count([fl_a, fl_b]) == 2
+    assert score._full_lane_count([fl_a]) == 1
+
+    # _best_exact: single-line overlap (o == 1) matches, and narrower span wins tie
+    row = FunctionRecord("pkg/a.py", "f()", 10, 10, 1, 1, 1, 1, 0, 0, 0, 1, False)
+    narrow = FnCoverage("f", 10, 10, True, 0, 0, 1, 1)
+    wide = FnCoverage("f", 9, 12, True, 0, 0, 1, 0)
+    assert score._best_exact(row, [wide, narrow]) is narrow
+
+    # _producer_spans anchors span start at column 0 so missed line == start is attributed
+    spans = score._producer_spans({(10, 15): [narrow]})
+    assert spans[0][8] == (10, 0)
+    # _union_line_evidence returns unsigned int ('I') arrays
+    ev_u = score._union_line_evidence([
+        FileEvidence(array("I", [1]), array("I", [2]), {}),
+        FileEvidence(array("I", [2]), array("I", [3]), {}),
+    ])
+    assert ev_u.hit_lines.typecode == "I" and ev_u.missed_lines.typecode == "I"
+
+    # _statement_excess, _trim_absent_lanes, _union_branch_triples, _union_record, _union_stmt_counts, _merge_span_group
+    f_ex = [FnCoverage("f", 1, 5, True, 0, 0, 3, 2), FnCoverage("f", 1, 5, True, 0, 0, 3, 2)]
+    assert score._statement_excess(f_ex, [{2}, {3}], set()) == 0
+    assert score._statement_excess(f_ex, [{2}, {2}], {2}) == 0
+    f_ex2 = [FnCoverage("f", 1, 5, True, 0, 0, 4, 1), FnCoverage("f", 1, 5, True, 0, 0, 4, 1)]
+    assert score._statement_excess(f_ex2, [{2}, {2}], {2}) == 2
+    trimmed = score._trim_absent_lanes([fl_a], [{2}, set(), set()])
+    assert trimmed == [{2}, set()]
+    tri = score._union_branch_triples([FileEvidence(array("I", []), array("I", []), ((5, 0, 0),))])
+    assert tri == ((5, 0, 0),)
+    u_m = [FnCoverage("f", 1, 5, False, 0, 0, 2, 0), FnCoverage("f", 1, 5, False, 0, 0, 2, 0)]
+    u_rec = score._union_record(u_m, u_m[0], FnCoverage, None, [{2}, {2}])
+    assert u_rec == FnCoverage("f", 1, 5, False, 0, 0, 2, 0, False, False)
+    assert u_rec.name == "f" and u_rec.invoked is False and u_rec.excluded is False and u_rec.full_listing is False
+    assert score._union_stmt_counts([FnCoverage("f", 1, 5, True, 1, 1, 2, 1), FnCoverage("f", 1, 5, True, 1, 1, 2, 1)], 1, [{2}, {3}]) == (2, 2)
+    assert score._union_stmt_counts([FnCoverage("f", 1, 5, True, 1, 1, 2, 1), FnCoverage("f", 1, 5, True, 1, 1, 2, 1)], 0, [{2}, {3}]) is None
+    m_single = score._merge_span_group([FnCoverage("f", 1, 5, True, 0, 0, 1, 1)], None, None)
+    assert m_single.name == "f" and m_single.excluded is False
+    merged_out = {}
+    score._apply_evidence(merged_out, {}, {"src/only.py": [FileEvidence(array("I", [1]), array("I", []), {})]})
+    assert "src/only.py" in merged_out
