@@ -746,7 +746,7 @@ jobs:
   deploy-windows:
     if: github.event_name != 'schedule'
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
