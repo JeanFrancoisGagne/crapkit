@@ -376,3 +376,30 @@ def test_only_move_takes_the_function_form(tmp_path, capsys):
     assert main(["ratchet", "seed", "--function", GRADE, "classify( a , b )", "classify",
                  "--repo", str(root)]) == 3
     assert "ratchet seed re-keys no mark, so it takes no --function" in capsys.readouterr().err
+
+
+
+def test_expression_language_uses_last_dot_and_rekey_marks_skips_missing_old_key():
+    from crapkit.keys import expression_language
+    from crapkit.ratchet import RatchetEntry, rekey_marks
+
+    assert expression_language("pkg.v2/foo.ts") == "typescript"
+    entry = RatchetEntry("a.py", "g( x )", 10.0)
+    moved, count = rekey_marks(
+        [entry],
+        {("a.py", "a_absent()"): ("a.py", "z()"), ("a.py", "g( x )"): ("a.py", "g( x , y )")},
+    )
+    assert count == 1 and moved[0].long_name == "g( x , y )"
+    # Also ensure collision check fires AFTER a skipped absent old key (kills continue -> break)
+    existing = RatchetEntry("a.py", "taken()", 10.0)
+    with pytest.raises(ValueError, match="already holds a mark"):
+        rekey_marks(
+            [entry, existing],
+            {("a.py", "a_absent()"): ("a.py", "z()"), ("a.py", "g( x )"): ("a.py", "taken()")},
+        )
+    # _answers carries the bare function name into refusal messages (kills name -> None)
+    from crapkit.keys import _answers, _listed, _why_refused
+    ans = _answers("a.py", [("a.py", "dup( a )"), ("a.py", "dup( b )")], [("a.py", "dup( c )")])
+    assert "under the name dup:" in ans["dup"].text
+    assert _listed([("a.py", "f()"), ("a.py", "g()")]) == '"f()", "g()"'
+    assert _why_refused([("a.py", "f() #2")], [("a.py", "f()")]) == "twins never carry a mark"
