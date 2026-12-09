@@ -1066,3 +1066,50 @@ def test_every_spelling_of_a_marks_file_gives_the_same_moves(tmp_path, spelling)
     conflict = RatchetFile.read(tmp_path / "m.tsv").stamp_conflict(running, frozenset({"web"}))
     assert [tuple(move) for move in conflict.moved] == [("web", "analysis", "typescript", 13, 14)]
 
+
+
+
+def test_ratchet_comments_keeps_hash_adjacent_text_and_filters_scope_rows():
+    from crapkit.ratchet import ScopeStamps, UnreadableStamp, _SCOPE, _both_forms, _comments, _scope_stamps, _unopened
+
+    ok_body = "analysis python=14; coverage cc-only"
+    scope_line = f"{_SCOPE}\tsrc\t{ok_body}"
+    text = f"#note\n{scope_line}\nplain\trow\n"
+    assert _comments(text) == [(1, "note")]
+
+    # UnreadableStamp carries the offending line verbatim across _both_forms, _scope_stamps, _unopened
+    mixed = f"# crapkit-analysis=14 lizard=1.24.0\n{scope_line}\n"
+    ok_row = (2, scope_line, [_SCOPE, "src", ok_body])
+    stamp_both, msg_both = _both_forms(mixed, [ok_row])
+    assert isinstance(stamp_both, UnreadableStamp) and str(stamp_both) == scope_line and msg_both
+
+    bad_row = (2, f"{_SCOPE}\tsrc\tbad", [_SCOPE, "src", "bad"])
+    dup_rows = [ok_row, (3, scope_line, [_SCOPE, "src", ok_body])]
+    st_bad, _ = _scope_stamps(None, (1, "1.24.0", "m.tsv"), [bad_row])
+    assert isinstance(st_bad, UnreadableStamp) and str(st_bad) == bad_row[1]
+    st_dup, msg_dup = _scope_stamps(None, (1, "1.24.0", "m.tsv"), dup_rows)
+    assert isinstance(st_dup, UnreadableStamp) and str(st_dup) == dup_rows[1][1] and "second time" in msg_dup
+    st_unop_bad, _ = _unopened(None, [bad_row])
+    assert isinstance(st_unop_bad, UnreadableStamp) and str(st_unop_bad) == bad_row[1]
+    st_unop_ok, _ = _unopened(None, [ok_row])
+    assert isinstance(st_unop_ok, UnreadableStamp) and str(st_unop_ok) == ok_row[1]
+
+    with pytest.raises(ValueError, match="a per-scope stamp's first line names its marks file, and none was given"):
+        ScopeStamps("1.24.0", {}, None).head(None)
+
+    from crapkit.ratchet import MetricStamp, ScopeStamp, StampConflict, StampMove, _scope_row, _scope_stamp, as_one_value
+    assert _scope_row(f"{_SCOPE}\tsrc\t{ok_body}\t1.0") == [_SCOPE, "src", ok_body, "1.0"]
+    assert _scope_stamp([_SCOPE, "src", ok_body, "extra"]) is None
+    rec = ScopeStamps("1.24.0", {"src": ScopeStamp({"python": 14}, {"python": 1})})
+    run_s = ScopeStamps("1.24.0", {"src": ScopeStamp({"python": 15}, {"python": 1})})
+    single = MetricStamp.parse("crapkit-analysis=14 lizard=1.24.0")
+    one = as_one_value(single, run_s)
+    assert one is not None and one.recorded == single
+    unr = as_one_value(UnreadableStamp("bad"), run_s)
+    assert unr is not None and unr.recorded == UnreadableStamp("bad")
+    # Backwards stamp refusal names 'crapkit' in upgrade remedy
+    back = StampConflict(run_s, rec, (StampMove("src", "analysis", "python", 15, 14),))
+    assert "crapkit" in back.refusal("m.tsv") and "XXcrapkitXX" not in back.refusal("m.tsv") and "CRAPKIT" not in back.refusal("m.tsv")
+    # Multiple coverage-flip notes join cleanly without separator garbage
+    flips = StampConflict(rec, run_s, (StampMove("a", "coverage", "python", "cc-only", 1), StampMove("b", "coverage", "python", "cc-only", 1)))
+    assert "XXXX" not in flips.refusal("m.tsv")
