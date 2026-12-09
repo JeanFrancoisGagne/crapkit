@@ -314,7 +314,7 @@ files. Review those commands before running crapkit in a repository you do not t
 
 ```
 $ crapkit --version
-crapkit 0.8.1
+crapkit 0.9.0
 ```
 
 `python -P -m crapkit` works identically to the console script and is what to use from a
@@ -416,8 +416,8 @@ what each release changed.
 4. Keep `{python}` and `{python:DIR}` out of a committed `crapkit.toml` until every clone
    runs 0.8.1: 0.8.0 hands the token to the shell as written, and the lane fails.
 
-Until the re-seed, `crapkit verify` refuses the marks 0.8.0 stamped, at exit 3. crapkit 0.9.0
-names each scope that holds marks and each of its languages, old number to new:
+Until the re-seed, `crapkit verify` refuses the marks 0.8.0 stamped, at exit 3. crapkit 0.9.0 names
+each scope that holds marks and each of its languages, old number to new:
 
     crapkit: ratchet marks were recorded under [crapkit-analysis=11 lizard=1.24.0] in crapkit-ratchet.tsv, and the rules have moved since in 2 scope(s): api (python analysis 11 to 13), web (typescript analysis 11 to 13) - CRAP scores are not comparable across metric versions; run `crapkit coverage`, then `crapkit ratchet prune`, then re-baseline with `crapkit ratchet seed --scope api`, then `crapkit ratchet seed --scope web`
 
@@ -579,7 +579,7 @@ Codex 0.131.0 or newer installs the same marketplace's plugin through its own ma
 0.130.0 has no `codex plugin add`:
 
 ```
-codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --ref v0.8.1 --sparse .claude-plugin --sparse plugin
+codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --ref v0.9.0 --sparse .claude-plugin --sparse plugin
 codex plugin add crapkit@crapkit
 ```
 
@@ -604,7 +604,7 @@ older Codex.
 
 ```
 codex plugin marketplace remove crapkit
-codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --ref v0.8.1 --sparse .claude-plugin --sparse plugin
+codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --ref v0.9.0 --sparse .claude-plugin --sparse plugin
 codex plugin add crapkit@crapkit
 codex plugin list --marketplace crapkit --json
 ```
@@ -999,7 +999,7 @@ crapkit ships a `.pre-commit-hooks.yaml` declaring `id: crapkit-gate`. In your
 repos:
   - repo: https://github.com/JeanFrancoisGagne/crapkit
     # crapkit's release step rewrites this line to the tag it just cut
-    rev: v0.8.1
+    rev: v0.9.0
     hooks:
       - id: crapkit-gate
 ```
@@ -1111,7 +1111,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "crapkit==0.8.1"
+      - run: pip install "crapkit==0.9.0"
       - run: pip install -e ".[dev]"   # your own test dependencies
       - run: crapkit verify --baseline-tsv crapkit-baseline.tsv --github
 ```
@@ -1151,7 +1151,7 @@ to a workflow, and every input has a default:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: JeanFrancoisGagne/crapkit@v0.8.1
+      - uses: JeanFrancoisGagne/crapkit@v0.9.0
 ```
 
 The whole job those four lines sit in:
@@ -1172,7 +1172,7 @@ jobs:
         with:
           python-version: "3.12"       # the interpreter the install below lands in
       - run: pip install -e ".[dev]"   # whatever your lanes need to run
-      - uses: JeanFrancoisGagne/crapkit@v0.8.1
+      - uses: JeanFrancoisGagne/crapkit@v0.9.0
         with:
           gate: "false"
 ```

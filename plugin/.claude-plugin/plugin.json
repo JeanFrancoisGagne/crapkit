@@ -1,6 +1,6 @@
 {
   "name": "crapkit",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "crapkit's agent tools: three skills, the MCP server for score inspection and gate checks, an advisory PostToolUse hook on Edit, Write and Bash whose step packet reaches the model as context on exit 0 whenever an edit or shell write pushes a function over its ceiling, a synchronous SessionStart notice, and a synchronous Stop check that runs the gate over the dirty tree and blocks a Claude Code stop at most once per session on a refusal (`stop_check = false` turns it off). The hooks write bounded step state under `.crapkit/steps/` and nothing else. The hooks and the MCP server both spawn the bare `crapkit` console script, so it has to be on PATH, and it has to be the same crapkit release as the plugin, since the skills run that release's commands and flags. `crapkit doctor --plugin-root` compares an installed copy against the CLI it will call and reports any version gap, protocol gap, or duplicate settings entry.",
   "author": {
     "name": "Jean-Francois Gagne"

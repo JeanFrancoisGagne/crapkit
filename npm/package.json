@@ -1,6 +1,6 @@
 {
   "name": "crapkit",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Runs crapkit from PyPI, at this package's own version, through uvx: CRAP scores per function, a ranked worklist and a commit gate.",
   "license": "MIT",
   "homepage": "https://github.com/JeanFrancoisGagne/crapkit#readme",

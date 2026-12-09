@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — unreleased
+## 0.9.0 — 2026-12-09
 
 0.9.0 moves JSON output to `schema: 2`, replaces `verify --json`'s eight 0.8.1 per-kind
 keys with one `findings` list and a `counts` object, introduces per-scope metric stamps

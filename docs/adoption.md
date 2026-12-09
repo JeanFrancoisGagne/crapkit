@@ -292,7 +292,7 @@ Codex users can install the three skills, MCP server, and Codex hook adapter thr
 Codex 0.131.0 or newer:
 
 ```
-codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --ref v0.8.1 --sparse .claude-plugin --sparse plugin
+codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git --ref v0.9.0 --sparse .claude-plugin --sparse plugin
 codex plugin add crapkit@crapkit
 ```
 
