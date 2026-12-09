@@ -274,3 +274,74 @@ def test_published_coverage_keeps_measured_zero_percent_as_float_zero():
 
     assert got.cov == 0.0 and got.cov is not None and got.unmeasured is False and got.remedy == "add-tests"
 
+
+
+
+def test_published_coverage_none_flag_and_other_scope_and_parse_scored_row_edges():
+    from types import SimpleNamespace
+    from crapkit.score import (
+        EXPORT_COLUMNS,
+        ScoredRow,
+        _parse_scored_header,
+        parse_scored_row,
+        published_coverage,
+    )
+
+    # flag=None returns row.cov, unmeasured=False, remedy_in unchanged
+    bare = SimpleNamespace(cov=0.75, flag=None, remedy="add-tests")
+    got_bare = published_coverage(bare, unmeasured_scopes=frozenset({"other"}))
+    assert (got_bare.cov, got_bare.unmeasured, got_bare.remedy) == (0.75, False, "add-tests")
+
+    # row in a measured scope when ANOTHER scope is unmeasured stays measured
+    measured_other = ScoredRow("web", "web/a.py", "f( )", 1, 6, 5, 5, 5, 6, 1, 1, 0.5, "measured", 30.0, "add-tests")
+    got_other = published_coverage(measured_other, unmeasured_scopes=frozenset({"api"}))
+    assert (got_other.cov, got_other.unmeasured, got_other.remedy) == (0.5, False, "add-tests")
+
+    # row without scope attribute when unmeasured_scopes is non-empty
+    no_scope = SimpleNamespace(cov=0.5, flag="measured", remedy="add-tests")
+    got_ns = published_coverage(no_scope, unmeasured_scopes=frozenset({"api"}))
+    assert (got_ns.cov, got_ns.unmeasured, got_ns.remedy) == (0.5, False, "add-tests")
+
+    # parse_scored_row accepts 16-column legacy row and 17-column occurrence=0, rejects negative occurrence
+    cols16 = ["src", "src/a.py", "f()", "1", "5", "2", "1", "1", "4", "1", "0", "0.5", "measured", "4.0", "ok", "0"]
+    parsed16 = parse_scored_row("\t".join(cols16))
+    assert parsed16.occurrence == 0 and parsed16.cov_reason is None
+    parsed17 = parse_scored_row("\t".join([*cols16, "0"]))
+    assert parsed17.occurrence == 0
+    with pytest.raises(ValueError):
+        parse_scored_row("\t".join([*cols16, "-1"]))
+
+    # _parse_scored_header recognizes tab-separated header and rejects space-separated one
+    assert _parse_scored_header("\t".join(EXPORT_COLUMNS), 1) == (len(EXPORT_COLUMNS), ())
+    assert _parse_scored_header(" ".join(EXPORT_COLUMNS), 1) is None
+
+    # Exact error wording and line number on _cast_field, _check_row_width, _decode_scored_line, parse_scored_row
+    from crapkit.score import _cast_field, _check_row_width, _decode_scored_line
+    with pytest.raises(ValueError, match=r"line 1, column 4 \(start\): invalid int.*re-emit the file or fix the value"):
+        _cast_field(int, "nope", 3, 1)
+    with pytest.raises(ValueError, match=r"line 1, column 4 \(start\):"):
+        parse_scored_row("\t".join([*cols16[:3], "nope", *cols16[4:]]))
+    with pytest.raises(ValueError, match=r"add the 18-column header with namespace\.name tail columns or drop columns after column 18"):
+        _check_row_width(["x"] * 19, None, 1)
+    with pytest.raises(ValueError, match=r"re-emit the file with all base columns"):
+        _check_row_width(["x"] * 15, None, 1)
+    with pytest.raises(ValueError, match=r"re-emit the row as tab-separated fields or @crapkit-record-v1 JSON"):
+        _decode_scored_line("@crapkit-record-v1\tnot-json", 1)
+
+    from crapkit.score import _check_header_column, _parse_criterion, _validate_tail, parse_scored_export
+    with pytest.raises(ValueError, match=r"line 2, column 2: unexpected header 'wrong', expected 'path'; re-emit the export with 'path' in column 2"):
+        _check_header_column(["scope", "wrong"], 1, 2)
+    with pytest.raises(ValueError, match=r"use branch, statement, invoked, or empty"):
+        _parse_criterion("bogus", 1)
+    with pytest.raises(ValueError, match=r"use 0 or a positive occurrence"):
+        parse_scored_export("\t".join([*cols16, "-1"]) + "\n")
+    with pytest.raises(ValueError, match=r"use namespace\.name with lowercase ASCII letters, digits and underscores, each part starting with a letter"):
+        _validate_tail("BAD", 1, 19, set())
+    with pytest.raises(ValueError, match=r"'crapkit' namespace; rename it under your own namespace"):
+        _validate_tail("crapkit.col", 1, 19, set())
+    with pytest.raises(ValueError, match=r"remove or rename the duplicate column"):
+        _validate_tail("acme.col", 1, 19, {"acme.col"})
+    exp_no_hdr = parse_scored_export("\t".join(cols16) + "\n")
+    assert len(exp_no_hdr.rows) == 1 and exp_no_hdr.fields == {}
+    with pytest.raises(ValueError, match=r"line 1,"):
+        parse_scored_export("bad\trow\n")
