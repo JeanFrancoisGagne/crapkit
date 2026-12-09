@@ -421,3 +421,78 @@ def test_only_an_instrumenters_own_entry_lists_every_function():
 
     assert ({fn.full_listing for fn in instrumented}, {fn.full_listing for fn in hand_built}) == (
         {True}, {False})
+
+
+
+def test_attach_branches_same_point_ordinals_and_read_repo_root(tmp_path):
+    """Two branches anchored at the same (line, col) get distinct ordinals in
+    deterministic arm-count order, and `coverage_istanbul.read` resolves paths
+    against `root`."""
+    from crapkit import coverage_istanbul
+
+    data = {
+        str(tmp_path / "src" / "multi.js"): {
+            "path": str(tmp_path / "src" / "multi.js"),
+            "fnMap": {
+                "0": {
+                    "name": "multi",
+                    "decl": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 10}},
+                    "loc": {"start": {"line": 1, "column": 0}, "end": {"line": 10, "column": 1}},
+                },
+            },
+            "f": {"0": 1},
+            "statementMap": {},
+            "s": {},
+            "branchMap": {
+                "b_two": {
+                    "loc": {"start": {"line": 3, "column": 4}, "end": {"line": 3, "column": 20}},
+                    "locations": [
+                        {"start": {"line": 3, "column": 4}, "end": {"line": 3, "column": 10}},
+                        {"start": {"line": 3, "column": 12}, "end": {"line": 3, "column": 20}},
+                    ],
+                },
+                "b_one": {
+                    "loc": {"start": {"line": 3, "column": 4}, "end": {"line": 3, "column": 8}},
+                    "locations": [
+                        {"start": {"line": 3, "column": 4}, "end": {"line": 3, "column": 8}},
+                    ],
+                },
+                "b_three": {
+                    "loc": {"start": {"line": 3, "column": 4}, "end": {"line": 3, "column": 25}},
+                    "locations": [
+                        {"start": {"line": 3, "column": 4}, "end": {"line": 3, "column": 8}},
+                        {"start": {"line": 3, "column": 10}, "end": {"line": 3, "column": 15}},
+                        {"start": {"line": 3, "column": 17}, "end": {"line": 3, "column": 25}},
+                    ],
+                },
+            },
+            "b": {"b_two": [1, 0], "b_one": [1], "b_three": [0, 0, 1]},
+        }
+    }
+    artifact = tmp_path / "coverage-final.json"
+    artifact.write_text(json.dumps(data), encoding="utf-8")
+
+    _per_file, evidence, _digest = coverage_istanbul.parse_istanbul_both_file(artifact, repo_root=str(tmp_path))
+    ev = evidence["src/multi.js"]
+    assert len(ev.arcs) == 6
+    ordinals = {}
+    for _start, _end, key, hit in ev.arcs:
+        _line, _col, ordinal, arm = key
+        ordinals.setdefault(ordinal, []).append((arm, hit))
+    # Ordered by (point, len(hits)): b_one -> ord 0, b_two -> ord 1, b_three -> ord 2
+    assert ordinals == {
+        0: [(0, True)],
+        1: [(0, True), (1, False)],
+        2: [(0, False), (1, False), (2, True)],
+    }
+    from crapkit.config import Lane
+    lane = Lane(name="js", command="vitest", artifact=str(artifact), parser="istanbul", scopes=("src",))
+    cov_map, _ev_map, _dig = coverage_istanbul.read(lane, tmp_path, artifact)
+    assert "src/multi.js" in cov_map
+    assert cov_map["src/multi.js"][0].branches_total == 6
+    assert cov_map["src/multi.js"][0].branches_covered == 3
+
+    # _missed_only filters 0 < n <= _LAST_LINE into an unsigned 'I' array
+    ev_m = coverage_istanbul._missed_only({0, 1, coverage_istanbul._LAST_LINE})
+    assert ev_m.missed_lines.typecode == "I"
+    assert list(ev_m.missed_lines) == [1, coverage_istanbul._LAST_LINE]
