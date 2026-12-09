@@ -421,3 +421,68 @@ def test_agent_fields_and_mcp_schemas_declare_new_threshold_fields():
         ["additionalProperties"]["properties"]
     )
     assert output_schema("brief --json")["gate_rule"]["properties"]["coverage_goal"]["type"] == ("number", "null")
+
+
+
+def test_worklist_limit_reason_ccn_max_boundary_cc_only_and_dormant_sort():
+    from types import SimpleNamespace
+    from crapkit.score import ScoredRow
+    from crapkit.store import InventoryRow
+    from crapkit.worklist import Marks, Thresholds, _has_threshold, _limit_reason, build_worklist
+
+    th = Thresholds(
+        ccn_max_of=lambda scope: 5,
+        coverage_min_of=lambda scope: 90.0 if scope == "api" else 80.0,
+        crap_goal_of=lambda scope: None,
+        ccn_goal_of=lambda scope: None,
+        coverage_goal_of=lambda scope: None,
+        active=True,
+    )
+    # Boundary: ccn == ccn_max is NOT a ccn_max violation; ccn == ccn_max + 1 IS
+    assert _limit_reason("src", 5, 1.0, "measured", "ok", th) is None
+    assert _limit_reason("src", 6, 1.0, "measured", "ok", th) == "ccn_max"
+    # cc-only rows are unmeasured so coverage_min does not fire on them
+    assert _limit_reason("src", 2, 0.0, "cc-only", "ok", th) is None
+    # scope-specific coverage_min (90% on api vs 80% default)
+    assert _limit_reason("api", 2, 0.85, "measured", "ok", th) == "coverage_min"
+    assert _limit_reason("src", 2, 0.85, "measured", "ok", th) is None
+
+    # _has_threshold works on minimal cfg without scopes attribute
+    assert _has_threshold(SimpleNamespace(ccn_max=5)) is True
+    assert _has_threshold(SimpleNamespace()) is False
+
+    # build_worklist classifies cc-only rows cleanly when coverage_min is set,
+    # and sorts dormant entries by tier when thresholds are active
+    inv = [
+        InventoryRow("src", "src/a.py", "f()", 1, 5, 2, 1, 1, 5, 1, 1, 0, 1, False),
+        InventoryRow("src", "src/z.py", "g()", 1, 5, 2, 1, 1, 5, 1, 1, 0, 1, False),
+        InventoryRow("src", "src/c.py", "h()", 1, 5, 4, 1, 1, 5, 1, 1, 0, 1, False),
+    ]
+    from crapkit.keys import lookup
+    verdicts = {
+        lookup(inv[0]): ("cc-only", "ok"),
+        lookup(inv[1]): ("measured", "ok"),
+        lookup(inv[2]): ("measured", "ok"),
+    }
+    scores = {
+        lookup(inv[0]): (2.0, 0.0, None),
+        lookup(inv[1]): (2.5, 0.5, "statement"),
+        lookup(inv[2]): (4.0, 1.0, "statement"),
+    }
+    wl = build_worklist(inv, {}, floor=1, top=10, marks=Marks(verdicts=verdicts, scores=scores), thresholds=th)
+    assert [e.long_name for e in wl.dormant] == ["g()", "f()", "h()"]
+    assert wl.dormant[0].tier == "limit" and wl.dormant[0].tier_reason == "coverage_min"
+    assert wl.dormant[1].tier is None
+
+    # digest._goal_met, digest._mean_pct, worklist._measured_cov_below, worklist.classify_row
+    from crapkit.digest import _goal_met, _mean_pct
+    from crapkit.worklist import _measured_cov_below, classify_row
+    assert _goal_met(80.0 - 5e-10, 80.0) is True
+    assert _goal_met(80.0 - 1e-9, 80.0) is True
+    assert _goal_met(79.5, 80.0) is False
+    assert _mean_pct([1 / 3]) == 33.33
+    assert _measured_cov_below(None, "measured", 80.0) is False
+    assert _measured_cov_below(0.795, "measured", 80.0) is True
+    assert _measured_cov_below(0.80 - 1e-11, "measured", 80.0) is False
+    assert _measured_cov_below(0.799, "measured", 80.0) is True
+    assert classify_row("api", 2, 2.0, 0.0, "cc-only", "ok", th, frozenset({"api"})) == (None, None)
