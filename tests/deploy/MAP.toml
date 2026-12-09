@@ -1884,8 +1884,8 @@ measured = 0
 # may need more than 20. Its minutes go in `measured`, and the timeout becomes
 # 1.5 times that.
 [budget.deploy-windows]
-timeout = 20
-measured = 0
+timeout = 39
+measured = 26
 
 [budget.deploy-action]
 timeout = 10
