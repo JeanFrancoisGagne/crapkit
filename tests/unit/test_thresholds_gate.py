@@ -439,3 +439,86 @@ def test_rescore_gate_and_verify_enforce_ccn_max_and_coverage_min_and_override(
     overrides = store.read_overrides(ov_payload["run_id"])
     assert len(overrides) == 2
     assert {o[3] for o in overrides} == {"accepted limit exception"}
+
+
+
+def test_verify_coverage_limit_gate_violations_and_keyed_rows_details():
+    from types import SimpleNamespace
+    from crapkit.gate import Breach, CoverageLimitBreach, CrapBound, Function
+    from crapkit.score import ScoredRow
+    from crapkit.verify import (
+        _coverage_limit_violations,
+        _gate_violations,
+        change_status,
+        gate_line,
+        keyed_rows,
+    )
+
+    r1 = ScoredRow("src", "b.py", "g()", 20, 30, 3, 2, 1, 10, 1, 1, 0.5, "measured", 4.125, "ok")
+    r2 = ScoredRow("src", "a.py", "f()", 5, 15, 4, 3, 2, 10, 1, 1, 0.2, "measured", 12.192, "add-tests")
+    f1 = Function("g()", 20, 30, CrapBound(4.125, 4.125), "src", 1, r1, False)
+    f2 = Function("f()", 5, 15, CrapBound(12.192, 12.192), "src", 1, r2, False)
+    cb1 = CoverageLimitBreach("b.py", "g()", f1, 80.0)
+    cb2 = CoverageLimitBreach("a.py", "f()", f2, 80.0)
+
+    # _coverage_limit_violations preserves start, ccn, dirty, key_name and sorts by (cov, path, start)
+    cl = _coverage_limit_violations(SimpleNamespace(coverage_limit=[cb1, cb2]), dirty={"a.py"})
+    assert [v.path for v in cl] == ["a.py", "b.py"]
+    assert (cl[0].start, cl[0].ccn, cl[0].dirty, cl[0].key_name) == (5, 2, True, "f()")
+    assert (cl[1].start, cl[1].ccn, cl[1].dirty, cl[1].key_name) == (20, 1, False, "g()")
+
+    # _gate_violations carries unmeasured_scopes and mark_ambiguity, and gate_line renders mark_ambiguity
+    br2 = Breach("a.py", "f()", f2, 10.0, None, None, None, "two marks")
+    gv = _gate_violations(
+        SimpleNamespace(over_ceiling=[br2], marked_rise=[], unproven=[]),
+        [r2], dirty={"a.py"}, unmeasured_scopes=frozenset({"src"}),
+    )
+    assert gv[0].cov is None and gv[0].mark_ambiguity == "two marks"
+    assert "; two marks" in gate_line(gv[0], True)
+
+    # change_status distinguishes equal vs improved
+    assert change_status(5.0, 5.0) == "same"
+    assert change_status(5.0, 4.0) == "improved"
+    assert change_status(5.0, 6.0) == "worse"
+
+    # keyed_rows keeps modern disambiguated same-line twins (legacy_only=True)
+    twin1 = ScoredRow("src", "a.py", "f()", 1, 3, 2, 1, 1, 3, 1, 1, 1.0, "measured", 2.0, "ok", 0, occurrence=1)
+    twin2 = ScoredRow("src", "a.py", "f()", 1, 3, 2, 1, 1, 3, 1, 1, 1.0, "measured", 2.0, "ok", 0, occurrence=2)
+    assert len(keyed_rows([twin1, twin2])) == 2
+
+    # _settings_in propagates path into UTF-8 decode error messages for both basis and tree sides
+    from crapkit.verify import _settings_in
+    bad_basis = _settings_in("pyproject.toml", (b"\xff", b""), False, None)
+    assert bad_basis and "pyproject.toml" in bad_basis[0].text
+    bad_tree = _settings_in("pyproject.toml", (b"", b"\xff"), False, None)
+    assert bad_tree and "pyproject.toml" in bad_tree[0].text
+
+    # _ccn_limit_violations preserves start, cov, dirty, key_name and sorts by (-ccn, path, start)
+    from crapkit.gate import CcnLimitBreach
+    from crapkit.verify import _ccn_limit_violations, _config_reader, _lines, _setting_rank, _unread_files
+    cc1 = CcnLimitBreach("b.py", "g()", f1, 1)
+    cc2 = CcnLimitBreach("a.py", "f()", f2, 1)
+    ccv = _ccn_limit_violations(SimpleNamespace(ccn_limit=[cc1, cc2]), dirty={"a.py"})
+    assert [v.path for v in ccv] == ["a.py", "b.py"]
+    assert (ccv[0].start, ccv[0].cov, ccv[0].dirty, ccv[0].key_name) == (5, 0.2, True, "f()")
+    assert (ccv[1].start, ccv[1].cov, ccv[1].dirty, ccv[1].key_name) == (20, 0.5, False, "g()")
+    assert _config_reader("a/b/pyproject.toml", None) is not None
+    assert _setting_rank("scope api") == (1, "scope api")
+    assert _setting_rank("other") == (2, "other")
+    cap_row = SimpleNamespace(
+        field="items", text_cap=1,
+        text=lambda entries, _d: list(entries), dirty=lambda _v, _e: False,
+    )
+    assert _lines(SimpleNamespace(items=["one", "two"]), cap_row) == ["one", "  and 1 more; --json lists them all"]
+    # gate._coverage_short boundary checks (kills 100->101, 1e-9->1.000000001, < -> <=)
+    from crapkit.gate import _coverage_short
+    fn_795 = Function("f()", 1, 5, CrapBound(1.0, 1.0), "src", 1,
+                      ScoredRow("src", "a.py", "f()", 1, 5, 1, 1, 1, 5, 0, 0, 0.795, "measured", 1.0, "ok"), False)
+    fn_799 = Function("f()", 1, 5, CrapBound(1.0, 1.0), "src", 1,
+                      ScoredRow("src", "a.py", "f()", 1, 5, 1, 1, 1, 5, 0, 0, 0.799, "measured", 1.0, "ok"), False)
+    fn_800 = Function("f()", 1, 5, CrapBound(1.0, 1.0), "src", 1,
+                      ScoredRow("src", "a.py", "f()", 1, 5, 1, 1, 1, 5, 0, 0, 0.80 - 1e-11, "measured", 1.0, "ok"), False)
+    assert _coverage_short(fn_795, lambda _s: 80.0) == 80.0
+    assert _coverage_short(fn_799, lambda _s: 80.0) == 80.0
+    assert _coverage_short(fn_800, lambda _s: 80.0) is None
+    assert _unread_files({"a.py": "unreadable"}, {}, set())[0].path == "a.py"
