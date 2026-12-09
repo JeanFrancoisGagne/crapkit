@@ -1,7 +1,7 @@
 """Ratchet seam: committed TSV text <-> entries; updates only ever tighten. Pure."""
 from fractions import Fraction
 
-from accuracy.kit import exact
+from helpers import exact
 
 import pytest
 

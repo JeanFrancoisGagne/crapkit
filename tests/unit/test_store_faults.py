@@ -21,7 +21,7 @@ from cli_inproc_repo import repo, template_repo  # noqa: F401
 from crapkit.errors import ToolError
 from crapkit.snapshot import InventoryRow
 from crapkit.store import SnapshotStore
-from test_hook_override_marked_rise import (STORE, STORE_FIX, WRITABLE, assert_no_part_granted,  # noqa: F401
+from helpers.hook_override import (STORE, STORE_FIX, WRITABLE, assert_no_part_granted,  # noqa: F401
                                             marked, mixed_grant, run)
 from test_store_read_only import V076, older_store
 

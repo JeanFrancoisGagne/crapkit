@@ -32,7 +32,7 @@ from crapkit.marks_history import marks_history
 from crapkit.procs import own_processes, run_owned
 from crapkit.ratchet_report import mark_events, report_from_events
 from name_bytes import NOT_UTF8_NAMES
-from test_marks_history import _same_events_both_ways, _utf8
+from helpers.marks_history import _same_events_both_ways, _utf8
 
 LATIN1 = b"Ren\xe9"
 REPLACED = "Ren�"

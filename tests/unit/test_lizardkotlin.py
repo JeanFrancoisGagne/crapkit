@@ -19,7 +19,7 @@ from crapkit import lizardkotlin
 from crapkit.analyze import analyze_source
 from crapkit.lizardkotlin import CorrectedKotlinReader
 
-PROBES = Path(__file__).resolve().parents[1] / "accuracy" / "analysis_oracles" / "probes"
+PROBES = Path(__file__).resolve().parents[1] / "fixtures" / "probes"
 
 
 def _probe(rel: str) -> str:

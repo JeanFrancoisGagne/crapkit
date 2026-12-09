@@ -17,7 +17,7 @@ import json
 
 import pytest
 
-from accuracy.kit import exact
+from helpers import exact
 
 from crapkit.config import Config
 from crapkit.coverage_istanbul import parse_istanbul_both_file, parse_istanbul_missing_file

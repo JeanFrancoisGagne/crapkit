@@ -12,7 +12,7 @@ import json
 
 import pytest
 from cli_inproc_repo import commit_all, git, istanbul, repo, template_repo  # noqa: F401
-from test_agent_fields import json_type_ok, printed
+from helpers.agent_fields import json_type_ok, printed
 
 from crapkit.agent_fields import FIELDS
 from crapkit.cli import main

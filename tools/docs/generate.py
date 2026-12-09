@@ -133,9 +133,8 @@ def _mutmut_paths(modules: list[str]) -> str:
 
 
 def _accuracy_blocks(root: Path) -> list[tuple[str, str, str]]:
-    """docs/accuracy.md's generated tables and the mutmut list, both read from the
-    calcs.tsv and rulings.tsv tables; none in a tree without the accuracy page."""
-    if not (root / ACCURACY_DOC).is_file():
+    """docs/accuracy.md's generated tables when the accuracy suite is present."""
+    if not (root / ACCURACY_DOC).is_file() or not (root / "tests/accuracy/kit/calcs.py").is_file():
         return []
     accuracy, calcs = root / "tests/accuracy", _accuracy_kit(root, "calcs")
     rows = calcs.load(accuracy)

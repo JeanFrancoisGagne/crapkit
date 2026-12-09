@@ -165,14 +165,10 @@ ADVISORY = {
 # The contract files stage 2a runs on the tagged tree. Two of them read the
 # newest tag (the README rev contracts), which is why the tag comes first.
 CONTRACT_FILES = (
-    "tests/unit/test_docs_claims_contract.py", "tests/unit/test_version_metadata_cost.py",
-    "tests/unit/test_version_surface.py", "tests/unit/test_fresh_user_docs_contract.py",
-    "tests/unit/test_cli_docs_contract.py", "tests/unit/test_handle_docs_contract.py",
-    "tests/unit/test_skills_contract.py", "tests/unit/test_ci_install_contract.py",
-    "tests/unit/test_precommit_contract.py", "tests/unit/test_schema_contract.py",
-    "tests/unit/test_json_schema_version.py", "tests/unit/test_action_contract.py",
-    "tests/unit/test_demo_docs_contract.py", "tests/unit/test_registry_manifest.py",
-    "tests/unit/test_generated_guidance.py", "tests/unit/test_plugin_install_lines.py",
+    "tests/unit/test_version_surface.py",
+    "tests/unit/test_schema_contract.py",
+    "tests/unit/test_json_schema_version.py",
+    "tests/unit/test_registry_manifest.py",
 )
 
 

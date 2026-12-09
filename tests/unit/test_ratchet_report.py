@@ -189,7 +189,7 @@ def test_hypothesis_inserted_moves_change_no_age_and_no_repayment_count():
     history, each at the time of the commit before it, leaves every age and
     dropped_total as they were, read under each mark's last key. Every key's
     bare name is its own, so only the inserted commits pair."""
-    from test_keys_resolve import hypothesis_or_skip
+    from helpers.keys_resolve import hypothesis_or_skip
 
     hypothesis, st, quiet = hypothesis_or_skip()
     keys = [(f"p{n}.py", f"f{n}( x )") for n in range(4)]

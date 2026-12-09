@@ -16,7 +16,7 @@ import pytest
 from crapkit.cli import main
 from crapkit.errors import GitError
 from crapkit.gitio import merge_base
-from test_gitio_shallow import commit, full, git, shallow
+from helpers.gitio_shallow import commit, full, git, shallow
 
 SHALLOW = ("; this shallow clone does not hold every commit: set fetch-depth: 0 on the "
            "checkout or run git fetch --unshallow")

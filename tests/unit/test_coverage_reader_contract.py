@@ -652,7 +652,7 @@ from coverage_fields import (CRITERIA, FIELDS, MAPS, MINIMAL_EVIDENCE, WRONG,  #
                              lcov_edit, lcov_locators, minimal_artifact, xml_edit, xml_locators)
 from crapkit.repotext import json_kind  # noqa: E402
 
-RECORDED = Path(__file__).parents[1] / "accuracy" / "coverage_oracles" / "recorded"
+RECORDED = Path(__file__).parents[1] / "fixtures" / "recorded_coverage"
 RECORDINGS = {"istanbul": ["c8-12.0.0", "nyc-18.0.0", "jest-babel-30.5.2", "jest-v8-30.5.2",
                            "vitest-istanbul-5.0.1", "vitest-v8-5.0.1"],
               "coveragepy": ["coveragepy-7.10.6", "coveragepy-7.13.0", "coveragepy-7.16.1"]}

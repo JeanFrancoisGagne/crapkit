@@ -65,3 +65,25 @@ def test_an_exception_releases_ownership(tmp_path):
             raise ValueError("operation failed")
     with exclusive_lock(path, label="fixture"):
         assert path.is_file()
+
+
+def test_held_retries_replaced_lock_file_and_wraps_open_oserror(tmp_path, monkeypatch):
+    from crapkit import locks
+    from crapkit.locks import LockOpenError
+
+    path = tmp_path / "retry.lock"
+    seen = []
+
+    def _names_once(owner, target):
+        seen.append(target)
+        return len(seen) > 1
+
+    monkeypatch.setattr(locks, "_names", _names_once)
+    with exclusive_lock(path, label="fixture"):
+        assert len(seen) == 2
+
+    directory = tmp_path / "dir.lock"
+    directory.mkdir()
+    with pytest.raises(LockOpenError, match="cannot open fixture lock"):
+        with exclusive_lock(directory, label="fixture"):
+            pass

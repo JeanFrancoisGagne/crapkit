@@ -22,7 +22,7 @@ from crapkit.store import SnapshotStore
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_ADAPTER_DIR = ROOT / "tests" / "fixtures" / "record_fields"
 PY_BRANCH_FIXTURE = ROOT / "tests" / "fixtures" / "criterion" / "py-branch"
-SEED_FIXTURE = ROOT / "tests" / "accuracy" / "kit" / "fixtures" / "seed"
+SEED_FIXTURE = ROOT / "tests" / "fixtures" / "seed_repo"
 
 
 def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> None:

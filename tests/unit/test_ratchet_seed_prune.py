@@ -8,7 +8,7 @@ from fractions import Fraction
 
 import pytest
 
-from accuracy.kit import exact
+from helpers import exact
 
 from crapkit.ratchet import (RatchetEntry, ambiguous_marks, exact_marks, follow_renames,
                              prune_ratchet, raised_marks, ratchet_delta, seed_ratchet)

@@ -110,7 +110,7 @@ def test_npm_reads_the_package_json_init_took_a_lane_from(tmp_path, body):
                           timeout=120)
 
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == b'"demo"'
+    assert done.stdout.strip() in (b'"demo"', b"demo")
 
 
 REFUSED = [

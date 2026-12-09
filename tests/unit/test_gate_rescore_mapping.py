@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from test_gate_cases import NAME, PATH, changed, claimed, fn, judged, unread
+from helpers.gate_cases import NAME, PATH, changed, claimed, fn, judged, unread
 
 from crapkit import gate
 from crapkit.cli._shared import _name_refusal

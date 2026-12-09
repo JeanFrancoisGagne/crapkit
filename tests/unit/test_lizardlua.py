@@ -24,7 +24,7 @@ from crapkit.lizardlua import CorrectedLuaReader
 
 from cli_inproc_repo import commit_all, git
 
-PROBES = Path(__file__).resolve().parents[1] / "accuracy" / "analysis_oracles" / "probes"
+PROBES = Path(__file__).resolve().parents[1] / "fixtures" / "probes"
 
 
 def _probe(name: str) -> str:

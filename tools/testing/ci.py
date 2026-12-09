@@ -126,8 +126,12 @@ def _install_wheel(root: Path, destination: Path, wheel: Path) -> tuple[Path, di
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     environment = _environment(python)
     pip = [str(python), "-m", "pip", "install"]
-    _run([*pip, "--require-hashes", "--no-deps", "-r", str(root / LOCK)], env=environment, check=True)
-    _run([*pip, "--no-deps", str(wheel)], env=environment, check=True)
+    lock = root / LOCK
+    if lock.is_file():
+        _run([*pip, "--require-hashes", "--no-deps", "-r", str(lock)], env=environment, check=True)
+        _run([*pip, "--no-deps", str(wheel)], env=environment, check=True)
+    else:
+        _run([*pip, f"{wheel}[dev]"], env=environment, check=True)
     return python, environment
 
 

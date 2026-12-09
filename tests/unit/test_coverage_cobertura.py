@@ -26,7 +26,7 @@ from crapkit.score import FileEvidence, join_evidence
 from crapkit.snapshot import InventoryRow
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "coverage" / "cobertura"
-RECORDED = Path(__file__).parents[1] / "accuracy" / "coverage_oracles" / "recorded"
+RECORDED = Path(__file__).parents[1] / "fixtures" / "recorded_coverage"
 
 
 def _lane(path_prefix: str = "", scopes=("src",)) -> Lane:

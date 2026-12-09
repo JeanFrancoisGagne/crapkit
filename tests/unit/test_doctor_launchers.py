@@ -19,7 +19,7 @@ import pytest
 
 from cli_inproc_repo import repo, template_repo  # noqa: F401
 from crapkit.cli import admin, main
-from test_launchers import joined, shim, uv_cache
+from helpers.launchers import joined, shim, uv_cache
 
 PLUGIN = Path(__file__).resolve().parents[2] / "plugin"
 BIN = "Scripts" if os.name == "nt" else "bin"

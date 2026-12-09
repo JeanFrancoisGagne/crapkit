@@ -51,7 +51,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "coverage" / "lcov"
 COBERTURA = FIXTURE.parent / "cobertura"
 JACOCO = FIXTURE.parent / "jacoco"
 GO = FIXTURE.parent / "coverprofile"
-RECORDED = Path(__file__).resolve().parents[1] / "accuracy" / "coverage_oracles" / "recorded"
+RECORDED = Path(__file__).resolve().parents[1] / "fixtures" / "recorded_coverage"
 # Read off the registry, so a reader that lands later joins the list without a test edit.
 ACCEPTED = f"--format takes one of: {', '.join(sorted(coverage_format._FORMATS))}"
 

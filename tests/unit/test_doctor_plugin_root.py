@@ -797,10 +797,9 @@ def test_the_codex_refresh_adds_the_marketplace_the_way_the_readme_does(tmp_path
     """A Codex marketplace added at a release tag stays at it, so `codex plugin
     marketplace upgrade` moves nothing; the refresh adds it again at the CLI's
     tag with the README's own line."""
-    from test_plugin_install_lines import CODEX_ADD, _sparse
-
+    codex_add = "codex plugin marketplace add https://github.com/JeanFrancoisGagne/crapkit.git"
     line = _gap(tmp_path, capsys, version="0.0.1", under=str(CODEX_CACHE / "0.0.1"))
-    readme_line = f"{CODEX_ADD} --ref v{CLI}" + "".join(f" --sparse {p}" for p in _sparse())
+    readme_line = f"{codex_add} --ref v{CLI} --sparse .claude-plugin --sparse plugin"
 
     assert f"`{readme_line}`" in line, line
     assert "marketplace upgrade" not in line, line

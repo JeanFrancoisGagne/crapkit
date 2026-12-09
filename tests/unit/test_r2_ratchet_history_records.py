@@ -5,7 +5,7 @@ from crapkit.marks_history import marks_history
 from crapkit.ratchet import MetricStamp, RatchetEntry, dump_ratchet
 from crapkit.ratchet_report import mark_events, report_from_events
 from raw_git import commit, repository
-from test_marks_history import _same_events_both_ways
+from helpers.marks_history import _same_events_both_ways
 
 
 @pytest.mark.parametrize("path", ["#source.py", "src/a\u2028b.py", "src/a\x85b.py"])

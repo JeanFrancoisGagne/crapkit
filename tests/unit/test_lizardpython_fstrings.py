@@ -22,7 +22,7 @@ from lizard_languages.python import PythonReader as StockPythonReader
 
 import crapkit
 import crapkit.lizardpython as lizardpython_module
-from accuracy.analysis_oracles import analysis_shapes
+from helpers import analysis_shapes
 from crapkit.analyze import analyze_source
 from crapkit.lizardpython import PythonSignatureReader, register
 

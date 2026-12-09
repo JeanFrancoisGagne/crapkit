@@ -7,7 +7,7 @@ scores CRAP 20 against a ceiling of 6, and the queue reported empty.
 """
 from fractions import Fraction
 
-from accuracy.kit import exact
+from helpers import exact
 
 import pytest
 

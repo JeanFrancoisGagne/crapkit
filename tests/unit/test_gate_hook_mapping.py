@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from test_gate_cases import Marks, changed, claimed, fn, judged, unread
+from helpers.gate_cases import Marks, changed, claimed, fn, judged, unread
 
 from crapkit import gate, hook
 from crapkit.cli import verifying

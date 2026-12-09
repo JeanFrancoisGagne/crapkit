@@ -9,7 +9,7 @@ from crapkit.ratchet import RatchetEntry, dump_ratchet, load_ratchet
 from hang_guard import communicate
 from stamps import FIXED, MARKS, running_in, single_number
 from state_concurrency_worker import wait_for
-from test_cli_verifying_inproc import baselined, marked_debt  # noqa: F401
+from helpers.cli_verifying import baselined, marked_debt  # noqa: F401
 
 
 @pytest.mark.parametrize("missing", [0, 1, 2])

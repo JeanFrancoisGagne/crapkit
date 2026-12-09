@@ -1,2 +1,0 @@
-crapkit-ratchet.tsv: added 31, tightened 0 - 31 mark(s) vs run 3 (0a91addbb64)
--> next: commit crapkit-ratchet.tsv, then run `crapkit verify`

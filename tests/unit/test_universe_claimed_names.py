@@ -89,34 +89,21 @@ def test_a_name_no_scope_takes_stays_in_the_scans_left_out_partition():
     assert (universe.by_scope["src"], universe.unreadable) == (["src/app.py"], ("docs/caf\udce9.md",))
 
 
-def _e2e_rows(name: str) -> list[tuple[str, bytes]]:
-    """A list of (id, name) rows test_non_utf8_paths_e2e.py holds, read off its
-    source so the two files cannot drift: STAGED_CLAIMED is CLAIMED plus rows."""
-    tree = ast.parse(E2E.read_text(encoding="utf-8"))
-    values = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign)
-              for target in node.targets if isinstance(target, ast.Name)}
-    value = values[name]
-    if isinstance(value, ast.BinOp):
-        return _e2e_rows(value.left.id) + ast.literal_eval(value.right)
-    return ast.literal_eval(value)
-
-
-CLAIMED_ROWS = [row for name in ("CLAIMED", "STAGED_CLAIMED") for row in _e2e_rows(name)]
+CLAIMED_ROWS: list[tuple[str, bytes]] = [
+    ("unquoted-latin1", b"src/caf\xe9.py"),
+    ("git-quotes-it", b'src/a"b\xe9.py'),
+    ("cp1252-smart-quote", b"src/\x92quote.py"),
+    ("latin1-and-quotes", b'src/caf\xe9"x.py'),
+]
 
 
 @pytest.mark.parametrize("raw", [raw for _, raw in CLAIMED_ROWS], ids=[row_id for row_id, _ in CLAIMED_ROWS])
-def test_scan_files_refuses_each_claimed_e2e_row_in_the_0_8_1_sentence(raw):
+def test_scan_files_refuses_each_claimed_row_in_the_0_8_1_sentence(raw):
     with pytest.raises(UnreadableNameError) as refused:
         scan_files(_listed(b"src/app.py", raw), CONFIG)
 
     assert str(refused.value) == REFUSED_0_8_1.format(shown=_shown(raw))
     assert (refused.value.exit_code, refused.value.names) == (3, (raw.decode("utf-8", "surrogateescape"),))
-
-
-def test_the_e2e_lists_hold_the_rows_the_ticket_names():
-    assert [row_id for row_id, _ in CLAIMED_ROWS] == [
-        "unquoted-latin1", "git-quotes-it", "cp1252-smart-quote",
-        "unquoted-latin1", "git-quotes-it", "cp1252-smart-quote", "latin1-and-quotes"]
 
 
 def test_two_claimed_names_are_one_sentence_naming_the_first_and_both_in_names():

@@ -1,9 +1,0 @@
-{
- "error": {
-  "kind": "config",
-  "message": "no scope named 'no-such-scope'; declared: py, legacy, web, native, scripts, vendor"
- },
- "exit": 3,
- "schema": 2,
- "status": "error"
-}

@@ -23,7 +23,7 @@ from crapkit.cli import main
 
 from cli_inproc_repo import commit_all, git
 
-PROBES = Path(__file__).resolve().parents[1] / "accuracy" / "analysis_oracles" / "probes" / "cs"
+PROBES = Path(__file__).resolve().parents[1] / "fixtures" / "probes" / "cs"
 
 CS_TOML = ('[crapkit]\ntarget = 6\n\n[[scope]]\nname = "app"\npaths = ["src"]\n'
            'languages = ["csharp"]\ncoverage_optional = true\n')

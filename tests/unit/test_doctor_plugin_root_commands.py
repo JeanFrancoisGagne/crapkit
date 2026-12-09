@@ -18,7 +18,7 @@ import crapkit
 from crapkit.cli import admin, main
 from crapkit.doctor import InPlace, InstallScope, plugin_handshake
 from test_doctor_plugin_root import ON_PATH, _write, plugin
-from test_launchers import shim
+from helpers.launchers import shim
 
 CLI = crapkit.__version__
 UPGRADE = "python -P -m pip install --upgrade crapkit"

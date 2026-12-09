@@ -5,7 +5,7 @@ from fractions import Fraction
 
 import pytest
 
-from accuracy.kit import exact
+from helpers import exact
 
 from crapkit import verify
 from crapkit.cli import verifying

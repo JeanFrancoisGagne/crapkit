@@ -2,7 +2,7 @@
 so ruleIds, levels, and locations are contract, not decoration."""
 from fractions import Fraction
 
-from accuracy.kit import exact
+from helpers import exact
 
 import json
 from types import SimpleNamespace

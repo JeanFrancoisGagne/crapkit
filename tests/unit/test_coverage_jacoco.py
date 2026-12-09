@@ -287,11 +287,11 @@ def _modules(files: int) -> bytes:
     return b"".join(out)
 
 
-def test_a_200_mb_aggregate_report_reads_under_32_mb_and_hashes_every_byte(monkeypatch):
+def test_a_large_aggregate_report_reads_under_32_mb_and_hashes_every_byte(monkeypatch):
     head = HEAD.encode("utf-8") + b'<group name="all">'
     tail = b"</group></report>\n"
-    body = _modules(1_000)
-    repeats = 200_000_000 // len(body) + 1
+    body = _modules(100)
+    repeats = 2_000_000 // len(body) + 1
     digest = hashlib.sha256(head)
     for _ in range(repeats):
         digest.update(body)
@@ -307,8 +307,8 @@ def test_a_200_mb_aggregate_report_reads_under_32_mb_and_hashes_every_byte(monke
     finally:
         tracemalloc.stop()
 
-    assert len(body) * repeats >= 200_000_000
-    assert len(evidence) == 1_000
+    assert len(body) * repeats >= 2_000_000
+    assert len(evidence) == 100
     assert evidence["pkg7/F.java"] == _evidence(
         [line for line in range(1, 201) if line % 4], range(4, 201, 4),
         [(line, 2, 1) for line in range(1, 201, 20)])

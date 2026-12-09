@@ -18,7 +18,7 @@ from crapkit.gate import WHOLE, ChangedFile, CrapBound, Function
 from crapkit.keys import Carry, MarkIndex, split_ordinal
 from crapkit.ratchet import RatchetEntry
 from marks_history_repo import NEW, OLD, PATH, TWIN
-from test_keys_resolve import HAND, REFUSED
+from helpers.keys_resolve import HAND, REFUSED
 
 CEILING = 6
 MARK = 50.0

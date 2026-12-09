@@ -1,2 +1,0 @@
-id	fix_commit	before_commit	test	platform	before	fix	note
-R195	8c7f264a1a67	9615c05cb2f4	tests/accuracy/mark_carry/test_merge_values.py::test_every_hand_merge_writes_the_hand_marks[probe: ours re-keyed, theirs tightened]	any	red: AssertionError, merge_ratchets kept old at 6.0000 beside new at 7.0000	pass	
